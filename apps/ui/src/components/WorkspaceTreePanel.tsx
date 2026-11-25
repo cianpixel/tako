@@ -472,6 +472,9 @@ const ProjectWorkspacesGroup: React.FC<{
   activeWorktreePath?: string;
   filterQuery: string;
   terminals: TerminalInfo[];
+  hideSleepingWorkspaces?: boolean;
+  agentDisplayMode?: 'compact' | 'expanded' | 'hidden';
+  showAgentModels?: boolean;
   onSelectWorktree: (projectId: string, wtPath: string, branch?: string) => void;
   onRequestCreateWorktree: (projectId: string) => void;
   onQuickCreateWorkspace: (projectId: string) => Promise<void>;
@@ -491,6 +494,9 @@ const ProjectWorkspacesGroup: React.FC<{
   activeWorktreePath,
   filterQuery,
   terminals,
+  hideSleepingWorkspaces = false,
+  agentDisplayMode = 'compact',
+  showAgentModels = true,
   onSelectWorktree,
   onRequestCreateWorktree,
   onQuickCreateWorkspace,
@@ -570,9 +576,11 @@ const ProjectWorkspacesGroup: React.FC<{
 
   const rawWorktrees = wtQ.data?.items ?? [];
   const hiddenWTPaths = meta.hiddenWorktreePaths ?? [];
-  const visibleWorktrees = meta.showHiddenWorktrees
-    ? rawWorktrees
-    : rawWorktrees.filter((wt) => wt.is_main || !hiddenWTPaths.some((hp) => pathsMatch(hp, wt.path)));
+  const visibleWorktrees = (
+    meta.showHiddenWorktrees
+      ? rawWorktrees
+      : rawWorktrees.filter((wt) => wt.is_main || !hiddenWTPaths.some((hp) => pathsMatch(hp, wt.path)))
+  ).filter((wt) => !hideSleepingWorkspaces || !wtMetaMap[normalizePathKey(wt.path)]?.sleeping);
 
   const q = filterQuery.trim().toLowerCase();
   const projectMatches = !q || project.name.toLowerCase().includes(q);
@@ -1009,7 +1017,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   </span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
-                  {row.model && (
+                  {showAgentModels && row.model && (
                     <span
                       title={row.model}
                       className="font-mono text-[10px] text-[#7c7c85] truncate max-w-20"
@@ -1165,11 +1173,17 @@ const ProjectWorkspacesGroup: React.FC<{
                 </div>
 
                 {/* Line 3: Orca CompactAgentRow (1 agent) or CompactAgentSummaryButton Pill (2+ agents) */}
-                {agentRows.length === 1 && (
+                {agentDisplayMode !== 'hidden' && agentRows.length === 1 && (
                   <div className="pl-3.5 pt-0.5">{renderSingleAgentRow(agentRows[0])}</div>
                 )}
 
-                {agentRows.length > 1 && (
+                {agentDisplayMode === 'expanded' && agentRows.length > 1 && (
+                  <div className="pl-3.5 pt-0.5 flex flex-col gap-0.5">
+                    {agentRows.map((row) => renderSingleAgentRow(row))}
+                  </div>
+                )}
+
+                {agentDisplayMode === 'compact' && agentRows.length > 1 && (
                   <div
                     className="pl-3.5 pt-0.5 flex flex-col gap-0.5"
                     onClick={(e) => e.stopPropagation()}
@@ -1698,12 +1712,41 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 }) => {
   const qc = useQueryClient();
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
+  const allSessionsQ = useQuery({
+    queryKey: ['sessions', 'sidebar-all'],
+    queryFn: () => api.listSessions({}),
+  });
   const [adding, setAdding] = useState(false);
   const [newPath, setNewPath] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [metaMap, setMetaMap] = useState<ProjectUIMetaMap>(() => loadProjectMetaMap());
   const [wtMetaMap, setWtMetaMap] = useState<WorktreeUIMetaMap>(() => loadWorktreeMetaMap());
   const [showHiddenProjects, setShowHiddenProjects] = useState(false);
+  const [projectsSectionCollapsed, setProjectsSectionCollapsed] = useState(false);
+  const [agentsViewActive, setAgentsViewActive] = useState(false);
+  const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
+  const [addProjectMenuOpen, setAddProjectMenuOpen] = useState(false);
+  const [projectOrderBy, setProjectOrderBy] = useState<'default' | 'alphabetical'>('default');
+  const [agentDisplayMode, setAgentDisplayMode] = useState<'compact' | 'expanded' | 'hidden'>('compact');
+  const [showAgentModels, setShowAgentModels] = useState(true);
+  const [hideSleepingWorkspaces, setHideSleepingWorkspaces] = useState(false);
+  const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const addProjectMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!optionsMenuOpen && !addProjectMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (optionsMenuOpen && optionsMenuRef.current && !optionsMenuRef.current.contains(target)) {
+        setOptionsMenuOpen(false);
+      }
+      if (addProjectMenuOpen && addProjectMenuRef.current && !addProjectMenuRef.current.contains(target)) {
+        setAddProjectMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [optionsMenuOpen, addProjectMenuOpen]);
 
   const updateProjectMeta = (projectId: string, patch: Partial<ProjectUIMeta>) => {
     setMetaMap((prev) => {
@@ -1763,9 +1806,28 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   };
 
   const hiddenProjectsCount = projects.filter((p) => metaMap[p.id]?.hidden).length;
-  const visibleProjects = showHiddenProjects
-    ? projects
-    : projects.filter((p) => !metaMap[p.id]?.hidden);
+  const visibleProjects = React.useMemo(() => {
+    const base = showHiddenProjects
+      ? projects
+      : projects.filter((p) => !metaMap[p.id]?.hidden);
+    if (projectOrderBy === 'alphabetical') {
+      return [...base].sort((a, b) => a.name.localeCompare(b.name));
+    }
+    return base;
+  }, [projects, metaMap, showHiddenProjects, projectOrderBy]);
+
+  // Compute Orca SidebarActivityBadge counts (working + unread)
+  const workingAgentCount = terminals.filter(
+    (t) => t.status === 'running' && t.activity_state === 'working',
+  ).length;
+  const unreadWorkspaceCount = Object.values(wtMetaMap).filter((m) => m.unread).length;
+  const activityBadgeCount = workingAgentCount + unreadWorkspaceCount;
+  const activeFilterCount =
+    (hideSleepingWorkspaces ? 1 : 0) +
+    (showHiddenProjects ? 1 : 0) +
+    (agentDisplayMode !== 'compact' ? 1 : 0) +
+    (!showAgentModels ? 1 : 0);
+  const allSessions = allSessionsQ.data?.items ?? [];
 
   const groupedSections = React.useMemo(() => {
     const groups = new Map<string, Project[]>();
@@ -1803,49 +1865,247 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           />
         </div>
 
-        <div className="flex items-center justify-between px-1 pt-0.5">
-          <span className="text-[11px] font-medium text-[#8a8a90] flex items-center gap-1">
-            <ChevronDown className="w-3 h-3 text-[#696969]" />
-            Projects
-          </span>
-          <div className="flex items-center gap-0.5">
-            {hiddenProjectsCount > 0 && (
+        {/* Exact Orca SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
+        <div className="flex h-7 items-center justify-between gap-1.5 px-1 pt-0.5">
+          <button
+            type="button"
+            onClick={() => setProjectsSectionCollapsed((v) => !v)}
+            title={projectsSectionCollapsed ? 'Expand Projects' : 'Collapse Projects'}
+            className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#9e9ea6] hover:text-[#e4e4e7] transition-colors cursor-pointer"
+          >
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-[#7c7c85] transition-transform duration-150 ${
+                projectsSectionCollapsed ? '-rotate-90' : ''
+              }`}
+            />
+            <span className="truncate">{agentsViewActive ? 'Activity' : 'Projects'}</span>
+          </button>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {/* 1. Orca Activity Bell Button with Status Dot & Superscript Count */}
+            <button
+              type="button"
+              onClick={() => setAgentsViewActive((v) => !v)}
+              title={agentsViewActive ? 'Turn off activity view' : `View activity (${activityBadgeCount})`}
+              aria-pressed={agentsViewActive}
+              className={`relative flex h-6 w-8 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                agentsViewActive
+                  ? 'bg-white/[0.12] text-[#f4f4f5]'
+                  : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+              }`}
+            >
+              <span className="relative h-5 w-6 shrink-0">
+                <Bell className="absolute left-0 top-1 w-3.5 h-3.5" />
+                <span className="pointer-events-none absolute inset-0">
+                  <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        workingAgentCount > 0
+                          ? 'bg-amber-400'
+                          : unreadWorkspaceCount > 0
+                            ? 'bg-sky-400'
+                            : 'bg-[#8a8a90]'
+                      }`}
+                    />
+                  </span>
+                  <span className="absolute right-0 top-2.5 flex h-2.5 w-3 items-center justify-center">
+                    <span className="text-[10px] font-bold leading-none tabular-nums text-[#f0f0f2]">
+                      {activityBadgeCount > 99 ? '99+' : activityBadgeCount}
+                    </span>
+                  </span>
+                </span>
+              </span>
+            </button>
+
+            {/* 2. Orca Workspace Options Button (SlidersHorizontal) */}
+            <div ref={optionsMenuRef} className="relative flex items-center">
               <button
-                onClick={() => setShowHiddenProjects((v) => !v)}
-                title={showHiddenProjects ? 'Ẩn các Project đã Hide' : `Hiện ${hiddenProjectsCount} Project đang ẩn`}
-                className={`px-1.5 py-0.5 rounded text-[10px] flex items-center gap-1 cursor-pointer ${
-                  showHiddenProjects ? 'bg-white/[0.1] text-[#f0f0f0]' : 'text-[#737373] hover:text-[#c4c4c4]'
+                type="button"
+                onClick={() => {
+                  setAddProjectMenuOpen(false);
+                  setOptionsMenuOpen((v) => !v);
+                }}
+                title={
+                  activeFilterCount > 0
+                    ? `Workspace options (${activeFilterCount} active)`
+                    : 'Workspace options'
+                }
+                className={`relative flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  optionsMenuOpen
+                    ? 'bg-white/[0.1] text-[#f0f0f2]'
+                    : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
                 }`}
               >
-                <Eye className="w-3 h-3" />
-                <span>{hiddenProjectsCount}</span>
+                <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2.25} />
+                {activeFilterCount > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[8.5px] font-bold text-[#141416]">
+                    {activeFilterCount}
+                  </span>
+                )}
               </button>
-            )}
-            {hasNativePicker && (
+
+              {optionsMenuOpen && (
+                <div className="absolute left-0 top-7 z-50 w-64 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-2 text-xs text-[#e5e5e5] space-y-2">
+                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#7c7c85]">
+                    Workspace Options
+                  </div>
+
+                  {/* Project Order */}
+                  <div className="space-y-1 px-1">
+                    <div className="text-[11px] text-[#9e9ea6]">Project order</div>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
+                      {(
+                        [
+                          { id: 'default', label: 'Default' },
+                          { id: 'alphabetical', label: 'A → Z' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setProjectOrderBy(opt.id)}
+                          className={`py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                            projectOrderBy === opt.id
+                              ? 'bg-[#252529] text-[#f0f0f0]'
+                              : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Agent Activity Display Mode */}
+                  <div className="space-y-1 px-1">
+                    <div className="text-[11px] text-[#9e9ea6]">Agent rows on cards</div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
+                      {(
+                        [
+                          { id: 'compact', label: 'Compact' },
+                          { id: 'expanded', label: 'Expanded' },
+                          { id: 'hidden', label: 'Hidden' },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setAgentDisplayMode(opt.id)}
+                          className={`py-1 rounded-md text-[11px] font-medium cursor-pointer ${
+                            agentDisplayMode === opt.id
+                              ? 'bg-[#252529] text-[#f0f0f0]'
+                              : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="border-t border-white/[0.07] my-1" />
+
+                  {/* Toggles / Filters */}
+                  <button
+                    type="button"
+                    onClick={() => setShowAgentModels((v) => !v)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                  >
+                    <span>Show agent model chip</span>
+                    {showAgentModels && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHideSleepingWorkspaces((v) => !v)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                  >
+                    <span>Hide sleeping workspaces</span>
+                    {hideSleepingWorkspaces && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowHiddenProjects((v) => !v)}
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                  >
+                    <span>
+                      Show hidden projects{hiddenProjectsCount > 0 ? ` (${hiddenProjectsCount})` : ''}
+                    </span>
+                    {showHiddenProjects && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 3. Orca Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
+            <div ref={addProjectMenuRef} className="relative flex items-center">
               <button
-                onClick={onNativePickFolder}
-                title="Chọn thư mục Project bằng Windows Dialog"
-                className="p-1 rounded hover:bg-white/[0.06] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setOptionsMenuOpen(false);
+                  setAddProjectMenuOpen((v) => !v);
+                }}
+                title="Add project"
+                className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  addProjectMenuOpen
+                    ? 'bg-white/[0.1] text-[#f0f0f2]'
+                    : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                }`}
               >
-                <FolderOpen className="w-3.5 h-3.5" />
+                <FolderPlus className="w-3.5 h-3.5" strokeWidth={2.25} />
               </button>
-            )}
+
+              {addProjectMenuOpen && (
+                <div className="absolute right-0 top-7 z-50 w-56 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 text-xs text-[#e5e5e5] space-y-0.5">
+                  <div className="px-2.5 py-1 text-[10px] font-semibold text-[#8a8a90]">
+                    Add project
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddProjectMenuOpen(false);
+                      void onNativePickFolder();
+                    }}
+                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <FolderOpen className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                      <span>Browse folder…</span>
+                    </span>
+                    <kbd className="text-[10px] text-[#73737a] font-mono">↵</kbd>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddProjectMenuOpen(false);
+                      setAdding(true);
+                    }}
+                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                    <span>Enter folder path…</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* 4. Orca New Workspace Button (Plus) */}
             <button
-              onClick={() => setAdding((v) => !v)}
-              title="Add Project Repository"
-              className="p-1 rounded hover:bg-white/[0.06] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+              type="button"
+              onClick={() => {
+                const targetPid = activeProjectId || projects[0]?.id;
+                if (targetPid) {
+                  onRequestCreateWorktree(targetPid);
+                } else {
+                  void onNativePickFolder();
+                }
+              }}
+              title="New workspace (^⇧N)"
+              className="flex h-6 w-6 items-center justify-center rounded-md text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2] transition-colors cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Plus className="w-3.5 h-3.5" strokeWidth={2.25} />
             </button>
-            {activeProjectId && (
-              <button
-                onClick={() => onRequestCreateWorktree(activeProjectId)}
-                title="New Workspace / Git Worktree (Ctrl+Shift+N)"
-                className="ml-0.5 px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.07] text-[#e5e5e5] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                <GitBranch className="w-3 h-3 text-[#a3a3a3]" /> New WS
-              </button>
-            )}
           </div>
         </div>
 
@@ -1873,14 +2133,121 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         )}
       </div>
 
-      {/* Project -> Worktree Workspace List */}
+      {/* Project -> Worktree Workspace List OR Orca Activity View */}
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2.5">
-        {groupedSections.groups.map(([groupName, groupProjects]) => (
-          <div key={groupName} className="space-y-1.5 pb-1">
-            <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#696970]">
-              {groupName}
+        {agentsViewActive ? (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between px-1.5 py-0.5 text-[10px] text-[#8a8a90]">
+              <span>Active & Recent Agents ({allSessions.length})</span>
+              {unreadWorkspaceCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next: WorktreeUIMetaMap = { ...wtMetaMap };
+                    for (const k of Object.keys(next)) {
+                      if (next[k]?.unread) next[k] = { ...next[k], unread: false };
+                    }
+                    setWtMetaMap(next);
+                    saveWorktreeMetaMap(next);
+                  }}
+                  className="text-[#c4c4cc] hover:text-white cursor-pointer"
+                >
+                  Mark all read
+                </button>
+              )}
             </div>
-            {groupProjects.map((p) => (
+            {allSessions
+              .filter(
+                (s) =>
+                  !searchQuery.trim() ||
+                  s.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                  (s.project_name || '').toLowerCase().includes(searchQuery.toLowerCase()),
+              )
+              .slice(0, 30)
+              .map((sess) => {
+                const runningMatch = terminals.find(
+                  (t) =>
+                    t.status === 'running' &&
+                    (t.resumed_session_id === sess.id ||
+                      (sess.raw_cwd && pathsMatch(t.cwd, sess.raw_cwd))),
+                );
+                const st: AgentDotState =
+                  runningMatch?.activity_state === 'working' ? 'working' : 'done';
+                return (
+                  <div
+                    key={sess.id}
+                    onClick={() => {
+                      if (sess.project_id && sess.raw_cwd) {
+                        onSelectWorktree(sess.project_id, sess.raw_cwd);
+                      }
+                      setAgentsViewActive(false);
+                    }}
+                    className="flex flex-col gap-1 px-2.5 py-2 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05] cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <AgentStateDot state={st} size="sm" />
+                        {sess.provider === 'antigravity' ? (
+                          <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
+                        ) : (
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8] shrink-0" />
+                        )}
+                        <span className="truncate font-medium text-[#e4e4e7] text-xs">
+                          {sess.title}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-[#7c7c85] tabular-nums shrink-0">
+                        {formatShortTimeAgo(sess.last_active_at)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between pl-5 text-[10px] text-[#7c7c85] font-mono">
+                      <span className="truncate">{sess.project_name || sess.raw_cwd}</span>
+                      {sess.model && <span>{sess.model}</span>}
+                    </div>
+                  </div>
+                );
+              })}
+          </div>
+        ) : !projectsSectionCollapsed ? (
+          <>
+            {groupedSections.groups.map(([groupName, groupProjects]) => (
+              <div key={groupName} className="space-y-1.5 pb-1">
+                <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#696970]">
+                  {groupName}
+                </div>
+                {groupProjects.map((p) => (
+                  <ProjectWorkspacesGroup
+                    key={p.id}
+                    project={p}
+                    meta={metaMap[p.id] ?? {}}
+                    onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
+                    wtMetaMap={wtMetaMap}
+                    onUpdateWtMeta={updateWorktreeMeta}
+                    accounts={accounts}
+                    isActiveProject={p.id === activeProjectId}
+                    activeWorktreePath={activeWorktreePath}
+                    filterQuery={searchQuery}
+                    terminals={terminals}
+                    hideSleepingWorkspaces={hideSleepingWorkspaces}
+                    agentDisplayMode={agentDisplayMode}
+                    showAgentModels={showAgentModels}
+                    onSelectWorktree={onSelectWorktree}
+                    onRequestCreateWorktree={onRequestCreateWorktree}
+                    onQuickCreateWorkspace={onQuickCreateWorkspace}
+                    onQuickStartCodex={onQuickStartCodex}
+                    onQuickStartShell={onQuickStartShell}
+                    onKillTerminal={onKillTerminal}
+                    onOpenProjectSettings={(pid) => {
+                      onSelectWorktree(pid, p.display_path, p.git_branch);
+                      onOpenSettings('general');
+                    }}
+                    onRemoveProject={handleRemoveProject}
+                  />
+                ))}
+              </div>
+            ))}
+
+            {groupedSections.ungrouped.map((p) => (
               <ProjectWorkspacesGroup
                 key={p.id}
                 project={p}
@@ -1893,6 +2260,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 activeWorktreePath={activeWorktreePath}
                 filterQuery={searchQuery}
                 terminals={terminals}
+                hideSleepingWorkspaces={hideSleepingWorkspaces}
+                agentDisplayMode={agentDisplayMode}
+                showAgentModels={showAgentModels}
                 onSelectWorktree={onSelectWorktree}
                 onRequestCreateWorktree={onRequestCreateWorktree}
                 onQuickCreateWorkspace={onQuickCreateWorkspace}
@@ -1906,35 +2276,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 onRemoveProject={handleRemoveProject}
               />
             ))}
-          </div>
-        ))}
-
-        {groupedSections.ungrouped.map((p) => (
-          <ProjectWorkspacesGroup
-            key={p.id}
-            project={p}
-            meta={metaMap[p.id] ?? {}}
-            onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
-            wtMetaMap={wtMetaMap}
-            onUpdateWtMeta={updateWorktreeMeta}
-            accounts={accounts}
-            isActiveProject={p.id === activeProjectId}
-            activeWorktreePath={activeWorktreePath}
-            filterQuery={searchQuery}
-            terminals={terminals}
-            onSelectWorktree={onSelectWorktree}
-            onRequestCreateWorktree={onRequestCreateWorktree}
-            onQuickCreateWorkspace={onQuickCreateWorkspace}
-            onQuickStartCodex={onQuickStartCodex}
-            onQuickStartShell={onQuickStartShell}
-            onKillTerminal={onKillTerminal}
-            onOpenProjectSettings={(pid) => {
-              onSelectWorktree(pid, p.display_path, p.git_branch);
-              onOpenSettings('general');
-            }}
-            onRemoveProject={handleRemoveProject}
-          />
-        ))}
+          </>
+        ) : null}
       </div>
 
       {/* Detached Background Terminals */}
