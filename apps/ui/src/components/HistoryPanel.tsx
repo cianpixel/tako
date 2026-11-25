@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api, LogEntry, SessionSummary } from '../api/client';
+import { ProviderIcon } from './ProviderIcons';
 import { AlertCircle, FileText, Play, RefreshCw, Search, X } from 'lucide-react';
 
 interface HistoryPanelProps {
@@ -248,6 +249,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
                     <div className="flex items-center justify-between pt-1 text-[10px] text-[#737373]">
                       <div className="flex items-center gap-1.5 min-w-0 truncate">
+                        <ProviderIcon provider={sess.provider} className="w-3 h-3 text-[#d4d4d8]" />
                         <span className="uppercase font-mono text-[#9e9e9e]">{sess.provider}</span>
                         <span>·</span>
                         <span>{sess.turn_count} msg</span>

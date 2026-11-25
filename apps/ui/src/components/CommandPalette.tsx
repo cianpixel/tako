@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Account, Project } from '../api/client';
+import { OpenAIIcon } from './ProviderIcons';
 import {
   BarChart3,
   Columns2,
@@ -11,7 +12,6 @@ import {
   Rows2,
   Search,
   Settings,
-  Sparkles,
   Users,
 } from 'lucide-react';
 
@@ -90,7 +90,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Terminal',
         label: 'Start Codex CLI (Account mặc định Workspace)',
         hint: 'Ctrl+Shift+K',
-        icon: <Sparkles className="w-3.5 h-3.5 text-[#d4d4d4]" />,
+        icon: <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />,
         run: () => onStartCodex(),
       },
       {
@@ -154,7 +154,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Start Codex với Account cụ thể',
         label: `Start Codex — ${acc.display_name}`,
         hint: acc.status,
-        icon: <Sparkles className="w-3.5 h-3.5 text-[#a3a3a3]" />,
+        icon: <OpenAIIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onStartCodex(acc.id),
       });
     }

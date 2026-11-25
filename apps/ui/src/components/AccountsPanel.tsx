@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, TerminalInfo } from '../api/client';
 import { showConfirm, showPrompt } from './AppDialog';
 import { FolderPickerModal } from './FolderPickerModal';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { formatResetCountdown, loadUsagePercentMode, QuotaMeterRow } from './UsagePanel';
 import {
   Check,
@@ -10,8 +11,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Shield,
-  Sparkles,
   Terminal as TerminalIcon,
   Trash2,
   X,
@@ -188,7 +187,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
-              <Sparkles className="w-3.5 h-3.5 text-[#e5e5e5]" />
+              <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
               <span className="text-[13px] font-semibold text-[#f0f0f0]">Codex</span>
               {capData?.codex.version && (
                 <span className="text-[10px] font-mono text-[#73737a]">{capData.codex.version}</span>
@@ -380,7 +379,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-0.5">
             <div className="flex items-center gap-2">
-              <Shield className="w-3.5 h-3.5 text-[#e5e5e5]" />
+              <AntigravityIcon className="w-4 h-4" />
               <span className="text-[13px] font-semibold text-[#f0f0f0]">Antigravity</span>
               {capData?.antigravity.version && (
                 <span className="text-[10px] font-mono text-[#73737a]">{capData.antigravity.version}</span>

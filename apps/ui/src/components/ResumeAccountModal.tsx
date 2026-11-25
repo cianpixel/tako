@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, TerminalInfo } from '../api/client';
+import { OpenAIIcon } from './ProviderIcons';
 import { AlertTriangle, CheckCircle2, Play, ShieldAlert, X } from 'lucide-react';
 
 interface ResumeAccountModalProps {
@@ -144,6 +145,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                           >
                             {isSelected && <span className="w-2 h-2 rounded-full bg-[#f0f0f0]" />}
                           </span>
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                           <span className="text-xs font-semibold text-[#f0f0f0]">{cand.account.display_name}</span>
                           {cand.account.identity_label && (
                             <span className="text-xs text-[#737373]">({cand.account.identity_label})</span>

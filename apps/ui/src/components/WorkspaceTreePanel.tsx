@@ -3,10 +3,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import {
   Bell,
   BellOff,
-  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -33,10 +33,8 @@ import {
   Shapes,
   SlidersHorizontal,
   Smartphone,
-  Sparkles,
   Terminal as TerminalIcon,
   Trash2,
-  UserCheck,
   Users,
 } from 'lucide-react';
 
@@ -645,7 +643,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       title="Start Codex CLI in this workspace"
                       className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#9e9e9e] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
                     >
-                      <Sparkles className="w-3 h-3" />
+                      <OpenAIIcon className="w-3 h-3" />
                     </button>
                     <button
                       onClick={(e) => {
@@ -697,7 +695,9 @@ const ProjectWorkspacesGroup: React.FC<{
                   <div className="flex items-center justify-between gap-2 pl-3.5 pt-0.5 text-[11px]">
                     <div className="flex items-center gap-1.5 min-w-0 text-[#94949a]">
                       {isCodexActive ? (
-                        <Sparkles className="w-3 h-3 text-[#a3a3a3] shrink-0" />
+                        <OpenAIIcon className="w-3 h-3 text-[#d4d4d8] shrink-0" />
+                      ) : latestTerm.command?.includes('agy') || latestTerm.title.toLowerCase().includes('agy') ? (
+                        <AntigravityIcon className="w-3 h-3 shrink-0" />
                       ) : (
                         <TerminalIcon className="w-3 h-3 text-[#8a8a90] shrink-0" />
                       )}
@@ -854,7 +854,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   onMouseEnter={() => setSubMenu(null)}
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
-                  <Bot className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                  <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8]" />
                   <span>Hand to Agent (Codex)…</span>
                 </button>
 
@@ -910,7 +910,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
-                      <UserCheck className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                      <OpenAIIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Agent accounts</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />

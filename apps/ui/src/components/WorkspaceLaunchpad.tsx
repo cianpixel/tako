@@ -1,7 +1,8 @@
 import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, Project } from '../api/client';
-import { Clock, GitBranch, Play, Sparkles, Terminal as TerminalIcon } from 'lucide-react';
+import { Clock, GitBranch, Play, Terminal as TerminalIcon } from 'lucide-react';
+import { OpenAIIcon, ProviderIcon } from './ProviderIcons';
 import { TakoLogo } from './TakoLogo';
 
 interface WorkspaceLaunchpadProps {
@@ -67,7 +68,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
             className="group text-left p-4 rounded-xl border border-white/[0.1] bg-[#161619] hover:bg-[#1e1e22] hover:border-white/[0.18] transition-all space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <Sparkles className="w-4 h-4 text-[#e5e5e5]" />
+              <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
               <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#a3a3a3]">^⇧K</kbd>
             </div>
             <div className="text-xs font-semibold text-[#f0f0f0]">Start Codex CLI</div>
@@ -121,6 +122,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                   <div className="min-w-0">
                     <div className="text-xs font-medium text-[#e5e5e5] truncate">{s.title}</div>
                     <div className="flex items-center gap-2 mt-0.5 text-[10px] text-[#737373]">
+                      <ProviderIcon provider={s.provider} className="w-3 h-3 text-[#d4d4d8]" />
                       <span className="uppercase font-mono">{s.provider}</span>
                       {s.last_account && (
                         <>

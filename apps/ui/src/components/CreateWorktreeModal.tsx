@@ -3,7 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, Worktree } from '../api/client';
 import { loadSettings } from '../utils/settings';
 import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
-import { Dices, Folder, GitBranch, Plus, Sparkles, Terminal as TerminalIcon, X } from 'lucide-react';
+import { Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, X } from 'lucide-react';
+import { OpenAIIcon } from './ProviderIcons';
 
 export type WorkspaceLaunchMode = 'codex' | 'shell' | 'none';
 
@@ -256,7 +257,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
-                  <Sparkles className="w-3.5 h-3.5 text-[#d4d4d4]" />
+                  <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                   Codex CLI
                 </div>
                 <div className="text-[10px] text-[#737373] mt-0.5">Chạy AI agent ngay</div>

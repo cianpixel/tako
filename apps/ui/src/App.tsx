@@ -13,6 +13,7 @@ import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/Create
 import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
+import { AntigravityIcon, OpenAIIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
@@ -33,7 +34,6 @@ import {
   Rows2,
   Settings,
   Smartphone,
-  Sparkles,
   Terminal as TerminalIcon,
   Users,
   X,
@@ -748,6 +748,7 @@ export default function App() {
               const inSplit = visiblePanes.includes(tab.id);
               const isFocused = tab.id === activeTabId;
               const isCodex = tab.command?.includes('codex') || tab.title.toLowerCase().includes('codex');
+              const isAgy = tab.command?.includes('agy') || tab.title.toLowerCase().includes('agy');
               return (
                 <div
                   key={tab.id}
@@ -762,10 +763,17 @@ export default function App() {
                         : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
                   }`}
                 >
+                  {isCodex ? (
+                    <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
+                  ) : isAgy ? (
+                    <AntigravityIcon className="w-3.5 h-3.5" />
+                  ) : (
+                    <TerminalIcon className="w-3.5 h-3.5 text-[#8a8a90]" />
+                  )}
                   <span
                     className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                       tab.status === 'running'
-                        ? isCodex
+                        ? isCodex || isAgy
                           ? 'bg-emerald-400'
                           : 'bg-[#a3a3a3]'
                         : 'bg-[#52525b]'
@@ -818,7 +826,7 @@ export default function App() {
                     className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#f0f0f0] cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-[#c4c4c4]" />
+                      <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                       <span>Start Codex CLI</span>
                     </span>
                     <kbd className="text-[10px] text-[#737373] font-mono">^⇧K</kbd>
@@ -850,7 +858,10 @@ export default function App() {
                           }}
                           className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#c4c4c4] cursor-pointer"
                         >
-                          <span className="truncate">{acc.display_name}</span>
+                          <span className="flex items-center gap-1.5 truncate">
+                            <OpenAIIcon className="w-3 h-3 text-[#a1a1aa]" />
+                            <span className="truncate">{acc.display_name}</span>
+                          </span>
                           {activeProject?.default_codex_account_id === acc.id && (
                             <span className="text-[9px] px-1 rounded bg-white/[0.07] text-[#c4c4c4]">Default</span>
                           )}
@@ -1288,6 +1299,7 @@ export default function App() {
                 >
                   {(c5h || c7d) && (
                     <span className="flex items-center gap-1.5">
+                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d8]" />
                       <span className="text-[#a1a1aa]">Codex</span>
                       {c5h && (
                         <span className="flex items-center gap-1">
@@ -1321,6 +1333,7 @@ export default function App() {
                   )}
                   {agy7d && (
                     <span className="flex items-center gap-1">
+                      <AntigravityIcon className="w-3 h-3" />
                       <span className="text-[#a1a1aa]">AGY</span>
                       <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
                         <span

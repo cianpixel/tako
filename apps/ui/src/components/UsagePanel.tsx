@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AccountQuota, api, RateLimitWindow } from '../api/client';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import {
   Activity,
   ArrowUpDown,
@@ -11,8 +12,6 @@ import {
   FolderGit2,
   Layers,
   RefreshCw,
-  Shield,
-  Sparkles,
 } from 'lucide-react';
 
 export type UsagePercentMode = 'remaining' | 'used';
@@ -107,9 +106,9 @@ export const AccountQuotaCard: React.FC<{
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
             {isCodex ? (
-              <Sparkles className="w-3.5 h-3.5 text-[#e4e4e7] shrink-0" />
+              <OpenAIIcon className="w-3.5 h-3.5 text-[#f0f0f0] shrink-0" />
             ) : (
-              <Shield className="w-3.5 h-3.5 text-[#c4c4c4] shrink-0" />
+              <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="text-xs font-semibold text-[#f4f4f5] truncate">{quota.display_name}</span>
             {quota.is_default && isCodex && (

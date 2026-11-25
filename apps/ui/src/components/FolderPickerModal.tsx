@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { OpenAIIcon } from './ProviderIcons';
 import {
   ArrowUp,
   Check,
@@ -12,7 +13,6 @@ import {
   Monitor,
   RefreshCw,
   Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 
@@ -247,7 +247,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
               >
                 <div className="flex items-center gap-2 min-w-0">
                   {it.is_codex_home ? (
-                    <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <OpenAIIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   ) : it.is_git_repo ? (
                     <FolderGit2 className="w-3.5 h-3.5 text-[#d4d4d8] shrink-0" />
                   ) : (

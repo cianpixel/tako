@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Project, TerminalInfo } from '../api/client';
 import { AccountsPanel } from './AccountsPanel';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { RemotePanel } from './RemotePanel';
 import { UsagePanel } from './UsagePanel';
 import {
@@ -23,7 +24,6 @@ import {
   Server,
   Settings,
   Smartphone,
-  Sparkles,
   Terminal as TerminalIcon,
   Users,
   X,
@@ -259,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="pt-4 flex items-center justify-between gap-4">
                       <div>
                         <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8]" />
                           Account Codex mặc định cho Project "{activeProject.name}"
                         </div>
                         <div className="text-[11px] text-[#8a8a90]">
@@ -547,14 +547,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="font-medium text-[#e5e5e5]">Detected AI Providers</div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div className="p-3 rounded-lg border border-white/[0.06] bg-[#161619] space-y-1">
-                      <div className="font-semibold text-[#f0f0f0]">OpenAI Codex CLI</div>
+                      <div className="font-semibold text-[#f0f0f0] flex items-center gap-1.5">
+                        <OpenAIIcon className="w-3.5 h-3.5 text-[#f0f0f0]" />
+                        <span>OpenAI Codex CLI</span>
+                      </div>
                       <div className="text-[11px] font-mono text-[#c4c4c4]">
                         {capQ.data?.codex.installed ? capQ.data.codex.version : 'Not installed'}
                       </div>
                       <div className="text-[10px] text-[#737373]">{capQ.data?.codex.notes}</div>
                     </div>
                     <div className="p-3 rounded-lg border border-white/[0.06] bg-[#161619] space-y-1">
-                      <div className="font-semibold text-[#f0f0f0]">Google Antigravity (AGY)</div>
+                      <div className="font-semibold text-[#f0f0f0] flex items-center gap-1.5">
+                        <AntigravityIcon className="w-3.5 h-3.5" />
+                        <span>Google Antigravity (AGY)</span>
+                      </div>
                       <div className="text-[11px] font-mono text-[#c4c4c4]">
                         {capQ.data?.antigravity.installed ? capQ.data.antigravity.version : 'Not installed'}
                       </div>
