@@ -80,6 +80,7 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
   let csiFrozen = false;
   let appliedFreeze = false;
   let csiSafetyTimer: number | null = null;
+  let pendingUnfreezeAction: (() => void) | null = null;
 
   const clearCsiTimer = () => {
     if (csiSafetyTimer !== null) {
@@ -90,7 +91,14 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
 
   const syncFreezeState = () => {
     const shouldFreeze = holdFrozen || csiFrozen;
-    if (shouldFreeze === appliedFreeze) return;
+    if (shouldFreeze === appliedFreeze) {
+      if (!shouldFreeze && pendingUnfreezeAction) {
+        const act = pendingUnfreezeAction;
+        pendingUnfreezeAction = null;
+        act();
+      }
+      return;
+    }
     appliedFreeze = shouldFreeze;
 
     if (shouldFreeze) {
@@ -103,8 +111,8 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
         vp.syncScrollArea = () => {};
       }
     } else {
-      // Unpause RenderService & flush any queued _pausedResizeTask FIRST so fontSize / fit()
-      // inside onBeforeUnfreeze resizes the WebGL renderer synchronously instead of leaving a cleared black canvas!
+      // 1) Unpause RenderService & flush any queued _pausedResizeTask FIRST so fontSize / fit()
+      //    inside pendingUnfreezeAction resizes the WebGL renderer synchronously (never black!).
       if (rs) {
         rs._isPaused = false;
         rs._pausedResizeTask?.flush();
@@ -112,7 +120,12 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
       if (vp && origSyncScrollArea) {
         vp.syncScrollArea = origSyncScrollArea;
       }
+      // 2) Commit new fontSize + fitAddon.fit() + locked scroll position
+      const act = pendingUnfreezeAction;
+      pendingUnfreezeAction = null;
+      act?.();
       onBeforeUnfreeze?.();
+      // 3) Sync DOM scrollbar and repaint WebGL ONCE with the new cell metrics
       if (vp && origSyncScrollArea) {
         vp._ignoreNextScrollEvent = true;
         origSyncScrollArea(true);
@@ -122,11 +135,6 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
         rs._needsFullRefresh = false;
         rs.refreshRows(0, Math.max(0, term.rows - 1));
       }
-      requestAnimationFrame(() => {
-        if (!appliedFreeze && term.rows > 0) {
-          term.refresh(0, term.rows - 1);
-        }
-      });
     }
   };
 
@@ -165,12 +173,14 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
     isFrozen() {
       return appliedFreeze;
     },
-    setHoldFreeze(frozen: boolean) {
+    setHoldFreeze(frozen: boolean, onUnfreeze?: () => void) {
+      if (onUnfreeze) pendingUnfreezeAction = onUnfreeze;
       holdFrozen = frozen;
       syncFreezeState();
     },
     dispose() {
       clearCsiTimer();
+      pendingUnfreezeAction = null;
       holdFrozen = false;
       csiFrozen = false;
       if (appliedFreeze) {
@@ -192,7 +202,7 @@ export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: ()
 export function createRafWriter(
   term: Terminal,
   onAfterWrite?: () => void,
-  onHoldFreezeChange?: (frozen: boolean) => void,
+  onHoldFreezeChange?: (frozen: boolean, onUnfreeze?: () => void) => void,
 ): RafWriter {
   let queue: Uint8Array[] = [];
   let queuedBytes = 0;
@@ -297,10 +307,11 @@ export function createRafWriter(
       onHoldFreezeChange?.(true);
       beforeParse?.();
       term.write(payload, () => {
-        // Unpause RenderService BEFORE afterParse() mutates options.fontSize / fit()
-        // so WebGL's handleResize runs synchronously instead of queuing into _pausedResizeTask!
-        onHoldFreezeChange?.(false);
-        afterParse?.();
+        if (onHoldFreezeChange) {
+          onHoldFreezeChange(false, afterParse ?? undefined);
+        } else {
+          afterParse?.();
+        }
         onAfterWrite?.();
       });
     } else {

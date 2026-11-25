@@ -9,6 +9,8 @@ import {
   computeTerminalDiff,
   createRafWriter,
   createTerminalFrameFreezer,
+  MAX_TERMINAL_FONT,
+  MIN_TERMINAL_FONT,
   type RafWriter,
 } from '../utils/terminalGestures';
 import { ArrowDown, CornerDownLeft, Eye, Hand, Keyboard, Maximize2, RefreshCw } from 'lucide-react';
@@ -36,7 +38,9 @@ const MOBILE_KEYS = [
 
 function loadSavedFontSize(): number {
   const saved = Number(localStorage.getItem('tako_term_font_size'));
-  return Number.isFinite(saved) && saved >= 9 && saved <= 22 ? saved : 13.5;
+  return Number.isFinite(saved) && saved >= MIN_TERMINAL_FONT && saved <= MAX_TERMINAL_FONT
+    ? clampTerminalFontSize(saved)
+    : 13.5;
 }
 
 export const TerminalView: React.FC<TerminalViewProps> = ({
@@ -149,28 +153,26 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
   };
 
-  const setPreviewTransform = (targetFontSize: number) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const baseFont = renderedFontSizeRef.current;
-    if (Math.abs(targetFontSize - baseFont) < 0.05) {
-      el.style.transform = '';
-      el.style.transformOrigin = '';
-      el.style.willChange = '';
-      return;
-    }
-    const scale = targetFontSize / baseFont;
-    el.style.transformOrigin = '0% 100%';
-    el.style.willChange = 'transform';
-    el.style.transform = `scale(${scale.toFixed(4)})`;
-  };
-
   const clearPreviewTransform = () => {
     const el = containerRef.current;
     if (!el) return;
     el.style.transform = '';
     el.style.transformOrigin = '';
     el.style.willChange = '';
+  };
+
+  const setPreviewTransform = (targetFontSize: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const baseFont = renderedFontSizeRef.current;
+    if (Math.abs(targetFontSize - baseFont) < 0.05) {
+      clearPreviewTransform();
+      return;
+    }
+    const scale = targetFontSize / baseFont;
+    el.style.transformOrigin = '0% 100%';
+    el.style.willChange = 'transform';
+    el.style.transform = `scale(${scale.toFixed(4)})`;
   };
 
   // Single-stage zoom commit:
@@ -257,9 +259,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       termRef.current.options.fontSize = targetFont;
       fitRef.current.fit();
       enforceLockedScroll(termRef.current);
-      if (termRef.current.rows > 0) {
-        termRef.current.refresh(0, termRef.current.rows - 1);
-      }
     };
 
     if (rafWriterRef.current) {
@@ -335,20 +334,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         enforceLockedScroll(term);
         syncScrollBadge();
       },
-      (frozen) => frameFreezer.setHoldFreeze(frozen),
+      (frozen, onUnfreeze) => frameFreezer.setHoldFreeze(frozen, onUnfreeze),
     );
     rafWriterRef.current = rafWriter;
 
-    const dataDisp = term.onData((data) => {
-      if (roleRef.current !== 'controller') {
-        setFlashTakeControl(true);
-        setTimeout(() => setFlashTakeControl(false), 600);
-        return;
-      }
-      if (wsRef.current?.readyState === WebSocket.OPEN) {
-        wsRef.current.send(TEXT_ENCODER.encode(data));
-      }
-    });
+    const dataDisp = term.onData((data) => sendRawSequence(data));
 
     let cancelled = false;
     let exited = false;
