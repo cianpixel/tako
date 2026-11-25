@@ -1,0 +1,515 @@
+package terminal
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+const maxRingBufferBytes = 2 * 1024 * 1024 // 2 MB bounded scrollback per terminal
+
+var (
+	ErrNotFound      = errors.New("terminal not found")
+	ErrNotController = errors.New("client is not the active controller for this terminal")
+)
+
+type Info struct {
+	ID                 string  `json:"id"`
+	ProjectID          *string `json:"project_id,omitempty"`
+	AccountID          *string `json:"account_id,omitempty"`
+	AccountName        string  `json:"account_name,omitempty"`
+	ResumedSessionID   *string `json:"resumed_session_id,omitempty"`
+	Title              string  `json:"title"`
+	Shell              string  `json:"shell"`
+	Command            string  `json:"command,omitempty"`
+	CWD                string  `json:"cwd"`
+	Cols               int     `json:"cols"`
+	Rows               int     `json:"rows"`
+	PID                int     `json:"pid"`
+	Status             string  `json:"status"` // running | exited
+	ExitCode           *int    `json:"exit_code,omitempty"`
+	ControllerClientID string  `json:"controller_client_id,omitempty"`
+	CreatedAt          string  `json:"created_at"`
+	ExitedAt           string  `json:"exited_at,omitempty"`
+}
+
+type Subscriber struct {
+	ClientID string
+	Out      chan []byte
+	Ctrl     chan ControlEvent
+}
+
+type ControlEvent struct {
+	Type               string `json:"type"`
+	ControllerClientID string `json:"controller_client_id,omitempty"`
+	Role               string `json:"role,omitempty"`
+	Cols               int    `json:"cols,omitempty"`
+	Rows               int    `json:"rows,omitempty"`
+	ExitCode           *int   `json:"exit_code,omitempty"`
+}
+
+type ringBuffer struct {
+	data    []byte
+	maxSize int
+	baseSeq int64
+}
+
+func newRingBuffer(maxSize int) *ringBuffer {
+	return &ringBuffer{maxSize: maxSize}
+}
+
+func (r *ringBuffer) Write(p []byte) int64 {
+	r.data = append(r.data, p...)
+	if len(r.data) > r.maxSize {
+		drop := len(r.data) - r.maxSize
+		r.data = append([]byte(nil), r.data[drop:]...)
+		r.baseSeq += int64(drop)
+	}
+	return r.baseSeq + int64(len(r.data))
+}
+
+func (r *ringBuffer) Snapshot(afterSeq int64) ([]byte, int64) {
+	cur := r.baseSeq + int64(len(r.data))
+	if afterSeq <= r.baseSeq {
+		cp := make([]byte, len(r.data))
+		copy(cp, r.data)
+		return cp, cur
+	}
+	if afterSeq >= cur {
+		return nil, cur
+	}
+	offset := int(afterSeq - r.baseSeq)
+	cp := make([]byte, len(r.data)-offset)
+	copy(cp, r.data[offset:])
+	return cp, cur
+}
+
+type ManagedTerminal struct {
+	mu   sync.Mutex
+	info Info
+	pty  PTYProcess
+	ring *ringBuffer
+	subs map[string]*Subscriber
+}
+
+type Manager struct {
+	db       *sql.DB
+	onEvent  func(eventType string, payload any)
+	mu       sync.RWMutex
+	sessions map[string]*ManagedTerminal
+}
+
+func NewManager(db *sql.DB, onEvent func(eventType string, payload any)) *Manager {
+	return &Manager{
+		db:       db,
+		onEvent:  onEvent,
+		sessions: make(map[string]*ManagedTerminal),
+	}
+}
+
+type CreateRequest struct {
+	ProjectID        *string
+	AccountID        *string
+	AccountName      string
+	ResumedSessionID *string
+	Title            string
+	Shell            string
+	Command          string
+	CWD              string
+	Env              []string
+	Cols             int
+	Rows             int
+	ClientID         string
+}
+
+func (m *Manager) Create(req CreateRequest) (*Info, error) {
+	if req.Cols <= 0 {
+		req.Cols = 120
+	}
+	if req.Rows <= 0 {
+		req.Rows = 36
+	}
+	if req.Shell == "" {
+		req.Shell = "powershell"
+	}
+	if req.Title == "" {
+		if req.Command != "" {
+			req.Title = req.Command
+		} else {
+			req.Title = req.Shell
+		}
+	}
+
+	ptyProc, err := startPlatformPTY(req.Shell, req.Command, req.CWD, req.Env, req.Cols, req.Rows)
+	if err != nil {
+		return nil, err
+	}
+
+	id := "trm_" + uuid.NewString()[:8]
+	now := time.Now().UTC().Format(time.RFC3339)
+	info := Info{
+		ID:                 id,
+		ProjectID:          req.ProjectID,
+		AccountID:          req.AccountID,
+		AccountName:        req.AccountName,
+		ResumedSessionID:   req.ResumedSessionID,
+		Title:              req.Title,
+		Shell:              req.Shell,
+		Command:            req.Command,
+		CWD:                req.CWD,
+		Cols:               req.Cols,
+		Rows:               req.Rows,
+		PID:                ptyProc.Pid(),
+		Status:             "running",
+		ControllerClientID: req.ClientID,
+		CreatedAt:          now,
+	}
+
+	mt := &ManagedTerminal{
+		info: info,
+		pty:  ptyProc,
+		ring: newRingBuffer(maxRingBufferBytes),
+		subs: make(map[string]*Subscriber),
+	}
+
+	m.mu.Lock()
+	m.sessions[id] = mt
+	m.mu.Unlock()
+
+	if m.db != nil {
+		_, _ = m.db.Exec(`INSERT INTO terminal_sessions(id, project_id, account_id, resumed_session_id, title, shell, command, cwd, cols, rows, pid, status, controller_client_id, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'running', ?, ?)`,
+			info.ID, info.ProjectID, info.AccountID, info.ResumedSessionID, info.Title, info.Shell, info.Command, info.CWD, info.Cols, info.Rows, info.PID, info.ControllerClientID, info.CreatedAt)
+	}
+
+	go m.pumpOutput(mt)
+
+	if m.onEvent != nil {
+		m.onEvent("terminal.created", info)
+	}
+	return &info, nil
+}
+
+func (m *Manager) pumpOutput(mt *ManagedTerminal) {
+	// Coalesce fragmented ConPTY reads over 12ms windows (max 32 KB) so TUI redraws
+	// arrive as complete frames over WebSocket without mid-frame flicker.
+	rawCh := make(chan []byte, 64)
+	go func() {
+		defer close(rawCh)
+		buf := make([]byte, 16*1024)
+		for {
+			n, err := mt.pty.Read(buf)
+			if n > 0 {
+				chunk := make([]byte, n)
+				copy(chunk, buf[:n])
+				rawCh <- chunk
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	var batch []byte
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+		out := batch
+		batch = nil
+		mt.mu.Lock()
+		mt.ring.Write(out)
+		for _, sub := range mt.subs {
+			select {
+			case sub.Out <- out:
+			default:
+				// Backpressure: drop slow viewer frame rather than stalling PTY
+			}
+		}
+		mt.mu.Unlock()
+	}
+
+	timer := time.NewTimer(time.Hour)
+	timer.Stop()
+	defer timer.Stop()
+
+	for {
+		select {
+		case chunk, ok := <-rawCh:
+			if !ok {
+				flush()
+				goto exited
+			}
+			if len(batch) == 0 {
+				timer.Reset(12 * time.Millisecond)
+			}
+			batch = append(batch, chunk...)
+			if len(batch) >= 32*1024 {
+				timer.Stop()
+				flush()
+			}
+		case <-timer.C:
+			flush()
+		}
+	}
+
+exited:
+	exitCode, _ := mt.pty.Wait()
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	mt.mu.Lock()
+	mt.info.Status = "exited"
+	mt.info.ExitCode = &exitCode
+	mt.info.ExitedAt = now
+	for _, sub := range mt.subs {
+		select {
+		case sub.Ctrl <- ControlEvent{Type: "exited", ExitCode: &exitCode}:
+		default:
+		}
+	}
+	infoCopy := mt.info
+	mt.mu.Unlock()
+
+	if m.db != nil {
+		_, _ = m.db.Exec(`UPDATE terminal_sessions SET status='exited', exit_code=?, exited_at=? WHERE id=?`, exitCode, now, infoCopy.ID)
+	}
+	if m.onEvent != nil {
+		m.onEvent("terminal.exited", infoCopy)
+	}
+}
+
+func (m *Manager) List() []Info {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Info, 0, len(m.sessions))
+	for _, mt := range m.sessions {
+		mt.mu.Lock()
+		out = append(out, mt.info)
+		mt.mu.Unlock()
+	}
+	return out
+}
+
+func (m *Manager) Get(id string) (*Info, error) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ErrNotFound
+	}
+	mt.mu.Lock()
+	cp := mt.info
+	mt.mu.Unlock()
+	return &cp, nil
+}
+
+func (m *Manager) Attach(id, clientID string, afterSeq int64, requestRedraw bool) (*Subscriber, []byte, int64, Info, string, error) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, nil, 0, Info{}, "", ErrNotFound
+	}
+
+	sub := &Subscriber{
+		ClientID: clientID,
+		Out:      make(chan []byte, 256),
+		Ctrl:     make(chan ControlEvent, 16),
+	}
+
+	mt.mu.Lock()
+	// If no controller is active yet, promote the attaching client automatically
+	if mt.info.ControllerClientID == "" {
+		mt.info.ControllerClientID = clientID
+	}
+	role := "viewer"
+	if mt.info.ControllerClientID == clientID {
+		role = "controller"
+	}
+	mt.subs[clientID] = sub
+	replay, curSeq := mt.ring.Snapshot(afterSeq)
+	infoCopy := mt.info
+	cols, rows := mt.info.Cols, mt.info.Rows
+	mt.mu.Unlock()
+
+	// Trigger a gentle ConPTY resize refresh on reconnect so alt-screen TUIs redraw cleanly
+	if requestRedraw && infoCopy.Status == "running" && cols > 2 && rows > 2 {
+		go func() {
+			mt.mu.Lock()
+			defer mt.mu.Unlock()
+			if mt.info.Status == "running" {
+				_ = mt.pty.Resize(cols-1, rows)
+				time.Sleep(25 * time.Millisecond)
+				_ = mt.pty.Resize(cols, rows)
+			}
+		}()
+	}
+
+	return sub, replay, curSeq, infoCopy, role, nil
+}
+
+func (m *Manager) Detach(id, clientID string) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return
+	}
+	mt.mu.Lock()
+	delete(mt.subs, clientID)
+	// Clear controller when it disconnects so the next attaching client (or viewer Take Control) can claim cleanly
+	if mt.info.ControllerClientID == clientID {
+		mt.info.ControllerClientID = ""
+		for _, sub := range mt.subs {
+			select {
+			case sub.Ctrl <- ControlEvent{Type: "control_changed", ControllerClientID: "", Role: "viewer"}:
+			default:
+			}
+		}
+	}
+	mt.mu.Unlock()
+}
+
+func (m *Manager) WriteInput(id, clientID string, data []byte) error {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return ErrNotFound
+	}
+	mt.mu.Lock()
+	if mt.info.ControllerClientID != clientID {
+		mt.mu.Unlock()
+		return ErrNotController
+	}
+	ptyProc := mt.pty
+	mt.mu.Unlock()
+
+	_, err := ptyProc.Write(data)
+	return err
+}
+
+func (m *Manager) Resize(id, clientID string, cols, rows int) error {
+	if cols <= 0 || rows <= 0 {
+		return fmt.Errorf("invalid dimensions %dx%d", cols, rows)
+	}
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return ErrNotFound
+	}
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+	if mt.info.ControllerClientID != clientID {
+		return ErrNotController
+	}
+	if err := mt.pty.Resize(cols, rows); err != nil {
+		return err
+	}
+	mt.info.Cols = cols
+	mt.info.Rows = rows
+	for _, sub := range mt.subs {
+		select {
+		case sub.Ctrl <- ControlEvent{Type: "resized", Cols: cols, Rows: rows}:
+		default:
+		}
+	}
+	return nil
+}
+
+func (m *Manager) TakeControl(id, clientID string, fitCols, fitRows int) (*Info, error) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ErrNotFound
+	}
+	mt.mu.Lock()
+	mt.info.ControllerClientID = clientID
+	if fitCols > 0 && fitRows > 0 && mt.info.Status == "running" {
+		if err := mt.pty.Resize(fitCols, fitRows); err == nil {
+			mt.info.Cols = fitCols
+			mt.info.Rows = fitRows
+		}
+	}
+	for cid, sub := range mt.subs {
+		role := "viewer"
+		if cid == clientID {
+			role = "controller"
+		}
+		select {
+		case sub.Ctrl <- ControlEvent{
+			Type:               "control_changed",
+			ControllerClientID: clientID,
+			Role:               role,
+			Cols:               mt.info.Cols,
+			Rows:               mt.info.Rows,
+		}:
+		default:
+		}
+	}
+	cp := mt.info
+	mt.mu.Unlock()
+
+	if m.onEvent != nil {
+		m.onEvent("terminal.control_changed", cp)
+	}
+	return &cp, nil
+}
+
+func (m *Manager) Rename(id, title string) (*Info, error) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ErrNotFound
+	}
+	mt.mu.Lock()
+	mt.info.Title = title
+	cp := mt.info
+	mt.mu.Unlock()
+	if m.db != nil {
+		_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, title, id)
+	}
+	if m.onEvent != nil {
+		m.onEvent("terminal.updated", cp)
+	}
+	return &cp, nil
+}
+
+func (m *Manager) Kill(id string) error {
+	m.mu.Lock()
+	mt, ok := m.sessions[id]
+	if ok {
+		delete(m.sessions, id)
+	}
+	m.mu.Unlock()
+	if !ok {
+		return ErrNotFound
+	}
+	mt.mu.Lock()
+	err := mt.pty.Close()
+	mt.mu.Unlock()
+	return err
+}
+
+func (m *Manager) KillAll() {
+	m.mu.Lock()
+	all := make([]*ManagedTerminal, 0, len(m.sessions))
+	for _, mt := range m.sessions {
+		all = append(all, mt)
+	}
+	m.sessions = make(map[string]*ManagedTerminal)
+	m.mu.Unlock()
+
+	for _, mt := range all {
+		mt.mu.Lock()
+		_ = mt.pty.Close()
+		mt.mu.Unlock()
+	}
+}

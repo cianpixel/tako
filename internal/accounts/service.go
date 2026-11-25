@@ -1,0 +1,227 @@
+package accounts
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/tako-dev/tako/internal/config"
+	"github.com/tako-dev/tako/internal/providers"
+)
+
+type Account struct {
+	ID              string `json:"id"`
+	Provider        string `json:"provider"`
+	DisplayName     string `json:"display_name"`
+	HomePath        string `json:"home_path,omitempty"`
+	SourceType      string `json:"source_type"` // managed | imported
+	IdentityLabel   string `json:"identity_label,omitempty"`
+	Status          string `json:"status"` // ready | expired | unavailable | active | unknown
+	StatusReason    string `json:"status_reason,omitempty"`
+	IsGlobalDefault bool   `json:"is_global_default"`
+	LastCheckedAt   string `json:"last_checked_at,omitempty"`
+	CreatedAt       string `json:"created_at"`
+	UpdatedAt       string `json:"updated_at"`
+}
+
+type Service struct {
+	db            *sql.DB
+	codexHomesDir string
+}
+
+func NewService(db *sql.DB, codexHomesDir string) *Service {
+	return &Service{db: db, codexHomesDir: codexHomesDir}
+}
+
+// EnsureDefaultCodexHome auto-registers ~/.codex if it exists and is not yet imported.
+func (s *Service) EnsureDefaultCodexHome(ctx context.Context) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil
+	}
+	defaultCodex := filepath.Join(home, ".codex")
+	if info, err := os.Stat(defaultCodex); err != nil || !info.IsDir() {
+		return nil
+	}
+	canon := config.CanonicalizePath(defaultCodex)
+	var existingID string
+	err = s.db.QueryRow(`SELECT id FROM accounts WHERE provider='codex' AND lower(home_path)=lower(?)`, canon).Scan(&existingID)
+	if err == nil {
+		return nil
+	}
+	acc, err := s.ImportCodexHome(ctx, "Codex Default", defaultCodex)
+	if err != nil {
+		return err
+	}
+	// Make it global default if no global default exists yet
+	var cnt int
+	_ = s.db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE provider='codex' AND is_global_default=1`).Scan(&cnt)
+	if cnt == 0 {
+		_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=1 WHERE id=?`, acc.ID)
+	}
+	return nil
+}
+
+func (s *Service) List(provider string) ([]Account, error) {
+	query := `SELECT id, provider, display_name, COALESCE(home_path,''), source_type, COALESCE(identity_label,''), status, COALESCE(status_reason,''), is_global_default, COALESCE(last_checked_at,''), created_at, updated_at FROM accounts`
+	var args []any
+	if provider != "" {
+		query += ` WHERE provider = ?`
+		args = append(args, provider)
+	}
+	query += ` ORDER BY is_global_default DESC, created_at ASC`
+
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := []Account{}
+	for rows.Next() {
+		var a Account
+		var isDef int
+		if err := rows.Scan(&a.ID, &a.Provider, &a.DisplayName, &a.HomePath, &a.SourceType, &a.IdentityLabel, &a.Status, &a.StatusReason, &isDef, &a.LastCheckedAt, &a.CreatedAt, &a.UpdatedAt); err != nil {
+			return nil, err
+		}
+		a.IsGlobalDefault = isDef == 1
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func (s *Service) Get(id string) (*Account, error) {
+	var a Account
+	var isDef int
+	err := s.db.QueryRow(`SELECT id, provider, display_name, COALESCE(home_path,''), source_type, COALESCE(identity_label,''), status, COALESCE(status_reason,''), is_global_default, COALESCE(last_checked_at,''), created_at, updated_at FROM accounts WHERE id=?`, id).
+		Scan(&a.ID, &a.Provider, &a.DisplayName, &a.HomePath, &a.SourceType, &a.IdentityLabel, &a.Status, &a.StatusReason, &isDef, &a.LastCheckedAt, &a.CreatedAt, &a.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	a.IsGlobalDefault = isDef == 1
+	return &a, nil
+}
+
+func (s *Service) GetGlobalDefault(provider string) (*Account, error) {
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM accounts WHERE provider=? ORDER BY is_global_default DESC, created_at ASC LIMIT 1`, provider).Scan(&id)
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(id)
+}
+
+func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName string) (*Account, error) {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		return nil, fmt.Errorf("display_name is required")
+	}
+	id := "acc_" + uuid.NewString()[:8]
+	homePath := filepath.Join(s.codexHomesDir, id)
+	if err := os.MkdirAll(homePath, 0o700); err != nil {
+		return nil, fmt.Errorf("create managed CODEX_HOME: %w", err)
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	status, reason := providers.CheckCodexLoginStatus(ctx, homePath)
+
+	_, err := s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
+		VALUES (?, 'codex', ?, ?, 'managed', ?, ?, 0, ?, ?, ?)`,
+		id, displayName, config.CleanDisplayPath(homePath), status, reason, now, now, now)
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(id)
+}
+
+func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath string) (*Account, error) {
+	displayName = strings.TrimSpace(displayName)
+	if displayName == "" {
+		displayName = filepath.Base(homePath)
+	}
+	cleanPath := config.CleanDisplayPath(homePath)
+	info, err := os.Stat(cleanPath)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("CODEX_HOME directory not found: %s", cleanPath)
+	}
+
+	// Check duplicates by canonical path
+	canon := config.CanonicalizePath(cleanPath)
+	var existingID string
+	if err := s.db.QueryRow(`SELECT id FROM accounts WHERE provider='codex' AND lower(home_path)=lower(?)`, canon).Scan(&existingID); err == nil {
+		return nil, fmt.Errorf("CODEX_HOME already registered (account %s)", existingID)
+	}
+
+	id := "acc_" + uuid.NewString()[:8]
+	now := time.Now().UTC().Format(time.RFC3339)
+	status, reason := providers.CheckCodexLoginStatus(ctx, cleanPath)
+
+	_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
+		VALUES (?, 'codex', ?, ?, 'imported', ?, ?, 0, ?, ?, ?)`,
+		id, displayName, cleanPath, status, reason, now, now, now)
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(id)
+}
+
+func (s *Service) Update(id string, displayName *string, isGlobalDefault *bool) (*Account, error) {
+	acc, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	if displayName != nil && strings.TrimSpace(*displayName) != "" {
+		_, err = s.db.Exec(`UPDATE accounts SET display_name=?, updated_at=? WHERE id=?`, strings.TrimSpace(*displayName), now, id)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if isGlobalDefault != nil && *isGlobalDefault {
+		tx, err := s.db.Begin()
+		if err != nil {
+			return nil, err
+		}
+		_, _ = tx.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider=?`, acc.Provider)
+		_, _ = tx.Exec(`UPDATE accounts SET is_global_default=1, updated_at=? WHERE id=?`, now, id)
+		if err := tx.Commit(); err != nil {
+			return nil, err
+		}
+	}
+	return s.Get(id)
+}
+
+func (s *Service) CheckStatus(ctx context.Context, id string) (*Account, error) {
+	acc, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if acc.Provider != "codex" {
+		return acc, nil
+	}
+	status, reason := providers.CheckCodexLoginStatus(ctx, acc.HomePath)
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, err = s.db.Exec(`UPDATE accounts SET status=?, status_reason=?, last_checked_at=?, updated_at=? WHERE id=?`,
+		status, reason, now, now, id)
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(id)
+}
+
+// Delete removes the account reference from Tako only. It NEVER deletes the original CODEX_HOME on disk.
+func (s *Service) Delete(id string) error {
+	res, err := s.db.Exec(`DELETE FROM accounts WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
+}

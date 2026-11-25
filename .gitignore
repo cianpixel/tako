@@ -1,0 +1,21 @@
+# Binaries & build outputs
+tako.exe
+tako
+*.exe
+*.db
+*.db-wal
+*.db-shm
+
+# Frontend & Node
+node_modules/
+apps/ui/node_modules/
+apps/ui/dist/
+!apps/ui/dist/.gitkeep
+
+# Local runtime & secrets (NEVER commit)
+daemon.json
+auth.json
+*.key
+*.pem
+.env
+.env.local

@@ -1,0 +1,10 @@
+{
+  "name": "Tako — Terminal-first AI Workspace",
+  "short_name": "Tako",
+  "description": "Remote terminal workspace for AI coding agents",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "orientation": "any"
+}

@@ -1,0 +1,793 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { Terminal } from '@xterm/xterm';
+import { FitAddon } from '@xterm/addon-fit';
+import { WebglAddon } from '@xterm/addon-webgl';
+import { api, CLIENT_ID } from '../api/client';
+import {
+  attachTerminalTouchGestures,
+  clampTerminalFontSize,
+  computeTerminalDiff,
+  createRafWriter,
+  createTerminalFrameFreezer,
+  type RafWriter,
+} from '../utils/terminalGestures';
+import { ArrowDown, CornerDownLeft, Eye, Hand, Keyboard, Maximize2, RefreshCw } from 'lucide-react';
+
+interface TerminalViewProps {
+  terminalId: string;
+  cwd?: string;
+  accountName?: string;
+  pid?: number;
+  active: boolean;
+  onStatusChange?: (status: 'running' | 'exited', role: 'controller' | 'viewer') => void;
+}
+
+const TEXT_ENCODER = new TextEncoder();
+
+const MOBILE_KEYS = [
+  { label: 'Esc', seq: '\x1b' },
+  { label: 'Tab', seq: '\t' },
+  { label: 'Ctrl+C', seq: '\x03' },
+  { label: '↑', seq: '\x1b[A' },
+  { label: '↓', seq: '\x1b[B' },
+  { label: '←', seq: '\x1b[D' },
+  { label: '→', seq: '\x1b[C' },
+] as const;
+
+function loadSavedFontSize(): number {
+  const saved = Number(localStorage.getItem('tako_term_font_size'));
+  return Number.isFinite(saved) && saved >= 9 && saved <= 22 ? saved : 13.5;
+}
+
+export const TerminalView: React.FC<TerminalViewProps> = ({
+  terminalId,
+  cwd,
+  accountName,
+  pid,
+  active,
+  onStatusChange,
+}) => {
+  const wrapperRef = useRef<HTMLDivElement | null>(null);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const termRef = useRef<Terminal | null>(null);
+  const fitRef = useRef<FitAddon | null>(null);
+  const wsRef = useRef<WebSocket | null>(null);
+  const seqRef = useRef<number>(0);
+  const fontSizeRef = useRef<number>(loadSavedFontSize());
+  const renderedFontSizeRef = useRef<number>(fontSizeRef.current);
+  const lastSentSizeRef = useRef<{ cols: number; rows: number }>({ cols: 0, rows: 0 });
+  const mobileHeightRef = useRef<number>(0);
+  const rafWriterRef = useRef<RafWriter | null>(null);
+  const scrollLockRef = useRef<{
+    until: number;
+    toBottom: boolean;
+    distanceFromBottom: number;
+    anchorText: string;
+    anchorOffset: number;
+  }>({ until: 0, toBottom: true, distanceFromBottom: 0, anchorText: '', anchorOffset: 0 });
+
+  const [role, setRole] = useState<'controller' | 'viewer'>('controller');
+  const [connState, setConnState] = useState<'connecting' | 'connected' | 'reconnecting' | 'exited'>('connecting');
+  const [dims, setDims] = useState<{ cols: number; rows: number }>({ cols: 120, rows: 36 });
+  const [flashTakeControl, setFlashTakeControl] = useState(false);
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
+  const [mobileKbOpen, setMobileKbOpen] = useState(false);
+  const [zoomHudSize, setZoomHudSize] = useState<number | null>(null);
+  const zoomHudTimerRef = useRef<number | undefined>(undefined);
+  const [liveValue, setLiveValue] = useState('');
+  const livePrevRef = useRef('');
+  const liveInputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const roleRef = useRef(role);
+  roleRef.current = role;
+
+  const sendPtyResize = (cols: number, rows: number): boolean => {
+    if (roleRef.current !== 'controller') return false;
+    if (cols === lastSentSizeRef.current.cols && rows === lastSentSizeRef.current.rows) return false;
+    lastSentSizeRef.current = { cols, rows };
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: 'resize', cols, rows }));
+      return true;
+    }
+    return false;
+  };
+
+  const syncResizeIfController = () => {
+    if (!fitRef.current || !termRef.current || roleRef.current !== 'controller') return;
+    fitRef.current.fit();
+    sendPtyResize(termRef.current.cols, termRef.current.rows);
+  };
+
+  const flashZoomHud = (size: number) => {
+    if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+    setZoomHudSize(size);
+    zoomHudTimerRef.current = window.setTimeout(() => setZoomHudSize(null), 700);
+  };
+
+  const findAnchorLine = (term: Terminal, anchorText: string, expectedLine: number): number => {
+    if (!anchorText) return -1;
+    const buf = term.buffer.active;
+    const total = buf.length;
+    const center = Math.max(0, Math.min(total - 1, expectedLine));
+    for (let delta = 0; delta < total; delta++) {
+      const up = center - delta;
+      if (up >= 0 && up < total) {
+        const line = buf.getLine(up)?.translateToString(true);
+        if (line && line.includes(anchorText)) return up;
+      }
+      if (delta > 0) {
+        const down = center + delta;
+        if (down >= 0 && down < total) {
+          const line = buf.getLine(down)?.translateToString(true);
+          if (line && line.includes(anchorText)) return down;
+        }
+      }
+    }
+    return -1;
+  };
+
+  const enforceLockedScroll = (term: Terminal) => {
+    const lock = scrollLockRef.current;
+    if (performance.now() >= lock.until) return;
+    const buf = term.buffer.active;
+    const bufSvc = (term as unknown as { _core?: { _bufferService?: { isUserScrolling: boolean } } })._core
+      ?._bufferService;
+    if (lock.toBottom) {
+      if (bufSvc) bufSvc.isUserScrolling = false;
+      if (buf.viewportY !== buf.baseY) term.scrollToBottom();
+      return;
+    }
+    if (buf.type !== 'normal') return;
+    const fallbackLine = Math.max(0, buf.baseY - lock.distanceFromBottom);
+    const found = lock.anchorText ? findAnchorLine(term, lock.anchorText, fallbackLine) : -1;
+    const target = found >= 0 ? Math.max(0, found - lock.anchorOffset) : fallbackLine;
+    if (Math.abs(buf.viewportY - target) > 1) {
+      term.scrollToLine(target);
+    }
+    if (buf.baseY - buf.viewportY <= 1 && bufSvc) {
+      bufSvc.isUserScrolling = false;
+    }
+  };
+
+  const setPreviewTransform = (targetFontSize: number) => {
+    const el = containerRef.current;
+    if (!el) return;
+    const baseFont = renderedFontSizeRef.current;
+    if (Math.abs(targetFontSize - baseFont) < 0.05) {
+      el.style.transform = '';
+      el.style.transformOrigin = '';
+      el.style.willChange = '';
+      return;
+    }
+    const scale = targetFontSize / baseFont;
+    el.style.transformOrigin = '0% 100%';
+    el.style.willChange = 'transform';
+    el.style.transform = `scale(${scale.toFixed(4)})`;
+  };
+
+  const clearPreviewTransform = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.style.transform = '';
+    el.style.transformOrigin = '';
+    el.style.willChange = '';
+  };
+
+  // Single-stage zoom commit:
+  // 1) Synchronously probe exact proposed {cols, rows} via FitAddon without painting a stretched intermediate frame.
+  // 2) Keep the smooth CSS scale preview on screen while ConPTY/Codex streams its ESC[3J repaint into rafWriter's hold buffer.
+  // 3) Once the repaint has arrived, swap fontSize + fit() + write(payload) + restore scroll in ONE single render!
+  const applyFontSize = (nextSize: number, showHud = true) => {
+    const clamped = clampTerminalFontSize(nextSize);
+    if (showHud) flashZoomHud(clamped);
+    if (clamped === fontSizeRef.current) {
+      setPreviewTransform(clamped);
+      return;
+    }
+    fontSizeRef.current = clamped;
+    localStorage.setItem('tako_term_font_size', String(clamped));
+    const term = termRef.current;
+    const fitAddon = fitRef.current;
+    if (!term || !fitAddon) return;
+
+    const now = performance.now();
+    // Latch scroll state ONLY if not already mid-zoom (prevents rapid 2nd zoom from sampling a half-wiped buffer at line 0!)
+    if (now >= scrollLockRef.current.until) {
+      const buf = term.buffer.active;
+      const isNormal = buf.type === 'normal';
+      const wasAtBottom = !isNormal || buf.viewportY >= buf.baseY - 2;
+      const distanceFromBottom = isNormal ? Math.max(0, buf.baseY - buf.viewportY) : 0;
+
+      let anchorText = '';
+      let anchorOffset = 0;
+      if (!wasAtBottom && isNormal) {
+        let bestScore = 0;
+        for (let row = 0; row < term.rows; row++) {
+          const txt = buf.getLine(buf.viewportY + row)?.translateToString(true).trim() ?? '';
+          const alnum = txt.replace(/[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF]/g, '').length;
+          if (alnum >= 10 && alnum > bestScore) {
+            bestScore = alnum;
+            anchorText = txt.slice(0, 14);
+            anchorOffset = row;
+          }
+        }
+      }
+      scrollLockRef.current = {
+        until: now + 2200,
+        toBottom: wasAtBottom,
+        distanceFromBottom,
+        anchorText,
+        anchorOffset,
+      };
+    } else {
+      scrollLockRef.current.until = now + 2200;
+    }
+
+    // Probe exact target dimensions synchronously and restore rendered fontSize in the same tick
+    // so WebGL never paints an intermediate "stretched" local reflow before PTY repaint arrives.
+    const renderedFont = renderedFontSizeRef.current;
+    term.options.fontSize = clamped;
+    const proposed = fitAddon.proposeDimensions();
+    term.options.fontSize = renderedFont;
+
+    setPreviewTransform(clamped);
+
+    const targetCols = proposed?.cols ?? term.cols;
+    const targetRows = proposed?.rows ?? term.rows;
+    const willResizePty = sendPtyResize(targetCols, targetRows);
+
+    // Phase 1 (before parsing buffered payload, while RenderService & Viewport are frozen):
+    // resize the internal buffer grid to (targetCols, targetRows) so incoming cursor positions
+    // and line wraps in payload match the new dimensions without clearing the WebGL canvas yet.
+    const prepareBufferForParse = () => {
+      if (!termRef.current) return;
+      if (termRef.current.cols !== targetCols || termRef.current.rows !== targetRows) {
+        termRef.current.resize(targetCols, targetRows);
+      }
+    };
+
+    // Phase 2 (after 100% of payload is parsed, right before RenderService & Viewport unfreeze):
+    // remove CSS scale preview, apply the new fontSize + fitAddon.fit(), and lock final ydisp
+    // so Viewport.syncScrollArea(true) and WebGL paint ONCE at the final position!
+    const commitFontAndScrollAfterParse = () => {
+      if (!termRef.current || !fitRef.current) return;
+      const targetFont = fontSizeRef.current;
+      renderedFontSizeRef.current = targetFont;
+      clearPreviewTransform();
+      termRef.current.options.fontSize = targetFont;
+      fitRef.current.fit();
+      enforceLockedScroll(termRef.current);
+      if (termRef.current.rows > 0) {
+        termRef.current.refresh(0, termRef.current.rows - 1);
+      }
+    };
+
+    if (rafWriterRef.current) {
+      rafWriterRef.current.beginResizeHold(willResizePty, prepareBufferForParse, commitFontAndScrollAfterParse);
+    } else {
+      prepareBufferForParse();
+      commitFontAndScrollAfterParse();
+    }
+  };
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const isMobile = window.innerWidth < 768;
+    const term = new Terminal({
+      cursorBlink: true,
+      fontSize: fontSizeRef.current,
+      fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+      theme: {
+        background: '#09090b',
+        foreground: '#e4e4e7',
+        cursor: '#10b981',
+        selectionBackground: '#10b98144',
+      },
+      scrollback: isMobile ? 2500 : 5000,
+    });
+    const fitAddon = new FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(el);
+
+    try {
+      const webgl = new WebglAddon();
+      webgl.onContextLoss(() => webgl.dispose());
+      term.loadAddon(webgl);
+    } catch {
+      // Graceful fallback to default DOM renderer
+    }
+    fitAddon.fit();
+
+    termRef.current = term;
+    fitRef.current = fitAddon;
+
+    const viewportEl = el.querySelector('.xterm-viewport') as HTMLElement | null;
+    const cancelScrollLock = () => {
+      scrollLockRef.current.until = 0;
+    };
+    const onTrustedWheel = (ev: WheelEvent) => {
+      if (ev.isTrusted) cancelScrollLock();
+    };
+    el.addEventListener('wheel', onTrustedWheel, { capture: true, passive: true });
+    const frameFreezer = createTerminalFrameFreezer(term, () => enforceLockedScroll(term));
+    const syncScrollBadge = () => {
+      // Never fight xterm during a frozen multi-line parse (term.onScroll fires on every \n!)
+      if (frameFreezer.isFrozen()) return;
+      const buf = term.buffer.active;
+      if (buf.type !== 'normal') {
+        setShowScrollBottom((prev) => (prev ? false : prev));
+        return;
+      }
+      const awayByBuf = buf.baseY - buf.viewportY > 2;
+      const awayByDom = viewportEl
+        ? viewportEl.scrollHeight - viewportEl.scrollTop - viewportEl.clientHeight > 28
+        : awayByBuf;
+      const away = awayByBuf && awayByDom;
+      setShowScrollBottom((prev) => (prev === away ? prev : away));
+    };
+    const scrollDisp = term.onScroll(syncScrollBadge);
+    viewportEl?.addEventListener('scroll', syncScrollBadge, { passive: true });
+    const rafWriter = createRafWriter(
+      term,
+      () => {
+        enforceLockedScroll(term);
+        syncScrollBadge();
+      },
+      (frozen) => frameFreezer.setHoldFreeze(frozen),
+    );
+    rafWriterRef.current = rafWriter;
+
+    const dataDisp = term.onData((data) => {
+      if (roleRef.current !== 'controller') {
+        setFlashTakeControl(true);
+        setTimeout(() => setFlashTakeControl(false), 600);
+        return;
+      }
+      if (wsRef.current?.readyState === WebSocket.OPEN) {
+        wsRef.current.send(TEXT_ENCODER.encode(data));
+      }
+    });
+
+    let cancelled = false;
+    let exited = false;
+    let reconnectTimer: number | undefined;
+
+    const connect = async (isReconnect: boolean) => {
+      if (cancelled) return;
+      setConnState(isReconnect ? 'reconnecting' : 'connecting');
+      try {
+        const { ticket } = await api.wsTicket();
+        if (cancelled) return;
+        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
+        const ws = new WebSocket(url);
+        ws.binaryType = 'arraybuffer';
+        wsRef.current = ws;
+
+        ws.onopen = () => setConnState('connected');
+        ws.onmessage = (ev) => {
+          if (ev.data instanceof ArrayBuffer) {
+            const bytes = new Uint8Array(ev.data);
+            seqRef.current += bytes.byteLength;
+            rafWriter.write(bytes);
+            return;
+          }
+          if (typeof ev.data !== 'string') return;
+          try {
+            const msg = JSON.parse(ev.data);
+            switch (msg.type) {
+              case 'hello':
+                setRole(msg.role);
+                setDims({ cols: msg.cols, rows: msg.rows });
+                if (typeof msg.seq === 'number') seqRef.current = msg.seq;
+                if (msg.status === 'exited') {
+                  exited = true;
+                  setConnState('exited');
+                }
+                onStatusChange?.(msg.status, msg.role);
+                if (msg.role === 'controller') {
+                  fitAddon.fit();
+                  lastSentSizeRef.current = { cols: term.cols, rows: term.rows };
+                  ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+                }
+                break;
+              case 'control_changed':
+                setRole(msg.role);
+                if (msg.cols && msg.rows) setDims({ cols: msg.cols, rows: msg.rows });
+                onStatusChange?.('running', msg.role);
+                break;
+              case 'replay_end':
+                requestAnimationFrame(() => {
+                  term.scrollToBottom();
+                  syncScrollBadge();
+                });
+                break;
+              case 'resized':
+                setDims({ cols: msg.cols, rows: msg.rows });
+                break;
+              case 'exited':
+                exited = true;
+                setConnState('exited');
+                term.writeln(`\r\n\x1b[90m[Process exited with code ${msg.exit_code ?? 0}]\x1b[0m`);
+                onStatusChange?.('exited', roleRef.current);
+                break;
+            }
+          } catch {
+            // ignore malformed control frame
+          }
+        };
+        ws.onclose = () => {
+          if (!cancelled && !exited) {
+            setConnState('reconnecting');
+            reconnectTimer = window.setTimeout(() => connect(true), 1500);
+          }
+        };
+      } catch {
+        if (!cancelled) {
+          setConnState('reconnecting');
+          reconnectTimer = window.setTimeout(() => connect(true), 2000);
+        }
+      }
+    };
+
+    connect(false);
+
+    let lastW = 0;
+    let lastH = 0;
+    let resizeTimer: number | undefined;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect || rect.width < 10 || rect.height < 10) return;
+      const widthChanged = Math.abs(rect.width - lastW) >= 2;
+      const heightChanged = Math.abs(rect.height - lastH) >= 2;
+      if (!widthChanged && !heightChanged) return;
+
+      const isMobileViewport = window.innerWidth < 768;
+      if (isMobileViewport) {
+        // Lock terminal height once per viewport width (only reset on initial mount or orientation change).
+        // Because containerRef is anchored to bottom:0 inside overflow-hidden wrapperRef,
+        // keyboard open/close and dock padding changes NEVER resize WebGL or ConPTY -> 0% flicker!
+        const needsInit = mobileHeightRef.current === 0 || widthChanged;
+        if (needsInit) {
+          mobileHeightRef.current = Math.round(rect.height);
+          el.style.height = `${mobileHeightRef.current}px`;
+        }
+        const kbOpen = mobileHeightRef.current - rect.height > 120;
+        setMobileKbOpen((prev) => (prev === kbOpen ? prev : kbOpen));
+        if (!needsInit) {
+          lastH = rect.height;
+          return;
+        }
+      } else {
+        el.style.height = '100%';
+        setMobileKbOpen(false);
+      }
+
+      lastW = rect.width;
+      lastH = rect.height;
+      if (roleRef.current !== 'controller') return;
+
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(() => {
+        if (cancelled || !termRef.current) return;
+        const vp = el.querySelector('.xterm-viewport') as HTMLElement | null;
+        const buf = termRef.current.buffer.active;
+        const wasAtBottom = vp
+          ? vp.scrollHeight - vp.scrollTop - vp.clientHeight <= 32
+          : buf.viewportY >= buf.baseY - 2;
+        const distanceFromBottom = buf.type === 'normal' ? buf.baseY - buf.viewportY : 0;
+        syncResizeIfController();
+        if (wasAtBottom) {
+          termRef.current.scrollToBottom();
+          requestAnimationFrame(() => termRef.current?.scrollToBottom());
+        } else if (termRef.current.buffer.active.type === 'normal') {
+          const next = termRef.current.buffer.active;
+          termRef.current.scrollLines(next.baseY - distanceFromBottom - next.viewportY);
+        }
+      }, 100);
+    });
+    if (wrapperRef.current) ro.observe(wrapperRef.current);
+
+    const detachTouch = attachTerminalTouchGestures(el, {
+      getTerminal: () => termRef.current,
+      getFontSize: () => fontSizeRef.current,
+      onPinchPreview: (previewSize) => {
+        setPreviewTransform(previewSize);
+        if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+        setZoomHudSize(clampTerminalFontSize(previewSize));
+      },
+      onPinchEnd: (committedSize) => {
+        if (committedSize !== null) {
+          applyFontSize(committedSize, true);
+        } else {
+          setPreviewTransform(fontSizeRef.current);
+          if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+          zoomHudTimerRef.current = window.setTimeout(() => setZoomHudSize(null), 500);
+        }
+      },
+      onUserScroll: cancelScrollLock,
+      onTap: () => {
+        if (window.innerWidth < 768 && liveInputRef.current) {
+          liveInputRef.current.focus();
+        } else {
+          termRef.current?.focus();
+        }
+      },
+    });
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      if (resizeTimer) clearTimeout(resizeTimer);
+      if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+      detachTouch();
+      clearPreviewTransform();
+      el.removeEventListener('wheel', onTrustedWheel, { capture: true });
+      rafWriter.dispose();
+      rafWriterRef.current = null;
+      frameFreezer.dispose();
+      scrollDisp.dispose();
+      viewportEl?.removeEventListener('scroll', syncScrollBadge);
+      ro.disconnect();
+      dataDisp.dispose();
+      wsRef.current?.close();
+      term.dispose();
+    };
+  }, [terminalId]);
+
+  useEffect(() => {
+    if (active && termRef.current) {
+      if (window.innerWidth >= 768) {
+        termRef.current.focus();
+      }
+      syncResizeIfController();
+    }
+  }, [active]);
+
+  const resetLiveInput = () => {
+    livePrevRef.current = '';
+    setLiveValue('');
+  };
+
+  const sendRawSequence = (seq: string) => {
+    if (roleRef.current !== 'controller') {
+      setFlashTakeControl(true);
+      setTimeout(() => setFlashTakeControl(false), 600);
+      return;
+    }
+    if (wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(TEXT_ENCODER.encode(seq));
+    }
+  };
+
+  const handleLiveChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const raw = e.target.value;
+    // If mobile virtual keyboard inserts a newline instead of firing Enter keydown
+    if (raw.includes('\n')) {
+      const cleaned = raw.replace(/\r?\n/g, '');
+      const diff = computeTerminalDiff(livePrevRef.current, cleaned);
+      if (diff) sendRawSequence(diff);
+      resetLiveInput();
+      sendRawSequence('\r');
+      return;
+    }
+    const diff = computeTerminalDiff(livePrevRef.current, raw);
+    livePrevRef.current = raw;
+    setLiveValue(raw);
+    if (diff) {
+      sendRawSequence(diff);
+    }
+  };
+
+  const handleLiveKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      resetLiveInput();
+      sendRawSequence('\r');
+    } else if (e.key === 'Backspace' && livePrevRef.current === '') {
+      e.preventDefault();
+      sendRawSequence('\x7f');
+    } else if (e.key === 'Tab') {
+      e.preventDefault();
+      sendRawSequence('\t');
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      resetLiveInput();
+      sendRawSequence('\x1b');
+    }
+  };
+
+  const handleMobilePaste = async () => {
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt) {
+        resetLiveInput();
+        sendRawSequence(txt);
+      }
+    } catch {
+      // Clipboard API requires HTTPS (Tailscale)
+    }
+  };
+
+  const handleTakeControl = async (withFit: boolean) => {
+    let fitPayload: { cols: number; rows: number } | undefined;
+    if (withFit && fitRef.current && termRef.current) {
+      fitRef.current.fit();
+      fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
+    }
+    await api.takeControl(terminalId, fitPayload);
+    termRef.current?.focus();
+  };
+
+  return (
+    <div className="flex flex-col h-full w-full bg-zinc-950" style={{ display: active ? 'flex' : 'none' }}>
+      <div className="hidden sm:flex items-center justify-between px-2.5 py-0.5 text-[10px] border-b border-zinc-900 bg-zinc-950/90 text-zinc-500">
+        <div className="flex items-center gap-2 min-w-0">
+          {cwd && (
+            <button
+              onClick={() => navigator.clipboard?.writeText(cwd)}
+              title="Click để copy đường dẫn CWD"
+              className="font-mono truncate max-w-md hover:text-zinc-300 cursor-pointer"
+            >
+              {cwd}
+            </button>
+          )}
+          {accountName && <span className="px-1.5 py-0 rounded bg-sky-500/15 text-sky-300">{accountName}</span>}
+        </div>
+        <div className="flex items-center gap-2 shrink-0 font-mono">
+          {pid ? <span>PID {pid}</span> : null}
+          <span>{dims.cols}×{dims.rows}</span>
+          <span className={role === 'controller' ? 'text-emerald-400' : 'text-amber-400'}>{role}</span>
+        </div>
+      </div>
+
+      {role === 'viewer' && connState !== 'exited' && (
+        <div
+          className={`flex items-center justify-between px-3 py-1.5 text-xs border-b transition-colors ${
+            flashTakeControl ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-zinc-900/90 border-zinc-800 text-zinc-300'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <Eye className="w-3.5 h-3.5 text-amber-400" />
+            Chỉ xem ({dims.cols}×{dims.rows})
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => handleTakeControl(false)}
+              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium flex items-center gap-1 cursor-pointer"
+            >
+              <Hand className="w-3 h-3" /> Take Control
+            </button>
+            <button
+              onClick={() => handleTakeControl(true)}
+              className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 flex items-center gap-1 cursor-pointer"
+            >
+              <Maximize2 className="w-3 h-3" /> Fit
+            </button>
+          </div>
+        </div>
+      )}
+
+      {connState === 'reconnecting' && (
+        <div className="flex items-center gap-2 px-3 py-1 text-xs bg-amber-950/60 border-b border-amber-800/60 text-amber-300">
+          <RefreshCw className="w-3 h-3 animate-spin" /> Đang kết nối lại terminal...
+        </div>
+      )}
+
+      <div ref={wrapperRef} className="flex-1 min-h-0 w-full relative overflow-hidden">
+        <div ref={containerRef} className="absolute bottom-0 left-0 right-0 h-full overflow-hidden" />
+        {zoomHudSize !== null && (
+          <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-zinc-100 text-xs font-mono shadow-lg backdrop-blur-xs">
+            {zoomHudSize}px
+          </div>
+        )}
+        {showScrollBottom && (
+          <button
+            type="button"
+            onClick={() => {
+              termRef.current?.scrollToBottom();
+              setShowScrollBottom(false);
+            }}
+            title="Xuống cuối terminal"
+            className="absolute right-3 bottom-3 z-20 p-2 rounded-full bg-zinc-900/90 hover:bg-emerald-600 text-zinc-200 hover:text-white border border-zinc-700 shadow-lg backdrop-blur-xs cursor-pointer"
+          >
+            <ArrowDown className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+
+      {/* Orca-style Mobile Bottom Dock: Quick Keys on top + Always-visible Live Input at bottom */}
+      <div
+        className={`md:hidden shrink-0 flex flex-col gap-2.5 px-3 pt-2.5 border-t border-zinc-800/80 bg-[#121215] ${
+          mobileKbOpen ? 'pb-2' : 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
+        }`}
+      >
+        {/* Row 1: Horizontally scrollable Quick Keys */}
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleMobilePaste}
+            className="px-3.5 py-2 rounded-xl bg-zinc-800/90 active:bg-emerald-600 text-zinc-100 text-sm font-medium shrink-0"
+          >
+            Paste
+          </button>
+          {MOBILE_KEYS.map((k) => (
+            <button
+              key={k.label}
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (k.seq === '\x03' || k.seq === '\x1b') {
+                  resetLiveInput();
+                }
+                sendRawSequence(k.seq);
+              }}
+              className="px-3.5 py-2 rounded-xl bg-zinc-800/90 active:bg-emerald-600 text-zinc-100 text-sm font-medium shrink-0"
+            >
+              {k.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyFontSize(fontSizeRef.current - 1)}
+            className="px-3 py-2 rounded-xl bg-zinc-800/90 active:bg-emerald-600 text-zinc-100 text-sm font-medium shrink-0"
+          >
+            A-
+          </button>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => applyFontSize(fontSizeRef.current + 1)}
+            className="px-3 py-2 rounded-xl bg-zinc-800/90 active:bg-emerald-600 text-zinc-100 text-sm font-medium shrink-0"
+          >
+            A+
+          </button>
+        </div>
+
+        {/* Row 2: Always-visible Live Input Box + Enter Action Button */}
+        <div className="flex items-center gap-2.5">
+          <div
+            onClick={() => liveInputRef.current?.focus()}
+            className="flex-1 min-w-0 flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-zinc-900/95 border border-zinc-700/80 focus-within:border-emerald-500/80 cursor-text"
+          >
+            <Keyboard className="w-5 h-5 text-zinc-400 shrink-0" />
+            <div className="flex-1 min-w-0 flex flex-col">
+              <span className="text-[11px] font-semibold text-zinc-200 leading-tight select-none">Live input</span>
+              <textarea
+                ref={liveInputRef}
+                rows={1}
+                value={liveValue}
+                onChange={handleLiveChange}
+                onKeyDown={handleLiveKeyDown}
+                enterKeyHint="send"
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="Tap to show keyboard"
+                className="w-full bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none leading-snug resize-none overflow-hidden whitespace-nowrap"
+              />
+            </div>
+          </div>
+          <button
+            type="button"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              resetLiveInput();
+              sendRawSequence('\r');
+              liveInputRef.current?.focus();
+            }}
+            aria-label="Send Enter"
+            className="w-12 h-12 rounded-full bg-zinc-800/90 active:bg-emerald-600 border border-zinc-700/60 flex items-center justify-center text-zinc-200 shrink-0"
+          >
+            <CornerDownLeft className="w-5 h-5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,172 @@
+package providers
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+type CapabilityState string
+
+const (
+	CapSupported   CapabilityState = "supported"
+	CapUnsupported CapabilityState = "unsupported"
+	CapUnknown     CapabilityState = "unknown"
+)
+
+type Capabilities struct {
+	AddAccount          CapabilityState `json:"addAccount"`
+	ImportHome          CapabilityState `json:"importHome"`
+	ParallelAccounts    CapabilityState `json:"parallelAccounts"`
+	NativeHistoryRead   CapabilityState `json:"nativeHistoryRead"`
+	NativeResume        CapabilityState `json:"nativeResume"`
+	StructuredChat      CapabilityState `json:"structuredChat"`
+	NativeFork          CapabilityState `json:"nativeFork"`
+	ApprovalEvents      CapabilityState `json:"approvalEvents"`
+	GlobalAccountSwitch CapabilityState `json:"globalAccountSwitch"`
+}
+
+type ProviderProbe struct {
+	ID           string       `json:"id"`
+	Installed    bool         `json:"installed"`
+	CLIPath      string       `json:"cli_path,omitempty"`
+	Version      string       `json:"version,omitempty"`
+	Capabilities Capabilities `json:"capabilities"`
+	ProbedAt     string       `json:"probed_at"`
+	Notes        string       `json:"notes,omitempty"`
+}
+
+func ProbeCodex(ctx context.Context) ProviderProbe {
+	probe := ProviderProbe{
+		ID:       "codex",
+		ProbedAt: time.Now().UTC().Format(time.RFC3339),
+		Capabilities: Capabilities{
+			AddAccount:          CapUnsupported,
+			ImportHome:          CapUnsupported,
+			ParallelAccounts:    CapUnsupported,
+			NativeHistoryRead:   CapUnsupported,
+			NativeResume:        CapUnsupported,
+			StructuredChat:      CapUnknown,
+			NativeFork:          CapUnsupported,
+			ApprovalEvents:      CapUnknown,
+			GlobalAccountSwitch: CapUnsupported,
+		},
+	}
+
+	path, err := exec.LookPath("codex")
+	if err != nil {
+		probe.Notes = "Codex CLI not found in PATH"
+		return probe
+	}
+	probe.Installed = true
+	probe.CLIPath = path
+
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, path, "--version").CombinedOutput()
+	if err == nil {
+		probe.Version = strings.TrimSpace(string(out))
+	}
+
+	probe.Capabilities = Capabilities{
+		AddAccount:          CapSupported,
+		ImportHome:          CapSupported,
+		ParallelAccounts:    CapSupported,
+		NativeHistoryRead:   CapSupported,
+		NativeResume:        CapSupported,
+		StructuredChat:      CapUnknown, // P2
+		NativeFork:          CapSupported,
+		ApprovalEvents:      CapUnknown, // P2
+		GlobalAccountSwitch: CapUnsupported,
+	}
+	return probe
+}
+
+// ProbeAntigravity verifies agy CLI and read-only history.jsonl availability.
+// Keeps multi-account/global switch strictly unsupported until an official CLI mechanism exists.
+func ProbeAntigravity(ctx context.Context) ProviderProbe {
+	probe := ProviderProbe{
+		ID:       "antigravity",
+		ProbedAt: time.Now().UTC().Format(time.RFC3339),
+		Capabilities: Capabilities{
+			AddAccount:          CapUnknown,
+			ImportHome:          CapUnsupported,
+			ParallelAccounts:    CapUnsupported,
+			NativeHistoryRead:   CapUnsupported,
+			NativeResume:        CapUnsupported,
+			StructuredChat:      CapUnknown,
+			NativeFork:          CapUnknown,
+			ApprovalEvents:      CapUnknown,
+			GlobalAccountSwitch: CapUnsupported,
+		},
+	}
+
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		probe.Notes = "Antigravity CLI (agy) not found in PATH"
+		return probe
+	}
+	probe.Installed = true
+	probe.CLIPath = path
+
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(cctx, path, "--version").CombinedOutput()
+	if err == nil {
+		probe.Version = strings.TrimSpace(string(out))
+	}
+
+	probe.Capabilities.NativeResume = CapSupported
+	if home, herr := os.UserHomeDir(); herr == nil {
+		histPath := home + string(os.PathSeparator) + ".gemini" + string(os.PathSeparator) + "antigravity-cli" + string(os.PathSeparator) + "history.jsonl"
+		if _, serr := os.Stat(histPath); serr == nil {
+			probe.Capabilities.NativeHistoryRead = CapSupported
+		}
+	}
+	probe.Notes = "Shared single-account runtime; native CLI launch, history.jsonl read-only index, and --conversation resume verified. Global account switch remains unsupported."
+	return probe
+}
+
+// CheckCodexLoginStatus runs official `codex login status` with isolated CODEX_HOME.
+// Never reads or parses auth.json directly.
+func CheckCodexLoginStatus(ctx context.Context, codexHome string) (status string, reason string) {
+	if _, err := os.Stat(codexHome); err != nil {
+		return "unavailable", "CODEX_HOME directory does not exist"
+	}
+	path, err := exec.LookPath("codex")
+	if err != nil {
+		return "unavailable", "Codex CLI not found in PATH"
+	}
+	cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, path, "login", "status")
+	cmd.Env = FilteredEnvWithCodexHome(codexHome)
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err == nil {
+		return "ready", text
+	}
+	if strings.Contains(strings.ToLower(text), "not logged in") {
+		return "expired", "Not logged in"
+	}
+	return "unknown", text
+}
+
+// FilteredEnvWithCodexHome constructs a clean child environment with explicit CODEX_HOME
+// so credentials never leak across accounts.
+func FilteredEnvWithCodexHome(codexHome string) []string {
+	var env []string
+	for _, kv := range os.Environ() {
+		upper := strings.ToUpper(kv)
+		if strings.HasPrefix(upper, "CODEX_HOME=") {
+			continue
+		}
+		env = append(env, kv)
+	}
+	if codexHome != "" {
+		env = append(env, "CODEX_HOME="+codexHome)
+	}
+	return env
+}

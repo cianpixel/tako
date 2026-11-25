@@ -1,0 +1,9 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "tako-desktop",
+  "outputfilename": "tako-desktop",
+  "frontend:dir": "./frontend",
+  "author": {
+    "name": "Tako"
+  }
+}

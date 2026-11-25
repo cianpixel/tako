@@ -1,0 +1,465 @@
+# TAKO — THIẾT KẾ CHI TIẾT BACKEND (BE)
+
+**Phiên bản:** 1.0 · **Tham chiếu đặc tả:** [tako-spec-v1.1.md](../spec/tako-spec-v1.1.md) · **Thiết kế FE:** [frontend-design.md](./frontend-design.md)  
+**Phạm vi:** Go Daemon (`tako`), SQLite WAL + FTS5, PTY Manager (ConPTY + Job Object), History Indexer, REST API, WebSocket Protocol và Bảo mật.
+
+---
+
+## 1. Kiến trúc Module Go Daemon
+
+Toàn bộ backend đóng gói thành **một binary Go duy nhất (`tako`)**, nhúng sẵn Frontend SPA (`apps/ui/dist`) qua `go:embed`.
+
+```text
+internal/
+├── daemon/          # Single-instance lock (Windows Named Mutex), daemon.json, graceful shutdown
+├── config/          # Load/save cấu hình host, remote allowlist, paths
+├── storage/         # SQLite WAL + FTS5 (Pure-Go ưu tiên), migrations, backup trước migrate
+├── auth/            # Local token, one-time bootstrap code -> HttpOnly cookie, WS ticket, Origin/Host guard, Remote ACL
+├── accounts/        # Quản lý account reference, CODEX_HOME isolation, status probe
+├── projects/        # Workspace registry, path canonicalization (Windows/Unix), default account binding, Git status
+├── history/         # Read-only incremental JSONL parser, recursive watcher, FTS5 sync, resume resolver
+├── terminal/        # PTY manager, ring buffer, TUI redraw refresh, controller/viewer lease
+│   ├── windows/     # ConPTY + Windows Job Object (KILL_ON_JOB_CLOSE) + UTF-8 init
+│   └── unix/        # POSIX PTY (Phase sau)
+├── providers/
+│   ├── contract.go  # ProviderAdapter interface & CapabilityState (supported/unsupported/unknown)
+│   ├── codex/       # Codex CLI probe, login PTY flow, native JSONL parser, resume command builder
+│   └── antigravity/ # Capability-gated AGY adapter (global mutex switch ở Phase 4)
+├── remote/          # Pairing code/QR, paired_devices, token rotation/revoke
+└── api/             # HTTP router, JSON validation, REST handlers, WS endpoints, static UI server
+```
+
+---
+
+## 2. Thiết kế Cơ sở dữ liệu (SQLite WAL + FTS5)
+
+> **Nguyên tắc:** Không lưu token/credential thô của provider. Nhóm bảng P2 (`live_tasks`, `session_events_index`, `handoffs`) **không tạo ở Phase 1**.
+
+### 2.1. Schema cốt lõi (P0–P1)
+
+```sql
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+-- 1. Thông tin provider đã probe thực tế
+CREATE TABLE providers (
+    id                TEXT PRIMARY KEY,              -- 'codex' | 'antigravity'
+    cli_path          TEXT,
+    detected_version  TEXT,
+    capabilities_json TEXT NOT NULL,                 -- map[string]('supported'|'unsupported'|'unknown')
+    probed_at         TEXT NOT NULL
+);
+
+-- 2. Danh sách tài khoản (chỉ lưu reference, KHÔNG lưu secret)
+CREATE TABLE accounts (
+    id                TEXT PRIMARY KEY,              -- UUID
+    provider          TEXT NOT NULL,                 -- 'codex' | 'antigravity'
+    display_name      TEXT NOT NULL,                 -- VD: "Codex Work", "Codex Personal"
+    home_path         TEXT,                          -- Canonical CODEX_HOME (NULL với AGY)
+    source_type       TEXT NOT NULL,                 -- 'managed' (tạo bởi Tako) | 'imported'
+    identity_label    TEXT,                          -- Email/org/account label nếu probe được an toàn
+    status            TEXT NOT NULL DEFAULT 'unknown', -- 'ready'|'expired'|'unavailable'|'active'|'unknown'
+    status_reason     TEXT,
+    is_global_default INTEGER NOT NULL DEFAULT 0,    -- Acc mặc định toàn cục cho provider
+    last_checked_at   TEXT,
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL,
+    UNIQUE(provider, home_path)
+);
+
+-- 3. Workspaces / Projects (có gắn account mặc định cho từng workspace)
+CREATE TABLE projects (
+    id                       TEXT PRIMARY KEY,       -- UUID
+    name                     TEXT NOT NULL,
+    canonical_path           TEXT NOT NULL UNIQUE,   -- Chuẩn hóa: c:\projects\game (lowercase drive, clean)
+    display_path             TEXT NOT NULL,          -- Đường dẫn gốc đẹp để hiển thị: C:\Projects\Game
+    default_codex_account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    default_shell            TEXT,                   -- 'pwsh' | 'powershell' | 'cmd' | NULL (auto)
+    git_branch               TEXT,
+    git_dirty                INTEGER DEFAULT 0,
+    remote_allowed           INTEGER NOT NULL DEFAULT 1, -- Cho phép truy cập từ mobile remote
+    last_opened_at           TEXT,
+    created_at               TEXT NOT NULL,
+    updated_at               TEXT NOT NULL
+);
+
+-- 4. Chỉ mục Native Sessions (read-only index từ file provider)
+CREATE TABLE native_sessions (
+    id                TEXT PRIMARY KEY,              -- Tako UUID
+    provider          TEXT NOT NULL,                 -- 'codex' | 'antigravity'
+    owner_account_id  TEXT REFERENCES accounts(id) ON DELETE SET NULL, -- Acc sở hữu CODEX_HOME chứa file
+    last_account_id   TEXT REFERENCES accounts(id) ON DELETE SET NULL, -- Acc cuối cùng chạy/resume session này
+    native_session_id TEXT NOT NULL,                 -- ID gốc của provider
+    project_id        TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    raw_cwd           TEXT,
+    title             TEXT NOT NULL,
+    model             TEXT,
+    turn_count        INTEGER NOT NULL DEFAULT 0,
+    source_path       TEXT NOT NULL,
+    source_mtime_ns   INTEGER NOT NULL DEFAULT 0,
+    source_offset     INTEGER NOT NULL DEFAULT 0,    -- Byte offset đã parse tới
+    availability      TEXT NOT NULL DEFAULT 'available', -- 'available'|'source_missing'|'archived'
+    resumability      TEXT NOT NULL DEFAULT 'resumable', -- 'resumable'|'history_only'|'provider_unsupported'|'account_unavailable'
+    resumability_note TEXT,
+    created_at        TEXT NOT NULL,
+    updated_at        TEXT NOT NULL,
+    last_active_at    TEXT NOT NULL,
+    UNIQUE(provider, owner_account_id, native_session_id)
+);
+
+CREATE INDEX idx_sessions_project_active ON native_sessions(project_id, last_active_at DESC);
+CREATE INDEX idx_sessions_last_account   ON native_sessions(last_account_id, last_active_at DESC);
+CREATE INDEX idx_sessions_provider       ON native_sessions(provider, last_active_at DESC);
+
+-- 5. Preview hiển thị nhanh trên History list & drawer
+CREATE TABLE session_previews (
+    session_id               TEXT PRIMARY KEY REFERENCES native_sessions(id) ON DELETE CASCADE,
+    first_prompt             TEXT,
+    latest_user_prompt       TEXT,
+    latest_assistant_preview TEXT,
+    updated_at               TEXT NOT NULL
+);
+
+-- 6. FTS5 tìm kiếm toàn văn (có thể rebuild hoàn toàn từ file native)
+CREATE VIRTUAL TABLE session_fts USING fts5(
+    session_id UNINDEXED,
+    title,
+    first_prompt,
+    latest_preview,
+    searchable_text,
+    tokenize = 'unicode61 remove_diacritics 2'
+);
+
+-- 7. Terminal sessions đang quản lý bởi daemon
+CREATE TABLE terminal_sessions (
+    id                   TEXT PRIMARY KEY,           -- UUID
+    project_id           TEXT REFERENCES projects(id) ON DELETE SET NULL,
+    account_id           TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    resumed_session_id   TEXT REFERENCES native_sessions(id) ON DELETE SET NULL,
+    title                TEXT NOT NULL,
+    shell                TEXT NOT NULL,              -- 'pwsh' | 'powershell' | 'cmd'
+    command              TEXT,                       -- NULL nếu shell thường, hoặc 'codex' / 'codex resume ...'
+    cwd                  TEXT NOT NULL,
+    cols                 INTEGER NOT NULL,
+    rows                 INTEGER NOT NULL,
+    pid                  INTEGER,
+    status               TEXT NOT NULL,              -- 'running' | 'exited'
+    exit_code            INTEGER,
+    controller_client_id TEXT,                       -- Client ID đang giữ quyền ghi/resize
+    created_at           TEXT NOT NULL,
+    exited_at            TEXT
+);
+
+-- 8. Thiết bị mobile đã pair (P1)
+CREATE TABLE paired_devices (
+    id            TEXT PRIMARY KEY,
+    device_name   TEXT NOT NULL,
+    token_hash    TEXT NOT NULL UNIQUE,              -- SHA-256 hash của device bearer token
+    permissions   TEXT NOT NULL,                     -- JSON ACL: ["terminal:rw","history:r","accounts:r"]
+    last_seen_at  TEXT,
+    revoked_at    TEXT,
+    created_at    TEXT NOT NULL
+);
+
+-- 9. Cấu hình & Migrations
+CREATE TABLE settings (
+    key        TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
+CREATE TABLE schema_migrations (
+    version    INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+);
+```
+
+### 2.2. Ghi chú quan trọng về `owner_account_id` vs `last_account_id`
+
+- Khi indexer quét thấy một session trong `CODEX_HOME` của Account A, cả `owner_account_id` và `last_account_id` mặc định là Account A.
+- Khi người dùng mở resume thành công bằng một account nào đó qua Tako, daemon cập nhật `last_account_id` và `last_active_at`.
+- Tách riêng 2 cột giúp BE luôn biết:
+  1. File session thực sự nằm ở home của account nào (`owner_account_id` — điều kiện để **Native Resume**).
+  2. Account nào là **acc cuối cùng** người dùng đã làm việc trên session đó (`last_account_id` — hiển thị badge `Last: ...` trên History và highlight trong Resume Dialog).
+
+---
+
+## 3. Nghiệp vụ cốt lõi & State Machine
+
+### 3.1. Resume Resolution Engine (Tính toán lựa chọn Account khi bấm Resume)
+
+Thay vì để FE tự suy đoán account nào resume được, BE cung cấp endpoint chuyên biệt **`GET /api/v1/sessions/{id}/resume-options`**.
+
+**Thuật toán xử lý ở BE:**
+1. Tra cứu `native_sessions` theo `{id}`, kiểm tra file `source_path` còn tồn tại trên đĩa không.
+2. Tra cứu `project` tương ứng (hoặc `project_id` đang mở trên UI truyền qua query `?workspace_project_id=...`) để lấy `default_codex_account_id` (**Workspace Default Account**).
+3. Lấy toàn bộ danh sách `accounts` cùng `provider`.
+4. Với từng account, đánh giá khả năng tương thích:
+   - **Trường hợp 1 (`account.id == session.owner_account_id` và `account.status == 'ready'` và `file exists`):**
+     - `mode = "native_resume"`
+     - `recommended = true`
+     - `reason = "Trùng CODEX_HOME gốc của session — hỗ trợ Native Resume nguyên bản."`
+   - **Trường hợp 2 (`account.id == session.owner_account_id` nhưng `account.status != 'ready'`):**
+     - `mode = "account_action_required"`
+     - `reason = "Account gốc đang hết hạn hoặc không khả dụng. Cần kiểm tra/đăng nhập lại trước khi Native Resume."`
+   - **Trường hợp 3 (`account.id != session.owner_account_id`):**
+     - Với Codex (khác `CODEX_HOME`):
+       - Nếu P2 Handoff đã bật: `mode = "handoff_only"`, `reason = "Khác CODEX_HOME gốc — không thể Native Resume xuyên home, chỉ hỗ trợ Context Handoff (tạo phiên mới kèm ngữ cảnh)."`
+       - Ở P0–P1 (chưa có Handoff): `mode = "incompatible"`, `reason = "Khác CODEX_HOME gốc — không thể Native Resume bằng account này (Handoff sẽ có ở P2)."`
+5. Gắn 2 cờ định danh rõ ràng trên từng candidate:
+   - `is_last_used`: `account.id == session.last_account_id`
+   - `is_workspace_default`: `account.id == workspace.default_codex_account_id`
+6. Trả về thêm `mismatch_warning: bool` nếu `last_account_id != workspace.default_codex_account_id` (để FE hiển thị cảnh báo trực quan ngay trong dialog).
+
+### 3.2. PTY Manager & Chính sách Multi-Client (Controller / Viewer)
+
+Mỗi `ManagedTerminal` chạy trong bộ nhớ Go daemon gồm:
+- `ptyHandle` (ConPTY + Windows Job Object handle).
+- `ringBuf`: circular byte buffer cố định (mặc định **2 MB** / terminal) kèm `baseSeq` và `currentSeq` (monotonic byte offset).
+- `clients`: map `clientID -> ClientConn` (`role: 'controller' | 'viewer'`, buffered outbound channel có backpressure — nếu client chậm quá ngưỡng thì ngắt client đó thay vì block PTY).
+- `controllerID`: ID của client duy nhất được phép ghi stdin và gửi `resize`.
+
+**Luồng chuyển quyền & Resize:**
+1. Client mở terminal mới mặc định trở thành `controller`.
+2. Client thứ 2 attach vào cùng `terminal_id` mặc định vào chế độ `viewer` (chỉ nhận output, **không gửi resize**).
+3. Nếu `controller` hiện tại ngắt kết nối (đóng tab/rớt mạng), `controllerID` chuyển về `""` (không tự động nhường cho viewer trừ khi viewer chủ động bấm **Take Control**, tránh Mobile đột ngột làm co kích thước PTY khi Desktop vừa F5).
+4. Khi client gọi `POST /api/v1/terminals/{id}/control` với `{ "fit_cols": 80, "fit_rows": 24 }` (tùy chọn `fit`):
+   - Daemon cập nhật `controllerID = clientID`.
+   - Nếu client yêu cầu `fit`, daemon gọi `pty.Resize(cols, rows)`.
+   - Broadcast event `terminal.control_changed` cho mọi client đang attach.
+5. **TUI Redraw khi Reconnect:** Sau khi gửi xong phần replay từ `ringBuf`, nếu client gửi cờ `request_redraw=true` (khi vừa attach/reconnect), daemon kích hoạt nhẹ ConPTY resize refresh (nếu client là `controller` hoặc PTY đang rảnh) để TUI toàn màn hình vẽ lại sạch sẽ.
+
+### 3.3. Daemon Lifecycle, Discovery & Auth
+
+- **Single-instance (Windows):** Tạo Named Mutex `Global\TakoDaemon_<UserSID>` (hoặc `Local\TakoDaemon`). Nếu đã tồn tại, trả lỗi rõ kèm PID đang chạy.
+- **File `daemon.json`** tại `%LOCALAPPDATA%\tako\daemon.json` (Windows ACL chỉ cấp quyền cho current user):
+  ```json
+  {
+    "pid": 14820,
+    "addr": "127.0.0.1:47821",
+    "version": "0.1.0",
+    "local_token": "<64-hex-random>",
+    "started_at": "2026-11-23T11:30:00+07:00"
+  }
+  ```
+- **Xác thực 3 lớp:**
+  1. **Origin & Host Guard:** Mọi HTTP/WS request phải có `Host` thuộc `127.0.0.1:<port>`, `localhost:<port>` hoặc remote domain đã cấu hình (vd `*.ts.net`). Mọi request có `Origin` phải khớp allowlist.
+  2. **Không miễn auth theo IP:** Không bao giờ bỏ qua auth chỉ vì `RemoteAddr` là `127.0.0.1`.
+  3. **Credential chấp nhận:**
+     - `Authorization: Bearer <local_token | remote_device_token>` (dùng cho CLI, Wails, API automation).
+     - Cookie `tako_session` (`HttpOnly; SameSite=Strict; Path=/`) sinh ra từ **one-time bootstrap code** của lệnh `tako ui` hoặc luồng remote pairing (dùng cho Browser / PWA).
+     - WebSocket trên browser: xác thực bằng `tako_session` cookie + `Origin` check, hoặc query `?ticket=<one-time-30s-ticket>` lấy từ `POST /api/v1/ws-ticket`.
+
+---
+
+## 4. Hợp đồng REST API (P0–P1)
+
+**Quy ước chung:**
+- Content-Type: `application/json; charset=utf-8`
+- Format lỗi thống nhất:
+  ```json
+  {
+    "error": {
+      "code": "RESUME_ACCOUNT_MISMATCH",
+      "message": "Account đã chọn không khớp CODEX_HOME gốc của session.",
+      "details": { "owner_account_id": "acc_1", "selected_account_id": "acc_2" }
+    }
+  }
+  ```
+
+### 4.1. System & Auth
+
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/v1/health` | Trạng thái daemon (`version`, `uptime_sec`, `active_terminals`). |
+| `GET` | `/api/v1/capabilities` | Trả về bảng capability đã probe của `codex` và `antigravity` (`supported`/`unsupported`/`unknown`). |
+| `POST` | `/api/v1/auth/bootstrap` | Đổi `one_time_code` (từ `tako ui`) lấy cookie `HttpOnly; SameSite=Strict`. |
+| `POST` | `/api/v1/ws-ticket` | Cấp ticket ngắn hạn (TTL 30s, dùng 1 lần) để mở WebSocket từ trình duyệt. |
+
+### 4.2. Accounts
+
+| Method | Endpoint | Request / Response chính |
+|---|---|---|
+| `GET` | `/api/v1/accounts` | Danh sách account kèm `status`, `home_path`, `identity_label`, `is_global_default`, `active_terminal_count`. |
+| `POST` | `/api/v1/accounts/codex` | `{ "display_name": "Work" }` → Tạo `CODEX_HOME` mới + mở 1 terminal PTY chạy `codex login`, trả về `{ account, login_terminal_id }`. |
+| `POST` | `/api/v1/accounts/codex/import` | `{ "display_name": "Personal", "home_path": "C:\\Users\\Me\\.codex" }` → Validate thư mục tồn tại, không sửa file gốc, kích hoạt index. |
+| `PATCH` | `/api/v1/accounts/{id}` | Đổi `display_name`, đặt `is_global_default`. |
+| `POST` | `/api/v1/accounts/{id}/check` | Probe lại trạng thái login/tồn tại của home. |
+| `DELETE` | `/api/v1/accounts/{id}` | Gỡ account khỏi registry Tako (`?delete_home=false` mặc định, không xóa thư mục gốc). |
+| `POST` | `/api/v1/accounts/antigravity/switch` | *(P1, capability-gated)* Global mutex switch + kiểm tra tiến trình chạy + verify/rollback. |
+
+### 4.3. Projects / Workspaces
+
+| Method | Endpoint | Request / Response chính |
+|---|---|---|
+| `GET` | `/api/v1/projects` | Danh sách workspace kèm `default_codex_account`, `git_branch`, `active_terminal_count`, `session_count`, `last_active_at`. |
+| `POST` | `/api/v1/projects` | `{ "path": "C:\\Projects\\Game", "name": "Game", "default_codex_account_id": "acc_1" }`. |
+| `PATCH` | `/api/v1/projects/{id}` | Cập nhật `name`, `default_codex_account_id` (**gán acc mặc định cho workspace**), `default_shell`, `remote_allowed`. |
+| `DELETE` | `/api/v1/projects/{id}` | Gỡ workspace khỏi danh sách (không xóa thư mục trên đĩa). |
+| `GET` | `/api/v1/projects/{id}/worktrees` | Liệt kê Git worktrees (`git worktree list --porcelain`) kèm `branch`, `head`, `is_main`, `dirty_count`. |
+| `POST` | `/api/v1/projects/{id}/worktrees` | Tạo Git worktree mới (`git worktree add -b <branch> <path> [base]`) dưới `.tako-worktrees/` cạnh repo. |
+| `DELETE` | `/api/v1/projects/{id}/worktrees` | Xóa worktree an toàn (`git worktree remove`, chặn `409 WORKTREE_DIRTY` nếu có file chưa commit trừ khi `force=true`). |
+| `GET` | `/api/v1/projects/{id}/branches` | Danh sách nhánh cục bộ phục vụ chọn base branch khi tạo worktree. |
+
+### 4.4. Native History & Resume (Trọng tâm)
+
+#### `GET /api/v1/sessions`
+Query params: `?project_id=&provider=&account_id=&q=&status=&limit=50&cursor=`
+
+**Response mẫu:**
+```json
+{
+  "items": [
+    {
+      "id": "ses_01J...",
+      "provider": "codex",
+      "native_session_id": "019a2b...",
+      "project_id": "prj_game",
+      "project_name": "Game",
+      "title": "Fix ConPTY resize race condition",
+      "model": "gpt-5-codex",
+      "turn_count": 14,
+      "availability": "available",
+      "resumability": "resumable",
+      "owner_account": {
+        "id": "acc_work",
+        "display_name": "Codex Work",
+        "status": "ready"
+      },
+      "last_account": {
+        "id": "acc_work",
+        "display_name": "Codex Work",
+        "status": "ready"
+      },
+      "workspace_default_account_id": "acc_personal",
+      "account_matches_workspace_default": false,
+      "first_prompt": "Hãy kiểm tra lỗi resize khi mở split pane...",
+      "latest_preview": "Đã sửa mutex quanh ConPTY resize và thêm test.",
+      "last_active_at": "2026-11-23T10:15:00+07:00"
+    }
+  ],
+  "next_cursor": "..."
+}
+```
+
+#### `GET /api/v1/sessions/{id}/log`
+Đọc lazy trực tiếp từ file native nguồn (`?offset=0&limit=100`), trả về danh sách turns (user prompt, assistant response, tool calls nếu nguồn có).
+
+#### `GET /api/v1/sessions/{id}/resume-options?workspace_project_id=...`
+Trả về đầy đủ ngữ cảnh để FE hiển thị **Resume Account Picker Modal**:
+```json
+{
+  "session": {
+    "id": "ses_01J...",
+    "native_session_id": "019a2b...",
+    "provider": "codex",
+    "title": "Fix ConPTY resize race condition",
+    "cwd": "C:\\Projects\\Game",
+    "availability": "available"
+  },
+  "last_account_id": "acc_work",
+  "workspace_default_account_id": "acc_personal",
+  "mismatch_warning": true,
+  "candidates": [
+    {
+      "account": {
+        "id": "acc_work",
+        "display_name": "Codex Work",
+        "identity_label": "dev@company.com",
+        "status": "ready"
+      },
+      "is_last_used": true,
+      "is_workspace_default": false,
+      "mode": "native_resume",
+      "recommended": true,
+      "reason": "Trùng CODEX_HOME gốc của session — hỗ trợ Native Resume nguyên bản."
+    },
+    {
+      "account": {
+        "id": "acc_personal",
+        "display_name": "Codex Personal",
+        "identity_label": "developer@example.com",
+        "status": "ready"
+      },
+      "is_last_used": false,
+      "is_workspace_default": true,
+      "mode": "incompatible",
+      "recommended": false,
+      "reason": "Account mặc định của workspace nhưng khác CODEX_HOME gốc — không thể Native Resume xuyên home (Handoff sẽ có ở P2)."
+    }
+  ]
+}
+```
+
+#### `POST /api/v1/sessions/{id}/resume`
+**Request:**
+```json
+{
+  "account_id": "acc_work",
+  "cwd": "C:\\Projects\\Game",
+  "cols": 120,
+  "rows": 36
+}
+```
+**Hành vi BE:**
+- Xác minh `account_id` tương thích `native_resume` (từ chối bằng `409 RESUME_ACCOUNT_MISMATCH` nếu sai `CODEX_HOME`).
+- Spawn PTY với `CODEX_HOME` của `account_id`, `cwd` tương ứng, và lệnh native resume đã xác minh ở Phase 0.
+- Cập nhật `native_sessions.last_account_id` và `last_active_at`.
+- Trả về `201 Created` chứa đối tượng `terminal_session` mới để FE tự động mở tab và attach WebSocket ngay.
+
+### 4.5. Terminals
+
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `GET` | `/api/v1/terminals` | Danh sách terminal đang chạy/vừa thoát kèm `account`, `project`, `controller_client_id`, `cols`, `rows`. |
+| `POST` | `/api/v1/terminals` | Tạo terminal mới: `{ project_id, account_id?, command?, shell?, cols, rows, title? }`. Nếu `command="codex"` mà không truyền `account_id`, fallback theo `project.default_codex_account_id` → `global_default`. |
+| `DELETE` | `/api/v1/terminals/{id}` | Kill process tree (đóng Windows Job Object) và đánh dấu `exited`. |
+| `POST` | `/api/v1/terminals/{id}/resize` | `{ cols, rows }` — Chỉ chấp nhận nếu caller là `controller` hiện tại (nếu không trả `403 NOT_CONTROLLER`). |
+| `POST` | `/api/v1/terminals/{id}/control` | `{ client_id, fit?: { cols, rows } }` — Giành quyền `controller` (takeover) và tùy chọn fit PTY theo kích thước màn hình caller. |
+
+### 4.6. Remote Pairing (P1)
+
+| Method | Endpoint | Mô tả |
+|---|---|---|
+| `POST` | `/api/v1/remote/pair/start` | *(Localhost only)* Sinh mã pairing 6 số / QR ngắn hạn (hết hạn sau 2 phút). |
+| `POST` | `/api/v1/remote/pair` | Thiết bị mobile gửi `{ pair_code, device_name }` → nhận `device_token` (chỉ trả 1 lần) + cookie session. |
+| `GET` | `/api/v1/remote/devices` | Danh sách thiết bị đã ghép nối. |
+| `DELETE` | `/api/v1/remote/devices/{id}` | Thu hồi quyền thiết bị ngay lập tức (ngắt toàn bộ WS của thiết bị đó). |
+
+---
+
+## 5. Giao thức WebSocket
+
+### 5.1. Terminal Stream (`WS /api/v1/terminals/{id}/stream?client_id=...&after_seq=...&redraw=true`)
+
+Dùng **2 loại frame** để vừa đạt hiệu năng binary tối đa vừa dễ debug điều khiển:
+- **Binary Frame (Server → Client):** Dữ liệu stdout/stderr gốc từ PTY (đẩy thẳng vào `xterm.write(uint8Array)` không qua JSON decode).
+- **Binary Frame (Client → Server):** Input bàn phím/paste (chỉ chấp nhận nếu `client_id == controller_client_id`, ngược lại bỏ qua và gửi warning).
+- **Text Frame (JSON Control Messages):**
+  - Server → Client:
+    - `{"type":"hello","terminal_id":"...","role":"controller"|"viewer","cols":120,"rows":36,"seq":104200}`
+    - `{"type":"replay_end","seq":104200}`
+    - `{"type":"control_changed","controller_client_id":"...","role":"controller"|"viewer"}`
+    - `{"type":"resized","cols":120,"rows":36}`
+    - `{"type":"exited","exit_code":0}`
+  - Client → Server:
+    - `{"type":"resize","cols":140,"rows":40}` (nhanh hơn gọi REST khi user kéo cạnh cửa sổ; vẫn kiểm tra quyền `controller`).
+    - `{"type":"ping","ts":1763870000}`
+
+### 5.2. Global Event Bus (`WS /api/v1/events?after_seq=...`)
+
+Mọi sự kiện hệ thống dùng cùng envelope:
+```json
+{
+  "event_id": "evt_01J...",
+  "sequence": 42,
+  "timestamp": "2026-11-23T11:35:00+07:00",
+  "type": "history.updated",
+  "payload": {
+    "project_id": "prj_game",
+    "session_id": "ses_01J...",
+    "change": "upserted"
+  }
+}
+```
+Danh sách `type` ở P0–P1: `terminal.created`, `terminal.exited`, `terminal.control_changed`, `account.changed`, `project.updated`, `history.updated`, `daemon.status`.

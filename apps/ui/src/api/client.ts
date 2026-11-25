@@ -1,0 +1,265 @@
+export interface Account {
+  id: string;
+  provider: string;
+  display_name: string;
+  home_path?: string;
+  source_type: string;
+  identity_label?: string;
+  status: 'ready' | 'expired' | 'unavailable' | 'active' | 'unknown';
+  status_reason?: string;
+  is_global_default: boolean;
+  last_checked_at?: string;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  canonical_path: string;
+  display_path: string;
+  default_codex_account_id: string | null;
+  default_shell?: string | null;
+  git_branch?: string;
+  git_dirty: boolean;
+  remote_allowed: boolean;
+  session_count: number;
+}
+
+export interface Worktree {
+  path: string;
+  canonical_path: string;
+  name: string;
+  branch: string;
+  head?: string;
+  is_main: boolean;
+  dirty_count: number;
+  is_git: boolean;
+}
+
+export interface AccountBadge {
+  id: string;
+  display_name: string;
+  identity_label?: string;
+  status: string;
+}
+
+export interface SessionSummary {
+  id: string;
+  provider: string;
+  native_session_id: string;
+  project_id?: string | null;
+  project_name?: string;
+  raw_cwd?: string;
+  title: string;
+  model?: string;
+  turn_count: number;
+  availability: string;
+  resumability: string;
+  owner_account?: AccountBadge;
+  last_account?: AccountBadge;
+  workspace_default_account_id?: string | null;
+  account_matches_workspace_default?: boolean | null;
+  first_prompt?: string;
+  latest_user_prompt?: string;
+  latest_preview?: string;
+  last_active_at: string;
+}
+
+export interface ResumeCandidate {
+  account: AccountBadge;
+  is_last_used: boolean;
+  is_workspace_default: boolean;
+  mode: 'native_resume' | 'account_action_required' | 'handoff_only' | 'incompatible';
+  recommended: boolean;
+  reason: string;
+}
+
+export interface ResumeOptions {
+  session: {
+    id: string;
+    native_session_id: string;
+    provider: string;
+    title: string;
+    cwd: string;
+    availability: string;
+  };
+  last_account_id?: string | null;
+  workspace_default_account_id?: string | null;
+  mismatch_warning: boolean;
+  candidates: ResumeCandidate[];
+}
+
+export interface TerminalInfo {
+  id: string;
+  project_id?: string | null;
+  account_id?: string | null;
+  account_name?: string;
+  resumed_session_id?: string | null;
+  title: string;
+  shell: string;
+  command?: string;
+  cwd: string;
+  cols: number;
+  rows: number;
+  pid: number;
+  status: 'running' | 'exited';
+  exit_code?: number | null;
+  controller_client_id?: string;
+  created_at: string;
+}
+
+export interface LogEntry {
+  index: number;
+  timestamp?: string;
+  kind: 'user' | 'assistant' | 'tool_call' | 'tool_output';
+  text: string;
+  tool_name?: string;
+}
+
+export interface PairedDevice {
+  id: string;
+  device_name: string;
+  permissions: string[];
+  last_seen_at?: string;
+  revoked_at?: string;
+  created_at: string;
+}
+
+export interface ProviderProbe {
+  id: string;
+  installed: boolean;
+  version?: string;
+  notes?: string;
+  capabilities: Record<string, 'supported' | 'unsupported' | 'unknown'>;
+}
+
+export const CLIENT_ID = (() => {
+  const key = 'tako_client_id';
+  let id = sessionStorage.getItem(key);
+  if (!id) {
+    id = 'web_' + Math.random().toString(36).slice(2, 10);
+    sessionStorage.setItem(key, id);
+  }
+  return id;
+})();
+
+const DEVICE_TOKEN_KEY = 'tako_device_token';
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const devTok = localStorage.getItem(DEVICE_TOKEN_KEY);
+  const authHeader: Record<string, string> = devTok ? { Authorization: `Bearer ${devTok}` } : {};
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json', ...authHeader, ...(init?.headers ?? {}) },
+    ...init,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && devTok) {
+      localStorage.removeItem(DEVICE_TOKEN_KEY);
+    }
+    const msg = data?.error?.message || `HTTP ${res.status}`;
+    const err = new Error(msg) as Error & { status?: number; code?: string };
+    err.status = res.status;
+    err.code = data?.error?.code;
+    throw err;
+  }
+  return data as T;
+}
+
+export const api = {
+  health: () => request<{ status: string; version: string; uptime_sec: number; active_terminals: number }>('/api/v1/health'),
+  capabilities: () => request<{ codex: ProviderProbe; antigravity: ProviderProbe }>('/api/v1/capabilities'),
+  wsTicket: () => request<{ ticket: string }>('/api/v1/ws-ticket', { method: 'POST' }),
+  stopDaemon: () => request<{ status: string }>('/api/v1/daemon/stop', { method: 'POST' }),
+  openExternalTerminal: (cwd?: string, account_id?: string) =>
+    request<{ status: string; cwd: string }>('/api/v1/terminals/open-external', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, account_id }),
+    }),
+
+  listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
+  createCodexAccount: (display_name: string, device_auth = false) =>
+    request<{ account: Account; login_terminal_id: string; terminal: TerminalInfo }>('/api/v1/accounts/codex', {
+      method: 'POST',
+      body: JSON.stringify({ display_name, device_auth, client_id: CLIENT_ID }),
+    }),
+  importCodexHome: (display_name: string, home_path: string) =>
+    request<Account>('/api/v1/accounts/codex/import', {
+      method: 'POST',
+      body: JSON.stringify({ display_name, home_path }),
+    }),
+  checkAccount: (id: string) => request<Account>(`/api/v1/accounts/${id}/check`, { method: 'POST' }),
+  deleteAccount: (id: string) => request<{ deleted: string }>(`/api/v1/accounts/${id}`, { method: 'DELETE' }),
+
+  listProjects: () => request<{ items: Project[] }>('/api/v1/projects'),
+  createProject: (path: string, name?: string) =>
+    request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify({ path, name }) }),
+  updateProject: (id: string, patch: { name?: string; default_codex_account_id?: string | null }) =>
+    request<Project>(`/api/v1/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  listWorktrees: (projectId: string) => request<{ items: Worktree[] }>(`/api/v1/projects/${projectId}/worktrees`),
+  listBranches: (projectId: string) => request<{ items: string[] }>(`/api/v1/projects/${projectId}/branches`),
+  createWorktree: (projectId: string, body: { branch: string; base_branch?: string; path?: string }) =>
+    request<Worktree>(`/api/v1/projects/${projectId}/worktrees`, { method: 'POST', body: JSON.stringify(body) }),
+  removeWorktree: (projectId: string, path: string, force = false) =>
+    request<{ removed: string }>(`/api/v1/projects/${projectId}/worktrees`, {
+      method: 'DELETE',
+      body: JSON.stringify({ path, force }),
+    }),
+
+  listSessions: (params: { project_id?: string; provider?: string; q?: string; account_id?: string }) => {
+    const qs = new URLSearchParams();
+    if (params.project_id) qs.set('project_id', params.project_id);
+    if (params.provider) qs.set('provider', params.provider);
+    if (params.q) qs.set('q', params.q);
+    if (params.account_id) qs.set('account_id', params.account_id);
+    return request<{ items: SessionSummary[] }>(`/api/v1/sessions?${qs.toString()}`);
+  },
+  rescanHistory: () => request<{ status: string }>('/api/v1/history/rescan', { method: 'POST' }),
+  getSessionLog: (id: string) => request<{ items: LogEntry[] }>(`/api/v1/sessions/${id}/log?limit=150`),
+  getResumeOptions: (id: string, workspaceProjectId?: string) => {
+    const qs = workspaceProjectId ? `?workspace_project_id=${encodeURIComponent(workspaceProjectId)}` : '';
+    return request<ResumeOptions>(`/api/v1/sessions/${id}/resume-options${qs}`);
+  },
+  resumeSession: (id: string, body: { account_id: string; cwd?: string; cols?: number; rows?: number }) =>
+    request<TerminalInfo>(`/api/v1/sessions/${id}/resume`, {
+      method: 'POST',
+      body: JSON.stringify({ ...body, client_id: CLIENT_ID }),
+    }),
+  handoffSession: (id: string, body: { target_account_id: string; cwd?: string; cols?: number; rows?: number }) =>
+    request<{ handoff_id: string; mode: string; terminal: TerminalInfo }>(`/api/v1/sessions/${id}/handoff`, {
+      method: 'POST',
+      body: JSON.stringify({ ...body, client_id: CLIENT_ID }),
+    }),
+
+  listTerminals: () => request<{ items: TerminalInfo[] }>('/api/v1/terminals'),
+  createTerminal: (body: { project_id?: string; account_id?: string; command?: string; shell?: string; cwd?: string; title?: string; cols?: number; rows?: number }) =>
+    request<TerminalInfo>('/api/v1/terminals', {
+      method: 'POST',
+      body: JSON.stringify({ ...body, client_id: CLIENT_ID }),
+    }),
+  renameTerminal: (id: string, title: string) =>
+    request<TerminalInfo>(`/api/v1/terminals/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title }),
+    }),
+  killTerminal: (id: string) => request<{ killed: string }>(`/api/v1/terminals/${id}`, { method: 'DELETE' }),
+  takeControl: (id: string, fit?: { cols: number; rows: number }) =>
+    request<TerminalInfo>(`/api/v1/terminals/${id}/control`, {
+      method: 'POST',
+      body: JSON.stringify({ client_id: CLIENT_ID, fit }),
+    }),
+
+  startPairing: () => request<{ pair_code: string; expires_at: string }>('/api/v1/remote/pair/start', { method: 'POST' }),
+  completePairing: async (pair_code: string, device_name: string) => {
+    const res = await request<{ device: PairedDevice; device_token: string }>('/api/v1/remote/pair', {
+      method: 'POST',
+      body: JSON.stringify({ pair_code, device_name }),
+    });
+    if (res.device_token) {
+      localStorage.setItem(DEVICE_TOKEN_KEY, res.device_token);
+    }
+    return res;
+  },
+  listRemoteDevices: () => request<{ items: PairedDevice[] }>('/api/v1/remote/devices'),
+  revokeRemoteDevice: (id: string) => request<{ revoked: string }>(`/api/v1/remote/devices/${id}`, { method: 'DELETE' }),
+};
