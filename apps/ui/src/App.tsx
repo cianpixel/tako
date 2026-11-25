@@ -11,6 +11,7 @@ import { WorkspaceTreePanel } from './components/WorkspaceTreePanel';
 import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
+import { TakoLogo } from './components/TakoLogo';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { loadSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
@@ -583,11 +584,14 @@ export default function App() {
     return (
       <div className="h-full flex items-center justify-center bg-zinc-950 p-6">
         <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-6 space-y-5">
-          <div className="text-center space-y-1">
-            <h1 className="text-lg font-semibold text-zinc-100">Kết nối tới Tako Daemon</h1>
-            <p className="text-xs text-zinc-400">
-              Nhập mã Pairing 6 số từ máy tính (Mobile Remote), hoặc chạy <code className="text-emerald-400">tako ui</code> nếu đang mở cục bộ.
-            </p>
+          <div className="flex flex-col items-center text-center space-y-2">
+            <TakoLogo className="w-11 h-11" />
+            <div className="space-y-1">
+              <h1 className="text-lg font-semibold text-zinc-100">Kết nối tới Tako Daemon</h1>
+              <p className="text-xs text-zinc-400">
+                Nhập mã Pairing 6 số từ máy tính (Mobile Remote), hoặc chạy <code className="text-emerald-400">tako ui</code> nếu đang mở cục bộ.
+              </p>
+            </div>
           </div>
 
           <form onSubmit={handleCompletePair} className="space-y-3">
@@ -653,7 +657,10 @@ export default function App() {
               <Menu className="w-4 h-4" />
             </button>
 
-            <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs">tako</span>
+            <div className="flex items-center gap-1.5">
+              <TakoLogo className="w-5 h-5" />
+              <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs">tako</span>
+            </div>
 
             {/* Desktop Left Sidebar Collapse Toggle (Orca PanelLeft icon) */}
             <button

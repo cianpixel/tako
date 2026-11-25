@@ -6,5 +6,13 @@
   "display": "standalone",
   "background_color": "#09090b",
   "theme_color": "#09090b",
-  "orientation": "any"
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/tako-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
 }

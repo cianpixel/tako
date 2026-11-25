@@ -2,6 +2,7 @@ import React from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, Project } from '../api/client';
 import { Clock, GitBranch, Play, Sparkles, Terminal as TerminalIcon } from 'lucide-react';
+import { TakoLogo } from './TakoLogo';
 
 interface WorkspaceLaunchpadProps {
   project?: Project;
@@ -37,23 +38,26 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
     <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0c]">
       <div className="w-full max-w-2xl space-y-6">
         {/* Clean Minimal Workspace Identity */}
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <h2 className="text-base font-semibold text-[#f0f0f0] tracking-tight">
-              {project ? project.name : 'Tako Workspace'}
-            </h2>
-            {effectiveBranch && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-white/[0.05] text-[#c4c4c4] border border-white/[0.08]">
-                <GitBranch className="w-3 h-3 text-[#8a8a90]" /> {effectiveBranch}
-              </span>
-            )}
-            {workspaceAccountName && (
-              <span className="px-2 py-0.5 rounded-md text-xs bg-white/[0.04] text-[#9e9e9e] border border-white/[0.07]">
-                {workspaceAccountName}
-              </span>
-            )}
+        <div className="flex items-center gap-3.5">
+          <TakoLogo className="w-9 h-9" />
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h2 className="text-base font-semibold text-[#f0f0f0] tracking-tight">
+                {project ? project.name : 'Tako Workspace'}
+              </h2>
+              {effectiveBranch && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-white/[0.05] text-[#c4c4c4] border border-white/[0.08]">
+                  <GitBranch className="w-3 h-3 text-[#8a8a90]" /> {effectiveBranch}
+                </span>
+              )}
+              {workspaceAccountName && (
+                <span className="px-2 py-0.5 rounded-md text-xs bg-white/[0.04] text-[#9e9e9e] border border-white/[0.07]">
+                  {workspaceAccountName}
+                </span>
+              )}
+            </div>
+            {effectivePath && <div className="text-xs font-mono text-[#737373] truncate">{effectivePath}</div>}
           </div>
-          {effectivePath && <div className="text-xs font-mono text-[#737373] truncate">{effectivePath}</div>}
         </div>
 
         {/* 3 Restrained Monochrome Action Cards */}
