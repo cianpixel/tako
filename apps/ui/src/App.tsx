@@ -64,6 +64,7 @@ export default function App() {
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [codexMenuOpen, setCodexMenuOpen] = useState(false);
+  const didInitialRestoreRef = React.useRef(false);
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15000 });
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects });
@@ -78,17 +79,20 @@ export default function App() {
     }
   }, [activeProjectId]);
 
-  // Restore running daemon terminals on load (closing desktop/browser never kills them)
+  // Restore running daemon terminals once on initial load (closing desktop/browser never kills them)
   useEffect(() => {
-    if (terminalsQ.data?.items && openTabs.length === 0 && terminalsQ.data.items.length > 0) {
-      const running = terminalsQ.data.items.filter((t) => t.status === 'running');
-      if (running.length > 0) {
-        setOpenTabs(running);
-        setActiveTabId(running[0].id);
-        setSplitPaneIds([running[0].id]);
+    if (!didInitialRestoreRef.current && terminalsQ.data?.items) {
+      didInitialRestoreRef.current = true;
+      if (openTabs.length === 0 && terminalsQ.data.items.length > 0) {
+        const running = terminalsQ.data.items.filter((t) => t.status === 'running');
+        if (running.length > 0) {
+          setOpenTabs(running);
+          setActiveTabId(running[0].id);
+          setSplitPaneIds([running[0].id]);
+        }
       }
     }
-  }, [terminalsQ.data]);
+  }, [terminalsQ.data, openTabs.length]);
 
   useEffect(() => {
     if (!activeProjectId && projectsQ.data?.items.length) {
@@ -190,37 +194,51 @@ export default function App() {
     qc.invalidateQueries({ queryKey: ['health'] });
   }, [qc]);
 
+  const detachTabFromUI = useCallback((id: string) => {
+    setOpenTabs((prevTabs) => {
+      const nextTabs = prevTabs.filter((t) => t.id !== id);
+      const fallbackId = nextTabs[nextTabs.length - 1]?.id ?? null;
+
+      setSplitPaneIds((prevPanes) => {
+        const validIds = new Set(nextTabs.map((t) => t.id));
+        const filtered = prevPanes.filter((pid) => pid !== id && validIds.has(pid));
+        if (filtered.length === 0 && fallbackId) {
+          return [fallbackId];
+        }
+        return filtered;
+      });
+
+      setActiveTabId((prevActive) => {
+        if (!fallbackId) return null;
+        if (!prevActive || prevActive === id || !nextTabs.some((t) => t.id === prevActive)) {
+          return fallbackId;
+        }
+        return prevActive;
+      });
+
+      return nextTabs;
+    });
+    setClosePromptTab(null);
+  }, []);
+
   const requestCloseTab = useCallback((tab: TerminalInfo) => {
     if (tab.status === 'running') {
       setClosePromptTab(tab);
       return;
     }
     detachTabFromUI(tab.id);
-  }, []);
+  }, [detachTabFromUI]);
 
-  const detachTabFromUI = (id: string) => {
-    setOpenTabs((prev) => {
-      const next = prev.filter((t) => t.id !== id);
-      setSplitPaneIds((panes) => {
-        const filtered = panes.filter((pid) => pid !== id);
-        if (filtered.length === 0 && next.length > 0) {
-          return [next[next.length - 1].id];
-        }
-        return filtered;
-      });
-      if (activeTabId === id) {
-        setActiveTabId(next[next.length - 1]?.id ?? null);
-      }
-      return next;
-    });
+  const killAndCloseTab = useCallback(async (id: string) => {
     setClosePromptTab(null);
-  };
-
-  const killAndCloseTab = async (id: string) => {
-    await api.killTerminal(id);
+    try {
+      await api.killTerminal(id);
+    } catch {
+      // Proceed with UI detach even if process already exited
+    }
     detachTabFromUI(id);
     qc.invalidateQueries({ queryKey: ['terminals'] });
-  };
+  }, [detachTabFromUI, qc]);
 
   // Global keyboard shortcuts with strict pass-through (never intercept Ctrl+C, Ctrl+R, Tab, Esc, etc.)
   useEffect(() => {
@@ -329,7 +347,14 @@ export default function App() {
     );
   }
 
-  const visiblePanes = splitPaneIds.length > 0 ? splitPaneIds : activeTabId ? [activeTabId] : [];
+  const openTabIdSet = new Set(openTabs.map((t) => t.id));
+  const validSplitPanes = splitPaneIds.filter((id) => openTabIdSet.has(id));
+  const fallbackTabId =
+    activeTabId && openTabIdSet.has(activeTabId)
+      ? activeTabId
+      : openTabs[openTabs.length - 1]?.id ?? null;
+  const visiblePanes =
+    validSplitPanes.length > 0 ? validSplitPanes : fallbackTabId ? [fallbackTabId] : [];
   const hasNativePicker = !!window.go?.main?.App?.PickFolder;
 
   return (
@@ -628,7 +653,7 @@ export default function App() {
                         cwd={tab.cwd}
                         accountName={tab.account_name}
                         pid={tab.pid}
-                        active={isVisible && isFocused}
+                        active={isVisible}
                         onStatusChange={(st) => {
                           setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));
                         }}

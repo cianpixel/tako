@@ -97,9 +97,33 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   };
 
   const syncResizeIfController = () => {
-    if (!fitRef.current || !termRef.current || roleRef.current !== 'controller') return;
+    if (!fitRef.current || !termRef.current) return;
+    if (window.innerWidth < 768 && mobileHeightRef.current === 0 && wrapperRef.current && containerRef.current) {
+      const wh = wrapperRef.current.clientHeight;
+      if (wh >= 10) {
+        mobileHeightRef.current = Math.round(wh);
+        containerRef.current.style.height = `${mobileHeightRef.current}px`;
+      }
+    }
+    // If the terminal was mounted while hidden (display: none), xterm's _charSizeService measured 0x0 cells.
+    // Re-measure character size whenever visible so fitAddon.fit() and WebGL canvas never stay 0x0 (black)!
+    const core = (termRef.current as unknown as {
+      _core?: {
+        _charSizeService?: { measure?: () => void };
+        _renderService?: { handleCharSizeChanged?: () => void };
+        viewport?: { syncScrollArea?: (immediate?: boolean) => void };
+      };
+    })._core;
+    core?._charSizeService?.measure?.();
+    core?._renderService?.handleCharSizeChanged?.();
     fitRef.current.fit();
-    sendPtyResize(termRef.current.cols, termRef.current.rows);
+    core?.viewport?.syncScrollArea?.(true);
+    if (termRef.current.rows > 0) {
+      termRef.current.refresh(0, termRef.current.rows - 1);
+    }
+    if (roleRef.current === 'controller') {
+      sendPtyResize(termRef.current.cols, termRef.current.rows);
+    }
   };
 
   const flashZoomHud = (size: number) => {
@@ -290,10 +314,18 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     term.loadAddon(fitAddon);
     term.open(el);
 
+    let webglAddon: WebglAddon | null = null;
     try {
       const webgl = new WebglAddon();
-      webgl.onContextLoss(() => webgl.dispose());
+      webgl.onContextLoss(() => {
+        try {
+          webgl.dispose();
+        } catch {
+          // ignore webgl dispose error
+        }
+      });
       term.loadAddon(webgl);
+      webglAddon = webgl;
     } catch {
       // Graceful fallback to default DOM renderer
     }
@@ -523,7 +555,16 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       ro.disconnect();
       dataDisp.dispose();
       wsRef.current?.close();
-      term.dispose();
+      try {
+        webglAddon?.dispose();
+      } catch {
+        // @xterm/addon-webgl can throw reading _isDisposed on teardown
+      }
+      try {
+        term.dispose();
+      } catch {
+        // Guard React unmount from xterm addon teardown errors
+      }
     };
   }, [terminalId]);
 
@@ -533,6 +574,10 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         termRef.current.focus();
       }
       syncResizeIfController();
+      const raf = requestAnimationFrame(() => {
+        syncResizeIfController();
+      });
+      return () => cancelAnimationFrame(raf);
     }
   }, [active]);
 
