@@ -11,9 +11,12 @@ import {
   Pin,
   Plus,
   Search,
+  Settings,
+  Smartphone,
   Sparkles,
   Terminal as TerminalIcon,
   Trash2,
+  Users,
 } from 'lucide-react';
 
 interface WorkspaceTreePanelProps {
@@ -32,6 +35,7 @@ interface WorkspaceTreePanelProps {
   onKillTerminal: (id: string) => void;
   onAddProject: (path: string) => Promise<void>;
   onNativePickFolder: () => Promise<void>;
+  onOpenSettings: (tab?: 'general' | 'terminal' | 'accounts' | 'remote' | 'shortcuts' | 'daemon') => void;
 }
 
 const ProjectWorkspacesGroup: React.FC<{
@@ -296,6 +300,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   onKillTerminal,
   onAddProject,
   onNativePickFolder,
+  onOpenSettings,
 }) => {
   const [adding, setAdding] = useState(false);
   const [newPath, setNewPath] = useState('');
@@ -433,6 +438,34 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           ))}
         </div>
       )}
+      {/* Orca-Style Bottom Sidebar Toolbar: Settings, Accounts, Mobile Remote, Shortcuts */}
+      <div className="shrink-0 h-9 px-2.5 border-t border-zinc-800/80 bg-[#0d0d0f]/80 flex items-center justify-between text-zinc-400">
+        <button
+          onClick={() => onOpenSettings('general')}
+          title="Cài đặt (Settings — Ctrl+,)"
+          className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-zinc-800/80 hover:text-zinc-100 transition-colors cursor-pointer"
+        >
+          <Settings className="w-3.5 h-3.5" />
+          <span className="text-[11px] font-medium">Settings</span>
+        </button>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            onClick={() => onOpenSettings('accounts')}
+            title="Quản lý Accounts & Providers (CODEX_HOME / AGY)"
+            className="p-1.5 rounded-md hover:bg-zinc-800/80 hover:text-zinc-100 transition-colors cursor-pointer"
+          >
+            <Users className="w-3.5 h-3.5" />
+          </button>
+          <button
+            onClick={() => onOpenSettings('remote')}
+            title="Mobile Remote Pairing"
+            className="p-1.5 rounded-md hover:bg-zinc-800/80 hover:text-zinc-100 transition-colors cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
     </div>
   );
 };

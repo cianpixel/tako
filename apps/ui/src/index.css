@@ -12,7 +12,6 @@ html, body, #root {
 
 /* Global sleek dark scrollbars (no white track, no ugly Windows arrow buttons) */
 * {
-  scrollbar-width: thin;
   scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
 }
 

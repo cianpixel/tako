@@ -9,10 +9,9 @@ import {
   computeTerminalDiff,
   createRafWriter,
   createTerminalFrameFreezer,
-  MAX_TERMINAL_FONT,
-  MIN_TERMINAL_FONT,
   type RafWriter,
 } from '../utils/terminalGestures';
+import { loadSettings, saveSettings, TakoSettings } from '../utils/settings';
 import { ArrowDown, CornerDownLeft, Eye, Hand, Keyboard, Maximize2, RefreshCw } from 'lucide-react';
 
 interface TerminalViewProps {
@@ -37,10 +36,7 @@ const MOBILE_KEYS = [
 ] as const;
 
 function loadSavedFontSize(): number {
-  const saved = Number(localStorage.getItem('tako_term_font_size'));
-  return Number.isFinite(saved) && saved >= MIN_TERMINAL_FONT && saved <= MAX_TERMINAL_FONT
-    ? clampTerminalFontSize(saved)
-    : 13.5;
+  return clampTerminalFontSize(loadSettings().fontSize);
 }
 
 export const TerminalView: React.FC<TerminalViewProps> = ({
@@ -216,7 +212,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       return;
     }
     fontSizeRef.current = clamped;
-    localStorage.setItem('tako_term_font_size', String(clamped));
+    saveSettings({ fontSize: clamped });
     const term = termRef.current;
     const fitAddon = fitRef.current;
     if (!term || !fitAddon) return;
@@ -303,17 +299,21 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     if (!el) return;
 
     const isMobile = window.innerWidth < 768;
+    const initSettings = loadSettings();
+    fontSizeRef.current = clampTerminalFontSize(initSettings.fontSize);
+    renderedFontSizeRef.current = fontSizeRef.current;
     const term = new Terminal({
-      cursorBlink: true,
+      cursorBlink: initSettings.cursorBlink,
+      cursorStyle: initSettings.cursorStyle,
       fontSize: fontSizeRef.current,
-      fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+      fontFamily: initSettings.fontFamily,
       theme: {
         background: '#09090b',
         foreground: '#e4e4e7',
         cursor: '#10b981',
         selectionBackground: '#10b98144',
       },
-      scrollback: isMobile ? 2500 : 5000,
+      scrollback: isMobile ? initSettings.scrollbackMobile : initSettings.scrollbackDesktop,
     });
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
@@ -586,6 +586,25 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       }
     };
   }, [terminalId]);
+
+  useEffect(() => {
+    const onSettingsUpdated = (ev: Event) => {
+      const next = (ev as CustomEvent<TakoSettings>).detail;
+      const term = termRef.current;
+      if (!next || !term) return;
+      term.options.fontFamily = next.fontFamily;
+      term.options.cursorStyle = next.cursorStyle;
+      term.options.cursorBlink = next.cursorBlink;
+      term.options.scrollback = window.innerWidth < 768 ? next.scrollbackMobile : next.scrollbackDesktop;
+      if (Math.abs(next.fontSize - fontSizeRef.current) >= 0.1) {
+        applyFontSize(next.fontSize, false);
+      } else {
+        syncResizeIfController();
+      }
+    };
+    window.addEventListener('tako:settings-updated', onSettingsUpdated);
+    return () => window.removeEventListener('tako:settings-updated', onSettingsUpdated);
+  }, []);
 
   useEffect(() => {
     if (active && termRef.current) {

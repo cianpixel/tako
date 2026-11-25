@@ -10,7 +10,9 @@ import { CommandPalette } from './components/CommandPalette';
 import { WorkspaceTreePanel } from './components/WorkspaceTreePanel';
 import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
+import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
+import { loadSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   ChevronDown,
@@ -24,6 +26,7 @@ import {
   Play,
   Plus,
   Rows2,
+  Settings,
   Smartphone,
   Sparkles,
   Terminal as TerminalIcon,
@@ -55,6 +58,15 @@ export default function App() {
   const qc = useQueryClient();
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('tako_left_sidebar_width'));
+    return Number.isFinite(saved) && saved >= 190 && saved <= 520 ? saved : 256;
+  });
+  const [rightSidebarWidth, setRightSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('tako_right_sidebar_width'));
+    return Number.isFinite(saved) && saved >= 240 && saved <= 640 ? saved : 320;
+  });
+  const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const [rightTab, setRightTab] = useState<RightPanelTab>('history');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'projects' | RightPanelTab>('projects');
@@ -80,7 +92,14 @@ export default function App() {
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
   const didInitialRestoreRef = React.useRef(false);
+
+  const openSettings = useCallback((tab: SettingsTabId = 'general') => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  }, []);
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15000 });
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects });
@@ -115,6 +134,54 @@ export default function App() {
   }, [activeProjectId]);
 
   useEffect(() => {
+    localStorage.setItem('tako_left_sidebar_width', String(leftSidebarWidth));
+  }, [leftSidebarWidth]);
+
+  useEffect(() => {
+    localStorage.setItem('tako_right_sidebar_width', String(rightSidebarWidth));
+  }, [rightSidebarWidth]);
+
+  const startResizeLeft = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setResizingSide('left');
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(190, Math.min(520, Math.round(ev.clientX)));
+      setLeftSidebarWidth(next);
+    };
+    const onUp = () => {
+      setResizingSide(null);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, []);
+
+  const startResizeRight = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    setResizingSide('right');
+    const onMove = (ev: MouseEvent) => {
+      const next = Math.max(240, Math.min(640, Math.round(window.innerWidth - ev.clientX)));
+      setRightSidebarWidth(next);
+    };
+    const onUp = () => {
+      setResizingSide(null);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    document.body.style.cursor = 'col-resize';
+    document.body.style.userSelect = 'none';
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, []);
+
+  useEffect(() => {
     if (effectiveWorktreePath) {
       localStorage.setItem('tako_active_worktree_path', effectiveWorktreePath);
     }
@@ -137,6 +204,7 @@ export default function App() {
   useEffect(() => {
     if (!didInitialRestoreRef.current && terminalsQ.data?.items) {
       didInitialRestoreRef.current = true;
+      if (!loadSettings().restoreRunningTerminalsOnLoad) return;
       const running = terminalsQ.data.items.filter((t) => t.status === 'running');
       if (running.length > 0) {
         setOpenTabs(running);
@@ -264,10 +332,12 @@ export default function App() {
         if (branchOverride !== undefined) setActiveWorktreeBranch(branchOverride);
       }
 
+      const cfg = loadSettings();
       const term = await api.createTerminal({
         project_id: targetProjectId,
         account_id: accountId,
         command,
+        shell: cfg.defaultShell,
         cwd: targetCwd,
         title: command ? 'codex' : undefined,
       });
@@ -418,7 +488,7 @@ export default function App() {
 
   const requestCloseTab = useCallback(
     (tab: TerminalInfo) => {
-      if (tab.status === 'running') {
+      if (tab.status === 'running' && loadSettings().confirmOnCloseRunningTab) {
         setClosePromptTab(tab);
         return;
       }
@@ -444,6 +514,11 @@ export default function App() {
   // Global keyboard shortcuts with strict pass-through
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ',') {
+        e.preventDefault();
+        openSettings('general');
+        return;
+      }
       if (e.ctrlKey && e.shiftKey && !e.altKey) {
         const k = e.key.toLowerCase();
         if (k === 'p') {
@@ -563,8 +638,9 @@ export default function App() {
       <header className="h-10 shrink-0 flex items-center border-b border-zinc-800/80 bg-[#111113] select-none">
         {/* Left Chrome Zone (matches Left Sidebar width when open on Desktop) */}
         <div
-          className={`flex items-center justify-between px-2.5 h-full shrink-0 ${
-            leftSidebarOpen ? 'md:w-64 md:border-r md:border-zinc-800/80' : ''
+          style={leftSidebarOpen ? ({ '--left-w': `${leftSidebarWidth}px` } as React.CSSProperties) : undefined}
+          className={`relative flex items-center justify-between px-2.5 h-full shrink-0 ${
+            leftSidebarOpen ? 'md:w-[var(--left-w)] md:border-r md:border-zinc-800/80' : ''
           }`}
         >
           <div className="flex items-center gap-2">
@@ -599,6 +675,17 @@ export default function App() {
             >
               <Plus className="w-3 h-3" />
             </button>
+          )}
+
+          {leftSidebarOpen && (
+            <div
+              onMouseDown={startResizeLeft}
+              onDoubleClick={() => setLeftSidebarWidth(256)}
+              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
+                resizingSide === 'left' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+              }`}
+            />
           )}
         </div>
 
@@ -787,25 +874,99 @@ export default function App() {
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
-
             <button
-              onClick={() => setRightSidebarOpen((v) => !v)}
-              title="Ẩn/Hiện Right Inspector (Agent Session History, Accounts, Remote)"
-              className={`hidden md:inline-flex p-1.5 rounded-md transition-colors cursor-pointer ${
-                rightSidebarOpen ? 'text-zinc-200 bg-zinc-800/70' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'
+              onClick={() => openSettings('general')}
+              title="Cài đặt (Settings — Ctrl+,)"
+              className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <Settings className="w-3.5 h-3.5" />
+            </button>
+
+            { !rightSidebarOpen && (
+              <button
+                onClick={() => setRightSidebarOpen(true)}
+                title="Mở Right Inspector (Agent Session History, Accounts, Remote)"
+                className="hidden md:inline-flex p-1.5 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right Chrome Zone (matches Right Sidebar width when open, so the vertical border cuts straight through the top bar!) */}
+        {rightSidebarOpen && (
+          <div
+            style={{ width: rightSidebarWidth }}
+            className="relative hidden md:flex md:shrink-0 h-full items-center justify-between px-2.5 border-l border-zinc-800/80"
+          >
+            <div
+              onMouseDown={startResizeRight}
+              onDoubleClick={() => setRightSidebarWidth(320)}
+              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
+                resizingSide === 'right' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
               }`}
+            />
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => setRightTab('history')}
+                title="Agent Session History (Ctrl+Shift+H)"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  rightTab === 'history' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <History className="w-3.5 h-3.5 text-emerald-400" />
+                <span>History</span>
+              </button>
+              <button
+                onClick={() => setRightTab('accounts')}
+                title="Codex & Antigravity Accounts"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  rightTab === 'accounts' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 text-sky-400" />
+                <span>Accounts</span>
+              </button>
+              <button
+                onClick={() => setRightTab('remote')}
+                title="Mobile Remote Pairing"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  rightTab === 'remote' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5 text-violet-400" />
+                <span>Remote</span>
+              </button>
+            </div>
+            <button
+              onClick={() => setRightSidebarOpen(false)}
+              title="Ẩn Right Inspector"
+              className="p-1.5 rounded-md text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
             >
               <PanelRight className="w-3.5 h-3.5" />
             </button>
           </div>
-        </div>
+        )}
       </header>
 
       {/* Main 3-Column Workbench (Orca Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">
         {/* Column 1: Left Workspaces & Projects Sidebar */}
         {leftSidebarOpen && (
-          <aside className="hidden md:flex md:w-64 md:shrink-0 border-r border-zinc-800/80 bg-[#111113] flex-col min-h-0">
+          <aside
+            style={{ width: leftSidebarWidth }}
+            className="relative hidden md:flex md:shrink-0 border-r border-zinc-800/80 bg-[#111113] flex-col min-h-0"
+          >
+            <div
+              onMouseDown={startResizeLeft}
+              onDoubleClick={() => setLeftSidebarWidth(256)}
+              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
+                resizingSide === 'left' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+              }`}
+            />
             <WorkspaceTreePanel
               projects={projectsQ.data?.items ?? []}
               activeProjectId={activeProjectId}
@@ -822,6 +983,7 @@ export default function App() {
               onKillTerminal={killAndCloseTab}
               onAddProject={handleAddProject}
               onNativePickFolder={handleNativeFolderPick}
+              onOpenSettings={openSettings}
             />
           </aside>
         )}
@@ -885,50 +1047,18 @@ export default function App() {
 
         {/* Column 3: Orca-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
         {rightSidebarOpen && (
-          <aside className="hidden md:flex md:w-80 md:shrink-0 border-l border-zinc-800/80 bg-[#111113] flex-col min-h-0">
-            {/* Right Inspector Top Activity Bar */}
-            <div className="h-9 shrink-0 flex items-center justify-between px-2.5 border-b border-zinc-800/80">
-              <div className="flex items-center gap-1">
-                <button
-                  onClick={() => setRightTab('history')}
-                  title="Agent Session History (Ctrl+Shift+H)"
-                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                    rightTab === 'history' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <History className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>History</span>
-                </button>
-                <button
-                  onClick={() => setRightTab('accounts')}
-                  title="Codex & Antigravity Accounts"
-                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                    rightTab === 'accounts' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <Users className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Accounts</span>
-                </button>
-                <button
-                  onClick={() => setRightTab('remote')}
-                  title="Mobile Remote Pairing"
-                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                    rightTab === 'remote' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5 text-violet-400" />
-                  <span>Remote</span>
-                </button>
-              </div>
-              <button
-                onClick={() => setRightSidebarOpen(false)}
-                title="Đóng Right Inspector"
-                className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
+          <aside
+            style={{ width: rightSidebarWidth }}
+            className="relative hidden md:flex md:shrink-0 border-l border-zinc-800/80 bg-[#111113] flex-col min-h-0"
+          >
+            <div
+              onMouseDown={startResizeRight}
+              onDoubleClick={() => setRightSidebarWidth(320)}
+              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
+                resizingSide === 'right' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+              }`}
+            />
             {/* Right Inspector Body */}
             <div className="flex-1 min-h-0 flex flex-col">
               {rightTab === 'history' && (
@@ -1035,6 +1165,10 @@ export default function App() {
                   onKillTerminal={killAndCloseTab}
                   onAddProject={handleAddProject}
                   onNativePickFolder={handleNativeFolderPick}
+                  onOpenSettings={(tab) => {
+                    setMobileDrawerOpen(false);
+                    openSettings(tab);
+                  }}
                 />
               )}
               {mobileTab === 'history' && (
@@ -1125,6 +1259,17 @@ export default function App() {
             setRightTab(t);
           }
         }}
+        onOpenSettings={() => openSettings('general')}
+        onStopDaemon={handleStopDaemon}
+      />
+
+      {/* Orca-Style Settings Modal (Ctrl+,) */}
+      <SettingsModal
+        open={settingsOpen}
+        initialTab={settingsTab}
+        activeProject={activeProject}
+        onClose={() => setSettingsOpen(false)}
+        onOpenTerminal={(t) => attachTab(t)}
         onStopDaemon={handleStopDaemon}
       />
 

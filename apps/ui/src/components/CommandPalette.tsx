@@ -9,6 +9,7 @@ import {
   Power,
   Rows2,
   Search,
+  Settings,
   Sparkles,
   Users,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ interface CommandPaletteProps {
   onSplit: (dir: 'vertical' | 'horizontal') => void;
   onOpenExternal: () => void;
   onSwitchSidebar: (tab: 'projects' | 'history' | 'accounts') => void;
+  onOpenSettings: () => void;
   onStopDaemon: () => void;
 }
 
@@ -49,6 +51,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onSplit,
   onOpenExternal,
   onSwitchSidebar,
+  onOpenSettings,
   onStopDaemon,
 }) => {
   const [query, setQuery] = useState('');
@@ -127,6 +130,14 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         icon: <Users className="w-3.5 h-3.5 text-zinc-400" />,
         run: () => onSwitchSidebar('accounts'),
       },
+      {
+        id: 'open-settings',
+        group: 'Settings',
+        label: 'Mở trang Cài đặt (Settings — General, Terminal, Accounts, Remote, Shortcuts)',
+        hint: 'Ctrl+,',
+        icon: <Settings className="w-3.5 h-3.5 text-emerald-400" />,
+        run: onOpenSettings,
+      },
     ];
 
     for (const acc of accounts.filter((a) => a.provider === 'codex')) {
@@ -160,7 +171,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
 
     return list;
-  }, [projects, accounts, onNewWorkspace, onNewShell, onStartCodex, onSplit, onOpenExternal, onSwitchSidebar, onSelectProject, onStopDaemon]);
+  }, [projects, accounts, onNewWorkspace, onNewShell, onStartCodex, onSplit, onOpenExternal, onSwitchSidebar, onOpenSettings, onSelectProject, onStopDaemon]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

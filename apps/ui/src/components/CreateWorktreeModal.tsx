@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, Worktree } from '../api/client';
+import { loadSettings } from '../utils/settings';
 import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
 import { Dices, Folder, GitBranch, Plus, Sparkles, Terminal as TerminalIcon, X } from 'lucide-react';
 
@@ -32,7 +33,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
   const [selectedProjectId, setSelectedProjectId] = useState<string>(projectId || '');
   const [branchInput, setBranchInput] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
-  const [launchMode, setLaunchMode] = useState<WorkspaceLaunchMode>('codex');
+  const [launchMode, setLaunchMode] = useState<WorkspaceLaunchMode>(() => loadSettings().defaultLaunchAgent);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -43,6 +44,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       setSelectedProjectId(projectId);
       const prj = projects.find((p) => p.id === projectId);
       setSelectedAccountId(prj?.default_codex_account_id ?? '');
+      setLaunchMode(loadSettings().defaultLaunchAgent);
       setBranchInput('');
       setBaseBranch('');
       setErr(null);
