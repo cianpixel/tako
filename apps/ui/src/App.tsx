@@ -8,7 +8,7 @@ import { AppDialogHost, showConfirm, showPrompt } from './components/AppDialog';
 import { RemotePanel } from './components/RemotePanel';
 import { ResumeAccountModal } from './components/ResumeAccountModal';
 import { CommandPalette } from './components/CommandPalette';
-import { WorkspaceTreePanel } from './components/WorkspaceTreePanel';
+import { WorkspaceTreePanel, AgentStateDot } from './components/WorkspaceTreePanel';
 import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
@@ -244,10 +244,23 @@ export default function App() {
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
 
   // Orca-model Workspace-scoped tabs: only tabs belonging to the currently active worktree are shown in the tab strip!
+  // Also merge live status/activity_state from terminalsQ so spinners and checkmarks update in real time.
+  const liveTerminalMap = useMemo(() => {
+    const m = new Map<string, TerminalInfo>();
+    for (const t of terminalsQ.data?.items ?? []) {
+      m.set(t.id, t);
+    }
+    return m;
+  }, [terminalsQ.data]);
+
   const workspaceTabs = useMemo(() => {
-    if (!effectiveWorktreePath) return openTabs;
-    return openTabs.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
-  }, [openTabs, effectiveWorktreePath]);
+    const merged = openTabs.map((t) => {
+      const live = liveTerminalMap.get(t.id);
+      return live ? { ...t, ...live } : t;
+    });
+    if (!effectiveWorktreePath) return merged;
+    return merged.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
+  }, [openTabs, liveTerminalMap, effectiveWorktreePath]);
 
   const currentLayout: WorkspaceLayoutState = workspaceLayouts[workspaceKey] ?? {
     activeTabId: workspaceTabs[workspaceTabs.length - 1]?.id ?? null,
@@ -763,6 +776,13 @@ export default function App() {
                         : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
                   }`}
                 >
+                  {tab.status === 'running' && tab.activity_state === 'working' ? (
+                    <AgentStateDot state="working" size="md" />
+                  ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
+                    <AgentStateDot state="done" size="md" />
+                  ) : tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0 ? (
+                    <AgentStateDot state="failed" size="md" />
+                  ) : null}
                   {isCodex ? (
                     <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                   ) : isAgy ? (
@@ -770,15 +790,6 @@ export default function App() {
                   ) : (
                     <TerminalIcon className="w-3.5 h-3.5 text-[#8a8a90]" />
                   )}
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                      tab.status === 'running'
-                        ? isCodex || isAgy
-                          ? 'bg-emerald-400'
-                          : 'bg-[#a3a3a3]'
-                        : 'bg-[#52525b]'
-                    }`}
-                  />
                   <span className="max-w-40 truncate">{tab.title}</span>
                   {tab.account_name && (
                     <span className="px-1 py-0 rounded bg-white/[0.06] text-[#9e9e9e] text-[10px]">{tab.account_name}</span>

@@ -38,6 +38,8 @@ export function useGlobalEvents(enabled: boolean) {
                 break;
               case 'terminal.created':
               case 'terminal.exited':
+              case 'terminal.updated':
+              case 'terminal.activity':
               case 'terminal.control_changed':
                 qc.invalidateQueries({ queryKey: ['terminals'] });
                 qc.invalidateQueries({ queryKey: ['health'] });

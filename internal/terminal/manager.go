@@ -30,7 +30,9 @@ type Info struct {
 	Cols               int     `json:"cols"`
 	Rows               int     `json:"rows"`
 	PID                int     `json:"pid"`
-	Status             string  `json:"status"` // running | exited
+	Status             string  `json:"status"`                       // running | exited
+	ActivityState      string  `json:"activity_state,omitempty"`     // working | done | idle | exited
+	LastActiveAt       string  `json:"last_active_at,omitempty"`
 	ExitCode           *int    `json:"exit_code,omitempty"`
 	ControllerClientID string  `json:"controller_client_id,omitempty"`
 	CreatedAt          string  `json:"created_at"`
@@ -151,6 +153,10 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 
 	id := "trm_" + uuid.NewString()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
+	initActivity := "idle"
+	if req.Command != "" {
+		initActivity = "working"
+	}
 	info := Info{
 		ID:                 id,
 		ProjectID:          req.ProjectID,
@@ -165,6 +171,8 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 		Rows:               req.Rows,
 		PID:                ptyProc.Pid(),
 		Status:             "running",
+		ActivityState:      initActivity,
+		LastActiveAt:       now,
 		ControllerClientID: req.ClientID,
 		CreatedAt:          now,
 	}
@@ -215,14 +223,29 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 	}()
 
 	var batch []byte
+	idleTimer := time.NewTimer(2400 * time.Millisecond)
+	defer idleTimer.Stop()
+
 	flush := func() {
 		if len(batch) == 0 {
 			return
 		}
 		out := batch
 		batch = nil
+		var changedToWorking bool
+		var infoCopy Info
 		mt.mu.Lock()
 		mt.ring.Write(out)
+		// Substantial output chunk indicates the PTY/agent is actively generating or running a command
+		if len(out) > 24 && mt.info.Status == "running" {
+			mt.info.LastActiveAt = time.Now().UTC().Format(time.RFC3339)
+			if mt.info.ActivityState != "working" {
+				mt.info.ActivityState = "working"
+				changedToWorking = true
+				infoCopy = mt.info
+			}
+			idleTimer.Reset(2400 * time.Millisecond)
+		}
 		for _, sub := range mt.subs {
 			select {
 			case sub.Out <- out:
@@ -231,6 +254,9 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			}
 		}
 		mt.mu.Unlock()
+		if changedToWorking && m.onEvent != nil {
+			m.onEvent("terminal.activity", infoCopy)
+		}
 	}
 
 	timer := time.NewTimer(time.Hour)
@@ -254,6 +280,24 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			}
 		case <-timer.C:
 			flush()
+		case <-idleTimer.C:
+			var changedToDone bool
+			var infoCopy Info
+			mt.mu.Lock()
+			if mt.info.Status == "running" && mt.info.ActivityState == "working" {
+				if mt.info.Command != "" {
+					mt.info.ActivityState = "done"
+				} else {
+					mt.info.ActivityState = "idle"
+				}
+				mt.info.LastActiveAt = time.Now().UTC().Format(time.RFC3339)
+				changedToDone = true
+				infoCopy = mt.info
+			}
+			mt.mu.Unlock()
+			if changedToDone && m.onEvent != nil {
+				m.onEvent("terminal.activity", infoCopy)
+			}
 		}
 	}
 
@@ -263,6 +307,8 @@ exited:
 
 	mt.mu.Lock()
 	mt.info.Status = "exited"
+	mt.info.ActivityState = "exited"
+	mt.info.LastActiveAt = now
 	mt.info.ExitCode = &exitCode
 	mt.info.ExitedAt = now
 	for _, sub := range mt.subs {

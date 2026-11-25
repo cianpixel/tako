@@ -4,12 +4,17 @@ import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
+import { TakoLogo } from './TakoLogo';
 import {
+  Activity,
   Bell,
   BellOff,
   Check,
   ChevronDown,
   ChevronRight,
+  Circle,
+  CircleCheck,
+  CircleDashed,
   CircleDot,
   Code2,
   Copy,
@@ -23,6 +28,7 @@ import {
   GitBranch,
   Globe,
   Kanban,
+  MessageCircleQuestion,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -38,10 +44,224 @@ import {
   Users,
 } from 'lucide-react';
 
-export type ProjectIconKey = 'folder' | 'git' | 'terminal' | 'code' | 'cpu' | 'globe' | 'circle';
-export type WorkspaceStatusKey = '' | 'in-progress' | 'review' | 'done';
+export type ProjectIconKey = 'monogram' | 'folder' | 'git' | 'terminal' | 'code' | 'cpu' | 'globe' | 'circle';
+export type WorkspaceStatusKey = '' | 'todo' | 'in-progress' | 'review' | 'done';
+
+/**
+ * Exact Orca FilledBellIcon from src/renderer/src/components/sidebar/workspace-card/identity/worktree-card-glyphs.tsx
+ */
+export function FilledBellIcon({ className }: { className?: string }): React.JSX.Element {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" className={className}>
+      <path
+        fill="currentColor"
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M5.25 9A6.75 6.75 0 0 1 12 2.25 6.75 6.75 0 0 1 18.75 9v3.75c0 .526.214 1.03.594 1.407l.53.532a.75.75 0 0 1-.53 1.28H4.656a.75.75 0 0 1-.53-1.28l.53-.532A1.989 1.989 0 0 0 5.25 12.75V9Zm6.75 12a3 3 0 0 0 2.996-2.825.75.75 0 0 0-.748-.8h-4.5a.75.75 0 0 0-.748.8A3 3 0 0 0 12 21Z"
+      />
+    </svg>
+  );
+}
+
+/**
+ * Exact Orca Conductor board status SVGs from src/renderer/src/components/sidebar/workspace-status/presentation/workspace-status-icons.tsx
+ */
+export function ConductorDoneIcon({ className }: { className?: string }): React.JSX.Element {
+  return (
+    <svg className={className} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <circle cx={6} cy={6} r={5.1} fill="currentColor" />
+      <path
+        d="M4 6.05 5.25 7.25 8.05 4.7"
+        stroke="white"
+        strokeWidth={1.25}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function ConductorReviewIcon({ className }: { className?: string }): React.JSX.Element {
+  return (
+    <svg className={className} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <circle cx={6} cy={6} r={4.9} fill="#141416" stroke="currentColor" strokeWidth={1.45} />
+      <path
+        d="M4.15 6.05 5.25 7.05 7.7 4.75"
+        stroke="currentColor"
+        strokeWidth={1.2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function ConductorProgressIcon({ className }: { className?: string }): React.JSX.Element {
+  return (
+    <svg className={className} viewBox="0 0 12 12" fill="none" aria-hidden="true">
+      <circle cx={6} cy={6} r={4.9} fill="#141416" stroke="currentColor" strokeWidth={1.45} />
+      <path d="M6 3.75v2.7" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+export type WorktreeActivityStatus =
+  | 'active'
+  | 'working'
+  | 'monitoring'
+  | 'permission'
+  | 'failed'
+  | 'interrupted'
+  | 'unconfirmed'
+  | 'done'
+  | 'inactive';
+
+export type AgentDotState =
+  | 'working'
+  | 'monitoring'
+  | 'permission'
+  | 'failed'
+  | 'interrupted'
+  | 'unconfirmed'
+  | 'done'
+  | 'idle';
+
+/**
+ * Exact Orca AgentWorkingSpinner (CSS compositor rotation ring).
+ */
+export function AgentWorkingSpinner({ className = 'w-2 h-2' }: { className?: string }): React.JSX.Element {
+  return (
+    <span
+      className={`block rounded-full border-2 border-amber-400 border-t-transparent animate-spin shrink-0 ${className}`}
+    />
+  );
+}
+
+/**
+ * Exact Orca StatusIndicator (used ONLY in the Workspace Card Status Lane in front of the workspace name).
+ * Note from Orca: "Keep the agent identity icon separate; completion uses a check while sidebar StatusIndicator uses an emerald dot."
+ */
+export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus }> = ({ status }) => {
+  if (status === 'working') {
+    return (
+      <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Working">
+        <AgentWorkingSpinner className="w-2 h-2" />
+      </span>
+    );
+  }
+  if (status === 'monitoring') {
+    return (
+      <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Monitoring background tasks">
+        <Activity className="w-3 h-3 text-amber-400" />
+      </span>
+    );
+  }
+  if (status === 'permission') {
+    return (
+      <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Needs attention">
+        <MessageCircleQuestion className="w-3 h-3 text-amber-400" />
+      </span>
+    );
+  }
+  if (status === 'failed') {
+    return (
+      <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Failed">
+        <span className="block w-1.5 h-1.5 rounded-full bg-red-500" />
+      </span>
+    );
+  }
+  if (status === 'interrupted') {
+    return (
+      <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Interrupted">
+        <span className="block w-1.5 h-1.5 rounded-full bg-[#8a8a90]" />
+      </span>
+    );
+  }
+  if (status === 'unconfirmed') {
+    return (
+      <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Couldn't confirm">
+        <CircleDashed className="w-2.5 h-2.5 text-amber-500" />
+      </span>
+    );
+  }
+  return (
+    <span
+      className="inline-flex h-3 w-3 shrink-0 items-center justify-center"
+      title={status === 'done' || status === 'active' ? 'Active / Done' : 'Inactive'}
+    >
+      <span
+        className={`block w-2 h-2 rounded-full ${
+          status === 'done' || status === 'active' ? 'bg-emerald-500' : 'bg-neutral-500/40'
+        }`}
+      />
+    </span>
+  );
+};
+
+/**
+ * Exact Orca AgentStateDot (used inside Agent Rows, Multi-Agent Summary Pill, and Terminal Tabs).
+ * Completion uses CircleCheck (✓) while idle/interrupted uses a neutral dot.
+ */
+export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' }> = ({
+  state,
+  size = 'sm',
+}) => {
+  const box = size === 'md' ? 'h-3 w-3' : 'h-2.5 w-2.5';
+  const inner = size === 'md' ? 'w-2 h-2' : 'w-1.5 h-1.5';
+  const icon = size === 'md' ? 'w-3 h-3' : 'w-2.5 h-2.5';
+
+  if (state === 'working') {
+    return (
+      <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Working">
+        <AgentWorkingSpinner className={inner} />
+      </span>
+    );
+  }
+  if (state === 'monitoring') {
+    return (
+      <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Monitoring">
+        <Activity className={`text-amber-400 ${icon}`} />
+      </span>
+    );
+  }
+  if (state === 'done') {
+    return (
+      <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Done">
+        <CircleCheck className={`text-emerald-500 ${icon}`} />
+      </span>
+    );
+  }
+  if (state === 'unconfirmed') {
+    return (
+      <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Unconfirmed">
+        <CircleDashed className={`text-amber-500 ${icon}`} />
+      </span>
+    );
+  }
+  if (state === 'permission') {
+    return (
+      <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Waiting for input">
+        <MessageCircleQuestion className={`text-amber-400 ${icon}`} />
+      </span>
+    );
+  }
+  return (
+    <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title={state}>
+      <span
+        className={`block rounded-full ${inner} ${
+          state === 'failed'
+            ? 'bg-red-500'
+            : state === 'interrupted'
+              ? 'bg-[#8a8a90]'
+              : 'bg-neutral-400/60'
+        }`}
+      />
+    </span>
+  );
+};
 
 const PROJECT_ICON_ORDER: { key: ProjectIconKey; label: string }[] = [
+  { key: 'monogram', label: 'Monogram (Orca)' },
   { key: 'folder', label: 'Folder' },
   { key: 'git', label: 'Git Repo' },
   { key: 'code', label: 'Code' },
@@ -51,11 +271,42 @@ const PROJECT_ICON_ORDER: { key: ProjectIconKey; label: string }[] = [
   { key: 'circle', label: 'Orca Ring' },
 ];
 
-const WORKSPACE_STATUS_OPTIONS: { key: WorkspaceStatusKey; label: string; dotClass: string }[] = [
-  { key: '', label: 'None (Default)', dotClass: 'bg-[#73737a]' },
-  { key: 'in-progress', label: 'In Progress', dotClass: 'bg-amber-400' },
-  { key: 'review', label: 'In Review', dotClass: 'bg-sky-400' },
-  { key: 'done', label: 'Done', dotClass: 'bg-emerald-400' },
+const WORKSPACE_STATUS_OPTIONS: {
+  key: WorkspaceStatusKey;
+  label: string;
+  toneClass: string;
+  renderIcon: (cls?: string) => React.ReactNode;
+}[] = [
+  {
+    key: '',
+    label: 'None (Default)',
+    toneClass: 'text-[#8a8a90]',
+    renderIcon: (cls = 'w-3.5 h-3.5') => <CircleDot className={cls} />,
+  },
+  {
+    key: 'todo',
+    label: 'Todo',
+    toneClass: 'text-[#a1a1aa]',
+    renderIcon: (cls = 'w-3.5 h-3.5') => <Circle className={cls} />,
+  },
+  {
+    key: 'in-progress',
+    label: 'In Progress',
+    toneClass: 'text-[#d4a300]',
+    renderIcon: (cls = 'w-3.5 h-3.5') => <ConductorProgressIcon className={cls} />,
+  },
+  {
+    key: 'review',
+    label: 'In Review',
+    toneClass: 'text-[#16a34a]',
+    renderIcon: (cls = 'w-3.5 h-3.5') => <ConductorReviewIcon className={cls} />,
+  },
+  {
+    key: 'done',
+    label: 'Done',
+    toneClass: 'text-[#c7a594]',
+    renderIcon: (cls = 'w-3.5 h-3.5') => <ConductorDoneIcon className={cls} />,
+  },
 ];
 
 export interface ProjectUIMeta {
@@ -110,8 +361,67 @@ function saveWorktreeMetaMap(next: WorktreeUIMetaMap) {
   localStorage.setItem(WORKTREE_META_KEY, JSON.stringify(next));
 }
 
-function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean) {
+function formatShortTimeAgo(iso?: string): string {
+  if (!iso) return '';
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 45) return 'now';
+  const mins = Math.floor(diffSec / 60);
+  if (mins < 60) return `${mins}m`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  return `${days}d`;
+}
+
+const ORCA_REPO_BADGE_PALETTE: { bg: string; fg: string }[] = [
+  { bg: 'rgba(20, 184, 166, 0.22)', fg: '#72dcd0' }, // teal (like QU quytrinh, HY HelloYo)
+  { bg: 'rgba(139, 92, 246, 0.22)', fg: '#ba9bf9' }, // purple (like EH evil-hunter-tycoon)
+  { bg: 'rgba(34, 197, 94, 0.22)', fg: '#7ae09f' },  // green
+  { bg: 'rgba(249, 115, 22, 0.22)', fg: '#fbab74' }, // orange
+  { bg: 'rgba(234, 179, 8, 0.22)', fg: '#f3d16c' },  // yellow
+  { bg: 'rgba(236, 72, 153, 0.22)', fg: '#f493c3' }, // pink
+  { bg: 'rgba(59, 130, 246, 0.22)', fg: '#89b4fa' }, // blue
+];
+
+function getRepoMonogram(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .split(/[^a-zA-Z0-9]+/)
+    .filter((w) => w.length > 0 && !['com', 'io', 'org', 'net', 'dev', 'git'].includes(w.toLowerCase()));
+  if (words.length === 0) return name.slice(0, 2).toUpperCase() || '?';
+  if (words.length >= 2) {
+    return (words[0][0] + words[1][0]).toUpperCase();
+  }
+  return words[0].slice(0, 2).toUpperCase();
+}
+
+function getRepoBadgeStyle(name: string): { bg: string; fg: string } {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) {
+    hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  }
+  return ORCA_REPO_BADGE_PALETTE[Math.abs(hash) % ORCA_REPO_BADGE_PALETTE.length];
+}
+
+function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '') {
   const cls = `w-4 h-4 shrink-0 ${active ? 'text-[#f0f0f0]' : 'text-[#b4b4bb]'}`;
+  if (!iconKey || iconKey === 'monogram') {
+    if (projectName.toLowerCase() === 'tako') {
+      return <TakoLogo className="w-4 h-4 shrink-0" />;
+    }
+    const letters = getRepoMonogram(projectName || 'PR');
+    const style = getRepoBadgeStyle(projectName || 'PR');
+    return (
+      <span
+        style={{ backgroundColor: style.bg, color: style.fg }}
+        className="w-[18px] h-[18px] rounded-[4px] inline-flex items-center justify-center text-[9.5px] font-bold tracking-tight leading-none shrink-0 select-none"
+      >
+        {letters}
+      </span>
+    );
+  }
   switch (iconKey) {
     case 'git':
       return <FolderGit2 className={cls} />;
@@ -204,6 +514,7 @@ const ProjectWorkspacesGroup: React.FC<{
   const [editModalWt, setEditModalWt] = useState<Worktree | null>(null);
   const [editName, setEditName] = useState('');
   const [editComment, setEditComment] = useState('');
+  const [expandedAgentSummaryWTs, setExpandedAgentSummaryWTs] = useState<Record<string, boolean>>({});
   const wtMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -250,6 +561,12 @@ const ProjectWorkspacesGroup: React.FC<{
     queryKey: ['worktrees', project.id],
     queryFn: () => api.listWorktrees(project.id),
   });
+
+  const sessionsQ = useQuery({
+    queryKey: ['sessions', 'project-card', project.id],
+    queryFn: () => api.listSessions({ project_id: project.id }),
+  });
+  const projectSessions = sessionsQ.data?.items ?? [];
 
   const rawWorktrees = wtQ.data?.items ?? [];
   const hiddenWTPaths = meta.hiddenWorktreePaths ?? [];
@@ -370,11 +687,10 @@ const ProjectWorkspacesGroup: React.FC<{
         className="group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md cursor-pointer text-[#e5e5e5] hover:text-white hover:bg-white/[0.04] transition-colors"
       >
         <div className="flex items-center gap-2 min-w-0">
-          {renderProjectIcon(meta.icon, isActiveProject)}
+          {renderProjectIcon(meta.icon, isActiveProject, project.name)}
           <span className="font-semibold tracking-tight truncate text-[13px] text-[#f4f4f5]">
             {project.name}
           </span>
-          <GitBranch className="w-3 h-3 text-[#73737a] shrink-0" />
           {meta.hidden && (
             <span className="text-[9px] px-1 rounded bg-white/[0.06] text-[#8a8a90]">hidden</span>
           )}
@@ -452,7 +768,7 @@ const ProjectWorkspacesGroup: React.FC<{
               <ChevronRight className={`w-3 h-3 text-[#737373] transition-transform ${iconPickerOpen ? 'rotate-90' : ''}`} />
             </button>
             {iconPickerOpen && (
-              <div className="grid grid-cols-7 gap-1 px-2 py-1.5 mt-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
+              <div className="grid grid-cols-4 gap-1 px-2 py-1.5 mt-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
                 {PROJECT_ICON_ORDER.map((ic) => (
                   <button
                     key={ic.key}
@@ -462,10 +778,10 @@ const ProjectWorkspacesGroup: React.FC<{
                     }}
                     title={ic.label}
                     className={`p-1.5 rounded-md flex items-center justify-center hover:bg-white/[0.1] cursor-pointer ${
-                      (meta.icon || 'folder') === ic.key ? 'bg-white/[0.12] text-white' : 'text-[#8a8a90]'
+                      (meta.icon || 'monogram') === ic.key ? 'bg-white/[0.12] text-white' : 'text-[#8a8a90]'
                     }`}
                   >
-                    {renderProjectIcon(ic.key, (meta.icon || 'folder') === ic.key)}
+                    {renderProjectIcon(ic.key, (meta.icon || 'monogram') === ic.key, project.name)}
                   </button>
                 ))}
               </div>
@@ -556,13 +872,157 @@ const ProjectWorkspacesGroup: React.FC<{
             const isHiddenWT = hiddenWTPaths.some((hp) => pathsMatch(hp, wt.path));
             const wtTerminals = terminals.filter((t) => pathsMatch(t.cwd, wt.path));
             const runningTerms = wtTerminals.filter((t) => t.status === 'running');
-            const latestTerm = runningTerms[runningTerms.length - 1] ?? wtTerminals[wtTerminals.length - 1];
-            const isCodexActive = runningTerms.some(
-              (t) => t.command?.includes('codex') || t.title.toLowerCase().includes('codex'),
+            const wtSessions = projectSessions.filter(
+              (s) => (s.raw_cwd && pathsMatch(s.raw_cwd, wt.path)) || (wt.is_main && !s.raw_cwd),
             );
+
+            // Build unified list of agent rows for this workspace (live agent terminals + recent indexed sessions)
+            type AgentRowItem = {
+              id: string;
+              provider: 'codex' | 'antigravity' | 'shell';
+              state: AgentDotState;
+              title: string;
+              model: string;
+              time: string;
+            };
+            const agentRows: AgentRowItem[] = [];
+            const usedSessionIds = new Set<string>();
+
+            for (const term of runningTerms) {
+              const isCodex =
+                Boolean(term.command?.includes('codex')) || term.title.toLowerCase().includes('codex');
+              const isAgy =
+                Boolean(term.command?.includes('agy')) || term.title.toLowerCase().includes('agy');
+              const provider: 'codex' | 'antigravity' | 'shell' = isCodex
+                ? 'codex'
+                : isAgy
+                  ? 'antigravity'
+                  : 'shell';
+
+              const matchedSession =
+                (term.resumed_session_id
+                  ? wtSessions.find((s) => s.id === term.resumed_session_id)
+                  : undefined) ??
+                (provider !== 'shell'
+                  ? wtSessions.find((s) => s.provider === provider && !usedSessionIds.has(s.id))
+                  : undefined);
+              if (matchedSession) {
+                usedSessionIds.add(matchedSession.id);
+              }
+
+              const dotState: AgentDotState =
+                term.activity_state === 'working'
+                  ? 'working'
+                  : term.activity_state === 'done'
+                    ? 'done'
+                    : 'idle';
+
+              agentRows.push({
+                id: term.id,
+                provider,
+                state: dotState,
+                title:
+                  provider !== 'shell' && matchedSession?.title
+                    ? matchedSession.title
+                    : term.title,
+                model: matchedSession?.model || '',
+                time: formatShortTimeAgo(
+                  term.last_active_at || term.created_at || matchedSession?.last_active_at,
+                ),
+              });
+            }
+
+            // Include recent indexed sessions for this workspace (up to 4 total rows)
+            for (const sess of wtSessions) {
+              if (usedSessionIds.has(sess.id) || agentRows.length >= 4) continue;
+              const provider: 'codex' | 'antigravity' =
+                sess.provider === 'antigravity' ? 'antigravity' : 'codex';
+              agentRows.push({
+                id: sess.id,
+                provider,
+                state: 'done',
+                title: sess.title,
+                model: sess.model || '',
+                time: formatShortTimeAgo(sess.last_active_at),
+              });
+            }
+
+            // Compute Orca rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
+            // NOTE: In Orca, StatusIndicator in front of the workspace name NEVER renders CircleCheck (✓) —
+            // 'done' and 'active' both render an emerald solid dot (bg-emerald-500).
+            const hasWorking = agentRows.some((r) => r.state === 'working');
+            const hasFailed = wtTerminals.some(
+              (t) => t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0,
+            );
+            const worktreeActivityStatus: WorktreeActivityStatus = hasFailed
+              ? 'failed'
+              : hasWorking
+                ? 'working'
+                : runningTerms.length > 0 || agentRows.some((r) => r.state === 'done')
+                  ? 'done'
+                  : 'inactive';
+
             const statusDef = WORKSPACE_STATUS_OPTIONS.find((s) => s.key === (wm.status || ''));
-            const cardTitle = wm.displayName || (wt.is_main ? wt.branch || 'main' : wt.name || wt.branch);
+            const cardTitle = wm.displayName || (wt.is_main ? project.name : wt.name || wt.branch);
             const isPinned = wt.is_main || wm.pinned;
+            const summaryExpanded = Boolean(expandedAgentSummaryWTs[wtKey]);
+
+            // Group agentRows by state for Orca's CompactAgentSummaryButton pill when agentRows.length > 1
+            const stateOrder: AgentDotState[] = [
+              'working',
+              'permission',
+              'failed',
+              'idle',
+              'done',
+            ];
+            const summaryGroups = stateOrder
+              .map((st) => ({
+                state: st,
+                items: agentRows.filter((r) => r.state === st),
+              }))
+              .filter((g) => g.items.length > 0);
+
+            const renderProviderGlyph = (p: 'codex' | 'antigravity' | 'shell') =>
+              p === 'codex' ? (
+                <OpenAIIcon className="w-[13px] h-[13px] text-[#d4d4d8] shrink-0" />
+              ) : p === 'antigravity' ? (
+                <AntigravityIcon className="w-[13px] h-[13px] shrink-0" />
+              ) : (
+                <TerminalIcon className="w-[13px] h-[13px] text-[#8a8a90] shrink-0" />
+              );
+
+            const renderSingleAgentRow = (row: AgentRowItem) => (
+              <div
+                key={row.id}
+                className="flex h-6 items-center justify-between gap-1 px-1 rounded-sm hover:bg-white/[0.04] text-[11px] leading-none"
+              >
+                <div className="flex items-center gap-1 min-w-0 flex-1">
+                  <AgentStateDot state={row.state} size="sm" />
+                  {renderProviderGlyph(row.provider)}
+                  <span
+                    title={row.title}
+                    className={`truncate ${
+                      wm.unread ? 'font-semibold text-[#f0f0f2]' : 'font-normal text-[#c4c4cc]'
+                    }`}
+                  >
+                    {row.title}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {row.model && (
+                    <span
+                      title={row.model}
+                      className="font-mono text-[10px] text-[#7c7c85] truncate max-w-20"
+                    >
+                      {row.model}
+                    </span>
+                  )}
+                  {row.time && (
+                    <span className="text-[10px] text-[#7c7c85] tabular-nums">{row.time}</span>
+                  )}
+                </div>
+              </div>
+            );
 
             return (
               <div
@@ -580,49 +1040,66 @@ const ProjectWorkspacesGroup: React.FC<{
                   setWtMenu({ wt, x, y });
                   setSubMenu(null);
                 }}
-                className={`group relative flex flex-col gap-0.5 px-2.5 py-1.5 rounded-lg cursor-pointer transition-colors border ${
+                className={`group relative flex flex-col gap-0.5 px-2.5 py-2 rounded-xl cursor-pointer transition-colors border ${
                   isSelected
-                    ? 'bg-[#222225] border-white/[0.08] text-[#e5e5e5]'
+                    ? 'bg-[#222225] border-white/[0.09] text-[#e5e5e5]'
                     : 'bg-transparent border-transparent text-[#9e9ea6] hover:bg-white/[0.035] hover:text-[#d4d4d8]'
                 } ${isHiddenWT || wm.sleeping ? 'opacity-60' : ''}`}
               >
-                {/* Line 1: Status Dot + Workspace Name + Badges + Hover Actions */}
+                {/* Line 1: Exact Orca WorktreeCardStatusSlot + Workspace Name + Badges + Hover Actions */}
                 <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {/* 16x16 Orca Status Lane Button: FilledBell when unread, outline Bell on hover to toggle unread, StatusIndicator otherwise */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateWtMeta(wt.path, { unread: !wm.unread });
+                      }}
+                      title={wm.unread ? 'Mark as read' : 'Mark as unread'}
+                      className="group/unread relative flex w-4 h-4 shrink-0 items-center justify-center rounded hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      {wm.unread ? (
+                        <FilledBellIcon className="w-[13px] h-[13px] text-amber-500 drop-shadow-sm" />
+                      ) : wm.sleeping ? (
+                        <>
+                          <Moon className="w-3 h-3 text-[#73737a] transition-opacity group-hover/unread:opacity-0" />
+                          <Bell className="absolute w-3 h-3 text-[#8a8a90]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
+                        </>
+                      ) : (
+                        <>
+                          <span className="inline-flex transition-opacity group-hover/unread:opacity-0">
+                            <WorkspaceStatusIndicator status={worktreeActivityStatus} />
+                          </span>
+                          <Bell className="absolute w-3 h-3 text-[#8a8a90]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
+                        </>
+                      )}
+                    </button>
+
                     <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                        wm.unread
-                          ? 'bg-sky-400'
-                          : runningTerms.length > 0
-                            ? 'bg-emerald-400'
-                            : wm.status && statusDef
-                              ? statusDef.dotClass
-                              : isSelected
-                                ? 'bg-emerald-500/80'
-                                : 'bg-[#52525b]'
-                      }`}
-                    />
-                    <span
-                      className={`truncate text-[12px] ${
+                      className={`truncate text-[12.5px] ${
                         isSelected || wm.unread
-                          ? 'font-medium text-[#e5e5e5]'
-                          : 'font-normal text-[#a1a1aa] group-hover:text-[#d4d4d8]'
+                          ? 'font-semibold text-[#f0f0f2]'
+                          : 'font-medium text-[#c4c4cc] group-hover:text-[#e4e4e7]'
                       }`}
                     >
                       {cardTitle}
                     </span>
                     {wt.is_main && (
-                      <span className="text-[10px] px-1.5 py-0 rounded bg-white/[0.06] text-[#9e9e9e] font-normal">
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-[#a1a1aa] font-normal">
                         primary
                       </span>
                     )}
                     {wm.status && statusDef && (
-                      <span className="text-[9px] px-1.5 py-0 rounded bg-white/[0.05] text-[#c4c4c4]">
-                        {statusDef.label}
+                      <span
+                        title={`Board Status: ${statusDef.label}`}
+                        className={`inline-flex items-center gap-1 text-[9.5px] px-1.5 py-0.2 rounded bg-white/[0.05] ${statusDef.toneClass}`}
+                      >
+                        {statusDef.renderIcon('w-3 h-3')}
+                        <span>{statusDef.label}</span>
                       </span>
                     )}
                     {wm.muted && <BellOff className="w-2.5 h-2.5 text-[#636369] shrink-0" />}
-                    {wm.sleeping && <Moon className="w-2.5 h-2.5 text-[#73737a] shrink-0" />}
                     {wt.dirty_count > 0 && (
                       <span
                         title={`${wt.dirty_count} uncommitted changes`}
@@ -680,32 +1157,79 @@ const ProjectWorkspacesGroup: React.FC<{
                   </div>
                 </div>
 
-                {/* Line 2: Git Branch Subtitle or Comment */}
-                {((!wt.is_main && cardTitle !== wt.branch) || wm.comment || runningTerms.length > 1) && (
-                  <div className="flex items-center justify-between gap-2 pl-3.5 text-[11px] text-[#73737a] font-mono">
-                    <span className="truncate">{wm.comment ? `${wt.branch} · ${wm.comment}` : wt.branch || 'main'}</span>
-                    {runningTerms.length > 1 && (
-                      <span className="text-[10px] text-[#8a8a90] font-sans">{runningTerms.length} tabs</span>
-                    )}
-                  </div>
+                {/* Line 2: Git Branch Subtitle */}
+                <div className="flex items-center justify-between gap-2 pl-5.5 text-[11px] text-[#7c7c85] font-mono">
+                  <span className="truncate">
+                    {wm.comment ? `${wt.branch || 'main'} · ${wm.comment}` : wt.branch || 'main'}
+                  </span>
+                </div>
+
+                {/* Line 3: Orca CompactAgentRow (1 agent) or CompactAgentSummaryButton Pill (2+ agents) */}
+                {agentRows.length === 1 && (
+                  <div className="pl-3.5 pt-0.5">{renderSingleAgentRow(agentRows[0])}</div>
                 )}
 
-                {/* Line 3: Active Agent / Terminal Session Preview */}
-                {latestTerm && (
-                  <div className="flex items-center justify-between gap-2 pl-3.5 pt-0.5 text-[11px]">
-                    <div className="flex items-center gap-1.5 min-w-0 text-[#94949a]">
-                      {isCodexActive ? (
-                        <OpenAIIcon className="w-3 h-3 text-[#d4d4d8] shrink-0" />
-                      ) : latestTerm.command?.includes('agy') || latestTerm.title.toLowerCase().includes('agy') ? (
-                        <AntigravityIcon className="w-3 h-3 shrink-0" />
+                {agentRows.length > 1 && (
+                  <div
+                    className="pl-3.5 pt-0.5 flex flex-col gap-0.5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setExpandedAgentSummaryWTs((prev) => ({
+                          ...prev,
+                          [wtKey]: !prev[wtKey],
+                        }));
+                      }}
+                      className={`flex h-6 w-full min-w-0 items-center justify-between gap-1 rounded-[5px] px-1.5 text-left text-[11px] leading-none text-[#9e9ea6] hover:bg-white/[0.045] transition-colors cursor-pointer ${
+                        summaryExpanded
+                          ? 'bg-transparent'
+                          : 'border border-white/[0.08] bg-white/[0.025]'
+                      }`}
+                    >
+                      {summaryExpanded ? (
+                        <span className="min-w-0 flex-1 truncate px-0.5 font-medium text-[#8a8a90]">
+                          {agentRows.length} agents
+                        </span>
                       ) : (
-                        <TerminalIcon className="w-3 h-3 text-[#8a8a90] shrink-0" />
+                        <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
+                          {summaryGroups.map((grp) => (
+                            <span
+                              key={grp.state}
+                              className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-sm bg-[#141416]/80 px-1 py-0.5"
+                            >
+                              <AgentStateDot state={grp.state} size="sm" />
+                              <span className="inline-flex items-center -space-x-0.5">
+                                {grp.items.slice(0, 3).map((item) => (
+                                  <span key={item.id} className="inline-flex">
+                                    {renderProviderGlyph(item.provider)}
+                                  </span>
+                                ))}
+                              </span>
+                              {grp.items.length > 3 && (
+                                <span className="text-[10px] tabular-nums text-[#7c7c85]">
+                                  +{grp.items.length - 3}
+                                </span>
+                              )}
+                            </span>
+                          ))}
+                        </span>
                       )}
-                      <span className="truncate">{latestTerm.title}</span>
-                    </div>
-                    <span className="text-[10px] text-[#696970] shrink-0">
-                      {latestTerm.status === 'running' ? 'now' : 'exited'}
-                    </span>
+                      <ChevronDown
+                        className={`w-3 h-3 shrink-0 text-[#7c7c85] transition-transform duration-150 ${
+                          !summaryExpanded ? '-rotate-90' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {summaryExpanded && (
+                      <div className="flex flex-col gap-0.5 pl-1 pt-0.5">
+                        {agentRows.map((row) => renderSingleAgentRow(row))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -833,7 +1357,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                         >
                           <span className="flex items-center gap-2">
-                            <span className={`w-2 h-2 rounded-full ${st.dotClass}`} />
+                            <span className={st.toneClass}>{st.renderIcon('w-3.5 h-3.5')}</span>
                             <span>{st.label}</span>
                           </span>
                           {(wm.status || '') === st.key && <Check className="w-3 h-3 text-[#f0f0f0]" />}
