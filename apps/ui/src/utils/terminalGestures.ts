@@ -412,6 +412,7 @@ export function attachTerminalTouchGestures(
     onPinchPreview: (size: number) => void;
     onPinchEnd: (committedSize: number | null) => void;
     onUserScroll?: () => void;
+    onVerticalPan?: (dy: number) => number;
     onTap?: () => void;
   },
 ): () => void {
@@ -526,9 +527,13 @@ export function attachTerminalTouchGestures(
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
 
-    const instV = dy / dt;
+    const consumed = opts.onVerticalPan ? opts.onVerticalPan(dy) : 0;
+    const remDy = dy - consumed;
+    const instV = remDy / dt;
     velocityPxPerMs = Math.sign(instV) !== Math.sign(velocityPxPerMs) ? instV : velocityPxPerMs * 0.5 + instV * 0.5;
-    queueDelta(dy, curX, curY);
+    if (Math.abs(remDy) > 0.1) {
+      queueDelta(remDy, curX, curY);
+    }
   };
 
   let lastDragEndTime = 0;

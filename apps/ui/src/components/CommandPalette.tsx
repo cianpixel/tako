@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Account, Project } from '../api/client';
 import {
+  BarChart3,
   Columns2,
   ExternalLink,
   Folder,
@@ -34,7 +35,7 @@ interface CommandPaletteProps {
   onStartCodex: (accountId?: string) => void;
   onSplit: (dir: 'vertical' | 'horizontal') => void;
   onOpenExternal: () => void;
-  onSwitchSidebar: (tab: 'projects' | 'history' | 'accounts') => void;
+  onSwitchSidebar: (tab: 'projects' | 'history' | 'accounts' | 'usage') => void;
   onOpenSettings: () => void;
   onStopDaemon: () => void;
 }
@@ -129,6 +130,13 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         label: 'Quản lý Accounts (Codex / AGY)',
         icon: <Users className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSwitchSidebar('accounts'),
+      },
+      {
+        id: 'nav-usage',
+        group: 'Navigation',
+        label: 'Xem Usage, Rate Limits (5h / 7d) & Thống kê Token',
+        icon: <BarChart3 className="w-3.5 h-3.5 text-[#a3a3a3]" />,
+        run: () => onSwitchSidebar('usage'),
       },
       {
         id: 'open-settings',

@@ -127,12 +127,128 @@ export interface PairedDevice {
   created_at: string;
 }
 
+export interface DirectoryListing {
+  current_path: string;
+  parent_path: string;
+  home_path: string;
+  desktop_path: string;
+  drives: string[];
+  is_codex_home: boolean;
+  is_git_repo: boolean;
+  items: {
+    name: string;
+    path: string;
+    is_codex_home: boolean;
+    is_git_repo: boolean;
+  }[];
+}
 export interface ProviderProbe {
   id: string;
   installed: boolean;
   version?: string;
   notes?: string;
   capabilities: Record<string, 'supported' | 'unsupported' | 'unknown'>;
+}
+
+export interface RateLimitWindow {
+  used_percent: number;
+  remaining_percent: number;
+  window_minutes: number;
+  resets_at?: number;
+  reset_after_sec?: number;
+}
+
+export interface RateLimitBucket {
+  id: string;
+  name: string;
+  group?: string;
+  window_name?: string;
+  used_percent: number;
+  remaining_percent: number;
+  window_minutes: number;
+  resets_at?: number;
+}
+
+export interface AccountQuota {
+  account_id: string;
+  provider: string;
+  display_name: string;
+  email?: string;
+  plan_label?: string;
+  plan_type?: string;
+  is_default: boolean;
+  status: 'ok' | 'error' | 'unavailable';
+  error?: string;
+  session_window?: RateLimitWindow;
+  weekly_window?: RateLimitWindow;
+  monthly_window?: RateLimitWindow;
+  credits_balance?: string;
+  reset_credits?: number;
+  buckets?: RateLimitBucket[];
+  updated_at: number;
+}
+
+export interface TokenAnalyticsSummary {
+  range: string;
+  sessions: number;
+  events: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  reasoning_output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+  top_model?: string;
+  top_project?: string;
+}
+
+export interface DailyTokenPoint {
+  day: string;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  reasoning_output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface BreakdownRow {
+  key: string;
+  label: string;
+  sessions: number;
+  events: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  reasoning_output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface SessionUsageRow {
+  session_id: string;
+  account_name?: string;
+  last_active_at: string;
+  project_label: string;
+  model: string;
+  events: number;
+  input_tokens: number;
+  cached_input_tokens: number;
+  output_tokens: number;
+  reasoning_output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: number;
+}
+
+export interface UsageSnapshot {
+  codex_accounts: AccountQuota[];
+  antigravity?: AccountQuota;
+  summary: TokenAnalyticsSummary;
+  daily: DailyTokenPoint[];
+  model_breakdown: BreakdownRow[];
+  project_breakdown: BreakdownRow[];
+  recent_sessions: SessionUsageRow[];
+  updated_at: number;
 }
 
 export const CLIENT_ID = (() => {
@@ -172,6 +288,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string; version: string; uptime_sec: number; active_terminals: number }>('/api/v1/health'),
   capabilities: () => request<{ codex: ProviderProbe; antigravity: ProviderProbe }>('/api/v1/capabilities'),
+  listDirs: (path?: string) =>
+    request<DirectoryListing>(`/api/v1/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ''}`),
+  pickFolder: (title?: string, initial_path?: string) =>
+    request<{ path: string; cancelled: boolean }>('/api/v1/fs/pick-folder', {
+      method: 'POST',
+      body: JSON.stringify({ title, initial_path }),
+    }),
   wsTicket: () => request<{ ticket: string }>('/api/v1/ws-ticket', { method: 'POST' }),
   stopDaemon: () => request<{ status: string }>('/api/v1/daemon/stop', { method: 'POST' }),
   openExternalTerminal: (
@@ -185,6 +308,8 @@ export const api = {
     }),
 
   listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
+  getUsage: (range = '30d', refresh = false) =>
+    request<UsageSnapshot>(`/api/v1/usage?range=${encodeURIComponent(range)}${refresh ? '&refresh=1' : ''}`),
   createCodexAccount: (display_name: string, device_auth = false) =>
     request<{ account: Account; login_terminal_id: string; terminal: TerminalInfo }>('/api/v1/accounts/codex', {
       method: 'POST',

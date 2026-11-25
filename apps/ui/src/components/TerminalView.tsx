@@ -57,6 +57,8 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const renderedFontSizeRef = useRef<number>(fontSizeRef.current);
   const lastSentSizeRef = useRef<{ cols: number; rows: number }>({ cols: 0, rows: 0 });
   const mobileHeightRef = useRef<number>(0);
+  const mobileVisibleHeightRef = useRef<number>(0);
+  const mobileUserPanPxRef = useRef<number>(0);
   const rafWriterRef = useRef<RafWriter | null>(null);
   const scrollLockRef = useRef<{
     until: number;
@@ -92,12 +94,66 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     return false;
   };
 
+  const syncMobileKeyboardShift = () => {
+    const el = containerRef.current;
+    const term = termRef.current;
+    if (!el) return;
+    const fullH = mobileHeightRef.current;
+    const visH = mobileVisibleHeightRef.current;
+    if (window.innerWidth >= 768 || fullH <= 0 || visH <= 0 || fullH - visH <= 4) {
+      mobileUserPanPxRef.current = 0;
+      if (el.style.top !== '0px') el.style.top = '0px';
+      return;
+    }
+
+    const maxShift = Math.max(0, fullH - visH);
+    if (!term || term.rows <= 0) {
+      el.style.top = '0px';
+      return;
+    }
+
+    const buf = term.buffer.active;
+    let activeScreenRow = buf.cursorY;
+    // Scan from bottom of visible grid upward for any non-empty line BELOW the cursor
+    // (e.g. Codex CLI bottom status/help bar or TUI footer) when scrolled to bottom,
+    // except on alternate screen where full-screen TUI handles its own footer.
+    if (buf.type === 'normal' && buf.baseY - buf.viewportY <= 1) {
+      for (let r = term.rows - 1; r > activeScreenRow; r--) {
+        const line = buf.getLine(buf.viewportY + r);
+        if (line && line.translateToString(true).trim().length > 0) {
+          activeScreenRow = r;
+          break;
+        }
+      }
+    }
+
+    const padTop = 6;
+    const padBottom = 10;
+    const rowHeight = Math.max(12, (fullH - padTop - padBottom) / Math.max(1, term.rows));
+    const activeBottomPx = Math.min(fullH, padTop + (activeScreenRow + 1) * rowHeight + padBottom);
+    // Only push the canvas up by the exact amount needed to keep the active line visible above the keyboard!
+    // If content only occupies the top half (activeBottomPx <= visH), autoShift is 0 -> top lines NEVER get pushed off-screen!
+    const autoShift = Math.max(0, Math.min(maxShift, Math.round(activeBottomPx - visH)));
+
+    const minPan = -autoShift;
+    const maxPan = maxShift - autoShift;
+    if (mobileUserPanPxRef.current < minPan) mobileUserPanPxRef.current = minPan;
+    if (mobileUserPanPxRef.current > maxPan) mobileUserPanPxRef.current = maxPan;
+
+    const totalShift = Math.round(autoShift + mobileUserPanPxRef.current);
+    const nextTop = `${-totalShift}px`;
+    if (el.style.top !== nextTop) {
+      el.style.top = nextTop;
+    }
+  };
+
   const syncResizeIfController = () => {
     if (!fitRef.current || !termRef.current) return;
     if (window.innerWidth < 768 && mobileHeightRef.current === 0 && wrapperRef.current && containerRef.current) {
       const wh = wrapperRef.current.clientHeight;
       if (wh >= 10) {
         mobileHeightRef.current = Math.round(wh);
+        mobileVisibleHeightRef.current = mobileHeightRef.current;
         containerRef.current.style.height = `${mobileHeightRef.current}px`;
       }
     }
@@ -370,10 +426,17 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       () => {
         enforceLockedScroll(term);
         syncScrollBadge();
+        syncMobileKeyboardShift();
       },
       (frozen, onUnfreeze) => frameFreezer.setHoldFreeze(frozen, onUnfreeze),
     );
     rafWriterRef.current = rafWriter;
+
+    const cursorDisp = term.onCursorMove(() => {
+      if (!frameFreezer.isFrozen()) {
+        syncMobileKeyboardShift();
+      }
+    });
 
     const dataDisp = term.onData((data) => sendRawSequence(data));
 
@@ -433,6 +496,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 requestAnimationFrame(() => {
                   term.scrollToBottom();
                   syncScrollBadge();
+                  syncMobileKeyboardShift();
                 });
                 break;
               case 'resized':
@@ -478,21 +542,32 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       const isMobileViewport = window.innerWidth < 768;
       if (isMobileViewport) {
         // Lock terminal height once per viewport width (only reset on initial mount or orientation change).
-        // Because containerRef is anchored to bottom:0 inside overflow-hidden wrapperRef,
-        // keyboard open/close and dock padding changes NEVER resize WebGL or ConPTY -> 0% flicker!
+        // Because containerRef is anchored to top:0 and shifted only by the exact active content height
+        // inside overflow-hidden wrapperRef, keyboard open/close NEVER resizes WebGL or ConPTY -> 0% flicker,
+        // and sparse content at the top is NEVER pushed off-screen by empty bottom rows!
         const needsInit = mobileHeightRef.current === 0 || widthChanged;
         if (needsInit) {
           mobileHeightRef.current = Math.round(rect.height);
           el.style.height = `${mobileHeightRef.current}px`;
+        } else if (rect.height > mobileHeightRef.current) {
+          mobileHeightRef.current = Math.round(rect.height);
+          el.style.height = `${mobileHeightRef.current}px`;
         }
+        mobileVisibleHeightRef.current = Math.round(rect.height);
         const kbOpen = mobileHeightRef.current - rect.height > 120;
+        if (!kbOpen) {
+          mobileUserPanPxRef.current = 0;
+        }
         setMobileKbOpen((prev) => (prev === kbOpen ? prev : kbOpen));
+        syncMobileKeyboardShift();
         if (!needsInit) {
           lastH = rect.height;
           return;
         }
       } else {
         el.style.height = '100%';
+        el.style.top = '0px';
+        mobileUserPanPxRef.current = 0;
         setMobileKbOpen(false);
       }
 
@@ -539,6 +614,26 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         }
       },
       onUserScroll: cancelScrollLock,
+      onVerticalPan: (dy: number) => {
+        // When mobile keyboard is open and the fixed-height canvas is taller than the visible window,
+        // let 1-finger vertical drag pan the visible window over the canvas before scrolling xterm buffer!
+        const fullH = mobileHeightRef.current;
+        const visH = mobileVisibleHeightRef.current;
+        if (window.innerWidth >= 768 || fullH - visH <= 4) return 0;
+        const elNow = containerRef.current;
+        const currentShift = elNow ? -parseFloat(elNow.style.top || '0') || 0 : 0;
+        const maxShift = Math.max(0, fullH - visH);
+        // dy > 0 means finger moves down -> reveal upper part of canvas (reduce shift)
+        // dy < 0 means finger moves up -> reveal lower part of canvas (increase shift)
+        const targetShift = Math.max(0, Math.min(maxShift, currentShift - dy));
+        const consumedShift = currentShift - targetShift;
+        if (Math.abs(consumedShift) > 0.1) {
+          mobileUserPanPxRef.current -= consumedShift;
+          syncMobileKeyboardShift();
+          return consumedShift;
+        }
+        return 0;
+      },
       onTap: () => {
         if (window.innerWidth < 768 && liveInputRef.current) {
           liveInputRef.current.focus();
@@ -559,6 +654,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       rafWriter.dispose();
       rafWriterRef.current = null;
       frameFreezer.dispose();
+      cursorDisp.dispose();
       scrollDisp.dispose();
       viewportEl?.removeEventListener('scroll', syncScrollBadge);
       ro.disconnect();
@@ -629,6 +725,10 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       setFlashTakeControl(true);
       setTimeout(() => setFlashTakeControl(false), 600);
       return;
+    }
+    if (mobileUserPanPxRef.current !== 0) {
+      mobileUserPanPxRef.current = 0;
+      syncMobileKeyboardShift();
     }
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(TEXT_ENCODER.encode(seq));
@@ -730,7 +830,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       )}
 
       <div ref={wrapperRef} className="flex-1 min-h-0 w-full relative overflow-hidden">
-        <div ref={containerRef} className="absolute bottom-0 left-0 right-0 h-full overflow-hidden" />
+        <div ref={containerRef} className="absolute top-0 left-0 right-0 h-full overflow-hidden" />
         {zoomHudSize !== null && (
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-zinc-100 text-xs font-mono shadow-lg backdrop-blur-xs">
             {zoomHudSize}px

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
+import { showAlert, showConfirm, showPrompt } from './AppDialog';
 import {
   Bell,
   BellOff,
@@ -305,9 +306,15 @@ const ProjectWorkspacesGroup: React.FC<{
     const wtRunning = terminals.filter((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path));
     const msg =
       wtRunning.length > 0
-        ? `Workspace "${wt.branch || wt.name}" đang có ${wtRunning.length} terminal đang chạy. Xóa worktree và đóng các terminal này?`
-        : `Xóa Workspace (Worktree) nhánh "${wt.branch || wt.name}" tại ${wt.path}?`;
-    if (!confirm(msg)) return;
+        ? `Workspace "${wt.branch || wt.name}" đang có ${wtRunning.length} terminal đang chạy. Xóa worktree này và kết thúc các terminal bên trong?`
+        : `Xóa Git Worktree nhánh "${wt.branch || wt.name}" tại:\n${wt.path}`;
+    const ok = await showConfirm({
+      title: `Delete Worktree "${wt.branch || wt.name}"?`,
+      description: msg,
+      confirmLabel: 'Delete Worktree',
+      danger: true,
+    });
+    if (!ok) return;
     try {
       for (const t of wtRunning) {
         await api.killTerminal(t.id).catch(() => {});
@@ -320,7 +327,13 @@ const ProjectWorkspacesGroup: React.FC<{
       }
     } catch (err: any) {
       if (err.code === 'WORKTREE_DIRTY') {
-        if (confirm('Worktree có file chưa commit. Bạn có chắc muốn Force Remove?')) {
+        const forceOk = await showConfirm({
+          title: 'Worktree có thay đổi chưa commit',
+          description: 'Worktree này đang có file đã sửa hoặc chưa commit. Bạn có chắc chắn muốn Force Delete không?',
+          confirmLabel: 'Force Delete',
+          danger: true,
+        });
+        if (forceOk) {
           await api.removeWorktree(project.id, wt.path, true);
           qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
           if (pathsMatch(activeWorktreePath, wt.path)) {
@@ -328,7 +341,10 @@ const ProjectWorkspacesGroup: React.FC<{
           }
         }
       } else {
-        alert(err.message);
+        await showAlert({
+          title: 'Không thể xóa Worktree',
+          description: err.message || 'Đã xảy ra lỗi khi xóa worktree.',
+        });
       }
     }
   };
@@ -477,12 +493,16 @@ const ProjectWorkspacesGroup: React.FC<{
           </button>
 
           <button
-            onClick={() => {
+            onClick={async () => {
               setMenuOpen(false);
-              const nextGroup = prompt(
-                `Nhập tên Group cho project "${project.name}" (bỏ trống để gỡ khỏi group):`,
-                meta.group || '',
-              );
+              const nextGroup = await showPrompt({
+                title: 'Project Group',
+                description: `Nhập tên Group cho project "${project.name}" (bỏ trống để gỡ khỏi group):`,
+                defaultValue: meta.group || '',
+                placeholder: 'Ví dụ: Core, Client, Experiments...',
+                confirmLabel: 'Lưu Group',
+                allowEmpty: true,
+              });
               if (nextGroup !== null) {
                 onUpdateMeta({ group: nextGroup.trim() || undefined });
               }
@@ -1034,9 +1054,16 @@ const ProjectWorkspacesGroup: React.FC<{
                   {subMenu === 'group' && (
                     <div className="absolute left-full top-0 ml-1 w-48 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
                       <button
-                        onClick={() => {
+                        onClick={async () => {
                           setWtMenu(null);
-                          const g = prompt(`Đặt tên Group cho project "${project.name}":`, meta.group || '');
+                          const g = await showPrompt({
+                            title: 'Project Group',
+                            description: `Đặt tên Group cho project "${project.name}":`,
+                            defaultValue: meta.group || '',
+                            placeholder: 'Ví dụ: Core, Client...',
+                            confirmLabel: 'Lưu Group',
+                            allowEmpty: true,
+                          });
                           if (g !== null) onUpdateMeta({ group: g.trim() || undefined });
                         }}
                         className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] cursor-pointer"
@@ -1185,11 +1212,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   };
 
   const handleRemoveProject = async (project: Project) => {
-    if (
-      !confirm(
-        `Gỡ Project "${project.name}" khỏi danh sách Tako?\n(Mã nguồn và các file trên ổ đĩa tại ${project.display_path} hoàn toàn KHÔNG bị xóa)`,
-      )
-    ) {
+    const ok = await showConfirm({
+      title: `Remove "${project.name}" from Tako?`,
+      description: `Dự án sẽ được gỡ khỏi danh sách Tako.\nMã nguồn và các file trên ổ đĩa tại ${project.display_path} hoàn toàn KHÔNG bị xóa.`,
+      confirmLabel: 'Remove Project',
+      danger: true,
+    });
+    if (!ok) {
       return;
     }
     try {
@@ -1202,7 +1231,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         }
       }
     } catch (err: any) {
-      alert(err.message || 'Không thể gỡ Project');
+      await showAlert({
+        title: 'Không thể gỡ Project',
+        description: err.message || 'Đã xảy ra lỗi khi gỡ Project khỏi Tako.',
+      });
     }
   };
 
@@ -1403,9 +1435,15 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 <div className="text-[10px] font-mono text-[#737373] truncate">{t.cwd}</div>
               </div>
               <button
-                onClick={(e) => {
+                onClick={async (e) => {
                   e.stopPropagation();
-                  if (confirm(`Dừng tiến trình "${t.title}"?`)) onKillTerminal(t.id);
+                  const ok = await showConfirm({
+                    title: `Dừng tiến trình "${t.title}"?`,
+                    description: `Tiến trình chạy nền tại ${t.cwd} sẽ bị kết thúc (Kill Job Object).`,
+                    confirmLabel: 'Kill Process',
+                    danger: true,
+                  });
+                  if (ok) onKillTerminal(t.id);
                 }}
                 title="Kill terminal"
                 className="opacity-0 group-hover:opacity-100 p-1 text-[#737373] hover:text-red-400 cursor-pointer"

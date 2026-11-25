@@ -4,18 +4,22 @@ import { api, TerminalInfo } from './api/client';
 import { TerminalView } from './components/TerminalView';
 import { HistoryPanel } from './components/HistoryPanel';
 import { AccountsPanel } from './components/AccountsPanel';
+import { AppDialogHost, showConfirm, showPrompt } from './components/AppDialog';
 import { RemotePanel } from './components/RemotePanel';
 import { ResumeAccountModal } from './components/ResumeAccountModal';
 import { CommandPalette } from './components/CommandPalette';
 import { WorkspaceTreePanel } from './components/WorkspaceTreePanel';
 import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
+import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TakoLogo } from './components/TakoLogo';
+import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { loadSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
+  BarChart3,
   ChevronDown,
   Columns2,
   ExternalLink,
@@ -35,7 +39,7 @@ import {
   X,
 } from 'lucide-react';
 
-type RightPanelTab = 'history' | 'accounts' | 'remote';
+type RightPanelTab = 'history' | 'accounts' | 'usage' | 'remote';
 
 interface WorkspaceLayoutState {
   activeTabId: string | null;
@@ -95,6 +99,7 @@ export default function App() {
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
+  const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const didInitialRestoreRef = React.useRef(false);
 
   const openSettings = useCallback((tab: SettingsTabId = 'general') => {
@@ -106,6 +111,11 @@ export default function App() {
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals });
+  const usageQ = useQuery({
+    queryKey: ['usage', '30d'],
+    queryFn: () => api.getUsage('30d', false),
+    refetchInterval: 60000,
+  });
 
   useGlobalEvents(healthQ.isSuccess);
 
@@ -428,17 +438,27 @@ export default function App() {
   };
 
   const handleRenameTab = async (tab: TerminalInfo) => {
-    const next = prompt('Đổi tên tab terminal:', tab.title);
+    const next = await showPrompt({
+      title: 'Đổi tên tab Terminal',
+      description: 'Nhập tên hiển thị mới cho tab này:',
+      defaultValue: tab.title,
+      placeholder: 'Tên tab...',
+      confirmLabel: 'Lưu tên',
+    });
     if (!next || !next.trim() || next.trim() === tab.title) return;
     const updated = await api.renameTerminal(tab.id, next.trim());
     setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, title: updated.title } : t)));
   };
 
   const handleNativeFolderPick = async () => {
-    const picked = await window.go?.main?.App?.PickFolder?.();
-    if (picked) {
-      await handleAddProject(picked);
+    if (window.go?.main?.App?.PickFolder) {
+      const picked = await window.go.main.App.PickFolder();
+      if (picked) {
+        await handleAddProject(picked);
+      }
+      return;
     }
+    setProjectPickerOpen(true);
   };
 
   const handleOpenExternal = useCallback(async () => {
@@ -449,7 +469,13 @@ export default function App() {
   }, [effectiveWorktreePath, activeProject]);
 
   const handleStopDaemon = useCallback(async () => {
-    if (!confirm('Dừng Go Daemon sẽ kết thúc TOÀN BỘ terminal đang chạy nền. Bạn có chắc chắn muốn dừng?')) return;
+    const ok = await showConfirm({
+      title: 'Dừng Go ConPTY Daemon?',
+      description: 'Dừng Go Daemon sẽ kết thúc TOÀN BỘ các tiến trình terminal đang chạy nền. Bạn có chắc chắn muốn dừng?',
+      confirmLabel: 'Stop Daemon',
+      danger: true,
+    });
+    if (!ok) return;
     await api.stopDaemon();
     qc.invalidateQueries({ queryKey: ['health'] });
   }, [qc]);
@@ -634,7 +660,7 @@ export default function App() {
   }
 
   const openTabIdSet = new Set(openTabs.map((t) => t.id));
-  const hasNativePicker = !!window.go?.main?.App?.PickFolder;
+  const hasNativePicker = true;
 
   return (
     <div className="h-full flex flex-col bg-[#0a0a0c] text-[#f0f0f0]">
@@ -941,6 +967,16 @@ export default function App() {
                 <span>Accounts</span>
               </button>
               <button
+                onClick={() => setRightTab('usage')}
+                title="Usage, Rate Limits (5h / 7d) & Token Analytics"
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                  rightTab === 'usage' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
+                }`}
+              >
+                <BarChart3 className="w-3.5 h-3.5" />
+                <span>Usage</span>
+              </button>
+              <button
                 onClick={() => setRightTab('remote')}
                 title="Mobile Remote Pairing"
                 className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
@@ -1105,6 +1141,7 @@ export default function App() {
                   </div>
                 </div>
               )}
+              {rightTab === 'usage' && <UsagePanel compact />}
               {rightTab === 'remote' && <RemotePanel />}
             </div>
           </aside>
@@ -1128,6 +1165,7 @@ export default function App() {
                     { id: 'projects', label: 'Workspaces' },
                     { id: 'history', label: 'History' },
                     { id: 'accounts', label: 'Acc' },
+                    { id: 'usage', label: 'Usage' },
                     { id: 'remote', label: 'Remote' },
                   ] as const
                 ).map((t) => (
@@ -1200,6 +1238,7 @@ export default function App() {
                   }}
                 />
               )}
+              {mobileTab === 'usage' && <UsagePanel compact />}
               {mobileTab === 'remote' && <RemotePanel />}
             </div>
           </div>
@@ -1225,6 +1264,85 @@ export default function App() {
           )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
+          {(() => {
+            const activeAccId =
+              activeProject?.default_codex_account_id ||
+              codexAccounts.find((a) => a.is_global_default)?.id ||
+              codexAccounts[0]?.id;
+            const activeQuota = usageQ.data?.codex_accounts?.find((q) => q.account_id === activeAccId);
+            const agyQuota = usageQ.data?.antigravity;
+            const mode = loadUsagePercentMode();
+            const c5h = activeQuota?.session_window;
+            const c7d = activeQuota?.weekly_window;
+            const agy7d = agyQuota?.weekly_window;
+            if (!c5h && !c7d && !agy7d && !(usageQ.data?.summary?.total_tokens)) return null;
+            return (
+              <>
+                <button
+                  onClick={() => {
+                    setRightSidebarOpen(true);
+                    setRightTab('usage');
+                  }}
+                  title="Click để mở bảng Usage, Rate Limits & Token Analytics"
+                  className="flex items-center gap-2.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
+                >
+                  {(c5h || c7d) && (
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-[#a1a1aa]">Codex</span>
+                      {c5h && (
+                        <span className="flex items-center gap-1">
+                          <span className="text-[10px] text-[#73737a]">5h</span>
+                          <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                            <span
+                              className="block h-full bg-[#e4e4e7]"
+                              style={{ width: `${mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent}%` }}
+                            />
+                          </span>
+                          <span className="text-[#e4e4e7]">
+                            {Math.round(mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent)}%
+                          </span>
+                        </span>
+                      )}
+                      {c7d && (
+                        <span className="flex items-center gap-1">
+                          <span className="text-[10px] text-[#73737a]">7d</span>
+                          <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                            <span
+                              className="block h-full bg-[#e4e4e7]"
+                              style={{ width: `${mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent}%` }}
+                            />
+                          </span>
+                          <span className="text-[#e4e4e7]">
+                            {Math.round(mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent)}%
+                          </span>
+                        </span>
+                      )}
+                    </span>
+                  )}
+                  {agy7d && (
+                    <span className="flex items-center gap-1">
+                      <span className="text-[#a1a1aa]">AGY</span>
+                      <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                        <span
+                          className="block h-full bg-[#e4e4e7]"
+                          style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
+                        />
+                      </span>
+                      <span className="text-[#e4e4e7]">
+                        {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
+                      </span>
+                    </span>
+                  )}
+                  {usageQ.data?.summary && usageQ.data.summary.total_tokens > 0 && (
+                    <span className="text-[#a1a1aa]">
+                      {formatCompactTokens(usageQ.data.summary.total_tokens)} ({formatUSD(usageQ.data.summary.estimated_cost_usd)})
+                    </span>
+                  )}
+                </button>
+                <span className="text-white/[0.14]">·</span>
+              </>
+            );
+          })()}
           <button
             onClick={() => openSettings('accounts')}
             className="hover:text-[#f0f0f0] transition-colors cursor-pointer"
@@ -1296,6 +1414,19 @@ export default function App() {
         onClose={() => setResumeSessionId(null)}
         onResumed={(t) => attachTab(t)}
       />
+
+      {/* Instant In-App Folder Picker Modal (works on Desktop Browser & Mobile Remote!) */}
+      <FolderPickerModal
+        open={projectPickerOpen}
+        title="Chọn thư mục Project / Git Repository"
+        onClose={() => setProjectPickerOpen(false)}
+        onSelect={(picked) => {
+          void handleAddProject(picked);
+        }}
+      />
+
+      {/* Global In-App Confirm / Prompt / Alert Dialog Host */}
+      <AppDialogHost />
 
       {/* Close Running Terminal Prompt (Detach vs Kill) */}
       {closePromptTab && (

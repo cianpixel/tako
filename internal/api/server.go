@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/tako-dev/tako/internal/remote"
 	"github.com/tako-dev/tako/internal/terminal"
 	"github.com/tako-dev/tako/internal/uiembed"
+	"github.com/tako-dev/tako/internal/usage"
 )
 
 type Server struct {
@@ -35,6 +37,7 @@ type Server struct {
 	History   *history.Service
 	Terminals *terminal.Manager
 	Remote    *remote.Service
+	Usage     *usage.Service
 	Events    *EventBus
 	Shutdown  func()
 
@@ -64,6 +67,7 @@ func NewServer(
 		History:    hisSvc,
 		Terminals:  trmMgr,
 		Remote:     remSvc,
+		Usage:      usage.NewService(accSvc, prjSvc),
 		Events:     events,
 		Shutdown:   shutdown,
 		codexProbe: providers.ProbeCodex(ctx),
@@ -82,6 +86,8 @@ func (s *Server) Handler() http.Handler {
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	apiMux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	apiMux.HandleFunc("GET /api/v1/fs/dirs", s.handleListDirectories)
+	apiMux.HandleFunc("POST /api/v1/fs/pick-folder", s.handlePickFolder)
 	apiMux.HandleFunc("POST /api/v1/auth/bootstrap-code", s.handleCreateBootstrapCode)
 	apiMux.HandleFunc("POST /api/v1/ws-ticket", s.handleCreateWSTicket)
 	apiMux.HandleFunc("POST /api/v1/daemon/stop", s.handleDaemonStop)
@@ -91,6 +97,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("DELETE /api/v1/remote/devices/{id}", s.handleRevokeRemoteDevice)
 
 	apiMux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
+	apiMux.HandleFunc("GET /api/v1/usage", s.handleGetUsage)
 	apiMux.HandleFunc("POST /api/v1/accounts/codex", s.handleCreateCodexAccount)
 	apiMux.HandleFunc("POST /api/v1/accounts/codex/import", s.handleImportCodexHome)
 	apiMux.HandleFunc("PATCH /api/v1/accounts/{id}", s.handleUpdateAccount)
@@ -216,6 +223,135 @@ func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleListDirectories(w http.ResponseWriter, r *http.Request) {
+	reqPath := strings.TrimSpace(r.URL.Query().Get("path"))
+	home, _ := os.UserHomeDir()
+	desktop := ""
+	if home != "" {
+		desktop = filepath.Join(home, "Desktop")
+	}
+
+	// Collect available Windows drives (C:\, D:\, ...)
+	var drives []string
+	for c := 'C'; c <= 'Z'; c++ {
+		d := fmt.Sprintf("%c:\\", c)
+		if info, err := os.Stat(d); err == nil && info.IsDir() {
+			drives = append(drives, d)
+		}
+	}
+
+	if reqPath == "" {
+		reqPath = home
+	}
+	cleanPath := filepath.Clean(reqPath)
+	// Ensure drive roots like "C:" become "C:\"
+	if len(cleanPath) == 2 && cleanPath[1] == ':' {
+		cleanPath += `\`
+	}
+
+	entries, err := os.ReadDir(cleanPath)
+	if err != nil {
+		// Fallback to home directory if requested path doesn't exist yet
+		if home != "" && cleanPath != home {
+			cleanPath = home
+			entries, err = os.ReadDir(cleanPath)
+		}
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "READ_DIR_FAILED", err.Error())
+			return
+		}
+	}
+
+	type dirItem struct {
+		Name        string `json:"name"`
+		Path        string `json:"path"`
+		IsCodexHome bool   `json:"is_codex_home"`
+		IsGitRepo   bool   `json:"is_git_repo"`
+	}
+
+	items := make([]dirItem, 0, len(entries))
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		full := filepath.Join(cleanPath, name)
+		_, hasAuth := os.Stat(filepath.Join(full, "auth.json"))
+		_, hasSessions := os.Stat(filepath.Join(full, "sessions"))
+		_, hasGit := os.Stat(filepath.Join(full, ".git"))
+		items = append(items, dirItem{
+			Name:        name,
+			Path:        full,
+			IsCodexHome: hasAuth == nil || hasSessions == nil || strings.HasPrefix(strings.ToLower(name), ".codex"),
+			IsGitRepo:   hasGit == nil,
+		})
+	}
+
+	parent := filepath.Dir(cleanPath)
+	if parent == cleanPath {
+		parent = ""
+	}
+
+	_, curAuth := os.Stat(filepath.Join(cleanPath, "auth.json"))
+	_, curSess := os.Stat(filepath.Join(cleanPath, "sessions"))
+	_, curGit := os.Stat(filepath.Join(cleanPath, ".git"))
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"current_path":  cleanPath,
+		"parent_path":   parent,
+		"home_path":     home,
+		"desktop_path":  desktop,
+		"drives":        drives,
+		"is_codex_home": curAuth == nil || curSess == nil,
+		"is_git_repo":   curGit == nil,
+		"items":         items,
+	})
+}
+
+func (s *Server) handlePickFolder(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Title       string `json:"title"`
+		InitialPath string `json:"initial_path"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	title := strings.TrimSpace(body.Title)
+	if title == "" {
+		title = "Select Folder"
+	}
+	title = strings.ReplaceAll(title, "'", "''")
+	initPath := strings.TrimSpace(body.InitialPath)
+	if initPath == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			initPath = home
+		}
+	}
+	initPath = strings.ReplaceAll(initPath, "'", "''")
+
+	// Bring foreground dialog cleanly using Win32 SetForegroundWindow so it never hides behind the browser
+	psScript := fmt.Sprintf(`
+Add-Type -AssemblyName System.Windows.Forms
+$sh = New-Object -ComObject Shell.Application
+$folder = $sh.BrowseForFolder(0, '%s', 0x51, '%s')
+if ($folder -ne $null) {
+  [Console]::Out.Write($folder.Self.Path)
+}
+`, title, initPath)
+
+	cctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "powershell.exe", "-NoProfile", "-STA", "-Command", psScript)
+	out, err := cmd.Output()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "PICKER_FAILED", err.Error())
+		return
+	}
+	picked := strings.TrimSpace(string(out))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"path":      picked,
+		"cancelled": picked == "",
+	})
+}
+
 func (s *Server) handleDaemonStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "stopping"})
 	if s.Shutdown != nil {
@@ -314,6 +450,21 @@ func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+func (s *Server) handleGetUsage(w http.ResponseWriter, r *http.Request) {
+	if s.Usage == nil {
+		writeErr(w, http.StatusNotImplemented, "USAGE_DISABLED", "Usage service not initialized")
+		return
+	}
+	rangeFilter := r.URL.Query().Get("range")
+	force := r.URL.Query().Get("refresh") == "true" || r.URL.Query().Get("refresh") == "1"
+	snap, err := s.Usage.GetSnapshot(r.Context(), rangeFilter, force)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "USAGE_ERROR", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, snap)
 }
 
 func (s *Server) handleCreateCodexAccount(w http.ResponseWriter, r *http.Request) {

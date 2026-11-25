@@ -1,6 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, TerminalInfo } from '../api/client';
+import { showConfirm, showPrompt } from './AppDialog';
+import { FolderPickerModal } from './FolderPickerModal';
+import { formatResetCountdown, loadUsagePercentMode, QuotaMeterRow } from './UsagePanel';
 import {
   Check,
   FolderOpen,
@@ -22,16 +25,36 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const qc = useQueryClient();
   const { data: accData } = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   const { data: capData } = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities });
+  const { data: usageData } = useQuery({
+    queryKey: ['usage', '30d'],
+    queryFn: () => api.getUsage('30d', false),
+    refetchInterval: 60_000,
+  });
+  const usageMode = loadUsagePercentMode();
 
   const [mode, setMode] = useState<'idle' | 'add' | 'import'>('idle');
   const [newName, setNewName] = useState('');
   const [authMethod, setAuthMethod] = useState<'browser' | 'device'>('browser');
   const [importName, setImportName] = useState('');
   const [importPath, setImportPath] = useState('');
+  const [browsingFolder, setBrowsingFolder] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   const accounts = accData?.items ?? [];
+
+  useEffect(() => {
+    if (mode === 'idle' || browsingFolder) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setMode('idle');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [mode, browsingFolder]);
 
   const handleSetDefault = async (acc: Account) => {
     if (acc.is_global_default || busyId) return;
@@ -49,13 +72,20 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
   const handleRename = async (e: React.MouseEvent, acc: Account) => {
     e.stopPropagation();
-    const next = prompt('Rename Codex account:', acc.display_name);
+    const next = await showPrompt({
+      title: 'Đổi tên tài khoản Codex',
+      description: `Nhập tên hiển thị mới cho "${acc.display_name}":`,
+      defaultValue: acc.display_name,
+      placeholder: 'Codex Account...',
+      confirmLabel: 'Lưu tên',
+    });
     if (!next || !next.trim() || next.trim() === acc.display_name) return;
     setBusyId(`rename:${acc.id}`);
     try {
       await api.updateAccount(acc.id, { display_name: next.trim() });
       qc.invalidateQueries({ queryKey: ['accounts'] });
       qc.invalidateQueries({ queryKey: ['sessions'] });
+      qc.invalidateQueries({ queryKey: ['usage'] });
     } catch (err: any) {
       setErr(err.message);
     } finally {
@@ -76,11 +106,18 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
-    if (!confirm(`Gỡ "${name}" khỏi Tako?\n(Thư mục CODEX_HOME gốc trên ổ đĩa KHÔNG bị xóa)`)) return;
+    const ok = await showConfirm({
+      title: `Gỡ tài khoản "${name}"?`,
+      description: 'Tài khoản sẽ được gỡ khỏi danh sách Tako. Thư mục CODEX_HOME gốc và dữ liệu phiên trên ổ đĩa KHÔNG bị xóa.',
+      confirmLabel: 'Remove Account',
+      danger: true,
+    });
+    if (!ok) return;
     setBusyId(`del:${id}`);
     try {
       await api.deleteAccount(id);
       qc.invalidateQueries({ queryKey: ['accounts'] });
+      qc.invalidateQueries({ queryKey: ['usage'] });
     } finally {
       setBusyId(null);
     }
@@ -105,10 +142,12 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   };
 
   const handleBrowseHome = async () => {
-    const picked = await window.go?.main?.App?.PickFolder?.();
-    if (picked) {
-      setImportPath(picked);
+    if (window.go?.main?.App?.PickFolder) {
+      const picked = await window.go.main.App.PickFolder();
+      if (picked) setImportPath(picked);
+      return;
     }
+    setBrowsingFolder(true);
   };
 
   const handleImport = async (e: React.FormEvent) => {
@@ -171,13 +210,9 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               type="button"
               onClick={() => {
                 setErr(null);
-                setMode((m) => (m === 'import' ? 'idle' : 'import'));
+                setMode('import');
               }}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
-                mode === 'import'
-                  ? 'bg-[#252529] border-white/[0.18] text-[#f0f0f0]'
-                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0]'
-              }`}
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <FolderOpen className="w-3 h-3 text-[#9e9e9e]" />
               <span>Import from home…</span>
@@ -187,13 +222,9 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               type="button"
               onClick={() => {
                 setErr(null);
-                setMode((m) => (m === 'add' ? 'idle' : 'add'));
+                setMode('add');
               }}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 transition-colors cursor-pointer ${
-                mode === 'add'
-                  ? 'bg-white text-[#141414] border-white'
-                  : 'bg-[#f0f0f0] hover:bg-white text-[#141414] border-transparent'
-              }`}
+              className="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-[#f0f0f0] hover:bg-white text-[#141414] border-transparent flex items-center gap-1 transition-colors cursor-pointer"
             >
               <Plus className="w-3 h-3" />
               <span>Add account</span>
@@ -201,171 +232,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
           </div>
         </div>
 
-        {/* Collapsible Popover Card 1: "+ Add account" */}
-        {mode === 'add' && (
-          <form
-            onSubmit={handleAddCodex}
-            className="p-3.5 rounded-xl border border-white/[0.12] bg-[#1a1a1e] shadow-lg space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-semibold text-[#f0f0f0]">Add Codex account</h4>
-                <p className="text-[11px] text-[#8a8a90]">
-                  Tạo một <code className="text-[#c4c4c4]">CODEX_HOME</code> mới và mở phiên đăng nhập trong Terminal.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMode('idle')}
-                className="p-1 rounded-md text-[#73737a] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-[#c4c4c4]">
-                Account label <span className="text-[#73737a] font-normal">[Optional]</span>
-              </label>
-              <input
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                placeholder={`Codex Account ${accounts.length + 1}`}
-                autoFocus
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-[#c4c4c4]">Sign-in method</label>
-              <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#0e0e10] border border-white/[0.07]">
-                <button
-                  type="button"
-                  onClick={() => setAuthMethod('browser')}
-                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    authMethod === 'browser'
-                      ? 'bg-[#252529] text-[#f0f0f0]'
-                      : 'text-[#8a8a90] hover:text-[#d4d4d8]'
-                  }`}
-                >
-                  Browser OAuth
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAuthMethod('device')}
-                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
-                    authMethod === 'device'
-                      ? 'bg-[#252529] text-[#f0f0f0]'
-                      : 'text-[#8a8a90] hover:text-[#d4d4d8]'
-                  }`}
-                >
-                  Device Code (--device-auth)
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setMode('idle')}
-                className="px-2.5 py-1 rounded-lg text-[11px] text-[#9e9e9e] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busyId === 'adding'}
-                className="px-3 py-1 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] text-[11px] font-semibold cursor-pointer"
-              >
-                {busyId === 'adding' ? 'Starting sign-in…' : 'Sign in & Add'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Collapsible Popover Card 2: "Import from home…" (Orca AccountHomeImportForm style) */}
-        {mode === 'import' && (
-          <form
-            onSubmit={handleImport}
-            className="p-3.5 rounded-xl border border-white/[0.12] bg-[#1a1a1e] shadow-lg space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-semibold text-[#f0f0f0]">Import Codex account</h4>
-                <p className="text-[11px] text-[#8a8a90]">
-                  Liên kết một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> có sẵn trên máy. Phiên đăng nhập gốc được giữ nguyên.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMode('idle')}
-                className="p-1 rounded-md text-[#73737a] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-[#c4c4c4]">Codex home directory</label>
-              <div className="flex gap-1.5">
-                <input
-                  value={importPath}
-                  onChange={(e) => setImportPath(e.target.value)}
-                  placeholder="C:\Users\Me\.codex-work"
-                  autoFocus
-                  spellCheck={false}
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.09] font-mono text-[11px] text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
-                />
-                {window.go?.main?.App?.PickFolder && (
-                  <button
-                    type="button"
-                    onClick={handleBrowseHome}
-                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[#e5e5e5] text-[11px] shrink-0 cursor-pointer"
-                  >
-                    Browse…
-                  </button>
-                )}
-              </div>
-              <p className="text-[10px] text-[#73737a]">Chọn thư mục chứa auth.json / sessions của Codex, không phải từng file lẻ.</p>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="block text-[11px] font-medium text-[#c4c4c4]">
-                Display name <span className="text-[#73737a] font-normal">[Optional]</span>
-              </label>
-              <input
-                value={importName}
-                onChange={(e) => setImportName(e.target.value)}
-                placeholder="Tự lấy theo tên thư mục nếu bỏ trống"
-                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
-              />
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-1">
-              <button
-                type="button"
-                onClick={() => setMode('idle')}
-                className="px-2.5 py-1 rounded-lg text-[11px] text-[#9e9e9e] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={busyId === 'importing' || !importPath.trim()}
-                className="px-3 py-1 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] text-[11px] font-semibold cursor-pointer"
-              >
-                {busyId === 'importing' ? 'Importing…' : 'Import account'}
-              </button>
-            </div>
-          </form>
-        )}
-
         {/* Account List (Orca Selectable Account Rows) */}
         <div className="space-y-1.5">
           {accounts.map((acc) => {
             const isActive = acc.is_global_default;
             const isReady = acc.status === 'ready';
             const isChecking = busyId === `check:${acc.id}`;
+            const quota = usageData?.codex_accounts?.find((q) => q.account_id === acc.id);
 
             return (
               <div
@@ -425,6 +298,46 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       </>
                     )}
                   </div>
+
+                  {/* Row 3: Live Rate Limit Windows (5h & Weekly) directly inside account card */}
+                  {quota?.status === 'ok' && (quota.session_window || quota.weekly_window) && (
+                    <div className="pl-3.5 pt-1.5 flex flex-wrap items-center gap-3 text-[10px] text-[#a1a1aa] font-mono">
+                      {quota.session_window && (
+                        <div className="flex items-center gap-1.5" title={quota.session_window.resets_at ? `Resets in ${formatResetCountdown(quota.session_window.resets_at)}` : undefined}>
+                          <span className="text-[#73737a]">5h:</span>
+                          <div className="w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#e4e4e7]"
+                              style={{
+                                width: `${usageMode === 'remaining' ? quota.session_window.remaining_percent : quota.session_window.used_percent}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="text-[#e4e4e7]">
+                            {Math.round(usageMode === 'remaining' ? quota.session_window.remaining_percent : quota.session_window.used_percent)}%{' '}
+                            {usageMode === 'remaining' ? 'left' : 'used'}
+                          </span>
+                        </div>
+                      )}
+                      {quota.weekly_window && (
+                        <div className="flex items-center gap-1.5" title={quota.weekly_window.resets_at ? `Resets in ${formatResetCountdown(quota.weekly_window.resets_at)}` : undefined}>
+                          <span className="text-[#73737a]">7d:</span>
+                          <div className="w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-[#e4e4e7]"
+                              style={{
+                                width: `${usageMode === 'remaining' ? quota.weekly_window.remaining_percent : quota.weekly_window.used_percent}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="text-[#e4e4e7]">
+                            {Math.round(usageMode === 'remaining' ? quota.weekly_window.remaining_percent : quota.weekly_window.used_percent)}%{' '}
+                            {usageMode === 'remaining' ? 'left' : 'used'}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* Right Maintenance Actions (Orca lightweight ghost actions) */}
@@ -496,6 +409,23 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               History Index: <span className="text-[#c4c4c4]">Ready</span> • Native Resume:{' '}
               <span className="text-[#c4c4c4]">--conversation</span>
             </div>
+            {usageData?.antigravity?.status === 'ok' && (usageData.antigravity.buckets?.length ?? 0) > 0 && (
+              <div className="pl-3.5 pt-2 space-y-1.5 max-w-xs">
+                {usageData.antigravity.buckets!.map((b) => (
+                  <QuotaMeterRow
+                    key={b.id}
+                    label={b.name}
+                    mode={usageMode}
+                    window={{
+                      used_percent: b.used_percent,
+                      remaining_percent: b.remaining_percent,
+                      window_minutes: b.window_minutes,
+                      resets_at: b.resets_at,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {capData?.antigravity.installed && (
@@ -513,6 +443,202 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
           )}
         </div>
       </section>
+
+      <FolderPickerModal
+        open={browsingFolder}
+        title="Chọn thư mục CODEX_HOME"
+        initialPath={importPath || undefined}
+        highlightCodexHome
+        onClose={() => setBrowsingFolder(false)}
+        onSelect={(picked) => setImportPath(picked)}
+      />
+
+      {/* MODAL: ADD OR IMPORT CODEX ACCOUNT */}
+      {mode !== 'idle' && (
+        <div
+          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none"
+          onClick={() => setMode('idle')}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#141416] shadow-2xl overflow-hidden text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header with Tab Switcher between Add Account & Import from Home */}
+            <div className="px-4 py-3 border-b border-white/[0.07] bg-[#101012] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0a0a0c] border border-white/[0.08]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErr(null);
+                    setMode('add');
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    mode === 'add' ? 'bg-[#232326] text-[#f4f4f5]' : 'text-[#8a8a90] hover:text-[#e4e4e7]'
+                  }`}
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add new account</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErr(null);
+                    setMode('import');
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
+                    mode === 'import' ? 'bg-[#232326] text-[#f4f4f5]' : 'text-[#8a8a90] hover:text-[#e4e4e7]'
+                  }`}
+                >
+                  <FolderOpen className="w-3 h-3" />
+                  <span>Import from home…</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMode('idle')}
+                className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {err && (
+              <div className="mx-4 mt-3.5 flex items-center justify-between gap-2 p-2.5 rounded-lg bg-red-950/50 border border-red-900/70 text-red-300 text-[11px]">
+                <span>{err}</span>
+                <button onClick={() => setErr(null)} className="p-0.5 text-red-400 hover:text-red-200 cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {mode === 'add' ? (
+              <form onSubmit={handleAddCodex} className="p-4 space-y-4">
+                <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+                  Tạo một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> độc lập mới và mở phiên đăng nhập trực tiếp trong Terminal của Tako.
+                </p>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-[#c4c4c4]">
+                    Account label <span className="text-[#73737a] font-normal">[Optional]</span>
+                  </label>
+                  <input
+                    value={newName}
+                    onChange={(e) => setNewName(e.target.value)}
+                    placeholder={`Codex Account ${accounts.length + 1}`}
+                    autoFocus
+                    className="w-full px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-[#c4c4c4]">Sign-in method</label>
+                  <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#0a0a0c] border border-white/[0.08]">
+                    <button
+                      type="button"
+                      onClick={() => setAuthMethod('browser')}
+                      className={`py-1.5 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        authMethod === 'browser'
+                          ? 'bg-[#252529] text-[#f0f0f0]'
+                          : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                      }`}
+                    >
+                      Browser OAuth
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAuthMethod('device')}
+                      className={`py-1.5 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                        authMethod === 'device'
+                          ? 'bg-[#252529] text-[#f0f0f0]'
+                          : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                      }`}
+                    >
+                      Device Code (--device-auth)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.07]">
+                  <button
+                    type="button"
+                    onClick={() => setMode('idle')}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busyId === 'adding'}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] text-[11px] font-semibold cursor-pointer"
+                  >
+                    {busyId === 'adding' ? 'Starting sign-in…' : 'Sign in & Add'}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <form onSubmit={handleImport} className="p-4 space-y-4">
+                <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+                  Liên kết một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> có sẵn trên máy. Phiên đăng nhập và lịch sử gốc được giữ nguyên.
+                </p>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-[#c4c4c4]">Codex home directory</label>
+                  <div className="flex gap-1.5">
+                    <input
+                      value={importPath}
+                      onChange={(e) => setImportPath(e.target.value)}
+                      placeholder="C:\Users\Me\.codex-work"
+                      autoFocus
+                      spellCheck={false}
+                      className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] font-mono text-[11px] text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleBrowseHome}
+                      className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-[#f0f0f0] text-[11px] font-medium shrink-0 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                      <span>Browse…</span>
+                    </button>
+                  </div>
+                  <p className="text-[10px] text-[#73737a]">
+                    Chọn thư mục chứa <code className="text-[#a1a1aa]">auth.json</code> / <code className="text-[#a1a1aa]">sessions</code> của Codex, không phải từng file lẻ.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[11px] font-medium text-[#c4c4c4]">
+                    Display name <span className="text-[#73737a] font-normal">[Optional]</span>
+                  </label>
+                  <input
+                    value={importName}
+                    onChange={(e) => setImportName(e.target.value)}
+                    placeholder="Tự lấy theo tên thư mục nếu bỏ trống"
+                    className="w-full px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+                  />
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.07]">
+                  <button
+                    type="button"
+                    onClick={() => setMode('idle')}
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={busyId === 'importing' || !importPath.trim()}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] text-[11px] font-semibold cursor-pointer"
+                  >
+                    {busyId === 'importing' ? 'Importing…' : 'Import account'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 };

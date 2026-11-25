@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Project, TerminalInfo } from '../api/client';
 import { AccountsPanel } from './AccountsPanel';
 import { RemotePanel } from './RemotePanel';
+import { UsagePanel } from './UsagePanel';
 import {
   CursorStyleType,
   DEFAULT_SETTINGS,
@@ -13,6 +14,7 @@ import {
   TakoSettings,
 } from '../utils/settings';
 import {
+  BarChart3,
   Check,
   Keyboard,
   Layers,
@@ -27,7 +29,7 @@ import {
   X,
 } from 'lucide-react';
 
-export type SettingsTabId = 'general' | 'terminal' | 'accounts' | 'remote' | 'shortcuts' | 'daemon';
+export type SettingsTabId = 'general' | 'terminal' | 'accounts' | 'usage' | 'remote' | 'shortcuts' | 'daemon';
 
 interface SettingsModalProps {
   open: boolean;
@@ -139,6 +141,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     { id: 'general', label: 'General & Workspace', icon: <Layers className="w-3.5 h-3.5" /> },
     { id: 'terminal', label: 'Terminal & Appearance', icon: <TerminalIcon className="w-3.5 h-3.5" /> },
     { id: 'accounts', label: 'Accounts & Providers', icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'usage', label: 'Usage & Rate Limits', icon: <BarChart3 className="w-3.5 h-3.5" /> },
     { id: 'remote', label: 'Mobile Remote & Pairing', icon: <Smartphone className="w-3.5 h-3.5" /> },
     { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: <Keyboard className="w-3.5 h-3.5" /> },
     { id: 'daemon', label: 'Daemon & System', icon: <Server className="w-3.5 h-3.5" /> },
@@ -454,7 +457,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {/* TAB 4: MOBILE REMOTE & PAIRING */}
+            {/* TAB 4: USAGE & RATE LIMITS */}
+            {tab === 'usage' && (
+              <div className="space-y-4 max-w-3xl">
+                <div>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">Usage, Plan Rate Limits &amp; Token Analytics</h3>
+                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                    Theo dõi hạn mức 5 giờ / hàng tuần của các tài khoản Codex, các nhóm quota của Antigravity (AGY) và thống kê chi tiết Token / Chi phí API quy đổi.
+                  </p>
+                </div>
+                <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
+                  <UsagePanel />
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5: MOBILE REMOTE & PAIRING */}
             {tab === 'remote' && (
               <div className="space-y-4 max-w-2xl">
                 <div>

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { showConfirm } from './AppDialog';
 import { Copy, KeyRound, ShieldCheck, Smartphone, Trash2 } from 'lucide-react';
 
 export const RemotePanel: React.FC = () => {
@@ -22,7 +23,13 @@ export const RemotePanel: React.FC = () => {
   };
 
   const handleRevoke = async (id: string, name: string) => {
-    if (!confirm(`Thu hồi quyền truy cập của thiết bị "${name}" ngay lập tức?`)) return;
+    const ok = await showConfirm({
+      title: `Thu hồi thiết bị "${name}"?`,
+      description: 'Thiết bị này sẽ bị đăng xuất và ngắt quyền điều khiển terminal ngay lập tức.',
+      confirmLabel: 'Thu hồi quyền',
+      danger: true,
+    });
+    if (!ok) return;
     await api.revokeRemoteDevice(id);
     qc.invalidateQueries({ queryKey: ['remote-devices'] });
   };
