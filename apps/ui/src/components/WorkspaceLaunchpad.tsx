@@ -27,8 +27,10 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   onResumeSession,
 }) => {
   const recentQ = useQuery({
-    queryKey: ['sessions-launchpad', project?.id],
+    queryKey: ['sessions', 'launchpad', project?.id],
     queryFn: () => api.listSessions({ project_id: project?.id }),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const recent = (recentQ.data?.items ?? []).slice(0, 5);

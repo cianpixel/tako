@@ -198,6 +198,11 @@ func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Clean and force re-parse of any sessions whose cached title or preview still contains raw system XML tags or raw rollout filenames
+	_, _ = s.db.Exec(`DELETE FROM native_sessions WHERE provider='codex' AND (turn_count <= 0 OR title LIKE '<%' OR title LIKE '# AGENTS.md%' OR title LIKE 'rollout-%' OR id IN (SELECT session_id FROM session_previews WHERE first_prompt LIKE '<%' OR first_prompt LIKE '# AGENTS.md%' OR latest_user_prompt LIKE '<%'))`)
+	_, _ = s.db.Exec(`DELETE FROM session_previews WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
+	_, _ = s.db.Exec(`DELETE FROM session_fts WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
+
 	for _, acc := range accs {
 		if acc.HomePath == "" {
 			continue
@@ -366,7 +371,7 @@ func (s *Service) scanCodexDir(ctx context.Context, acc accounts.Account, dir st
 			return nil
 		}
 		parsed, err := parseCodexRolloutReadOnly(p)
-		if err != nil || parsed.NativeSessionID == "" {
+		if err != nil || parsed.NativeSessionID == "" || (parsed.TurnCount == 0 && parsed.FirstPrompt == "") {
 			return nil
 		}
 		var projID *string
@@ -529,14 +534,140 @@ func extractMessageText(parts []struct {
 }) string {
 	var b strings.Builder
 	for _, p := range parts {
-		if p.Text != "" {
+		cleaned := cleanCodexMessagePart(p.Text)
+		if cleaned != "" {
 			if b.Len() > 0 {
 				b.WriteString("\n")
 			}
-			b.WriteString(p.Text)
+			b.WriteString(cleaned)
 		}
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// cleanCodexMessagePart strips Codex CLI / IDE system-injected XML blocks
+// (<environment_context>, <INSTRUCTIONS>, # AGENTS.md, <file>, <image>, <skill>, <codex_internal_context>, etc.)
+// and unwraps <send_user_message_question_reply> JSON payloads into human-readable answers.
+func cleanCodexMessagePart(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+
+	// Unwrap <send_user_message_question_reply>[...]</send_user_message_question_reply>
+	if strings.HasPrefix(s, "<send_user_message_question_reply>") {
+		inner := strings.TrimPrefix(s, "<send_user_message_question_reply>")
+		if endIdx := strings.Index(inner, "</send_user_message_question_reply>"); endIdx >= 0 {
+			inner = inner[:endIdx]
+		}
+		inner = strings.TrimSpace(inner)
+		var replies []struct {
+			Answer   string `json:"answer"`
+			Question string `json:"question"`
+		}
+		if json.Unmarshal([]byte(inner), &replies) == nil && len(replies) > 0 {
+			var ans []string
+			for _, r := range replies {
+				if a := strings.TrimSpace(r.Answer); a != "" {
+					ans = append(ans, a)
+				}
+			}
+			if len(ans) > 0 {
+				return strings.Join(ans, " · ")
+			}
+		}
+		return ""
+	}
+
+	// Skip entire part if it is a known system/context block
+	if strings.HasPrefix(s, "# AGENTS.md instructions") {
+		if idx := strings.Index(s, "</INSTRUCTIONS>"); idx >= 0 {
+			s = strings.TrimSpace(s[idx+len("</INSTRUCTIONS>"):])
+		} else {
+			return ""
+		}
+	}
+
+	// Strip paired XML system blocks that Codex CLI injects as role="user"
+	systemTags := []string{
+		"environment_context",
+		"permissions instructions",
+		"permissions",
+		"user_instructions",
+		"collaboration_mode",
+		"INSTRUCTIONS",
+		"instructions",
+		"codex_internal_context",
+		"skill",
+		"skills_instructions",
+		"subagent_notification",
+		"turn_aborted",
+		"system_instruction",
+		"user_shell_command",
+		"file",
+	}
+	for _, tag := range systemTags {
+		openPrefix := "<" + tag
+		closeTag := "</" + strings.Fields(tag)[0] + ">"
+		for {
+			start := strings.Index(s, openPrefix)
+			if start < 0 {
+				break
+			}
+			// Ensure it's actually the tag (followed by '>', ' ', '\t', '\r', '\n')
+			afterOpen := start + len(openPrefix)
+			if afterOpen < len(s) {
+				ch := s[afterOpen]
+				if ch != '>' && ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n' {
+					break
+				}
+			}
+			end := strings.Index(s[start:], closeTag)
+			if end >= 0 {
+				s = strings.TrimSpace(s[:start] + " " + s[start+end+len(closeTag):])
+			} else if start == 0 {
+				// Unclosed/truncated system block starting at 0
+				return ""
+			} else {
+				break
+			}
+		}
+	}
+
+	// Strip standalone <image ...> and </image> tags
+	for {
+		idx := strings.Index(s, "<image")
+		if idx < 0 {
+			break
+		}
+		end := strings.Index(s[idx:], ">")
+		if end < 0 {
+			break
+		}
+		s = strings.TrimSpace(s[:idx] + " " + s[idx+end+1:])
+	}
+	s = strings.ReplaceAll(s, "</image>", "")
+	s = strings.TrimSpace(s)
+
+	// If after stripping system blocks, what remains is still an unclosed system tag like "<environment_context..."
+	for _, prefix := range []string{
+		"<environment_context",
+		"<permissions",
+		"<user_instructions",
+		"<collaboration_mode",
+		"<INSTRUCTIONS",
+		"<codex_internal_context",
+		"<skill",
+		"<file ",
+		"<subagent_notification",
+		"<turn_aborted",
+	} {
+		if strings.HasPrefix(s, prefix) {
+			return ""
+		}
+	}
+
+	return s
 }
 
 func firstLine(s string) string {
@@ -582,11 +713,22 @@ func (s *Service) upsertSession(acc accounts.Account, p *parsedRollout, projID *
 			p.Title, p.Model, p.TurnCount, sourcePath, mtimeNs, avail, resumability, p.CreatedAt, now, p.LastActiveAt)
 	} else if err == nil {
 		_, err = tx.Exec(`UPDATE native_sessions SET
-			project_id=COALESCE(?, project_id), raw_cwd=?, title=?, model=COALESCE(NULLIF(?,''), model),
-			turn_count=?, source_path=?, source_mtime_ns=?, availability=?, resumability=?, updated_at=?, last_active_at=?
+			project_id=COALESCE(?, project_id),
+			raw_cwd=CASE WHEN ? != '' THEN ? ELSE raw_cwd END,
+			title=CASE WHEN title LIKE '<%' OR title LIKE '# AGENTS.md%' OR title LIKE 'rollout-%' OR title = '' THEN ? ELSE title END,
+			model=COALESCE(NULLIF(?,''), model),
+			turn_count=CASE WHEN ? > turn_count THEN ? ELSE turn_count END,
+			source_path=?, source_mtime_ns=?, availability=?, resumability=?, updated_at=?,
+			last_active_at=CASE WHEN ? > last_active_at THEN ? ELSE last_active_at END
 			WHERE id=?`,
-			projID, p.CWD, p.Title, p.Model,
-			p.TurnCount, sourcePath, mtimeNs, avail, resumability, now, p.LastActiveAt, existingID)
+			projID,
+			p.CWD, p.CWD,
+			p.Title,
+			p.Model,
+			p.TurnCount, p.TurnCount,
+			sourcePath, mtimeNs, avail, resumability, now,
+			p.LastActiveAt, p.LastActiveAt,
+			existingID)
 	}
 	if err != nil {
 		_ = tx.Rollback()
@@ -595,7 +737,11 @@ func (s *Service) upsertSession(acc accounts.Account, p *parsedRollout, projID *
 
 	_, _ = tx.Exec(`INSERT INTO session_previews(session_id, first_prompt, latest_user_prompt, latest_assistant_preview, updated_at)
 		VALUES (?, ?, ?, ?, ?)
-		ON CONFLICT(session_id) DO UPDATE SET first_prompt=excluded.first_prompt, latest_user_prompt=excluded.latest_user_prompt, latest_assistant_preview=excluded.latest_assistant_preview, updated_at=excluded.updated_at`,
+		ON CONFLICT(session_id) DO UPDATE SET
+			first_prompt=CASE WHEN session_previews.first_prompt LIKE '<%' OR session_previews.first_prompt LIKE '# AGENTS.md%' OR session_previews.first_prompt = '' THEN excluded.first_prompt ELSE session_previews.first_prompt END,
+			latest_user_prompt=CASE WHEN excluded.latest_user_prompt != '' THEN excluded.latest_user_prompt ELSE session_previews.latest_user_prompt END,
+			latest_assistant_preview=CASE WHEN excluded.latest_assistant_preview != '' THEN excluded.latest_assistant_preview ELSE session_previews.latest_assistant_preview END,
+			updated_at=excluded.updated_at`,
 		existingID, p.FirstPrompt, p.LatestUser, p.LatestAssistant, now)
 
 	_, _ = tx.Exec(`DELETE FROM session_fts WHERE session_id=?`, existingID)

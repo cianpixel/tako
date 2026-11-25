@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api, LogEntry, SessionSummary } from '../api/client';
 import { ProviderIcon } from './ProviderIcons';
@@ -96,6 +96,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   activeWorktreePath,
   onRequestResume,
 }) => {
+  const qc = useQueryClient();
   const [scope, setScope] = useState<'workspace' | 'project' | 'all'>('workspace');
   const [providerFilter, setProviderFilter] = useState<'' | 'codex' | 'antigravity'>('');
   const [search, setSearch] = useState('');
@@ -133,6 +134,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
   const handleRescan = async () => {
     await api.rescanHistory();
+    await qc.invalidateQueries({ queryKey: ['sessions'] });
     refetch();
   };
 
