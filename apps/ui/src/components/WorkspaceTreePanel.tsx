@@ -42,6 +42,8 @@ import {
   Terminal as TerminalIcon,
   Trash2,
   Users,
+  X,
+  GitFork,
 } from 'lucide-react';
 
 export type ProjectIconKey = 'monogram' | 'folder' | 'git' | 'terminal' | 'code' | 'cpu' | 'globe' | 'circle';
@@ -315,6 +317,8 @@ export interface ProjectUIMeta {
   hidden?: boolean;
   showHiddenWorktrees?: boolean;
   hiddenWorktreePaths?: string[];
+  externalWorktreeVisibility?: 'hide' | 'show';
+  externalWorktreePromptDismissed?: boolean;
 }
 
 export interface WorktreeUIMeta {
@@ -327,6 +331,7 @@ export interface WorktreeUIMeta {
   status?: WorkspaceStatusKey;
   accountId?: string;
   parentPath?: string;
+  managed?: boolean;
 }
 
 type ProjectUIMetaMap = Record<string, ProjectUIMeta>;
@@ -439,6 +444,160 @@ function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean,
       return <Folder className={cls} />;
   }
 }
+
+function getWorktreeParentDir(wtPath?: string): string {
+  if (!wtPath) return 'Unknown location';
+  const normalized = wtPath.trim().replace(/\\/g, '/').replace(/\/+$/, '');
+  const lastSlash = normalized.lastIndexOf('/');
+  if (lastSlash <= 0) return normalized || 'Unknown location';
+  return normalized.slice(0, lastSlash);
+}
+
+function isTakoManagedWorktree(wt: Worktree, wm?: WorktreeUIMeta, terminals: TerminalInfo[] = []): boolean {
+  if (wt.is_main) return true;
+  if (wm?.managed) return true;
+  const norm = wt.path.replace(/\\/g, '/').toLowerCase();
+  if (norm.includes('/.tako-worktrees/')) return true;
+  if (terminals.some((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path))) return true;
+  return false;
+}
+
+/**
+ * Exact Orca ImportedWorktreesVisibilityLine from src/renderer/src/components/sidebar/worktree-list/listing/ImportedWorktreesVisibilityLine.tsx
+ */
+const ImportedWorktreesVisibilityLine: React.FC<{
+  repoDisplayName: string;
+  hiddenWorktrees: Worktree[];
+  onShow: () => void;
+  onKeepHidden: () => void;
+}> = ({ repoDisplayName, hiddenWorktrees, onShow, onKeepHidden }) => {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [expandedGroupPaths, setExpandedGroupPaths] = useState<Record<string, boolean>>({});
+  const hiddenCount = hiddenWorktrees.length;
+  if (hiddenCount === 0) return null;
+
+  const groupsMap = new Map<string, Worktree[]>();
+  for (const wt of hiddenWorktrees) {
+    const parent = getWorktreeParentDir(wt.path);
+    const list = groupsMap.get(parent) ?? [];
+    list.push(wt);
+    groupsMap.set(parent, list);
+  }
+  const groups = Array.from(groupsMap.entries()).map(([path, items]) => ({ path, items }));
+  const PREVIEW_LIMIT = 3;
+
+  return (
+    <section className="mx-1 my-0.5 ml-1 text-[#c4c4cc]">
+      <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] leading-none text-[#9e9ea6] hover:bg-white/[0.04] hover:text-[#e4e4e7] transition-colors">
+        <button
+          type="button"
+          onClick={() => setIsExpanded((v) => !v)}
+          aria-expanded={isExpanded}
+          title={
+            isExpanded
+              ? `Collapse hidden worktrees for ${repoDisplayName}`
+              : `Expand hidden worktrees for ${repoDisplayName}`
+          }
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[#8a8a90] hover:bg-white/[0.08] hover:text-[#f0f0f2] cursor-pointer"
+        >
+          <ChevronRight
+            className={`w-3 h-3 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
+          />
+        </button>
+        <button
+          type="button"
+          onClick={() => setIsExpanded((v) => !v)}
+          className="min-w-0 flex-1 truncate text-left cursor-pointer py-1"
+        >
+          Hiding {hiddenCount} discovered {hiddenCount === 1 ? 'worktree' : 'worktrees'}
+        </button>
+        <button
+          type="button"
+          onClick={onKeepHidden}
+          title="Keep hidden - recover from the project menu"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#8a8a90] hover:bg-white/[0.08] hover:text-[#f0f0f2] cursor-pointer"
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </div>
+
+      {isExpanded && (
+        <div className="ml-3.5 mt-0.5 grid gap-1 border-l border-white/[0.08] pb-1 pl-2.5">
+          {groups.map((group) => {
+            const isGroupExpanded = Boolean(expandedGroupPaths[group.path]);
+            const shown = isGroupExpanded ? group.items : group.items.slice(0, PREVIEW_LIMIT);
+            const remaining = group.items.length - PREVIEW_LIMIT;
+            return (
+              <div key={group.path} className="grid min-w-0 gap-0.5 rounded-md px-1 py-1">
+                <div className="flex min-h-6 min-w-0 items-center gap-1.5">
+                  <span className="min-w-0 flex-1 break-all font-mono text-[10px] leading-4 text-[#8a8a90]">
+                    {group.path}
+                  </span>
+                  <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.03] px-1.5 py-0.5 text-[10px] leading-none text-[#9e9ea6] tabular-nums">
+                    {group.items.length}
+                  </span>
+                </div>
+                <ul className="list-disc space-y-0.5 py-0.5 pl-4 pr-1 text-[11.5px] text-[#a1a1aa] marker:text-[#73737a]">
+                  {shown.map((wt) => {
+                    const label =
+                      wt.branch && wt.branch !== 'HEAD' && wt.branch !== 'detached'
+                        ? wt.branch
+                        : repoDisplayName || wt.name;
+                    return (
+                      <li key={wt.path} className="min-h-5 min-w-0 py-0.5 pl-0">
+                        <span className="block min-w-0 truncate font-medium text-[#b4b4bc]">
+                          {label}
+                        </span>
+                      </li>
+                    );
+                  })}
+                  {remaining > 0 && (
+                    <li className="list-none pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedGroupPaths((prev) => ({
+                            ...prev,
+                            [group.path]: !prev[group.path],
+                          }))
+                        }
+                        className="h-5 px-0 text-[11px] font-normal text-[#8a8a90] hover:text-[#e4e4e7] cursor-pointer"
+                      >
+                        {isGroupExpanded ? 'Show fewer' : `Show ${remaining} more`}
+                      </button>
+                    </li>
+                  )}
+                </ul>
+              </div>
+            );
+          })}
+
+          <div className="grid gap-1.5 px-1 pb-1 pt-0.5">
+            <p className="rounded-lg bg-white/[0.04] border border-white/[0.05] px-2.5 py-1.5 text-[10.5px] font-medium leading-4 text-[#d4d4d8]">
+              Change this later from the project menu.
+            </p>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onKeepHidden}
+                className="h-6 rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+              >
+                Keep hidden
+              </button>
+              <button
+                type="button"
+                onClick={onShow}
+                className="h-6 rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+              >
+                Show worktree
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+};
 
 interface WorkspaceTreePanelProps {
   projects: Project[];
@@ -576,10 +735,37 @@ const ProjectWorkspacesGroup: React.FC<{
 
   const rawWorktrees = wtQ.data?.items ?? [];
   const hiddenWTPaths = meta.hiddenWorktreePaths ?? [];
+
+  // Orca External / Discovered Worktree Visibility:
+  // Secondary worktrees (!wt.is_main) that were not created inside Tako (/.tako-worktrees/)
+  // and do not have an active running terminal in Tako are treated as discovered external worktrees
+  // and hidden by default unless externalWorktreeVisibility === 'show' or meta.showHiddenWorktrees is true.
+  const externalVisibility: 'hide' | 'show' =
+    meta.externalWorktreeVisibility ?? (meta.showHiddenWorktrees ? 'show' : 'hide');
+
+  const discoveredExternalWorktrees = rawWorktrees.filter((wt) => {
+    if (wt.is_main) return false;
+    const wm = wtMetaMap[normalizePathKey(wt.path)];
+    return !isTakoManagedWorktree(wt, wm, terminals);
+  });
+
+  const hiddenExternalWorktrees =
+    externalVisibility === 'hide' ? discoveredExternalWorktrees : [];
+
   const visibleWorktrees = (
     meta.showHiddenWorktrees
       ? rawWorktrees
-      : rawWorktrees.filter((wt) => wt.is_main || !hiddenWTPaths.some((hp) => pathsMatch(hp, wt.path)))
+      : rawWorktrees.filter((wt) => {
+          if (wt.is_main) return true;
+          if (hiddenWTPaths.some((hp) => pathsMatch(hp, wt.path))) return false;
+          if (
+            externalVisibility === 'hide' &&
+            !isTakoManagedWorktree(wt, wtMetaMap[normalizePathKey(wt.path)], terminals)
+          ) {
+            return false;
+          }
+          return true;
+        })
   ).filter((wt) => !hideSleepingWorkspaces || !wtMetaMap[normalizePathKey(wt.path)]?.sleeping);
 
   const q = filterQuery.trim().toLowerCase();
@@ -694,11 +880,32 @@ const ProjectWorkspacesGroup: React.FC<{
         }}
         className="group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md cursor-pointer text-[#e5e5e5] hover:text-white hover:bg-white/[0.04] transition-colors"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
           {renderProjectIcon(meta.icon, isActiveProject, project.name)}
           <span className="font-semibold tracking-tight truncate text-[13px] text-[#f4f4f5]">
             {project.name}
           </span>
+          {discoveredExternalWorktrees.length > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (meta.externalWorktreePromptDismissed) {
+                  onUpdateMeta({ externalWorktreePromptDismissed: false });
+                } else {
+                  const nextShow = externalVisibility === 'hide';
+                  onUpdateMeta({
+                    externalWorktreeVisibility: nextShow ? 'show' : 'hide',
+                    showHiddenWorktrees: nextShow,
+                  });
+                }
+              }}
+              title={`${discoveredExternalWorktrees.length} discovered worktrees (${externalVisibility === 'hide' ? 'hidden' : 'shown'})`}
+              className="inline-flex shrink-0 items-center text-[#8a8a90] hover:text-[#e4e4e7] cursor-pointer"
+            >
+              <GitFork className="w-3 h-3" />
+            </button>
+          )}
           {meta.hidden && (
             <span className="text-[9px] px-1 rounded bg-white/[0.06] text-[#8a8a90]">hidden</span>
           )}
@@ -798,18 +1005,27 @@ const ProjectWorkspacesGroup: React.FC<{
 
           <button
             onClick={() => {
-              onUpdateMeta({ showHiddenWorktrees: !meta.showHiddenWorktrees });
+              const nextShow = externalVisibility === 'hide';
+              onUpdateMeta({
+                externalWorktreeVisibility: nextShow ? 'show' : 'hide',
+                externalWorktreePromptDismissed: false,
+                showHiddenWorktrees: nextShow,
+              });
               setMenuOpen(false);
             }}
             className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
           >
             <span className="flex items-center gap-2.5">
               <Eye className="w-3.5 h-3.5 text-[#a3a3a3]" />
-              <span>{meta.showHiddenWorktrees ? 'Hide hidden worktrees' : 'Show hidden worktrees'}</span>
+              <span>
+                {externalVisibility === 'show' || meta.showHiddenWorktrees
+                  ? 'Hide non-Tako worktrees'
+                  : 'Show hidden worktrees'}
+              </span>
             </span>
-            {hiddenWTPaths.length > 0 && (
+            {hiddenExternalWorktrees.length + hiddenWTPaths.length > 0 && (
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-[#a3a3a3] font-mono">
-                {hiddenWTPaths.length}
+                {hiddenExternalWorktrees.length + hiddenWTPaths.length}
               </span>
             )}
           </button>
@@ -871,6 +1087,24 @@ const ProjectWorkspacesGroup: React.FC<{
       {/* Orca-Style Workspace Cards (Right-click opens full Orca Worktree Context Menu!) */}
       {expanded && (
         <div className="space-y-1 pl-2.5 pr-0.5">
+          {hiddenExternalWorktrees.length > 0 && !meta.externalWorktreePromptDismissed && (
+            <ImportedWorktreesVisibilityLine
+              repoDisplayName={project.name}
+              hiddenWorktrees={hiddenExternalWorktrees}
+              onShow={() =>
+                onUpdateMeta({
+                  externalWorktreeVisibility: 'show',
+                  showHiddenWorktrees: true,
+                })
+              }
+              onKeepHidden={() =>
+                onUpdateMeta({
+                  externalWorktreeVisibility: 'hide',
+                  externalWorktreePromptDismissed: true,
+                })
+              }
+            />
+          )}
           {worktrees.map((wt) => {
             const wtKey = normalizePathKey(wt.path);
             const wm = wtMetaMap[wtKey] ?? {};
@@ -971,7 +1205,8 @@ const ProjectWorkspacesGroup: React.FC<{
                   : 'inactive';
 
             const statusDef = WORKSPACE_STATUS_OPTIONS.find((s) => s.key === (wm.status || ''));
-            const cardTitle = wm.displayName || (wt.is_main ? project.name : wt.name || wt.branch);
+            const cardTitle =
+              wm.displayName || (wt.is_main ? wt.branch || project.name || 'main' : wt.name || wt.branch);
             const isPinned = wt.is_main || wm.pinned;
             const summaryExpanded = Boolean(expandedAgentSummaryWTs[wtKey]);
 
