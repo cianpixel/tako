@@ -6,6 +6,7 @@ import { AlertCircle, FileText, Play, RefreshCw, Search, X } from 'lucide-react'
 
 interface HistoryPanelProps {
   activeProjectId?: string;
+  activeWorktreePath?: string;
   onRequestResume: (sessionId: string) => void;
 }
 
@@ -83,14 +84,18 @@ const VirtualLogViewerModal: React.FC<{
   );
 };
 
-export const HistoryPanel: React.FC<HistoryPanelProps> = ({ activeProjectId, onRequestResume }) => {
-  const [scope, setScope] = useState<'workspace' | 'all'>('workspace');
+export const HistoryPanel: React.FC<HistoryPanelProps> = ({
+  activeProjectId,
+  activeWorktreePath,
+  onRequestResume,
+}) => {
+  const [scope, setScope] = useState<'workspace' | 'project' | 'all'>('workspace');
   const [providerFilter, setProviderFilter] = useState<'' | 'codex' | 'antigravity'>('');
   const [search, setSearch] = useState('');
   const [logSessionId, setLogSessionId] = useState<string | null>(null);
   const listScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const projectFilter = scope === 'workspace' ? activeProjectId : undefined;
+  const projectFilter = scope === 'all' ? undefined : activeProjectId;
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ['sessions', projectFilter, providerFilter, search],
     queryFn: () =>
@@ -101,7 +106,16 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({ activeProjectId, onR
       }),
   });
 
-  const sessions: SessionSummary[] = data?.items ?? [];
+  const rawSessions: SessionSummary[] = data?.items ?? [];
+  const sessions: SessionSummary[] =
+    scope === 'workspace' && activeWorktreePath
+      ? rawSessions.filter(
+          (s) =>
+            !s.raw_cwd ||
+            s.raw_cwd.replace(/[\\/]+$/, '').toLowerCase() ===
+              activeWorktreePath.replace(/[\\/]+$/, '').toLowerCase(),
+        )
+      : rawSessions;
 
   const rowVirtualizer = useVirtualizer({
     count: sessions.length,
@@ -118,64 +132,67 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({ activeProjectId, onR
   return (
     <div className="flex flex-col h-full">
       <div className="p-2.5 border-b border-zinc-800 space-y-2 shrink-0">
-        <div className="flex items-center gap-1.5">
-          <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Tìm FTS5 lịch sử native..."
-              className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
-            />
-          </div>
-          <button
-            onClick={handleRescan}
-            title="Quét lại native history"
-            className="p-1.5 rounded-lg border border-zinc-800 bg-zinc-950 text-zinc-400 hover:text-zinc-100 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin' : ''}`} />
-          </button>
-        </div>
-
-        <div className="flex gap-1 text-[11px]">
-          <button
-            onClick={() => setScope('workspace')}
-            className={`flex-1 py-1 rounded-md font-medium cursor-pointer ${
-              scope === 'workspace' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            Workspace này
-          </button>
-          <button
-            onClick={() => setScope('all')}
-            className={`flex-1 py-1 rounded-md font-medium cursor-pointer ${
-              scope === 'all' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            Tất cả
-          </button>
-        </div>
-
-        <div className="flex gap-1 text-[10px]">
+        {/* Orca-style 3-tab Scope Segmented Control: Workspace | Project | All */}
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800/80 text-[11px]">
           {(
             [
-              { id: '', label: 'All Providers' },
-              { id: 'codex', label: 'Codex' },
-              { id: 'antigravity', label: 'Antigravity' },
+              { id: 'workspace', label: 'Workspace' },
+              { id: 'project', label: 'Project' },
+              { id: 'all', label: 'All' },
             ] as const
-          ).map((pf) => (
+          ).map((tab) => (
             <button
-              key={pf.id}
-              onClick={() => setProviderFilter(pf.id)}
-              className={`px-2 py-0.5 rounded-full border cursor-pointer ${
-                providerFilter === pf.id
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-medium'
-                  : 'border-zinc-800 text-zinc-500 hover:text-zinc-300'
+              key={tab.id}
+              onClick={() => setScope(tab.id)}
+              className={`py-1 rounded-md font-medium transition-colors cursor-pointer ${
+                scope === tab.id ? 'bg-zinc-800 text-zinc-100 shadow-xs' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {pf.label}
+              {tab.label}
             </button>
           ))}
+        </div>
+
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search sessions..."
+            className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
+          />
+          <button
+            onClick={handleRescan}
+            title="Refresh indexed history"
+            className="absolute right-2 top-1.5 p-0.5 rounded text-zinc-500 hover:text-zinc-200 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-emerald-400' : ''}`} />
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between text-[10px] text-zinc-500 px-0.5">
+          <span>{sessions.length} session{sessions.length === 1 ? '' : 's'}</span>
+          <div className="flex gap-1">
+            {(
+              [
+                { id: '', label: 'All' },
+                { id: 'codex', label: 'Codex' },
+                { id: 'antigravity', label: 'AGY' },
+              ] as const
+            ).map((pf) => (
+              <button
+                key={pf.id}
+                onClick={() => setProviderFilter(pf.id)}
+                className={`px-1.5 py-0.2 rounded cursor-pointer ${
+                  providerFilter === pf.id
+                    ? 'bg-emerald-500/15 text-emerald-300 font-medium'
+                    : 'text-zinc-500 hover:text-zinc-300'
+                }`}
+              >
+                {pf.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 

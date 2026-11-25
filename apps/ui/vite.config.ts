@@ -1,7 +1,19 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
+
+function readDaemonInfo(): { addr: string; local_token: string } | null {
+  try {
+    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    const infoPath = path.join(localAppData, 'tako', 'daemon.json');
+    return JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+  } catch {
+    return null;
+  }
+}
 
 export default defineConfig({
   plugins: [react(), tailwindcss()],
@@ -15,6 +27,16 @@ export default defineConfig({
       '/api': {
         target: 'http://127.0.0.1:47821',
         ws: true,
+        configure: (proxy) => {
+          const injectAuth = ( proxyReq: { setHeader: (name: string, value: string) => void } ) => {
+            const info = readDaemonInfo();
+            if (info?.local_token) {
+              proxyReq.setHeader('Authorization', `Bearer ${info.local_token}`);
+            }
+          };
+          proxy.on('proxyReq', injectAuth);
+          proxy.on('proxyReqWs', injectAuth);
+        },
       },
       '/auth': {
         target: 'http://127.0.0.1:47821',

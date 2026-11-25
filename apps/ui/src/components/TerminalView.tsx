@@ -110,19 +110,24 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     const core = (termRef.current as unknown as {
       _core?: {
         _charSizeService?: { measure?: () => void };
-        _renderService?: { handleCharSizeChanged?: () => void };
+        _renderService?: { dimensions?: unknown; handleCharSizeChanged?: () => void };
         viewport?: { syncScrollArea?: (immediate?: boolean) => void };
       };
     })._core;
-    core?._charSizeService?.measure?.();
-    core?._renderService?.handleCharSizeChanged?.();
-    fitRef.current.fit();
-    core?.viewport?.syncScrollArea?.(true);
-    if (termRef.current.rows > 0) {
-      termRef.current.refresh(0, termRef.current.rows - 1);
-    }
-    if (roleRef.current === 'controller') {
-      sendPtyResize(termRef.current.cols, termRef.current.rows);
+    if (!core?._renderService?.dimensions) return;
+    try {
+      core._charSizeService?.measure?.();
+      core._renderService?.handleCharSizeChanged?.();
+      fitRef.current.fit();
+      core.viewport?.syncScrollArea?.(true);
+      if (termRef.current.rows > 0) {
+        termRef.current.refresh(0, termRef.current.rows - 1);
+      }
+      if (roleRef.current === 'controller') {
+        sendPtyResize(termRef.current.cols, termRef.current.rows);
+      }
+    } catch {
+      // Guard against FitAddon reading _renderService.dimensions after teardown
     }
   };
 
@@ -410,7 +415,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 }
                 onStatusChange?.(msg.status, msg.role);
                 if (msg.role === 'controller') {
-                  fitAddon.fit();
+                  try {
+                    fitAddon.fit();
+                  } catch {
+                    // ignore fit on disposed or hidden terminal
+                  }
                   lastSentSizeRef.current = { cols: term.cols, rows: term.rows };
                   ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
                 }
@@ -555,6 +564,16 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       ro.disconnect();
       dataDisp.dispose();
       wsRef.current?.close();
+      termRef.current = null;
+      fitRef.current = null;
+      // Neutralize xterm's pending post-open setTimeout(() => viewport.syncScrollArea()) before dispose()
+      // so React StrictMode dev double-invoke never crashes inside Viewport.syncScrollArea reading _renderService.dimensions
+      const core = (term as unknown as {
+        _core?: { viewport?: { syncScrollArea?: (immediate?: boolean) => void } };
+      })._core;
+      if (core?.viewport) {
+        core.viewport.syncScrollArea = () => {};
+      }
       try {
         webglAddon?.dispose();
       } catch {
@@ -657,27 +676,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-zinc-950" style={{ display: active ? 'flex' : 'none' }}>
-      <div className="hidden sm:flex items-center justify-between px-2.5 py-0.5 text-[10px] border-b border-zinc-900 bg-zinc-950/90 text-zinc-500">
-        <div className="flex items-center gap-2 min-w-0">
-          {cwd && (
-            <button
-              onClick={() => navigator.clipboard?.writeText(cwd)}
-              title="Click để copy đường dẫn CWD"
-              className="font-mono truncate max-w-md hover:text-zinc-300 cursor-pointer"
-            >
-              {cwd}
-            </button>
-          )}
-          {accountName && <span className="px-1.5 py-0 rounded bg-sky-500/15 text-sky-300">{accountName}</span>}
-        </div>
-        <div className="flex items-center gap-2 shrink-0 font-mono">
-          {pid ? <span>PID {pid}</span> : null}
-          <span>{dims.cols}×{dims.rows}</span>
-          <span className={role === 'controller' ? 'text-emerald-400' : 'text-amber-400'}>{role}</span>
-        </div>
-      </div>
-
+    <div className="flex flex-col h-full w-full bg-[#09090b]" style={{ display: active ? 'flex' : 'none' }}>
       {role === 'viewer' && connState !== 'exited' && (
         <div
           className={`flex items-center justify-between px-3 py-1.5 text-xs border-b transition-colors ${

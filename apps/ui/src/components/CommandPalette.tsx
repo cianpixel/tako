@@ -28,6 +28,7 @@ interface CommandPaletteProps {
   projects: Project[];
   accounts: Account[];
   onSelectProject: (id: string) => void;
+  onNewWorkspace: () => void;
   onNewShell: () => void;
   onStartCodex: (accountId?: string) => void;
   onSplit: (dir: 'vertical' | 'horizontal') => void;
@@ -42,6 +43,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   projects,
   accounts,
   onSelectProject,
+  onNewWorkspace,
   onNewShell,
   onStartCodex,
   onSplit,
@@ -64,9 +66,17 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const actions = useMemo<PaletteAction[]>(() => {
     const list: PaletteAction[] = [
       {
+        id: 'new-workspace',
+        group: 'Workspace',
+        label: 'New Workspace (Tạo Git Worktree mới)',
+        hint: 'Ctrl+Shift+N',
+        icon: <Plus className="w-3.5 h-3.5 text-emerald-400" />,
+        run: onNewWorkspace,
+      },
+      {
         id: 'new-shell',
         group: 'Terminal',
-        label: 'Mở Shell Native mới',
+        label: 'Mở Shell Native mới trong Workspace hiện tại',
         hint: 'Ctrl+Shift+T',
         icon: <Plus className="w-3.5 h-3.5 text-zinc-400" />,
         run: onNewShell,
@@ -150,7 +160,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     });
 
     return list;
-  }, [projects, accounts, onNewShell, onStartCodex, onSplit, onOpenExternal, onSwitchSidebar, onSelectProject, onStopDaemon]);
+  }, [projects, accounts, onNewWorkspace, onNewShell, onStartCodex, onSplit, onOpenExternal, onSwitchSidebar, onSelectProject, onStopDaemon]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

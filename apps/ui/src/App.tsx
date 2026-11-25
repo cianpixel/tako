@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, TerminalInfo } from './api/client';
 import { TerminalView } from './components/TerminalView';
@@ -8,18 +8,20 @@ import { RemotePanel } from './components/RemotePanel';
 import { ResumeAccountModal } from './components/ResumeAccountModal';
 import { CommandPalette } from './components/CommandPalette';
 import { WorkspaceTreePanel } from './components/WorkspaceTreePanel';
-import { CreateWorktreeModal } from './components/CreateWorktreeModal';
+import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
+import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   ChevronDown,
   Columns2,
-  Command,
   ExternalLink,
-  Folder,
   GitBranch,
   History,
   Menu,
+  PanelLeft,
+  PanelRight,
+  Play,
   Plus,
   Rows2,
   Smartphone,
@@ -29,7 +31,13 @@ import {
   X,
 } from 'lucide-react';
 
-type SidebarTab = 'projects' | 'history' | 'accounts' | 'remote';
+type RightPanelTab = 'history' | 'accounts' | 'remote';
+
+interface WorkspaceLayoutState {
+  activeTabId: string | null;
+  splitPaneIds: string[];
+  splitDir: 'vertical' | 'horizontal';
+}
 
 declare global {
   interface Window {
@@ -45,25 +53,33 @@ declare global {
 
 export default function App() {
   const qc = useQueryClient();
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('projects');
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [rightTab, setRightTab] = useState<RightPanelTab>('history');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileTab, setMobileTab] = useState<'projects' | RightPanelTab>('projects');
   const [pairCodeInput, setPairCodeInput] = useState('');
-  const [pairDeviceName, setPairDeviceName] = useState(() => (/iPhone|iPad|Android/i.test(navigator.userAgent) ? 'My Phone' : 'Remote Browser'));
+  const [pairDeviceName, setPairDeviceName] = useState(() =>
+    /iPhone|iPad|Android/i.test(navigator.userAgent) ? 'My Phone' : 'Remote Browser',
+  );
   const [pairErr, setPairErr] = useState<string | null>(null);
   const [pairBusy, setPairBusy] = useState(false);
-  const [activeProjectId, setActiveProjectId] = useState<string | undefined>(() => localStorage.getItem('tako_active_project') || undefined);
-  const [activeWorktreePath, setActiveWorktreePath] = useState<string | undefined>(undefined);
-  const [activeWorktreeBranch, setActiveWorktreeBranch] = useState<string | undefined>(undefined);
+  const [activeProjectId, setActiveProjectId] = useState<string | undefined>(
+    () => localStorage.getItem('tako_active_project') || undefined,
+  );
+  const [activeWorktreePath, setActiveWorktreePath] = useState<string | undefined>(
+    () => localStorage.getItem('tako_active_worktree_path') || undefined,
+  );
+  const [activeWorktreeBranch, setActiveWorktreeBranch] = useState<string | undefined>(
+    () => localStorage.getItem('tako_active_worktree_branch') || undefined,
+  );
   const [createWTProjectId, setCreateWTProjectId] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<TerminalInfo[]>([]);
-  const [activeTabId, setActiveTabId] = useState<string | null>(null);
-  const [splitPaneIds, setSplitPaneIds] = useState<string[]>([]);
-  const [splitDir, setSplitDir] = useState<'vertical' | 'horizontal'>('vertical');
+  const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [codexMenuOpen, setCodexMenuOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const didInitialRestoreRef = React.useRef(false);
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15000 });
@@ -73,83 +89,255 @@ export default function App() {
 
   useGlobalEvents(healthQ.isSuccess);
 
+  const activeProject = projectsQ.data?.items.find((p) => p.id === activeProjectId);
+  const activeWorktreesQ = useQuery({
+    queryKey: ['worktrees', activeProjectId],
+    queryFn: () => api.listWorktrees(activeProjectId!),
+    enabled: !!activeProjectId,
+  });
+
+  // Resolve current workspace path & branch (defaults to activeProject's main worktree)
+  const effectiveWorktreePath = activeWorktreePath || activeProject?.display_path;
+  const activeWorktreeObj = useMemo(() => {
+    const items = activeWorktreesQ.data?.items ?? [];
+    if (!effectiveWorktreePath) return items.find((w) => w.is_main);
+    return items.find((w) => pathsMatch(w.path, effectiveWorktreePath)) ?? items.find((w) => w.is_main);
+  }, [activeWorktreesQ.data, effectiveWorktreePath]);
+
+  const effectiveWorktreeBranch =
+    activeWorktreeObj?.branch || activeWorktreeBranch || activeProject?.git_branch;
+  const workspaceKey = normalizePathKey(effectiveWorktreePath) || '__global__';
+
   useEffect(() => {
     if (activeProjectId) {
       localStorage.setItem('tako_active_project', activeProjectId);
     }
   }, [activeProjectId]);
 
-  // Restore running daemon terminals once on initial load (closing desktop/browser never kills them)
   useEffect(() => {
-    if (!didInitialRestoreRef.current && terminalsQ.data?.items) {
-      didInitialRestoreRef.current = true;
-      if (openTabs.length === 0 && terminalsQ.data.items.length > 0) {
-        const running = terminalsQ.data.items.filter((t) => t.status === 'running');
-        if (running.length > 0) {
-          setOpenTabs(running);
-          setActiveTabId(running[0].id);
-          setSplitPaneIds([running[0].id]);
-        }
-      }
+    if (effectiveWorktreePath) {
+      localStorage.setItem('tako_active_worktree_path', effectiveWorktreePath);
     }
-  }, [terminalsQ.data, openTabs.length]);
+    if (effectiveWorktreeBranch) {
+      localStorage.setItem('tako_active_worktree_branch', effectiveWorktreeBranch);
+    }
+  }, [effectiveWorktreePath, effectiveWorktreeBranch]);
 
   useEffect(() => {
-    if (!activeProjectId && projectsQ.data?.items.length) {
-      setActiveProjectId(projectsQ.data.items[0].id);
+    const items = projectsQ.data?.items ?? [];
+    if (!activeProjectId && items.length > 0) {
+      const first = items[0];
+      setActiveProjectId(first.id);
+      setActiveWorktreePath(first.display_path);
+      setActiveWorktreeBranch(first.git_branch);
     }
   }, [projectsQ.data, activeProjectId]);
 
-  const activeProject = projectsQ.data?.items.find((p) => p.id === activeProjectId);
+  // Restore running daemon terminals once on initial load
+  useEffect(() => {
+    if (!didInitialRestoreRef.current && terminalsQ.data?.items) {
+      didInitialRestoreRef.current = true;
+      const running = terminalsQ.data.items.filter((t) => t.status === 'running');
+      if (running.length > 0) {
+        setOpenTabs(running);
+        const layouts: Record<string, WorkspaceLayoutState> = {};
+        for (const t of running) {
+          const k = normalizePathKey(t.cwd) || '__global__';
+          if (!layouts[k]) {
+            layouts[k] = {
+              activeTabId: t.id,
+              splitPaneIds: [t.id],
+              splitDir: 'vertical',
+            };
+          }
+        }
+        setWorkspaceLayouts(layouts);
+        const curKey = normalizePathKey(activeWorktreePath || activeProject?.display_path);
+        if (!curKey || !layouts[curKey]) {
+          const first = running[0];
+          if (first.project_id) setActiveProjectId(first.project_id);
+          if (first.cwd) setActiveWorktreePath(first.cwd);
+        }
+      }
+    }
+  }, [terminalsQ.data, activeWorktreePath, activeProject]);
+
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
 
-  const attachTab = useCallback((term: TerminalInfo, inNewSplit = false) => {
-    setOpenTabs((prev) => (prev.some((t) => t.id === term.id) ? prev : [...prev, term]));
-    setActiveTabId(term.id);
-    setSplitPaneIds((prev) => {
-      if (inNewSplit && prev.length < 4 && !prev.includes(term.id)) {
-        return [...prev, term.id];
-      }
-      if (prev.includes(term.id)) return prev;
-      if (prev.length === 0) return [term.id];
-      // Replace the currently focused pane or single pane
-      const next = [...prev];
-      const idx = activeTabId ? next.indexOf(activeTabId) : 0;
-      next[idx >= 0 ? idx : 0] = term.id;
-      return next;
-    });
-    qc.invalidateQueries({ queryKey: ['terminals'] });
-  }, [activeTabId, qc]);
+  // Orca-model Workspace-scoped tabs: only tabs belonging to the currently active worktree are shown in the tab strip!
+  const workspaceTabs = useMemo(() => {
+    if (!effectiveWorktreePath) return openTabs;
+    return openTabs.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
+  }, [openTabs, effectiveWorktreePath]);
 
-  const handleNewTerminal = useCallback(async (command?: string, accountId?: string, inNewSplit = false, cwdOverride?: string, projectOverride?: string) => {
-    const term = await api.createTerminal({
-      project_id: projectOverride ?? activeProjectId,
-      account_id: accountId,
-      command,
-      cwd: cwdOverride ?? activeWorktreePath,
-      title: command ? 'codex' : undefined,
-    });
-    attachTab(term, inNewSplit);
-    setMobileDrawerOpen(false);
-  }, [activeProjectId, activeWorktreePath, attachTab]);
-
-  const handleSplit = useCallback(async (dir: 'vertical' | 'horizontal') => {
-    setSplitDir(dir);
-    if (splitPaneIds.length >= 4) return;
-    await handleNewTerminal(undefined, undefined, true);
-  }, [splitPaneIds.length, handleNewTerminal]);
-
-  const handleSelectTab = (tabId: string) => {
-    setActiveTabId(tabId);
-    setSplitPaneIds((prev) => {
-      if (prev.includes(tabId)) return prev;
-      if (prev.length <= 1) return [tabId];
-      const next = [...prev];
-      const idx = activeTabId ? next.indexOf(activeTabId) : 0;
-      next[idx >= 0 ? idx : 0] = tabId;
-      return next;
-    });
+  const currentLayout: WorkspaceLayoutState = workspaceLayouts[workspaceKey] ?? {
+    activeTabId: workspaceTabs[workspaceTabs.length - 1]?.id ?? null,
+    splitPaneIds: workspaceTabs[workspaceTabs.length - 1] ? [workspaceTabs[workspaceTabs.length - 1].id] : [],
+    splitDir: 'vertical',
   };
+
+  const wsTabIdSet = useMemo(() => new Set(workspaceTabs.map((t) => t.id)), [workspaceTabs]);
+  const validSplitPanes = currentLayout.splitPaneIds.filter((id) => wsTabIdSet.has(id));
+  const activeTabId =
+    currentLayout.activeTabId && wsTabIdSet.has(currentLayout.activeTabId)
+      ? currentLayout.activeTabId
+      : workspaceTabs[workspaceTabs.length - 1]?.id ?? null;
+  const visiblePanes =
+    validSplitPanes.length > 0 ? validSplitPanes : activeTabId ? [activeTabId] : [];
+  const splitDir = currentLayout.splitDir;
+
+  const updateWorkspaceLayout = useCallback(
+    (key: string, updater: (prev: WorkspaceLayoutState) => WorkspaceLayoutState) => {
+      setWorkspaceLayouts((prev) => {
+        const existing = prev[key] ?? {
+          activeTabId: null,
+          splitPaneIds: [],
+          splitDir: 'vertical',
+        };
+        return {
+          ...prev,
+          [key]: updater(existing),
+        };
+      });
+    },
+    [],
+  );
+
+  const selectWorkspace = useCallback((projectId: string, wtPath: string, branch?: string) => {
+    setActiveProjectId(projectId);
+    setActiveWorktreePath(wtPath);
+    setActiveWorktreeBranch(branch);
+  }, []);
+
+  const attachTab = useCallback(
+    (term: TerminalInfo, inNewSplit = false) => {
+      const targetKey = normalizePathKey(term.cwd) || workspaceKey;
+      if (term.project_id && term.project_id !== activeProjectId) {
+        setActiveProjectId(term.project_id);
+      }
+      if (term.cwd && !pathsMatch(term.cwd, effectiveWorktreePath)) {
+        setActiveWorktreePath(term.cwd);
+      }
+
+      setOpenTabs((prev) => (prev.some((t) => t.id === term.id) ? prev : [...prev, term]));
+      updateWorkspaceLayout(targetKey, (prev) => {
+        let nextPanes = prev.splitPaneIds;
+        if (inNewSplit && nextPanes.length < 4 && !nextPanes.includes(term.id)) {
+          nextPanes = [...nextPanes, term.id];
+        } else if (!nextPanes.includes(term.id)) {
+          if (nextPanes.length <= 1) {
+            nextPanes = [term.id];
+          } else {
+            const copy = [...nextPanes];
+            const idx = prev.activeTabId ? copy.indexOf(prev.activeTabId) : 0;
+            copy[idx >= 0 ? idx : 0] = term.id;
+            nextPanes = copy;
+          }
+        }
+        return {
+          ...prev,
+          activeTabId: term.id,
+          splitPaneIds: nextPanes,
+        };
+      });
+      qc.invalidateQueries({ queryKey: ['terminals'] });
+    },
+    [workspaceKey, activeProjectId, effectiveWorktreePath, updateWorkspaceLayout, qc],
+  );
+
+  const handleNewTerminal = useCallback(
+    async (
+      command?: string,
+      accountId?: string,
+      inNewSplit = false,
+      cwdOverride?: string,
+      projectOverride?: string,
+      branchOverride?: string,
+    ) => {
+      const targetProjectId = projectOverride ?? activeProjectId;
+      const targetCwd = cwdOverride ?? effectiveWorktreePath;
+      if (targetProjectId && targetProjectId !== activeProjectId) {
+        setActiveProjectId(targetProjectId);
+      }
+      if (targetCwd && !pathsMatch(targetCwd, effectiveWorktreePath)) {
+        setActiveWorktreePath(targetCwd);
+        if (branchOverride !== undefined) setActiveWorktreeBranch(branchOverride);
+      }
+
+      const term = await api.createTerminal({
+        project_id: targetProjectId,
+        account_id: accountId,
+        command,
+        cwd: targetCwd,
+        title: command ? 'codex' : undefined,
+      });
+      attachTab(term, inNewSplit);
+      setMobileDrawerOpen(false);
+    },
+    [activeProjectId, effectiveWorktreePath, attachTab],
+  );
+
+  // 1-Click Quick Create Workspace (Orca Shift+Click / Instant Worktree + Codex)
+  const handleQuickCreateWorkspace = useCallback(
+    async (projectId: string) => {
+      const [wtsRes, branchesRes] = await Promise.all([
+        api.listWorktrees(projectId).catch(() => ({ items: [] })),
+        api.listBranches(projectId).catch(() => ({ items: [] })),
+      ]);
+      const branch = suggestWorkspaceName(wtsRes.items, branchesRes.items);
+      const wt = await api.createWorktree(projectId, { branch });
+      qc.invalidateQueries({ queryKey: ['worktrees', projectId] });
+      qc.invalidateQueries({ queryKey: ['branches', projectId] });
+      selectWorkspace(projectId, wt.path, wt.branch);
+      await handleNewTerminal('codex', undefined, false, wt.path, projectId, wt.branch);
+    },
+    [qc, selectWorkspace, handleNewTerminal],
+  );
+
+  const handleWorkspaceCreated = useCallback(
+    async ({ projectId, worktree, launchMode, accountId }: WorkspaceCreatedAction) => {
+      selectWorkspace(projectId, worktree.path, worktree.branch);
+      if (launchMode === 'codex') {
+        await handleNewTerminal('codex', accountId, false, worktree.path, projectId, worktree.branch);
+      } else if (launchMode === 'shell') {
+        await handleNewTerminal(undefined, accountId, false, worktree.path, projectId, worktree.branch);
+      }
+    },
+    [selectWorkspace, handleNewTerminal],
+  );
+
+  const handleSplit = useCallback(
+    async (dir: 'vertical' | 'horizontal') => {
+      updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, splitDir: dir }));
+      if (visiblePanes.length >= 4) return;
+      await handleNewTerminal(undefined, undefined, true);
+    },
+    [workspaceKey, visiblePanes.length, updateWorkspaceLayout, handleNewTerminal],
+  );
+
+  const handleSelectTab = useCallback(
+    (tabId: string) => {
+      updateWorkspaceLayout(workspaceKey, (prev) => {
+        let nextPanes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id));
+        if (!nextPanes.includes(tabId)) {
+          if (nextPanes.length <= 1) {
+            nextPanes = [tabId];
+          } else {
+            const copy = [...nextPanes];
+            const idx = prev.activeTabId ? copy.indexOf(prev.activeTabId) : 0;
+            copy[idx >= 0 ? idx : 0] = tabId;
+            nextPanes = copy;
+          }
+        }
+        return {
+          ...prev,
+          activeTabId: tabId,
+          splitPaneIds: nextPanes,
+        };
+      });
+    },
+    [workspaceKey, wsTabIdSet, updateWorkspaceLayout],
+  );
 
   const handleWorkspaceDefaultAccountChange = async (accountId: string) => {
     if (!activeProjectId) return;
@@ -164,9 +352,7 @@ export default function App() {
     const p = pathStr.trim();
     if (!p) return;
     const prj = await api.createProject(p);
-    setActiveProjectId(prj.id);
-    setActiveWorktreePath(prj.display_path);
-    setActiveWorktreeBranch(prj.git_branch);
+    selectWorkspace(prj.id, prj.display_path, prj.git_branch);
     qc.invalidateQueries({ queryKey: ['projects'] });
   };
 
@@ -185,8 +371,11 @@ export default function App() {
   };
 
   const handleOpenExternal = useCallback(async () => {
-    await api.openExternalTerminal(activeProject?.display_path, activeProject?.default_codex_account_id ?? undefined);
-  }, [activeProject]);
+    await api.openExternalTerminal(
+      effectiveWorktreePath || activeProject?.display_path,
+      activeProject?.default_codex_account_id ?? undefined,
+    );
+  }, [effectiveWorktreePath, activeProject]);
 
   const handleStopDaemon = useCallback(async () => {
     if (!confirm('Dừng Go Daemon sẽ kết thúc TOÀN BỘ terminal đang chạy nền. Bạn có chắc chắn muốn dừng?')) return;
@@ -194,53 +383,65 @@ export default function App() {
     qc.invalidateQueries({ queryKey: ['health'] });
   }, [qc]);
 
-  const detachTabFromUI = useCallback((id: string) => {
-    setOpenTabs((prevTabs) => {
-      const nextTabs = prevTabs.filter((t) => t.id !== id);
-      const fallbackId = nextTabs[nextTabs.length - 1]?.id ?? null;
+  const detachTabFromUI = useCallback(
+    (id: string) => {
+      setOpenTabs((prevTabs) => {
+        const closingTab = prevTabs.find((t) => t.id === id);
+        const nextTabs = prevTabs.filter((t) => t.id !== id);
+        const targetKey = normalizePathKey(closingTab?.cwd) || workspaceKey;
+        const remainingInWs = nextTabs.filter((t) => (normalizePathKey(t.cwd) || workspaceKey) === targetKey);
+        const fallbackId = remainingInWs[remainingInWs.length - 1]?.id ?? null;
 
-      setSplitPaneIds((prevPanes) => {
-        const validIds = new Set(nextTabs.map((t) => t.id));
-        const filtered = prevPanes.filter((pid) => pid !== id && validIds.has(pid));
-        if (filtered.length === 0 && fallbackId) {
-          return [fallbackId];
-        }
-        return filtered;
+        updateWorkspaceLayout(targetKey, (prev) => {
+          const validIds = new Set(remainingInWs.map((t) => t.id));
+          const filtered = prev.splitPaneIds.filter((pid) => pid !== id && validIds.has(pid));
+          const nextPanes = filtered.length === 0 && fallbackId ? [fallbackId] : filtered;
+          const nextActive =
+            !fallbackId
+              ? null
+              : !prev.activeTabId || prev.activeTabId === id || !validIds.has(prev.activeTabId)
+                ? fallbackId
+                : prev.activeTabId;
+          return {
+            ...prev,
+            activeTabId: nextActive,
+            splitPaneIds: nextPanes,
+          };
+        });
+
+        return nextTabs;
       });
+      setClosePromptTab(null);
+    },
+    [workspaceKey, updateWorkspaceLayout],
+  );
 
-      setActiveTabId((prevActive) => {
-        if (!fallbackId) return null;
-        if (!prevActive || prevActive === id || !nextTabs.some((t) => t.id === prevActive)) {
-          return fallbackId;
-        }
-        return prevActive;
-      });
+  const requestCloseTab = useCallback(
+    (tab: TerminalInfo) => {
+      if (tab.status === 'running') {
+        setClosePromptTab(tab);
+        return;
+      }
+      detachTabFromUI(tab.id);
+    },
+    [detachTabFromUI],
+  );
 
-      return nextTabs;
-    });
-    setClosePromptTab(null);
-  }, []);
+  const killAndCloseTab = useCallback(
+    async (id: string) => {
+      setClosePromptTab(null);
+      try {
+        await api.killTerminal(id);
+      } catch {
+        // Proceed with UI detach even if process already exited
+      }
+      detachTabFromUI(id);
+      qc.invalidateQueries({ queryKey: ['terminals'] });
+    },
+    [detachTabFromUI, qc],
+  );
 
-  const requestCloseTab = useCallback((tab: TerminalInfo) => {
-    if (tab.status === 'running') {
-      setClosePromptTab(tab);
-      return;
-    }
-    detachTabFromUI(tab.id);
-  }, [detachTabFromUI]);
-
-  const killAndCloseTab = useCallback(async (id: string) => {
-    setClosePromptTab(null);
-    try {
-      await api.killTerminal(id);
-    } catch {
-      // Proceed with UI detach even if process already exited
-    }
-    detachTabFromUI(id);
-    qc.invalidateQueries({ queryKey: ['terminals'] });
-  }, [detachTabFromUI, qc]);
-
-  // Global keyboard shortcuts with strict pass-through (never intercept Ctrl+C, Ctrl+R, Tab, Esc, etc.)
+  // Global keyboard shortcuts with strict pass-through
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.shiftKey && !e.altKey) {
@@ -248,6 +449,12 @@ export default function App() {
         if (k === 'p') {
           e.preventDefault();
           setPaletteOpen((v) => !v);
+        } else if (k === 'n') {
+          e.preventDefault();
+          if (activeProjectId) setCreateWTProjectId(activeProjectId);
+        } else if (k === 'b') {
+          e.preventDefault();
+          setLeftSidebarOpen((v) => !v);
         } else if (k === 't') {
           e.preventDefault();
           handleNewTerminal();
@@ -256,11 +463,11 @@ export default function App() {
           handleNewTerminal('codex');
         } else if (k === 'h') {
           e.preventDefault();
-          setSidebarOpen(true);
-          setSidebarTab('history');
+          setRightSidebarOpen(true);
+          setRightTab('history');
         } else if (k === 'w' && activeTabId) {
           e.preventDefault();
-          const tab = openTabs.find((t) => t.id === activeTabId);
+          const tab = workspaceTabs.find((t) => t.id === activeTabId);
           if (tab) requestCloseTab(tab);
         } else if (e.key === '|' || e.key === '\\') {
           e.preventDefault();
@@ -271,15 +478,15 @@ export default function App() {
         }
       } else if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key >= '1' && e.key <= '9') {
         const idx = parseInt(e.key, 10) - 1;
-        if (openTabs[idx]) {
+        if (workspaceTabs[idx]) {
           e.preventDefault();
-          handleSelectTab(openTabs[idx].id);
+          handleSelectTab(workspaceTabs[idx].id);
         }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, openTabs, handleNewTerminal, handleSplit, requestCloseTab]);
+  }, [activeProjectId, activeTabId, workspaceTabs, handleNewTerminal, handleSplit, requestCloseTab, handleSelectTab]);
 
   const handleCompletePair = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -348,253 +555,99 @@ export default function App() {
   }
 
   const openTabIdSet = new Set(openTabs.map((t) => t.id));
-  const validSplitPanes = splitPaneIds.filter((id) => openTabIdSet.has(id));
-  const fallbackTabId =
-    activeTabId && openTabIdSet.has(activeTabId)
-      ? activeTabId
-      : openTabs[openTabs.length - 1]?.id ?? null;
-  const visiblePanes =
-    validSplitPanes.length > 0 ? validSplitPanes : fallbackTabId ? [fallbackTabId] : [];
   const hasNativePicker = !!window.go?.main?.App?.PickFolder;
 
   return (
-    <div className="h-full flex flex-col bg-zinc-950 text-zinc-100">
-      {/* Top Bar */}
-      <header className="h-11 shrink-0 flex items-center justify-between px-2.5 md:px-3 border-b border-zinc-800 bg-zinc-900/80 gap-2 overflow-hidden">
-        <div className="flex items-center gap-1.5 md:gap-2 min-w-0 flex-1">
-          <button
-            onClick={() => setMobileDrawerOpen(true)}
-            title="Menu (Workspaces, History, Accounts, Remote)"
-            className="md:hidden p-1.5 -ml-1 rounded-md text-zinc-300 hover:bg-zinc-800 shrink-0"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
-          <span className="font-bold tracking-tight text-emerald-400 text-sm shrink-0">TAKO</span>
-          <span className="text-zinc-700 shrink-0">/</span>
-          <select
-            value={activeProjectId ?? ''}
-            onChange={(e) => setActiveProjectId(e.target.value || undefined)}
-            className="bg-zinc-950 border border-zinc-800 rounded-md px-2 py-1 text-xs text-zinc-200 min-w-0 flex-1 max-w-44 truncate"
-          >
-            <option value="">(Project)</option>
-            {projectsQ.data?.items.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+    <div className="h-full flex flex-col bg-[#0d0d0f] text-zinc-100">
+      {/* Orca-Style Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
+      <header className="h-10 shrink-0 flex items-center border-b border-zinc-800/80 bg-[#111113] select-none">
+        {/* Left Chrome Zone (matches Left Sidebar width when open on Desktop) */}
+        <div
+          className={`flex items-center justify-between px-2.5 h-full shrink-0 ${
+            leftSidebarOpen ? 'md:w-64 md:border-r md:border-zinc-800/80' : ''
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {/* Mobile Hamburger */}
+            <button
+              onClick={() => setMobileDrawerOpen(true)}
+              title="Menu (Workspaces, History, Accounts, Remote)"
+              className="md:hidden p-1.5 -ml-1 rounded-md text-zinc-300 hover:bg-zinc-800"
+            >
+              <Menu className="w-4 h-4" />
+            </button>
 
-          {activeProject && (
-            <div className="hidden md:flex items-center gap-1.5 text-xs shrink-0">
-              <span className="text-zinc-500">WS Acc:</span>
-              <select
-                value={activeProject.default_codex_account_id ?? ''}
-                onChange={(e) => handleWorkspaceDefaultAccountChange(e.target.value)}
-                title="Account Codex mặc định cho Workspace này (áp dụng cho terminal mới)"
-                className="bg-zinc-950 border border-violet-500/40 rounded-md px-2 py-1 text-xs text-violet-200"
-              >
-                <option value="">(Theo mặc định chung)</option>
-                {codexAccounts.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.display_name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <span className="font-bold tracking-tight text-emerald-400 text-xs">TAKO</span>
+
+            {/* Desktop Left Sidebar Collapse Toggle (Orca PanelLeft icon) */}
+            <button
+              onClick={() => setLeftSidebarOpen((v) => !v)}
+              title="Ẩn/Hiện Sidebar Workspaces (Ctrl+Shift+B)"
+              className={`hidden md:inline-flex p-1 rounded-md transition-colors cursor-pointer ${
+                leftSidebarOpen ? 'text-zinc-300 hover:bg-zinc-800' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'
+              }`}
+            >
+              <PanelLeft className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {leftSidebarOpen && activeProject && (
+            <button
+              onClick={() => setCreateWTProjectId(activeProject.id)}
+              title="New Workspace (Git Worktree) — Ctrl+Shift+N"
+              className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <Plus className="w-3 h-3" />
+            </button>
           )}
         </div>
 
-        <div className="flex items-center gap-1 md:gap-1.5 shrink-0">
-          <button
-            onClick={() => setPaletteOpen(true)}
-            title="Command Palette (Ctrl+Shift+P)"
-            className="hidden md:flex items-center gap-1 px-2 py-1 rounded-md text-xs bg-zinc-950 border border-zinc-800 text-zinc-400 hover:text-zinc-200 cursor-pointer"
-          >
-            <Command className="w-3 h-3" /> <span className="text-[10px]">Ctrl+Shift+P</span>
-          </button>
-
-          <button
-            onClick={() => handleSplit('vertical')}
-            title="Split dọc (Ctrl+Shift+\)"
-            className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
-          >
-            <Columns2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => handleSplit('horizontal')}
-            title="Split ngang (Ctrl+Shift+-)"
-            className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
-          >
-            <Rows2 className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={handleOpenExternal}
-            title="Mở trong Windows Terminal bên ngoài"
-            className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            onClick={() => handleNewTerminal()}
-            className="px-2 md:px-2.5 py-1 rounded-md text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-200 flex items-center gap-1 whitespace-nowrap cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Shell</span>
-          </button>
-
-          {/* Start Codex Split Button (Default WS Account + Dropdown for any Account) */}
-          <div className="relative flex items-center shrink-0">
-            <button
-              onClick={() => handleNewTerminal('codex')}
-              className="px-2 md:px-2.5 py-1 rounded-l-md text-xs bg-emerald-600 hover:bg-emerald-500 text-white font-medium flex items-center gap-1 whitespace-nowrap cursor-pointer"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> <span className="hidden sm:inline">Start</span> Codex
-            </button>
-            <button
-              onClick={() => setCodexMenuOpen((v) => !v)}
-              className="px-1.5 py-1 rounded-r-md text-xs bg-emerald-700 hover:bg-emerald-600 text-white border-l border-emerald-500/40 cursor-pointer"
-              title="Chọn Codex account cụ thể"
-            >
-              <ChevronDown className="w-3.5 h-3.5" />
-            </button>
-            {codexMenuOpen && (
+        {/* Center Chrome Zone: Orca-Style Integrated Workspace Tab Strip + "+" + "▷ Command" */}
+        <div className="flex-1 min-w-0 h-full flex items-center justify-between px-2 gap-2 overflow-hidden">
+          <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+            {/* Active Workspace Pill */}
+            {activeProject && (
               <div
-                className="absolute right-0 top-9 z-40 w-56 rounded-lg border border-zinc-800 bg-zinc-900 shadow-xl p-1 text-xs"
-                onMouseLeave={() => setCodexMenuOpen(false)}
+                onClick={() => setCreateWTProjectId(activeProject.id)}
+                title={`Project: ${activeProject.name} · Branch: ${effectiveWorktreeBranch || 'main'}\nClick để tạo hoặc chuyển Workspace`}
+                className="flex items-center gap-1.5 px-2 py-1 mr-1 rounded-md bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800/90 text-[11px] text-zinc-300 shrink-0 cursor-pointer transition-colors"
               >
-                <div className="px-2 py-1 text-[10px] text-zinc-500 uppercase">Chạy Codex với Account</div>
-                {codexAccounts.map((acc) => (
-                  <button
-                    key={acc.id}
-                    onClick={() => {
-                      setCodexMenuOpen(false);
-                      handleNewTerminal('codex', acc.id);
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded hover:bg-zinc-800 flex items-center justify-between cursor-pointer"
-                  >
-                    <span className="truncate">{acc.display_name}</span>
-                    {activeProject?.default_codex_account_id === acc.id && (
-                      <span className="text-[9px] px-1 rounded bg-violet-500/20 text-violet-300">WS</span>
-                    )}
-                  </button>
-                ))}
+                <GitBranch className="w-3 h-3 text-emerald-400 shrink-0" />
+                <span className="font-medium text-zinc-200 truncate max-w-28">{activeProject.name}</span>
+                {effectiveWorktreeBranch && (
+                  <>
+                    <span className="text-zinc-600">/</span>
+                    <span className="font-mono text-emerald-300 truncate max-w-28">{effectiveWorktreeBranch}</span>
+                  </>
+                )}
               </div>
             )}
-          </div>
-        </div>
-      </header>
 
-      {/* Main Content */}
-      <div className="flex-1 min-h-0 flex">
-        {/* Activity Rail (Desktop only; mobile uses Bottom Navigation Bar for full terminal width) */}
-        <aside className="hidden md:flex w-11 shrink-0 border-r border-zinc-800 bg-zinc-950 flex-col items-center py-2 gap-2">
-          <button
-            onClick={() => {
-              if (sidebarTab === 'projects' && sidebarOpen) setSidebarOpen(false);
-              else {
-                setSidebarTab('projects');
-                setSidebarOpen(true);
-              }
-            }}
-            title="Projects & Terminals"
-            className={`p-2 rounded-lg cursor-pointer ${sidebarOpen && sidebarTab === 'projects' ? 'bg-zinc-800 text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'}`}
-          >
-            <Folder className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              if (sidebarTab === 'history' && sidebarOpen) setSidebarOpen(false);
-              else {
-                setSidebarTab('history');
-                setSidebarOpen(true);
-              }
-            }}
-            title="Native History (Ctrl+Shift+H)"
-            className={`p-2 rounded-lg cursor-pointer ${sidebarOpen && sidebarTab === 'history' ? 'bg-zinc-800 text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'}`}
-          >
-            <History className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              if (sidebarTab === 'accounts' && sidebarOpen) setSidebarOpen(false);
-              else {
-                setSidebarTab('accounts');
-                setSidebarOpen(true);
-              }
-            }}
-            title="Accounts"
-            className={`p-2 rounded-lg cursor-pointer ${sidebarOpen && sidebarTab === 'accounts' ? 'bg-zinc-800 text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'}`}
-          >
-            <Users className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => {
-              if (sidebarTab === 'remote' && sidebarOpen) setSidebarOpen(false);
-              else {
-                setSidebarTab('remote');
-                setSidebarOpen(true);
-              }
-            }}
-            title="Mobile Remote & Pairing"
-            className={`p-2 rounded-lg cursor-pointer ${sidebarOpen && sidebarTab === 'remote' ? 'bg-zinc-800 text-emerald-400' : 'text-zinc-500 hover:text-zinc-200'}`}
-          >
-            <Smartphone className="w-4 h-4" />
-          </button>
-        </aside>
-
-        {/* Left Sidebar (Desktop only; mobile uses slide-over Drawer so terminal layout never shifts) */}
-        {sidebarOpen && (
-          <div className="hidden md:flex md:w-72 md:shrink-0 border-r border-zinc-800 bg-zinc-900/40 flex-col min-h-0">
-            {sidebarTab === 'history' && (
-              <HistoryPanel activeProjectId={activeProjectId} onRequestResume={(sid) => setResumeSessionId(sid)} />
-            )}
-            {sidebarTab === 'accounts' && <AccountsPanel onOpenTerminal={(t) => attachTab(t)} />}
-            {sidebarTab === 'remote' && <RemotePanel />}
-            {sidebarTab === 'projects' && (
-              <WorkspaceTreePanel
-                projects={projectsQ.data?.items ?? []}
-                activeProjectId={activeProjectId}
-                activeWorktreePath={activeWorktreePath}
-                terminals={terminalsQ.data?.items ?? []}
-                hasNativePicker={hasNativePicker}
-                onSelectWorktree={(pid, wtPath, branch) => {
-                  setActiveProjectId(pid);
-                  setActiveWorktreePath(wtPath);
-                  setActiveWorktreeBranch(branch);
-                }}
-                onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
-                onQuickStartCodex={(pid, cwd) => handleNewTerminal('codex', undefined, false, cwd, pid)}
-                onAttachTerminal={(t) => attachTab(t)}
-                onKillTerminal={killAndCloseTab}
-                onAddProject={handleAddProject}
-                onNativePickFolder={handleNativeFolderPick}
-              />
-            )}
-          </div>
-        )}
-
-        {/* Center Terminal Stage (Always 100% height on Mobile, no Bottom Nav mount/unmount race) */}
-        <main className="flex-1 min-w-0 flex flex-col bg-zinc-950">
-          {/* Tab Bar */}
-          <div className="h-9 shrink-0 flex items-center gap-1 px-2 border-b border-zinc-800 bg-zinc-900/50 overflow-x-auto">
-            {openTabs.map((tab) => {
+            {/* Workspace-Scoped Terminal Tabs */}
+            {workspaceTabs.map((tab) => {
               const inSplit = visiblePanes.includes(tab.id);
+              const isFocused = tab.id === activeTabId;
+              const isCodex = tab.command?.includes('codex') || tab.title.toLowerCase().includes('codex');
               return (
                 <div
                   key={tab.id}
                   onClick={() => handleSelectTab(tab.id)}
                   onDoubleClick={() => handleRenameTab(tab)}
-                  title="Double-click để đổi tên tab"
-                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-t-md text-xs cursor-pointer border-b-2 shrink-0 ${
-                    tab.id === activeTabId
-                      ? 'bg-zinc-950 text-zinc-100 border-emerald-500'
+                  title={`${tab.title} (${tab.cwd})\nDouble-click để đổi tên tab`}
+                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 transition-all border ${
+                    isFocused
+                      ? 'bg-zinc-800/90 text-zinc-100 border-zinc-700/80 shadow-xs'
                       : inSplit
-                        ? 'bg-zinc-900/70 text-zinc-200 border-sky-500/50'
-                        : 'text-zinc-400 hover:text-zinc-200 border-transparent'
+                        ? 'bg-zinc-900/80 text-zinc-200 border-sky-500/30'
+                        : 'bg-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 border-transparent'
                   }`}
                 >
-                  <TerminalIcon className="w-3 h-3 text-emerald-400" />
-                  <span className="max-w-36 truncate">{tab.title}</span>
+                  {isCodex ? (
+                    <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" />
+                  ) : (
+                    <TerminalIcon className="w-3 h-3 text-sky-400 shrink-0" />
+                  )}
+                  <span className="max-w-40 truncate">{tab.title}</span>
                   {tab.account_name && (
                     <span className="px-1 py-0.2 rounded bg-sky-500/15 text-sky-300 text-[10px]">{tab.account_name}</span>
                   )}
@@ -603,92 +656,345 @@ export default function App() {
                       e.stopPropagation();
                       requestCloseTab(tab);
                     }}
-                    className="p-0.5 rounded hover:bg-zinc-800 text-zinc-500 hover:text-zinc-200"
+                    className="opacity-60 group-hover:opacity-100 p-0.5 rounded hover:bg-zinc-700/80 text-zinc-400 hover:text-zinc-100 cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
                 </div>
               );
             })}
+
+            {/* Orca-Style "+" Create Tab Menu right next to the last tab */}
+            <div className="relative flex items-center shrink-0">
+              <button
+                onClick={() => handleNewTerminal('codex')}
+                title="Start Codex CLI tab mới (Ctrl+Shift+K)"
+                className="p-1.5 rounded-l-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                onClick={() => setPlusMenuOpen((v) => !v)}
+                title="Chọn loại Tab mới (Codex / Shell / Account cụ thể)"
+                className="p-1 rounded-r-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+              >
+                <ChevronDown className="w-3 h-3" />
+              </button>
+
+              {plusMenuOpen && (
+                <div
+                  className="fixed mt-1 top-9 z-50 w-56 rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl p-1.5 text-xs"
+                  onMouseLeave={() => setPlusMenuOpen(false)}
+                >
+                  <button
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      handleNewTerminal('codex');
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 flex items-center justify-between text-zinc-100 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Start Codex CLI</span>
+                    </span>
+                    <kbd className="text-[10px] text-zinc-500 font-mono">^⇧K</kbd>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      handleNewTerminal();
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 flex items-center justify-between text-zinc-200 cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2">
+                      <TerminalIcon className="w-3.5 h-3.5 text-sky-400" />
+                      <span>Blank PowerShell</span>
+                    </span>
+                    <kbd className="text-[10px] text-zinc-500 font-mono">^⇧T</kbd>
+                  </button>
+
+                  {codexAccounts.length > 0 && (
+                    <>
+                      <div className="my-1 border-t border-zinc-800/80" />
+                      <div className="px-2.5 py-1 text-[10px] text-zinc-500 uppercase">Codex với Account</div>
+                      {codexAccounts.map((acc) => (
+                        <button
+                          key={acc.id}
+                          onClick={() => {
+                            setPlusMenuOpen(false);
+                            handleNewTerminal('codex', acc.id);
+                          }}
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 flex items-center justify-between text-zinc-300 cursor-pointer"
+                        >
+                          <span className="truncate">{acc.display_name}</span>
+                          {activeProject?.default_codex_account_id === acc.id && (
+                            <span className="text-[9px] px-1 rounded bg-violet-500/20 text-violet-300">Default</span>
+                          )}
+                        </button>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Orca-Style "▷ Command" Quick Launcher Pill */}
             <button
-              onClick={() => handleNewTerminal()}
-              title="New Shell Terminal (Ctrl+Shift+T)"
-              className="p-1 text-zinc-500 hover:text-zinc-200 rounded cursor-pointer"
+              onClick={() => setPaletteOpen(true)}
+              title="Command Palette & Quick Actions (Ctrl+Shift+P)"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors shrink-0 cursor-pointer"
             >
-              <Plus className="w-3.5 h-3.5" />
+              <Play className="w-3 h-3" />
+              <span>Command</span>
             </button>
           </div>
 
-          {/* Terminal Canvas / Split Pane Container / Workspace Launchpad */}
-          <div className="flex-1 min-h-0 relative">
-            {openTabs.length === 0 ? (
-              <WorkspaceLaunchpad
-                project={activeProject}
-                worktreePath={activeWorktreePath}
-                worktreeBranch={activeWorktreeBranch}
-                workspaceAccountName={codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name}
-                onNewShell={() => handleNewTerminal()}
-                onStartCodex={() => handleNewTerminal('codex')}
-                onCreateWorktree={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
-                onResumeSession={(sid) => setResumeSessionId(sid)}
-              />
-            ) : (
-              <div
-                className={`h-full w-full flex ${splitDir === 'vertical' ? 'flex-row' : 'flex-col'} gap-px bg-zinc-800`}
+          {/* Right side of Center Tab Bar: Pane Split Controls & Right Inspector Toggle */}
+          <div className="flex items-center gap-1 shrink-0">
+            {visiblePanes.length > 1 && (
+              <button
+                onClick={() =>
+                  activeTabId &&
+                  updateWorkspaceLayout(workspaceKey, (prev) => ({
+                    ...prev,
+                    splitPaneIds: [activeTabId],
+                  }))
+                }
+                className="text-[11px] text-sky-400 hover:text-sky-300 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 cursor-pointer"
               >
-                {openTabs.map((tab) => {
-                  const isVisible = visiblePanes.includes(tab.id);
-                  const isFocused = tab.id === activeTabId;
-                  return (
-                    <div
-                      key={tab.id}
-                      onMouseDown={() => setActiveTabId(tab.id)}
-                      style={{ display: isVisible ? 'flex' : 'none' }}
-                      className={`flex-1 min-w-0 min-h-0 flex-col bg-zinc-950 ${
-                        visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-emerald-500/60' : ''
-                      }`}
-                    >
-                      <TerminalView
-                        terminalId={tab.id}
-                        cwd={tab.cwd}
-                        accountName={tab.account_name}
-                        pid={tab.pid}
-                        active={isVisible}
-                        onStatusChange={(st) => {
-                          setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));
-                        }}
-                      />
-                    </div>
-                  );
-                })}
+                Unsplit ({visiblePanes.length})
+              </button>
+            )}
+
+            <button
+              onClick={() => handleSplit('vertical')}
+              title="Split Pane dọc (Ctrl+Shift+\)"
+              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => handleSplit('horizontal')}
+              title="Split Pane ngang (Ctrl+Shift+-)"
+              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <Rows2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={handleOpenExternal}
+              title="Mở thư mục Workspace trong Windows Terminal bên ngoài"
+              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              onClick={() => setRightSidebarOpen((v) => !v)}
+              title="Ẩn/Hiện Right Inspector (Agent Session History, Accounts, Remote)"
+              className={`hidden md:inline-flex p-1.5 rounded-md transition-colors cursor-pointer ${
+                rightSidebarOpen ? 'text-zinc-200 bg-zinc-800/70' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'
+              }`}
+            >
+              <PanelRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main 3-Column Workbench (Orca Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
+      <div className="flex-1 min-h-0 flex">
+        {/* Column 1: Left Workspaces & Projects Sidebar */}
+        {leftSidebarOpen && (
+          <aside className="hidden md:flex md:w-64 md:shrink-0 border-r border-zinc-800/80 bg-[#111113] flex-col min-h-0">
+            <WorkspaceTreePanel
+              projects={projectsQ.data?.items ?? []}
+              activeProjectId={activeProjectId}
+              activeWorktreePath={effectiveWorktreePath}
+              openTabIds={openTabIdSet}
+              terminals={terminalsQ.data?.items ?? []}
+              hasNativePicker={hasNativePicker}
+              onSelectWorktree={selectWorkspace}
+              onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
+              onQuickCreateWorkspace={handleQuickCreateWorkspace}
+              onQuickStartCodex={(pid, cwd, branch) => handleNewTerminal('codex', undefined, false, cwd, pid, branch)}
+              onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
+              onAttachTerminal={(t) => attachTab(t)}
+              onKillTerminal={killAndCloseTab}
+              onAddProject={handleAddProject}
+              onNativePickFolder={handleNativeFolderPick}
+            />
+          </aside>
+        )}
+
+        {/* Column 2: Center Terminal Stage */}
+        <main className="flex-1 min-w-0 flex flex-col bg-[#09090b]">
+          <div className="flex-1 min-h-0 relative">
+            {workspaceTabs.length === 0 && (
+              <div className="absolute inset-0 z-10">
+                <WorkspaceLaunchpad
+                  project={activeProject}
+                  worktreePath={effectiveWorktreePath}
+                  worktreeBranch={effectiveWorktreeBranch}
+                  workspaceAccountName={
+                    codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name
+                  }
+                  onNewShell={() => handleNewTerminal()}
+                  onStartCodex={() => handleNewTerminal('codex')}
+                  onCreateWorktree={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
+                  onResumeSession={(sid) => setResumeSessionId(sid)}
+                />
               </div>
             )}
+
+            {/* Keep all openTabs mounted across workspaces so switching worktrees is 0ms instant */}
+            <div
+              className={`h-full w-full flex ${splitDir === 'vertical' ? 'flex-row' : 'flex-col'} gap-px bg-zinc-800`}
+              style={{ display: workspaceTabs.length > 0 ? 'flex' : 'none' }}
+            >
+              {openTabs.map((tab) => {
+                const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(tab.cwd, effectiveWorktreePath);
+                const isVisible = inCurrentWorkspace && visiblePanes.includes(tab.id);
+                const isFocused = inCurrentWorkspace && tab.id === activeTabId;
+                return (
+                  <div
+                    key={tab.id}
+                    onMouseDown={() =>
+                      updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: tab.id }))
+                    }
+                    style={{ display: isVisible ? 'flex' : 'none' }}
+                    className={`flex-1 min-w-0 min-h-0 flex-col bg-[#09090b] ${
+                      visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-emerald-500/60' : ''
+                    }`}
+                  >
+                    <TerminalView
+                      terminalId={tab.id}
+                      cwd={tab.cwd}
+                      accountName={tab.account_name}
+                      pid={tab.pid}
+                      active={isVisible}
+                      onStatusChange={(st) => {
+                        setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </main>
+
+        {/* Column 3: Orca-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
+        {rightSidebarOpen && (
+          <aside className="hidden md:flex md:w-80 md:shrink-0 border-l border-zinc-800/80 bg-[#111113] flex-col min-h-0">
+            {/* Right Inspector Top Activity Bar */}
+            <div className="h-9 shrink-0 flex items-center justify-between px-2.5 border-b border-zinc-800/80">
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setRightTab('history')}
+                  title="Agent Session History (Ctrl+Shift+H)"
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    rightTab === 'history' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <History className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>History</span>
+                </button>
+                <button
+                  onClick={() => setRightTab('accounts')}
+                  title="Codex & Antigravity Accounts"
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    rightTab === 'accounts' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Accounts</span>
+                </button>
+                <button
+                  onClick={() => setRightTab('remote')}
+                  title="Mobile Remote Pairing"
+                  className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                    rightTab === 'remote' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  <Smartphone className="w-3.5 h-3.5 text-violet-400" />
+                  <span>Remote</span>
+                </button>
+              </div>
+              <button
+                onClick={() => setRightSidebarOpen(false)}
+                title="Đóng Right Inspector"
+                className="p-1 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* Right Inspector Body */}
+            <div className="flex-1 min-h-0 flex flex-col">
+              {rightTab === 'history' && (
+                <HistoryPanel
+                  activeProjectId={activeProjectId}
+                  activeWorktreePath={effectiveWorktreePath}
+                  onRequestResume={(sid) => setResumeSessionId(sid)}
+                />
+              )}
+              {rightTab === 'accounts' && (
+                <div className="flex-1 min-h-0 flex flex-col">
+                  {activeProject && (
+                    <div className="p-2.5 border-b border-zinc-800/80 bg-zinc-950/40 space-y-1">
+                      <label className="block text-[11px] text-zinc-400">
+                        Default Account cho Project <strong className="text-zinc-200">{activeProject.name}</strong>:
+                      </label>
+                      <select
+                        value={activeProject.default_codex_account_id ?? ''}
+                        onChange={(e) => handleWorkspaceDefaultAccountChange(e.target.value)}
+                        className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-xs text-zinc-200"
+                      >
+                        <option value="">(Dùng Global Default)</option>
+                        {codexAccounts.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.display_name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <div className="flex-1 min-h-0">
+                    <AccountsPanel onOpenTerminal={(t) => attachTab(t)} />
+                  </div>
+                </div>
+              )}
+              {rightTab === 'remote' && <RemotePanel />}
+            </div>
+          </aside>
+        )}
       </div>
 
-      {/* Mobile Slide-Over Drawer (replaces Bottom Nav so keyboard toggle never shifts layout) */}
+      {/* Mobile Slide-Over Drawer */}
       {mobileDrawerOpen && (
-        <div className="md:hidden fixed inset-0 z-50 flex bg-black/70 backdrop-blur-xs" onClick={() => setMobileDrawerOpen(false)}>
+        <div
+          className="md:hidden fixed inset-0 z-50 flex bg-black/70 backdrop-blur-xs"
+          onClick={() => setMobileDrawerOpen(false)}
+        >
           <div
-            className="w-[85vw] max-w-xs h-full bg-zinc-900 border-r border-zinc-800 flex flex-col shadow-2xl"
+            className="w-[85vw] max-w-xs h-full bg-[#111113] border-r border-zinc-800 flex flex-col shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-zinc-800">
               <div className="flex gap-1 text-[11px]">
                 {(
                   [
-                    { id: 'projects', label: 'Projects' },
+                    { id: 'projects', label: 'Workspaces' },
                     { id: 'history', label: 'History' },
                     { id: 'accounts', label: 'Acc' },
                     { id: 'remote', label: 'Remote' },
-                  ] as { id: SidebarTab; label: string }[]
+                  ] as const
                 ).map((t) => (
                   <button
                     key={t.id}
-                    onClick={() => setSidebarTab(t.id)}
+                    onClick={() => setMobileTab(t.id)}
                     className={`px-2 py-1 rounded-md font-medium ${
-                      sidebarTab === t.id ? 'bg-emerald-600 text-white' : 'text-zinc-400'
+                      mobileTab === t.id ? 'bg-emerald-600 text-white' : 'text-zinc-400'
                     }`}
                   >
                     {t.label}
@@ -700,23 +1006,28 @@ export default function App() {
               </button>
             </div>
             <div className="flex-1 min-h-0">
-              {sidebarTab === 'projects' && (
+              {mobileTab === 'projects' && (
                 <WorkspaceTreePanel
                   projects={projectsQ.data?.items ?? []}
                   activeProjectId={activeProjectId}
-                  activeWorktreePath={activeWorktreePath}
+                  activeWorktreePath={effectiveWorktreePath}
+                  openTabIds={openTabIdSet}
                   terminals={terminalsQ.data?.items ?? []}
                   hasNativePicker={hasNativePicker}
                   onSelectWorktree={(pid, wtPath, branch) => {
-                    setActiveProjectId(pid);
-                    setActiveWorktreePath(wtPath);
-                    setActiveWorktreeBranch(branch);
+                    selectWorkspace(pid, wtPath, branch);
+                    setMobileDrawerOpen(false);
                   }}
                   onRequestCreateWorktree={(pid) => {
                     setMobileDrawerOpen(false);
                     setCreateWTProjectId(pid);
                   }}
-                  onQuickStartCodex={(pid, cwd) => handleNewTerminal('codex', undefined, false, cwd, pid)}
+                  onQuickCreateWorkspace={async (pid) => {
+                    setMobileDrawerOpen(false);
+                    await handleQuickCreateWorkspace(pid);
+                  }}
+                  onQuickStartCodex={(pid, cwd, branch) => handleNewTerminal('codex', undefined, false, cwd, pid, branch)}
+                  onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
                   onAttachTerminal={(t) => {
                     attachTab(t);
                     setMobileDrawerOpen(false);
@@ -726,16 +1037,17 @@ export default function App() {
                   onNativePickFolder={handleNativeFolderPick}
                 />
               )}
-              {sidebarTab === 'history' && (
+              {mobileTab === 'history' && (
                 <HistoryPanel
                   activeProjectId={activeProjectId}
+                  activeWorktreePath={effectiveWorktreePath}
                   onRequestResume={(sid) => {
                     setMobileDrawerOpen(false);
                     setResumeSessionId(sid);
                   }}
                 />
               )}
-              {sidebarTab === 'accounts' && (
+              {mobileTab === 'accounts' && (
                 <AccountsPanel
                   onOpenTerminal={(t) => {
                     attachTab(t);
@@ -743,39 +1055,50 @@ export default function App() {
                   }}
                 />
               )}
-              {sidebarTab === 'remote' && <RemotePanel />}
+              {mobileTab === 'remote' && <RemotePanel />}
             </div>
           </div>
         </div>
       )}
 
-      {/* Bottom Status Bar (Desktop) */}
-      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-zinc-800 bg-zinc-900 text-[11px] text-zinc-400">
-        <div className="flex items-center gap-3">
-          <span className="flex items-center gap-1.5">
-            <span className={`w-2 h-2 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
-            Daemon {healthQ.data ? `v${healthQ.data.version}` : 'Offline'}
+      {/* Orca-Style Compact Bottom Status Bar (Desktop) */}
+      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-zinc-800/80 bg-[#111113] text-[11px] text-zinc-400 select-none">
+        <div className="flex items-center gap-3 min-w-0">
+          <span className="flex items-center gap-1.5 shrink-0">
+            <span className={`w-1.5 h-1.5 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
+            Tako {healthQ.data ? `v${healthQ.data.version}` : 'Offline'}
           </span>
           {activeProject && (
-            <span className="hidden sm:inline font-mono text-zinc-500 truncate max-w-md">{activeProject.display_path}</span>
-          )}
-          {activeProject?.git_branch && (
-            <span className="flex items-center gap-1 text-zinc-300">
-              <GitBranch className="w-3 h-3" /> {activeProject.git_branch}
-              {activeProject.git_dirty ? '*' : ''}
+            <span className="text-zinc-300 font-medium truncate">
+              {activeProject.name}
             </span>
           )}
-        </div>
-        <div className="flex items-center gap-3">
-          {visiblePanes.length > 1 && (
-            <button
-              onClick={() => activeTabId && setSplitPaneIds([activeTabId])}
-              className="text-sky-400 hover:text-sky-300 cursor-pointer"
-            >
-              Unsplit ({visiblePanes.length} panes)
-            </button>
+          {effectiveWorktreeBranch && (
+            <span className="flex items-center gap-1 text-emerald-400 font-mono shrink-0">
+              <GitBranch className="w-3 h-3" /> {effectiveWorktreeBranch}
+              {(activeWorktreeObj?.dirty_count ?? 0) > 0 ? ` (+${activeWorktreeObj?.dirty_count})` : ''}
+            </span>
           )}
-          <span>Terminals: {openTabs.length}</span>
+          {effectiveWorktreePath && (
+            <span className="hidden lg:inline font-mono text-zinc-500 truncate max-w-md">{effectiveWorktreePath}</span>
+          )}
+        </div>
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={() => {
+              setRightSidebarOpen(true);
+              setRightTab('accounts');
+            }}
+            className="hover:text-zinc-200 cursor-pointer"
+          >
+            Acc: <strong className="text-zinc-300">{codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name || 'Default'}</strong>
+          </button>
+          <span className="text-zinc-700">·</span>
+          <span>
+            {workspaceTabs.length} tab{workspaceTabs.length === 1 ? '' : 's'}
+          </span>
+          <span className="text-zinc-700">·</span>
+          <span>{openTabs.filter((t) => t.status === 'running').length} running</span>
         </div>
       </footer>
 
@@ -785,33 +1108,33 @@ export default function App() {
         onClose={() => setPaletteOpen(false)}
         projects={projectsQ.data?.items ?? []}
         accounts={accountsQ.data?.items ?? []}
-        onSelectProject={(id) => setActiveProjectId(id)}
+        onSelectProject={(id) => {
+          const prj = projectsQ.data?.items.find((p) => p.id === id);
+          if (prj) selectWorkspace(prj.id, prj.display_path, prj.git_branch);
+        }}
+        onNewWorkspace={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
         onNewShell={() => handleNewTerminal()}
         onStartCodex={(accId) => handleNewTerminal('codex', accId)}
         onSplit={handleSplit}
         onOpenExternal={handleOpenExternal}
         onSwitchSidebar={(t) => {
-          setSidebarOpen(true);
-          setSidebarTab(t);
+          if (t === 'projects') {
+            setLeftSidebarOpen(true);
+          } else {
+            setRightSidebarOpen(true);
+            setRightTab(t);
+          }
         }}
         onStopDaemon={handleStopDaemon}
       />
 
-      {/* Create Git Worktree Modal */}
+      {/* Orca-Style New Workspace (Git Worktree) Composer Modal */}
       <CreateWorktreeModal
         projectId={createWTProjectId}
-        projectName={projectsQ.data?.items.find((p) => p.id === createWTProjectId)?.name}
+        projects={projectsQ.data?.items ?? []}
+        accounts={accountsQ.data?.items ?? []}
         onClose={() => setCreateWTProjectId(null)}
-        onCreated={(wt, launchCodex) => {
-          if (createWTProjectId) {
-            setActiveProjectId(createWTProjectId);
-            setActiveWorktreePath(wt.path);
-            setActiveWorktreeBranch(wt.branch);
-            if (launchCodex) {
-              handleNewTerminal('codex', undefined, false, wt.path, createWTProjectId);
-            }
-          }
-        }}
+        onCreated={handleWorkspaceCreated}
       />
 
       {/* Resume Account Picker Modal */}
