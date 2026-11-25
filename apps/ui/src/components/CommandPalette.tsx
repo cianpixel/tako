@@ -73,7 +73,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Workspace',
         label: 'New Workspace (Tạo Git Worktree mới)',
         hint: 'Ctrl+Shift+N',
-        icon: <Plus className="w-3.5 h-3.5 text-emerald-400" />,
+        icon: <Plus className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onNewWorkspace,
       },
       {
@@ -81,7 +81,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Terminal',
         label: 'Mở Shell Native mới trong Workspace hiện tại',
         hint: 'Ctrl+Shift+T',
-        icon: <Plus className="w-3.5 h-3.5 text-zinc-400" />,
+        icon: <Plus className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onNewShell,
       },
       {
@@ -89,7 +89,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Terminal',
         label: 'Start Codex CLI (Account mặc định Workspace)',
         hint: 'Ctrl+Shift+K',
-        icon: <Sparkles className="w-3.5 h-3.5 text-emerald-400" />,
+        icon: <Sparkles className="w-3.5 h-3.5 text-[#d4d4d4]" />,
         run: () => onStartCodex(),
       },
       {
@@ -97,7 +97,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Layout',
         label: 'Chia Split Pane dọc (Side-by-side)',
         hint: 'Ctrl+Shift+\\',
-        icon: <Columns2 className="w-3.5 h-3.5 text-sky-400" />,
+        icon: <Columns2 className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSplit('vertical'),
       },
       {
@@ -105,29 +105,29 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Layout',
         label: 'Chia Split Pane ngang (Top/Bottom)',
         hint: 'Ctrl+Shift+-',
-        icon: <Rows2 className="w-3.5 h-3.5 text-sky-400" />,
+        icon: <Rows2 className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSplit('horizontal'),
       },
       {
         id: 'open-external',
         group: 'Terminal',
         label: 'Mở thư mục hiện tại trong Windows Terminal ngoài',
-        icon: <ExternalLink className="w-3.5 h-3.5 text-zinc-400" />,
+        icon: <ExternalLink className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onOpenExternal,
       },
       {
         id: 'nav-history',
         group: 'Navigation',
-        label: 'Mở Native History & FTS5 Search',
+        label: 'Mở Agent Session History & FTS5 Search',
         hint: 'Ctrl+Shift+H',
-        icon: <History className="w-3.5 h-3.5 text-zinc-400" />,
+        icon: <History className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSwitchSidebar('history'),
       },
       {
         id: 'nav-accounts',
         group: 'Navigation',
         label: 'Quản lý Accounts (Codex / AGY)',
-        icon: <Users className="w-3.5 h-3.5 text-zinc-400" />,
+        icon: <Users className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSwitchSidebar('accounts'),
       },
       {
@@ -135,7 +135,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Settings',
         label: 'Mở trang Cài đặt (Settings — General, Terminal, Accounts, Remote, Shortcuts)',
         hint: 'Ctrl+,',
-        icon: <Settings className="w-3.5 h-3.5 text-emerald-400" />,
+        icon: <Settings className="w-3.5 h-3.5 text-[#d4d4d4]" />,
         run: onOpenSettings,
       },
     ];
@@ -146,7 +146,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: 'Start Codex với Account cụ thể',
         label: `Start Codex — ${acc.display_name}`,
         hint: acc.status,
-        icon: <Sparkles className="w-3.5 h-3.5 text-sky-400" />,
+        icon: <Sparkles className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onStartCodex(acc.id),
       });
     }
@@ -154,10 +154,10 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     for (const p of projects) {
       list.push({
         id: `prj-${p.id}`,
-        group: 'Chuyển Workspace',
+        group: 'Chuyển Project',
         label: p.name,
         hint: p.display_path,
-        icon: <Folder className="w-3.5 h-3.5 text-zinc-400" />,
+        icon: <Folder className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSelectProject(p.id),
       });
     }
@@ -176,7 +176,12 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return actions;
-    return actions.filter((a) => a.label.toLowerCase().includes(q) || (a.hint && a.hint.toLowerCase().includes(q)) || a.group.toLowerCase().includes(q));
+    return actions.filter(
+      (a) =>
+        a.label.toLowerCase().includes(q) ||
+        (a.hint && a.hint.toLowerCase().includes(q)) ||
+        a.group.toLowerCase().includes(q),
+    );
   }, [actions, query]);
 
   useEffect(() => {
@@ -203,26 +208,31 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/65 backdrop-blur-xs p-4" onClick={onClose}>
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 bg-black/70 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
       <div
-        className="w-full max-w-lg rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-xl border border-white/[0.08] bg-[#141416] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
-        <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-zinc-800">
-          <Search className="w-4 h-4 text-zinc-500" />
+        <div className="flex items-center gap-2 px-3.5 py-2.5 border-b border-white/[0.07]">
+          <Search className="w-4 h-4 text-[#737373]" />
           <input
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Gõ lệnh, tên project, hoặc account..."
-            className="flex-1 bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none"
+            placeholder="Type a command, project, or account..."
+            className="flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
           />
-          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">ESC</kbd>
+          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#8a8a90] font-mono">ESC</kbd>
         </div>
 
         <div className="max-h-80 overflow-y-auto p-1.5 space-y-0.5">
-          {filtered.length === 0 && <div className="text-xs text-zinc-500 text-center py-6">Không tìm thấy lệnh phù hợp.</div>}
+          {filtered.length === 0 && (
+            <div className="text-xs text-[#737373] text-center py-6">Không tìm thấy lệnh phù hợp.</div>
+          )}
           {filtered.map((item, idx) => (
             <button
               key={item.id}
@@ -231,15 +241,15 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                 onClose();
               }}
               onMouseEnter={() => setSelectedIdx(idx)}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-xs cursor-pointer ${
-                idx === selectedIdx ? 'bg-emerald-600/20 text-zinc-100' : 'text-zinc-300 hover:bg-zinc-800/70'
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
+                idx === selectedIdx ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#b8b8b8] hover:bg-white/[0.04]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {item.icon}
                 <span className="truncate">{item.label}</span>
               </div>
-              {item.hint && <span className="text-[10px] font-mono text-zinc-500 truncate max-w-40">{item.hint}</span>}
+              {item.hint && <span className="text-[10px] font-mono text-[#737373] truncate max-w-40">{item.hint}</span>}
             </button>
           ))}
         </div>

@@ -895,12 +895,12 @@ func (s *Server) handleDeleteTerminal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"killed": id})
 }
 
-// handleOpenExternalTerminal launches Windows Terminal (wt.exe) or fallback PowerShell externally.
-// Clearly separate from daemon-managed PTYs (not remote-attachable).
+// handleOpenExternalTerminal launches external apps (Explorer, VS Code, Cursor, Windows Terminal, PowerShell) at CWD.
 func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		CWD       string  `json:"cwd"`
 		AccountID *string `json:"account_id"`
+		App       string  `json:"app"` // "terminal" (default) | "explorer" | "vscode" | "cursor" | "powershell"
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	cwd := body.CWD
@@ -914,20 +914,40 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	var cmd *exec.Cmd
-	if wt, err := exec.LookPath("wt.exe"); err == nil {
-		cmd = exec.Command(wt, "-d", cwd)
-	} else {
+	switch strings.ToLower(strings.TrimSpace(body.App)) {
+	case "explorer":
+		cmd = exec.Command("explorer.exe", cwd)
+	case "vscode", "code":
+		if bin, err := exec.LookPath("code"); err == nil {
+			cmd = exec.Command(bin, cwd)
+		} else {
+			cmd = exec.Command("cmd.exe", "/C", "code", cwd)
+		}
+	case "cursor":
+		if bin, err := exec.LookPath("cursor"); err == nil {
+			cmd = exec.Command(bin, cwd)
+		} else {
+			cmd = exec.Command("cmd.exe", "/C", "cursor", cwd)
+		}
+	case "powershell":
 		cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
 		cmd.Dir = cwd
+	default:
+		if wt, err := exec.LookPath("wt.exe"); err == nil {
+			cmd = exec.Command(wt, "-d", cwd)
+		} else {
+			cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
+			cmd.Dir = cwd
+		}
 	}
 	if len(env) > 0 {
 		cmd.Env = env
 	}
 	if err := cmd.Start(); err != nil {
-		writeErr(w, http.StatusInternalServerError, "EXTERNAL_TERMINAL_FAILED", err.Error())
+		writeErr(w, http.StatusInternalServerError, "EXTERNAL_OPEN_FAILED", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"status": "opened", "cwd": cwd})
+	writeJSON(w, http.StatusOK, map[string]string{"status": "opened", "cwd": cwd, "app": body.App})
 }
 
 func (s *Server) handleResizeTerminal(w http.ResponseWriter, r *http.Request) {

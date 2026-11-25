@@ -21,6 +21,9 @@ type Account struct {
 	HomePath        string `json:"home_path,omitempty"`
 	SourceType      string `json:"source_type"` // managed | imported
 	IdentityLabel   string `json:"identity_label,omitempty"`
+	Email           string `json:"email,omitempty"`
+	PlanLabel       string `json:"plan_label,omitempty"`
+	WorkspaceLabel  string `json:"workspace_label,omitempty"`
 	Status          string `json:"status"` // ready | expired | unavailable | active | unknown
 	StatusReason    string `json:"status_reason,omitempty"`
 	IsGlobalDefault bool   `json:"is_global_default"`
@@ -90,6 +93,7 @@ func (s *Service) List(provider string) ([]Account, error) {
 			return nil, err
 		}
 		a.IsGlobalDefault = isDef == 1
+		s.enrichCodexIdentity(&a)
 		out = append(out, a)
 	}
 	return out, nil
@@ -104,7 +108,22 @@ func (s *Service) Get(id string) (*Account, error) {
 		return nil, err
 	}
 	a.IsGlobalDefault = isDef == 1
+	s.enrichCodexIdentity(&a)
 	return &a, nil
+}
+
+func (s *Service) enrichCodexIdentity(a *Account) {
+	if a == nil || a.Provider != "codex" || a.HomePath == "" {
+		return
+	}
+	meta := providers.ReadCodexIdentity(a.HomePath)
+	a.Email = meta.Email
+	a.PlanLabel = meta.PlanLabel
+	a.WorkspaceLabel = meta.WorkspaceLabel
+	if meta.IdentityLabel != "" && a.IdentityLabel != meta.IdentityLabel {
+		a.IdentityLabel = meta.IdentityLabel
+		_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)
+	}
 }
 
 func (s *Service) GetGlobalDefault(provider string) (*Account, error) {
@@ -159,10 +178,11 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 	id := "acc_" + uuid.NewString()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
 	status, reason := providers.CheckCodexLoginStatus(ctx, cleanPath)
+	meta := providers.ReadCodexIdentity(cleanPath)
 
-	_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
-		VALUES (?, 'codex', ?, ?, 'imported', ?, ?, 0, ?, ?, ?)`,
-		id, displayName, cleanPath, status, reason, now, now, now)
+	_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
+		VALUES (?, 'codex', ?, ?, 'imported', ?, ?, ?, 0, ?, ?, ?)`,
+		id, displayName, cleanPath, meta.IdentityLabel, status, reason, now, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -204,9 +224,10 @@ func (s *Service) CheckStatus(ctx context.Context, id string) (*Account, error) 
 		return acc, nil
 	}
 	status, reason := providers.CheckCodexLoginStatus(ctx, acc.HomePath)
+	meta := providers.ReadCodexIdentity(acc.HomePath)
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, err = s.db.Exec(`UPDATE accounts SET status=?, status_reason=?, last_checked_at=?, updated_at=? WHERE id=?`,
-		status, reason, now, now, id)
+	_, err = s.db.Exec(`UPDATE accounts SET identity_label=?, status=?, status_reason=?, last_checked_at=?, updated_at=? WHERE id=?`,
+		meta.IdentityLabel, status, reason, now, now, id)
 	if err != nil {
 		return nil, err
 	}

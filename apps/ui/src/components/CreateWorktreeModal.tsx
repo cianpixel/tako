@@ -86,7 +86,6 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
     e?.preventDefault();
     if (!selectedProjectId || !effectiveBranch) return;
 
-    // If a worktree already exists for this branch, simply jump straight to it!
     if (existingWorktreeForBranch) {
       onCreated({
         projectId: selectedProjectId,
@@ -128,23 +127,26 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-2xl border border-white/[0.08] bg-[#141416] shadow-2xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800 bg-zinc-950/40">
-          <div className="flex items-center gap-2">
-            <div className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07] bg-[#101012]">
+          <div className="flex items-center gap-2.5">
+            <div className="p-1.5 rounded-lg bg-white/[0.06] text-[#e5e5e5] border border-white/[0.08]">
               <GitBranch className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-zinc-100">New Workspace (Git Worktree)</h2>
-              <p className="text-[11px] text-zinc-400">
+              <h2 className="text-sm font-semibold text-[#f0f0f0]">New Workspace</h2>
+              <p className="text-[11px] text-[#8a8a90]">
                 Mỗi Workspace là một Git Worktree độc lập với cụm tab terminal riêng
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer">
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
@@ -153,34 +155,32 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           {/* 1. Project & Base Branch Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-zinc-400 font-medium mb-1">Project</label>
-              <div className="relative">
-                <select
-                  value={selectedProjectId}
-                  onChange={(e) => {
-                    const pid = e.target.value;
-                    setSelectedProjectId(pid);
-                    const prj = projects.find((p) => p.id === pid);
-                    setSelectedAccountId(prj?.default_codex_account_id ?? '');
-                  }}
-                  className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 font-medium focus:outline-none focus:border-emerald-500"
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <label className="block text-[#9e9e9e] font-medium mb-1">Project</label>
+              <select
+                value={selectedProjectId}
+                onChange={(e) => {
+                  const pid = e.target.value;
+                  setSelectedProjectId(pid);
+                  const prj = projects.find((p) => p.id === pid);
+                  setSelectedAccountId(prj?.default_codex_account_id ?? '');
+                }}
+                className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#f0f0f0] font-medium focus:outline-none focus:border-white/[0.22]"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>
-              <label className="block text-zinc-400 font-medium mb-1">Tách từ nhánh gốc (Base ref)</label>
+              <label className="block text-[#9e9e9e] font-medium mb-1">Create From (Base ref)</label>
               <select
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}
                 disabled={isExistingBranch}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 font-mono disabled:opacity-40 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] font-mono disabled:opacity-40 focus:outline-none focus:border-white/[0.22]"
               >
                 <option value="">HEAD ({activeProject?.git_branch || 'main'})</option>
                 {existingBranches.map((b) => (
@@ -195,8 +195,8 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           {/* 2. Workspace / Branch Name with Orca-style Auto-Suggestion */}
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="text-zinc-300 font-medium">
-                Tên Workspace / Nhánh <span className="text-zinc-500 font-normal">[Tùy chọn — bỏ trống tự lấy tên gợi ý]</span>
+              <label className="text-[#c4c4c4] font-medium">
+                Workspace / Branch name <span className="text-[#737373] font-normal">[Optional]</span>
               </label>
               <button
                 type="button"
@@ -205,62 +205,61 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   setRandomSeed((s) => s + 1);
                 }}
                 title="Đổi tên gợi ý ngẫu nhiên"
-                className="text-[11px] text-emerald-400 hover:text-emerald-300 flex items-center gap-1 cursor-pointer"
+                className="text-[11px] text-[#a3a3a3] hover:text-[#f0f0f0] flex items-center gap-1 cursor-pointer"
               >
-                <Dices className="w-3 h-3" /> Gợi ý: <span className="font-mono">{suggestedName}</span>
+                <Dices className="w-3 h-3" /> Gợi ý: <span className="font-mono text-[#e5e5e5]">{suggestedName}</span>
               </button>
             </div>
 
-            <div className="relative flex items-center">
-              <input
-                ref={inputRef}
-                value={branchInput}
-                onChange={(e) => setBranchInput(e.target.value)}
-                placeholder={suggestedName}
-                className="w-full px-3 py-2 rounded-lg bg-zinc-950 border border-zinc-800 font-mono text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-emerald-500"
-              />
-            </div>
+            <input
+              ref={inputRef}
+              value={branchInput}
+              onChange={(e) => setBranchInput(e.target.value)}
+              placeholder={suggestedName}
+              className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.08] font-mono text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
+            />
 
-            {/* Branch preview pill */}
-            <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-400">
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#8a8a90]">
               <span className="flex items-center gap-1.5">
-                <Folder className="w-3 h-3 text-zinc-500" />
-                Worktree: <code className="text-emerald-300 font-mono">{effectiveBranch}</code>
+                <Folder className="w-3 h-3 text-[#737373]" />
+                Worktree: <code className="text-[#e5e5e5] font-mono">{effectiveBranch}</code>
               </span>
               {existingWorktreeForBranch ? (
-                <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
-                  Đã có Worktree — Sẽ chuyển thẳng tới Workspace này
+                <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#c4c4c4] border border-white/[0.08]">
+                  Đã có Worktree — Chuyển thẳng tới Workspace này
                 </span>
               ) : isExistingBranch ? (
-                <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-300 border border-violet-500/30">
+                <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#c4c4c4] border border-white/[0.08]">
                   Mở nhánh có sẵn ({effectiveBranch})
                 </span>
               ) : (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                <span className="px-1.5 py-0.5 rounded bg-white/[0.04] text-[#9e9e9e] border border-white/[0.06]">
                   Tạo nhánh mới -b {effectiveBranch}
                 </span>
               )}
             </div>
           </div>
 
-          {/* 3. Agent / Startup Terminal Selection (Orca Composer Agent Section) */}
+          {/* 3. Agent / Startup Terminal Selection */}
           <div className="space-y-2">
-            <label className="block text-zinc-300 font-medium">Khởi chạy ngay trong Workspace mới</label>
+            <label className="block text-[#c4c4c4] font-medium">
+              Agent <span className="text-[#737373] font-normal">[Optional]</span>
+            </label>
             <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setLaunchMode('codex')}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   launchMode === 'codex'
-                    ? 'border-emerald-500 bg-emerald-950/30 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700'
+                    ? 'border-white/[0.22] bg-[#232327] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#0e0e10] text-[#8a8a90] hover:border-white/[0.14]'
                 }`}
               >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
+                  <Sparkles className="w-3.5 h-3.5 text-[#d4d4d4]" />
                   Codex CLI
                 </div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">Chạy AI agent ngay</div>
+                <div className="text-[10px] text-[#737373] mt-0.5">Chạy AI agent ngay</div>
               </button>
 
               <button
@@ -268,15 +267,15 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onClick={() => setLaunchMode('shell')}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   launchMode === 'shell'
-                    ? 'border-sky-500 bg-sky-950/25 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700'
+                    ? 'border-white/[0.22] bg-[#232327] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#0e0e10] text-[#8a8a90] hover:border-white/[0.14]'
                 }`}
               >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <TerminalIcon className="w-3.5 h-3.5 text-sky-400" />
-                  Blank Shell
+                <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
+                  <TerminalIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
+                  Blank Terminal
                 </div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">Mở PowerShell mới</div>
+                <div className="text-[10px] text-[#737373] mt-0.5">Mở PowerShell mới</div>
               </button>
 
               <button
@@ -284,25 +283,25 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onClick={() => setLaunchMode('none')}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   launchMode === 'none'
-                    ? 'border-violet-500 bg-violet-950/25 text-zinc-100'
-                    : 'border-zinc-800 bg-zinc-950/60 text-zinc-400 hover:border-zinc-700'
+                    ? 'border-white/[0.22] bg-[#232327] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#0e0e10] text-[#8a8a90] hover:border-white/[0.14]'
                 }`}
               >
-                <div className="flex items-center gap-1.5 font-semibold text-xs">
-                  <GitBranch className="w-3.5 h-3.5 text-violet-400" />
+                <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
+                  <GitBranch className="w-3.5 h-3.5 text-[#d4d4d4]" />
                   Chỉ tạo WT
                 </div>
-                <div className="text-[10px] text-zinc-400 mt-0.5">Mở Launchpad trống</div>
+                <div className="text-[10px] text-[#737373] mt-0.5">Mở Launchpad trống</div>
               </button>
             </div>
 
             {launchMode === 'codex' && codexAccounts.length > 0 && (
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-zinc-400 text-[11px]">Tài khoản Codex (CODEX_HOME):</span>
+                <span className="text-[#8a8a90] text-[11px]">Tài khoản Codex (CODEX_HOME):</span>
                 <select
                   value={selectedAccountId}
                   onChange={(e) => setSelectedAccountId(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 text-xs"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] text-xs"
                 >
                   <option value="">(Mặc định của Project / Global)</option>
                   {codexAccounts.map((acc) => (
@@ -317,29 +316,29 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
 
           {err && <div className="p-2.5 rounded-lg bg-red-950/60 border border-red-900 text-red-300">{err}</div>}
 
-          {/* Footer */}
-          <div className="flex items-center justify-between pt-2 border-t border-zinc-800/80">
-            <span className="text-[11px] text-zinc-500">
-              Nhấn <kbd className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 font-mono">Enter</kbd> để tạo ngay
+          {/* Footer (Orca style high-contrast white primary button) */}
+          <div className="flex items-center justify-between pt-2 border-t border-white/[0.07]">
+            <span className="text-[11px] text-[#737373]">
+              Nhấn <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#c4c4c4] font-mono">Enter</kbd> để tạo ngay
             </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
-                className="px-3 py-1.5 rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+                className="px-3 py-1.5 rounded-lg border border-white/[0.08] text-[#c4c4c4] hover:bg-white/[0.05] cursor-pointer"
               >
-                Hủy
+                Cancel
               </button>
               <button
                 type="submit"
                 disabled={busy || !selectedProjectId}
-                className="px-4 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold flex items-center gap-1.5 cursor-pointer shadow-lg shadow-emerald-950/50"
+                className="px-4 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] font-semibold flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 {busy
-                  ? 'Đang tạo Worktree...'
+                  ? 'Creating...'
                   : existingWorktreeForBranch
-                    ? `Mở ${effectiveBranch}`
+                    ? `Open "${effectiveBranch}"`
                     : `Create "${effectiveBranch}"`}
               </button>
             </div>

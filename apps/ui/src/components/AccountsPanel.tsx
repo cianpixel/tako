@@ -1,7 +1,18 @@
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, TerminalInfo } from '../api/client';
-import { FolderInput, Plus, RefreshCw, Shield, Trash2 } from 'lucide-react';
+import { Account, api, TerminalInfo } from '../api/client';
+import {
+  Check,
+  FolderOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Shield,
+  Sparkles,
+  Terminal as TerminalIcon,
+  Trash2,
+  X,
+} from 'lucide-react';
 
 interface AccountsPanelProps {
   onOpenTerminal: (term: TerminalInfo) => void;
@@ -12,179 +23,496 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const { data: accData } = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   const { data: capData } = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities });
 
+  const [mode, setMode] = useState<'idle' | 'add' | 'import'>('idle');
   const [newName, setNewName] = useState('');
+  const [authMethod, setAuthMethod] = useState<'browser' | 'device'>('browser');
   const [importName, setImportName] = useState('');
   const [importPath, setImportPath] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
-  const handleAddCodex = async (deviceAuth: boolean) => {
-    if (!newName.trim()) return;
-    setBusy(true);
+  const accounts = accData?.items ?? [];
+
+  const handleSetDefault = async (acc: Account) => {
+    if (acc.is_global_default || busyId) return;
+    setBusyId(`select:${acc.id}`);
     setErr(null);
     try {
-      const res = await api.createCodexAccount(newName.trim(), deviceAuth);
+      await api.updateAccount(acc.id, { is_global_default: true });
+      qc.invalidateQueries({ queryKey: ['accounts'] });
+    } catch (e: any) {
+      setErr(e.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRename = async (e: React.MouseEvent, acc: Account) => {
+    e.stopPropagation();
+    const next = prompt('Rename Codex account:', acc.display_name);
+    if (!next || !next.trim() || next.trim() === acc.display_name) return;
+    setBusyId(`rename:${acc.id}`);
+    try {
+      await api.updateAccount(acc.id, { display_name: next.trim() });
+      qc.invalidateQueries({ queryKey: ['accounts'] });
+      qc.invalidateQueries({ queryKey: ['sessions'] });
+    } catch (err: any) {
+      setErr(err.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCheck = async (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    setBusyId(`check:${id}`);
+    try {
+      await api.checkAccount(id);
+      qc.invalidateQueries({ queryKey: ['accounts'] });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
+    e.stopPropagation();
+    if (!confirm(`Gỡ "${name}" khỏi Tako?\n(Thư mục CODEX_HOME gốc trên ổ đĩa KHÔNG bị xóa)`)) return;
+    setBusyId(`del:${id}`);
+    try {
+      await api.deleteAccount(id);
+      qc.invalidateQueries({ queryKey: ['accounts'] });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAddCodex = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const label = newName.trim() || `Codex Account ${accounts.length + 1}`;
+    setBusyId('adding');
+    setErr(null);
+    try {
+      const res = await api.createCodexAccount(label, authMethod === 'device');
       setNewName('');
+      setMode('idle');
       qc.invalidateQueries({ queryKey: ['accounts'] });
       onOpenTerminal(res.terminal);
     } catch (e: any) {
       setErr(e.message);
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   };
 
-  const handleImport = async () => {
-    if (!importPath.trim()) return;
-    setBusy(true);
+  const handleBrowseHome = async () => {
+    const picked = await window.go?.main?.App?.PickFolder?.();
+    if (picked) {
+      setImportPath(picked);
+    }
+  };
+
+  const handleImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanPath = importPath.trim().replace(/^"(.*)"$/, '$1');
+    if (!cleanPath) return;
+    setBusyId('importing');
     setErr(null);
     try {
-      await api.importCodexHome(importName.trim() || 'Imported Codex', importPath.trim());
+      const fallbackName = cleanPath.split(/[\\/]/).filter(Boolean).pop() || 'Imported Codex';
+      await api.importCodexHome(importName.trim() || fallbackName, cleanPath);
       setImportName('');
       setImportPath('');
+      setMode('idle');
       qc.invalidateQueries({ queryKey: ['accounts'] });
       qc.invalidateQueries({ queryKey: ['sessions'] });
     } catch (e: any) {
       setErr(e.message);
     } finally {
-      setBusy(false);
+      setBusyId(null);
     }
   };
 
-  const handleCheck = async (id: string) => {
-    await api.checkAccount(id);
-    qc.invalidateQueries({ queryKey: ['accounts'] });
-  };
-
-  const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Gỡ "${name}" khỏi Tako? (Thư mục CODEX_HOME gốc trên ổ đĩa KHÔNG bị xóa)`)) return;
-    await api.deleteAccount(id);
-    qc.invalidateQueries({ queryKey: ['accounts'] });
-  };
-
   return (
-    <div className="p-2.5 space-y-4 overflow-y-auto h-full text-xs">
-      {err && <div className="p-2 rounded bg-red-950/60 border border-red-900 text-red-300">{err}</div>}
+    <div className="p-3.5 space-y-6 overflow-y-auto h-full text-xs bg-[#141416] select-none">
+      {err && (
+        <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-red-950/50 border border-red-900/70 text-red-300">
+          <span>{err}</span>
+          <button onClick={() => setErr(null)} className="p-0.5 text-red-400 hover:text-red-200 cursor-pointer">
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
-      <div className="space-y-2">
-        <div className="font-semibold text-zinc-200 flex items-center justify-between">
-          <span>Codex Accounts (CODEX_HOME)</span>
-          <span className="text-[10px] text-zinc-500">{capData?.codex.version || ''}</span>
+      {/* SECTION 1: OPENAI CODEX (Orca AccountsPane style) */}
+      <section className="space-y-3">
+        {/* Section Header + Compact Action Toolbar */}
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Sparkles className="w-3.5 h-3.5 text-[#e5e5e5]" />
+              <span className="text-[13px] font-semibold text-[#f0f0f0]">Codex</span>
+              {capData?.codex.version && (
+                <span className="text-[10px] font-mono text-[#73737a]">{capData.codex.version}</span>
+              )}
+            </div>
+            <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+              Mỗi tài khoản giữ một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> độc lập trên máy này. Click vào một tài khoản để đặt làm mặc định.
+            </p>
+          </div>
         </div>
 
-        {accData?.items.map((acc) => (
-          <div key={acc.id} className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-900/70 space-y-1">
+        {/* Action Bar: "Import from home…" + "+ Add account" */}
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <span className="text-[11px] font-medium text-[#a3a3a3]">
+            Accounts ({accounts.length})
+          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setErr(null);
+                setMode((m) => (m === 'import' ? 'idle' : 'import'));
+              }}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1.5 transition-colors cursor-pointer ${
+                mode === 'import'
+                  ? 'bg-[#252529] border-white/[0.18] text-[#f0f0f0]'
+                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0]'
+              }`}
+            >
+              <FolderOpen className="w-3 h-3 text-[#9e9e9e]" />
+              <span>Import from home…</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setErr(null);
+                setMode((m) => (m === 'add' ? 'idle' : 'add'));
+              }}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-medium border flex items-center gap-1 transition-colors cursor-pointer ${
+                mode === 'add'
+                  ? 'bg-white text-[#141414] border-white'
+                  : 'bg-[#f0f0f0] hover:bg-white text-[#141414] border-transparent'
+              }`}
+            >
+              <Plus className="w-3 h-3" />
+              <span>Add account</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Collapsible Popover Card 1: "+ Add account" */}
+        {mode === 'add' && (
+          <form
+            onSubmit={handleAddCodex}
+            className="p-3.5 rounded-xl border border-white/[0.12] bg-[#1a1a1e] shadow-lg space-y-3"
+          >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-1.5">
-                <span
-                  className={`w-2 h-2 rounded-full ${acc.status === 'ready' ? 'bg-emerald-400' : 'bg-amber-400'}`}
+              <div>
+                <h4 className="text-xs font-semibold text-[#f0f0f0]">Add Codex account</h4>
+                <p className="text-[11px] text-[#8a8a90]">
+                  Tạo một <code className="text-[#c4c4c4]">CODEX_HOME</code> mới và mở phiên đăng nhập trong Terminal.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMode('idle')}
+                className="p-1 rounded-md text-[#73737a] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#c4c4c4]">
+                Account label <span className="text-[#73737a] font-normal">[Optional]</span>
+              </label>
+              <input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder={`Codex Account ${accounts.length + 1}`}
+                autoFocus
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#c4c4c4]">Sign-in method</label>
+              <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#0e0e10] border border-white/[0.07]">
+                <button
+                  type="button"
+                  onClick={() => setAuthMethod('browser')}
+                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    authMethod === 'browser'
+                      ? 'bg-[#252529] text-[#f0f0f0]'
+                      : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                  }`}
+                >
+                  Browser OAuth
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthMethod('device')}
+                  className={`py-1.5 px-2 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
+                    authMethod === 'device'
+                      ? 'bg-[#252529] text-[#f0f0f0]'
+                      : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                  }`}
+                >
+                  Device Code (--device-auth)
+                </button>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode('idle')}
+                className="px-2.5 py-1 rounded-lg text-[11px] text-[#9e9e9e] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === 'adding'}
+                className="px-3 py-1 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] text-[11px] font-semibold cursor-pointer"
+              >
+                {busyId === 'adding' ? 'Starting sign-in…' : 'Sign in & Add'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Collapsible Popover Card 2: "Import from home…" (Orca AccountHomeImportForm style) */}
+        {mode === 'import' && (
+          <form
+            onSubmit={handleImport}
+            className="p-3.5 rounded-xl border border-white/[0.12] bg-[#1a1a1e] shadow-lg space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="text-xs font-semibold text-[#f0f0f0]">Import Codex account</h4>
+                <p className="text-[11px] text-[#8a8a90]">
+                  Liên kết một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> có sẵn trên máy. Phiên đăng nhập gốc được giữ nguyên.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMode('idle')}
+                className="p-1 rounded-md text-[#73737a] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#c4c4c4]">Codex home directory</label>
+              <div className="flex gap-1.5">
+                <input
+                  value={importPath}
+                  onChange={(e) => setImportPath(e.target.value)}
+                  placeholder="C:\Users\Me\.codex-work"
+                  autoFocus
+                  spellCheck={false}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.09] font-mono text-[11px] text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
                 />
-                <span className="font-medium text-zinc-100">{acc.display_name}</span>
-                {acc.is_global_default && (
-                  <span className="px-1 py-0.5 text-[9px] rounded bg-zinc-800 text-zinc-300">Default</span>
+                {window.go?.main?.App?.PickFolder && (
+                  <button
+                    type="button"
+                    onClick={handleBrowseHome}
+                    className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[#e5e5e5] text-[11px] shrink-0 cursor-pointer"
+                  >
+                    Browse…
+                  </button>
                 )}
               </div>
-              <div className="flex items-center gap-1">
-                <button onClick={() => handleCheck(acc.id)} title="Kiểm tra login status" className="p-1 text-zinc-400 hover:text-zinc-100 cursor-pointer">
-                  <RefreshCw className="w-3 h-3" />
-                </button>
-                <button onClick={() => handleDelete(acc.id, acc.display_name)} title="Gỡ khỏi Tako" className="p-1 text-zinc-400 hover:text-red-400 cursor-pointer">
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              </div>
+              <p className="text-[10px] text-[#73737a]">Chọn thư mục chứa auth.json / sessions của Codex, không phải từng file lẻ.</p>
             </div>
-            <div className="text-[10px] font-mono text-zinc-500 truncate" title={acc.home_path}>
-              {acc.home_path}
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#c4c4c4]">
+                Display name <span className="text-[#73737a] font-normal">[Optional]</span>
+              </label>
+              <input
+                value={importName}
+                onChange={(e) => setImportName(e.target.value)}
+                placeholder="Tự lấy theo tên thư mục nếu bỏ trống"
+                className="w-full px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
+              />
             </div>
-            <div className="text-[10px] text-zinc-400">{acc.status_reason || acc.status}</div>
-          </div>
-        ))}
-      </div>
 
-      <div className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 space-y-2">
-        <div className="font-medium text-zinc-300 flex items-center gap-1.5">
-          <Plus className="w-3.5 h-3.5 text-emerald-400" /> Thêm Codex Account mới
-        </div>
-        <input
-          value={newName}
-          onChange={(e) => setNewName(e.target.value)}
-          placeholder="Tên account (vd: Codex Work)"
-          className="w-full px-2.5 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-200"
-        />
-        <div className="flex gap-1.5">
-          <button
-            disabled={busy || !newName.trim()}
-            onClick={() => handleAddCodex(false)}
-            className="flex-1 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium cursor-pointer"
-          >
-            Login (Browser)
-          </button>
-          <button
-            disabled={busy || !newName.trim()}
-            onClick={() => handleAddCodex(true)}
-            className="flex-1 py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 text-zinc-200 cursor-pointer"
-          >
-            Device Auth
-          </button>
-        </div>
-      </div>
-
-      <div className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 space-y-2">
-        <div className="font-medium text-zinc-300 flex items-center gap-1.5">
-          <FolderInput className="w-3.5 h-3.5 text-sky-400" /> Import CODEX_HOME có sẵn
-        </div>
-        <input
-          value={importName}
-          onChange={(e) => setImportName(e.target.value)}
-          placeholder="Tên hiển thị"
-          className="w-full px-2.5 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-200"
-        />
-        <input
-          value={importPath}
-          onChange={(e) => setImportPath(e.target.value)}
-          placeholder="VD: C:\Users\Me\.codex-work"
-          className="w-full px-2.5 py-1.5 rounded bg-zinc-900 border border-zinc-800 text-zinc-200 font-mono text-[11px]"
-        />
-        <button
-          disabled={busy || !importPath.trim()}
-          onClick={handleImport}
-          className="w-full py-1.5 rounded bg-sky-600 hover:bg-sky-500 disabled:opacity-40 text-white font-medium cursor-pointer"
-        >
-          Import Home (Chỉ đọc)
-        </button>
-      </div>
-
-      <div className="p-2.5 rounded-lg border border-zinc-800/70 bg-zinc-950/40 space-y-2 text-zinc-400">
-        <div className="font-medium text-zinc-300 flex items-center justify-between">
-          <span className="flex items-center gap-1.5">
-            <Shield className="w-3.5 h-3.5 text-sky-400" /> Antigravity (AGY)
-          </span>
-          <span className="text-[10px] text-zinc-500">{capData?.antigravity.version || ''}</span>
-        </div>
-        <div className="flex flex-wrap gap-1 text-[10px]">
-          <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">
-            History: {capData?.antigravity.capabilities.nativeHistoryRead ?? 'unknown'}
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300">
-            Resume: {capData?.antigravity.capabilities.nativeResume ?? 'unknown'}
-          </span>
-          <span className="px-1.5 py-0.5 rounded bg-zinc-900 text-zinc-500 border border-zinc-800">
-            Switch: {capData?.antigravity.capabilities.globalAccountSwitch ?? 'unsupported'}
-          </span>
-        </div>
-        <p className="text-[11px]">{capData?.antigravity.notes}</p>
-        {capData?.antigravity.installed && (
-          <button
-            onClick={async () => {
-              const trm = await api.createTerminal({ command: 'agy', title: 'agy' });
-              onOpenTerminal(trm);
-            }}
-            className="w-full py-1.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium cursor-pointer"
-          >
-            Mở Antigravity CLI trong Terminal
-          </button>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setMode('idle')}
+                className="px-2.5 py-1 rounded-lg text-[11px] text-[#9e9e9e] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={busyId === 'importing' || !importPath.trim()}
+                className="px-3 py-1 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] text-[11px] font-semibold cursor-pointer"
+              >
+                {busyId === 'importing' ? 'Importing…' : 'Import account'}
+              </button>
+            </div>
+          </form>
         )}
-      </div>
+
+        {/* Account List (Orca Selectable Account Rows) */}
+        <div className="space-y-1.5">
+          {accounts.map((acc) => {
+            const isActive = acc.is_global_default;
+            const isReady = acc.status === 'ready';
+            const isChecking = busyId === `check:${acc.id}`;
+
+            return (
+              <div
+                key={acc.id}
+                onClick={() => handleSetDefault(acc)}
+                title={isActive ? 'Đang là tài khoản Codex mặc định' : 'Click để đặt làm tài khoản Codex mặc định'}
+                className={`group flex items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 transition-colors cursor-pointer ${
+                  isActive
+                    ? 'border-white/[0.16] bg-[#202024]'
+                    : 'border-white/[0.07] bg-[#18181b]/60 hover:border-white/[0.12] hover:bg-[#1c1c20]'
+                }`}
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  {/* Row 1: Status dot + Display Name + Plan/Workspace badge + Source badge + Active badge */}
+                  <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                        isReady ? 'bg-emerald-400' : 'bg-amber-400'
+                      }`}
+                    />
+                    <span className="font-medium text-xs text-[#f0f0f0] truncate">
+                      {acc.display_name}
+                    </span>
+                    {acc.plan_label && (
+                      <span className="px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.08] text-[#e5e5e5] border border-white/[0.11]">
+                        {acc.plan_label}
+                      </span>
+                    )}
+                    {acc.workspace_label && acc.workspace_label !== acc.plan_label && (
+                      <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#c4c4c4] border border-white/[0.07]">
+                        {acc.workspace_label}
+                      </span>
+                    )}
+                    <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
+                      {acc.source_type === 'imported' ? 'System / Home' : 'Managed'}
+                    </span>
+                    {isActive && (
+                      <span className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.1] text-[#f0f0f0] border border-white/[0.12]">
+                        <Check className="w-2.5 h-2.5 text-emerald-400" /> Active
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Row 2: Subtitle with Email • Plan/Workspace • Home Path (Orca style) */}
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#8a8a90] min-w-0 pl-3.5 flex-wrap">
+                    {acc.email ? (
+                      <span className="text-[#c4c4c4] font-medium truncate">{acc.email}</span>
+                    ) : (
+                      <span className="shrink-0 text-[#a3a3a3]">{acc.status_reason || acc.status}</span>
+                    )}
+                    {acc.home_path && (
+                      <>
+                        <span className="opacity-40 shrink-0">•</span>
+                        <span className="font-mono text-[10px] text-[#73737a] truncate" title={acc.home_path}>
+                          {acc.home_path}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Maintenance Actions (Orca lightweight ghost actions) */}
+                <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
+                  <button
+                    type="button"
+                    onClick={(e) => handleRename(e, acc)}
+                    title="Đổi tên hiển thị"
+                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
+                  >
+                    <Pencil className="w-3 h-3" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleCheck(e, acc.id)}
+                    title="Kiểm tra lại trạng thái đăng nhập"
+                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isChecking ? 'animate-spin text-[#f0f0f0]' : ''}`} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handleDelete(e, acc.id, acc.display_name)}
+                    title="Gỡ tài khoản khỏi Tako"
+                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <div className="border-t border-white/[0.07]" />
+
+      {/* SECTION 2: GOOGLE ANTIGRAVITY (Orca AntigravityAccountsSection style) */}
+      <section className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <Shield className="w-3.5 h-3.5 text-[#e5e5e5]" />
+              <span className="text-[13px] font-semibold text-[#f0f0f0]">Antigravity</span>
+              {capData?.antigravity.version && (
+                <span className="text-[10px] font-mono text-[#73737a]">{capData.antigravity.version}</span>
+              )}
+            </div>
+            <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+              Dùng chung tài khoản Google đã đăng nhập trong <code className="text-[#c4c4c4]">agy</code> CLI trên máy. Hỗ trợ tự động đồng bộ lịch sử và Resume hội thoại.
+            </p>
+          </div>
+        </div>
+
+        <div className="rounded-lg border border-white/[0.07] bg-[#18181b]/60 px-3 py-2.5 flex items-center justify-between gap-3">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  capData?.antigravity.installed ? 'bg-emerald-400' : 'bg-[#52525b]'
+                }`}
+              />
+              <span className="text-xs font-medium text-[#f0f0f0]">Host Default (agy CLI)</span>
+              <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
+                {capData?.antigravity.installed ? 'Installed' : 'Not found'}
+              </span>
+            </div>
+            <div className="text-[11px] text-[#8a8a90] pl-3.5">
+              History Index: <span className="text-[#c4c4c4]">Ready</span> • Native Resume:{' '}
+              <span className="text-[#c4c4c4]">--conversation</span>
+            </div>
+          </div>
+
+          {capData?.antigravity.installed && (
+            <button
+              type="button"
+              onClick={async () => {
+                const trm = await api.createTerminal({ command: 'agy', title: 'agy' });
+                onOpenTerminal(trm);
+              }}
+              className="shrink-0 px-2.5 py-1.5 rounded-md bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[#e5e5e5] text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <TerminalIcon className="w-3 h-3 text-[#a3a3a3]" />
+              <span>Launch agy</span>
+            </button>
+          )}
+        </div>
+      </section>
     </div>
   );
 };

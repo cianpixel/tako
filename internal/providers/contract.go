@@ -2,8 +2,11 @@ package providers
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -152,6 +155,113 @@ func CheckCodexLoginStatus(ctx context.Context, codexHome string) (status string
 		return "expired", "Not logged in"
 	}
 	return "unknown", text
+}
+
+// CodexIdentityMetadata holds public non-secret identity & subscription plan claims extracted from CODEX_HOME/auth.json id_token JWT.
+type CodexIdentityMetadata struct {
+	Email          string `json:"email,omitempty"`
+	PlanLabel      string `json:"plan_label,omitempty"`
+	WorkspaceLabel string `json:"workspace_label,omitempty"`
+	AccountID      string `json:"account_id,omitempty"`
+	IdentityLabel  string `json:"identity_label,omitempty"`
+}
+
+var codexPlanLabels = map[string]string{
+	"free":       "Personal (Free)",
+	"go":         "Personal (Go)",
+	"plus":       "Personal (Plus)",
+	"pro":        "Personal (Pro)",
+	"team":       "Team",
+	"business":   "Business",
+	"enterprise": "Enterprise",
+	"edu":        "Education",
+}
+
+// ReadCodexIdentity reads public identity claims (email, workspace_name, chatgpt_plan_type) from codexHome/auth.json.
+// Never exposes or returns tokens or secret keys.
+func ReadCodexIdentity(codexHome string) CodexIdentityMetadata {
+	var meta CodexIdentityMetadata
+	if strings.TrimSpace(codexHome) == "" {
+		return meta
+	}
+	b, err := os.ReadFile(filepath.Join(codexHome, "auth.json"))
+	if err != nil {
+		return meta
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return meta
+	}
+	tokens, _ := raw["tokens"].(map[string]any)
+	if tokens == nil {
+		if apiKey, _ := raw["OPENAI_API_KEY"].(string); strings.TrimSpace(apiKey) != "" {
+			meta.PlanLabel = "API Key"
+			meta.IdentityLabel = "API Key"
+		}
+		return meta
+	}
+	idToken, _ := tokens["id_token"].(string)
+	if idToken == "" {
+		idToken, _ = tokens["idToken"].(string)
+	}
+	parts := strings.Split(idToken, ".")
+	if len(parts) < 2 {
+		return meta
+	}
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return meta
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return meta
+	}
+
+	authClaims, _ := payload["https://api.openai.com/auth"].(map[string]any)
+	profileClaims, _ := payload["https://api.openai.com/profile"].(map[string]any)
+
+	email := readStrClaim(payload, "email")
+	if email == "" {
+		email = readStrClaim(profileClaims, "email")
+	}
+	meta.Email = email
+
+	wsName := readStrClaim(authClaims, "workspace_name")
+	if wsName == "" {
+		wsName = readStrClaim(profileClaims, "workspace_name")
+	}
+	planRaw := strings.ToLower(readStrClaim(authClaims, "chatgpt_plan_type"))
+	planFormatted := codexPlanLabels[planRaw]
+	if planFormatted == "" && planRaw != "" && planRaw != "unknown" {
+		planFormatted = strings.ToUpper(planRaw[:1]) + planRaw[1:]
+	}
+	meta.PlanLabel = planFormatted
+	if wsName != "" {
+		meta.WorkspaceLabel = wsName
+	} else {
+		meta.WorkspaceLabel = planFormatted
+	}
+
+	var labelParts []string
+	if meta.Email != "" {
+		labelParts = append(labelParts, meta.Email)
+	}
+	if meta.WorkspaceLabel != "" {
+		labelParts = append(labelParts, meta.WorkspaceLabel)
+	}
+	if meta.PlanLabel != "" && meta.PlanLabel != meta.WorkspaceLabel {
+		labelParts = append(labelParts, meta.PlanLabel)
+	}
+	meta.IdentityLabel = strings.Join(labelParts, " · ")
+	return meta
+}
+
+func readStrClaim(m map[string]any, k string) string {
+	if m == nil {
+		return ""
+	}
+	v, _ := m[k].(string)
+	return strings.TrimSpace(v)
 }
 
 // FilteredEnvWithCodexHome constructs a clean child environment with explicit CODEX_HOME

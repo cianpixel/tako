@@ -30,45 +30,45 @@ export const RemotePanel: React.FC = () => {
   const tailscaleCmd = `tailscale serve --bg http://${location.host}`;
 
   return (
-    <div className="p-2.5 space-y-4 overflow-y-auto h-full text-xs">
-      <div className="space-y-2">
-        <div className="font-semibold text-zinc-200 flex items-center gap-1.5">
-          <Smartphone className="w-3.5 h-3.5 text-emerald-400" /> Mobile Remote Pairing
+    <div className="p-3 space-y-4 overflow-y-auto h-full text-xs bg-[#141416]">
+      <div className="space-y-2.5">
+        <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
+          <Smartphone className="w-3.5 h-3.5 text-[#a3a3a3]" /> Mobile Remote Pairing
         </div>
-        <p className="text-[11px] text-zinc-400">
-          Điện thoại chỉ là remote client vào Go daemon trên máy này. Không chạy agent hay lưu credential provider trên điện thoại.
+        <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+          Điện thoại là remote client kết nối vào Go daemon trên máy này. Không chạy agent hay lưu credential provider trên điện thoại.
         </p>
 
         <button
           onClick={handleStartPair}
           disabled={busy}
-          className="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium flex items-center justify-center gap-1.5 cursor-pointer"
+          className="w-full py-2 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
         >
           <KeyRound className="w-3.5 h-3.5" /> Tạo mã Pairing 6 số (2 phút)
         </button>
 
         {pairCode && (
-          <div className="p-3 rounded-lg border border-emerald-500/40 bg-emerald-950/30 text-center space-y-1">
-            <div className="text-[10px] uppercase tracking-wider text-emerald-300">Nhập mã này trên điện thoại</div>
-            <div className="text-2xl font-mono font-bold tracking-[0.25em] text-white">{pairCode}</div>
-            {expiresAt && <div className="text-[10px] text-zinc-400">Dùng 1 lần · Hết hạn sau 2 phút</div>}
+          <div className="p-3 rounded-lg border border-white/[0.12] bg-[#1c1c20] text-center space-y-1">
+            <div className="text-[10px] uppercase tracking-wider text-[#9e9e9e]">Nhập mã này trên điện thoại</div>
+            <div className="text-2xl font-mono font-bold tracking-[0.25em] text-[#f0f0f0]">{pairCode}</div>
+            {expiresAt && <div className="text-[10px] text-[#737373]">Dùng 1 lần · Hết hạn sau 2 phút</div>}
           </div>
         )}
       </div>
 
-      <div className="p-2.5 rounded-lg border border-zinc-800 bg-zinc-950/60 space-y-1.5">
-        <div className="font-medium text-zinc-300 flex items-center gap-1.5">
-          <ShieldCheck className="w-3.5 h-3.5 text-sky-400" /> Khuyến nghị: Tailscale HTTPS
+      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#111113] space-y-1.5">
+        <div className="font-medium text-[#d4d4d4] flex items-center gap-1.5">
+          <ShieldCheck className="w-3.5 h-3.5 text-[#a3a3a3]" /> Khuyến nghị: Tailscale HTTPS
         </div>
-        <p className="text-[11px] text-zinc-400">
-          Dùng <code className="text-zinc-200">tailscale serve</code> để có HTTPS hợp lệ (cài PWA &amp; Clipboard API trên iOS/Android) mà không cần mở port router:
+        <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+          Dùng <code className="text-[#e5e5e5]">tailscale serve</code> để có HTTPS hợp lệ (cài PWA &amp; Clipboard API trên iOS/Android) mà không cần mở port router:
         </p>
-        <div className="flex items-center gap-1 bg-zinc-900 border border-zinc-800 rounded p-1.5 font-mono text-[10px] text-emerald-300">
+        <div className="flex items-center gap-1 bg-[#18181b] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]">
           <span className="flex-1 truncate">{tailscaleCmd}</span>
           <button
             onClick={() => navigator.clipboard?.writeText(tailscaleCmd)}
             title="Copy lệnh"
-            className="p-1 text-zinc-400 hover:text-white cursor-pointer"
+            className="p-1 text-[#8a8a90] hover:text-white cursor-pointer"
           >
             <Copy className="w-3 h-3" />
           </button>
@@ -76,9 +76,9 @@ export const RemotePanel: React.FC = () => {
       </div>
 
       <div className="space-y-2">
-        <div className="font-semibold text-zinc-200">Thiết bị đã ghép nối</div>
+        <div className="font-medium text-[#e5e5e5]">Thiết bị đã ghép nối</div>
         {(data?.items.length ?? 0) === 0 && (
-          <div className="text-[11px] text-zinc-500">Chưa có thiết bị di động nào được ghép nối.</div>
+          <div className="text-[11px] text-[#737373]">Chưa có thiết bị di động nào được ghép nối.</div>
         )}
         {data?.items.map((dev) => {
           const revoked = !!dev.revoked_at;
@@ -86,24 +86,24 @@ export const RemotePanel: React.FC = () => {
             <div
               key={dev.id}
               className={`p-2.5 rounded-lg border space-y-1 ${
-                revoked ? 'border-zinc-800/50 bg-zinc-950/40 opacity-55' : 'border-zinc-800 bg-zinc-900/70'
+                revoked ? 'border-white/[0.04] bg-[#101012] opacity-55' : 'border-white/[0.07] bg-[#1a1a1d]'
               }`}
             >
               <div className="flex items-center justify-between">
-                <span className="font-medium text-zinc-100">{dev.device_name}</span>
+                <span className="font-medium text-[#f0f0f0]">{dev.device_name}</span>
                 {revoked ? (
                   <span className="text-[10px] text-red-400">Đã thu hồi</span>
                 ) : (
                   <button
                     onClick={() => handleRevoke(dev.id, dev.device_name)}
                     title="Thu hồi quyền"
-                    className="p-1 text-zinc-400 hover:text-red-400 cursor-pointer"
+                    className="p-1 text-[#8a8a90] hover:text-red-400 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
-              <div className="text-[10px] text-zinc-500">Quyền: {dev.permissions.join(', ')}</div>
+              <div className="text-[10px] text-[#737373]">Quyền: {dev.permissions.join(', ')}</div>
             </div>
           );
         })}

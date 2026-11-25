@@ -5,6 +5,9 @@ export interface Account {
   home_path?: string;
   source_type: string;
   identity_label?: string;
+  email?: string;
+  plan_label?: string;
+  workspace_label?: string;
   status: 'ready' | 'expired' | 'unavailable' | 'active' | 'unknown';
   status_reason?: string;
   is_global_default: boolean;
@@ -171,10 +174,14 @@ export const api = {
   capabilities: () => request<{ codex: ProviderProbe; antigravity: ProviderProbe }>('/api/v1/capabilities'),
   wsTicket: () => request<{ ticket: string }>('/api/v1/ws-ticket', { method: 'POST' }),
   stopDaemon: () => request<{ status: string }>('/api/v1/daemon/stop', { method: 'POST' }),
-  openExternalTerminal: (cwd?: string, account_id?: string) =>
+  openExternalTerminal: (
+    cwd?: string,
+    account_id?: string,
+    app: 'terminal' | 'explorer' | 'vscode' | 'cursor' | 'powershell' = 'terminal',
+  ) =>
     request<{ status: string; cwd: string }>('/api/v1/terminals/open-external', {
       method: 'POST',
-      body: JSON.stringify({ cwd, account_id }),
+      body: JSON.stringify({ cwd, account_id, app }),
     }),
 
   listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
@@ -188,6 +195,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ display_name, home_path }),
     }),
+  updateAccount: (id: string, patch: { display_name?: string; is_global_default?: boolean }) =>
+    request<Account>(`/api/v1/accounts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
   checkAccount: (id: string) => request<Account>(`/api/v1/accounts/${id}/check`, { method: 'POST' }),
   deleteAccount: (id: string) => request<{ deleted: string }>(`/api/v1/accounts/${id}`, { method: 'DELETE' }),
 
@@ -196,6 +208,7 @@ export const api = {
     request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify({ path, name }) }),
   updateProject: (id: string, patch: { name?: string; default_codex_account_id?: string | null }) =>
     request<Project>(`/api/v1/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
+  deleteProject: (id: string) => request<{ deleted: string }>(`/api/v1/projects/${id}`, { method: 'DELETE' }),
   listWorktrees: (projectId: string) => request<{ items: Worktree[] }>(`/api/v1/projects/${projectId}/worktrees`),
   listBranches: (projectId: string) => request<{ items: string[] }>(`/api/v1/projects/${projectId}/branches`),
   createWorktree: (projectId: string, body: { branch: string; base_branch?: string; path?: string }) =>

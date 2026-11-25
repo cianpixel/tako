@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, TerminalInfo } from '../api/client';
-import { AlertTriangle, CheckCircle2, Play, X, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Play, ShieldAlert, X } from 'lucide-react';
 
 interface ResumeAccountModalProps {
   sessionId: string | null;
@@ -30,7 +30,10 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   useEffect(() => {
     if (!data) return;
     setCwd(data.session.cwd || '');
-    const rec = data.candidates.find((c) => c.recommended) ?? data.candidates.find((c) => c.is_last_used) ?? data.candidates[0];
+    const rec =
+      data.candidates.find((c) => c.recommended) ??
+      data.candidates.find((c) => c.is_last_used) ??
+      data.candidates[0];
     setSelectedAccountId(rec?.account.id ?? '');
     setSubmitErr(null);
   }, [data]);
@@ -69,40 +72,56 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-xs p-4">
-      <div className="w-full max-w-xl rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-xl rounded-2xl border border-white/[0.08] bg-[#141416] shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07] bg-[#101012]">
           <div>
-            <h2 className="text-sm font-semibold text-zinc-100">Resume Codex Session — Chọn Account</h2>
+            <h2 className="text-sm font-semibold text-[#f0f0f0]">Resume Session — Chọn Account</h2>
             {data && (
-              <p className="text-xs text-zinc-400 mt-0.5 truncate max-w-md">
-                {data.session.title} · <span className="font-mono text-zinc-500">{data.session.native_session_id.slice(0, 12)}</span>
+              <p className="text-xs text-[#8a8a90] mt-0.5 truncate max-w-md">
+                {data.session.title} ·{' '}
+                <span className="font-mono text-[#737373]">{data.session.native_session_id.slice(0, 12)}</span>
               </p>
             )}
           </div>
-          <button onClick={onClose} className="p-1 text-zinc-400 hover:text-zinc-100 rounded cursor-pointer">
+          <button
+            onClick={onClose}
+            className="p-1.5 text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] rounded-lg cursor-pointer"
+          >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
-          {isLoading && <div className="text-xs text-zinc-400 py-6 text-center">Đang kiểm tra tương thích account...</div>}
-          {error && <div className="text-xs text-red-400 bg-red-950/50 border border-red-900 rounded p-3">{(error as Error).message}</div>}
+          {isLoading && (
+            <div className="text-xs text-[#8a8a90] py-6 text-center">Đang kiểm tra tương thích account...</div>
+          )}
+          {error && (
+            <div className="text-xs text-red-400 bg-red-950/50 border border-red-900 rounded-lg p-3">
+              {(error as Error).message}
+            </div>
+          )}
 
           {data && (
             <>
               {data.mismatch_warning && (
-                <div className="flex items-start gap-2.5 rounded-lg bg-amber-950/50 border border-amber-800/70 p-3 text-xs text-amber-200">
+                <div className="flex items-start gap-2.5 rounded-lg bg-amber-950/30 border border-amber-800/50 p-3 text-xs text-amber-200/90">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div>
                     <strong>Lưu ý lệch Account:</strong> Phiên này lần cuối chạy bằng <strong>Acc cuối</strong> khác với{' '}
-                    <strong>Account mặc định của Workspace hiện tại</strong>. Chọn đúng <strong>Acc cuối</strong> để Native Resume nguyên bản.
+                    <strong>Account mặc định của Project</strong>. Chọn đúng <strong>Acc cuối</strong> để Native Resume nguyên bản.
                   </div>
                 </div>
               )}
 
               <div className="space-y-2">
-                <label className="text-xs font-medium text-zinc-300">Chọn account để tiếp tục phiên:</label>
+                <label className="text-xs font-medium text-[#c4c4c4]">Chọn account để tiếp tục phiên:</label>
                 {data.candidates.map((cand) => {
                   const isSelected = cand.account.id === selectedAccountId;
                   return (
@@ -110,49 +129,47 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                       key={cand.account.id}
                       type="button"
                       onClick={() => setSelectedAccountId(cand.account.id)}
-                      className={`w-full text-left p-3 rounded-lg border transition-all cursor-pointer ${
+                      className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
                         isSelected
-                          ? cand.mode === 'native_resume'
-                            ? 'border-emerald-500/80 bg-emerald-950/25'
-                            : 'border-amber-500/70 bg-amber-950/20'
-                          : 'border-zinc-800 bg-zinc-950/50 hover:border-zinc-700'
+                          ? 'border-white/[0.22] bg-[#222226]'
+                          : 'border-white/[0.07] bg-[#0e0e10] hover:border-white/[0.14]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
                           <span
                             className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                              isSelected ? 'border-emerald-400' : 'border-zinc-600'
+                              isSelected ? 'border-[#f0f0f0]' : 'border-[#636369]'
                             }`}
                           >
-                            {isSelected && <span className="w-2 h-2 rounded-full bg-emerald-400" />}
+                            {isSelected && <span className="w-2 h-2 rounded-full bg-[#f0f0f0]" />}
                           </span>
-                          <span className="text-sm font-medium text-zinc-100">{cand.account.display_name}</span>
+                          <span className="text-xs font-semibold text-[#f0f0f0]">{cand.account.display_name}</span>
                           {cand.account.identity_label && (
-                            <span className="text-xs text-zinc-500">({cand.account.identity_label})</span>
+                            <span className="text-xs text-[#737373]">({cand.account.identity_label})</span>
                           )}
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {cand.is_last_used && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-sky-500/20 text-sky-300 border border-sky-500/30">
-                              Acc cuối (Last used)
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.07] text-[#e5e5e5] border border-white/[0.08]">
+                              Last used
                             </span>
                           )}
                           {cand.is_workspace_default && (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-violet-500/20 text-violet-300 border border-violet-500/30">
-                              Mặc định Workspace
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.05] text-[#b8b8b8] border border-white/[0.07]">
+                              Project default
                             </span>
                           )}
                           {cand.mode === 'native_resume' ? (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
                               Native Resume
                             </span>
                           ) : cand.mode === 'handoff_only' ? (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/20 text-amber-300 border border-amber-500/30">
-                              Context Handoff (Phiên mới)
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                              Context Handoff
                             </span>
                           ) : (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-zinc-800 text-zinc-400 border border-zinc-700">
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
                               {cand.mode === 'account_action_required' ? 'Cần đăng nhập lại' : 'Khác CODEX_HOME'}
                             </span>
                           )}
@@ -164,9 +181,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                         ) : (
                           <ShieldAlert className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
                         )}
-                        <span className={cand.mode === 'native_resume' ? 'text-emerald-300/90' : 'text-zinc-400'}>
-                          {cand.reason}
-                        </span>
+                        <span className="text-[#9e9e9e]">{cand.reason}</span>
                       </div>
                     </button>
                   );
@@ -174,42 +189,42 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-zinc-400 mb-1">Working Directory (CWD)</label>
+                <label className="block text-xs font-medium text-[#9e9e9e] mb-1">Working Directory (CWD)</label>
                 <input
                   value={cwd}
                   onChange={(e) => setCwd(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-emerald-500"
+                  className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] focus:outline-none focus:border-white/[0.22]"
                 />
               </div>
 
               {submitErr && (
-                <div className="text-xs text-red-300 bg-red-950/50 border border-red-900 rounded-lg p-2.5">{submitErr}</div>
+                <div className="text-xs text-red-300 bg-red-950/50 border border-red-900 rounded-lg p-2.5">
+                  {submitErr}
+                </div>
               )}
             </>
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-zinc-800 bg-zinc-950/60">
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-white/[0.07] bg-[#101012]">
           <button
             onClick={onClose}
-            className="px-3 py-1.5 text-xs rounded-lg border border-zinc-700 text-zinc-300 hover:bg-zinc-800 cursor-pointer"
+            className="px-3 py-1.5 text-xs rounded-lg border border-white/[0.08] text-[#c4c4c4] hover:bg-white/[0.05] cursor-pointer"
           >
-            Hủy
+            Cancel
           </button>
           <button
             onClick={handleConfirm}
             disabled={!canSubmit || submitting}
-            className={`px-3.5 py-1.5 text-xs font-medium rounded-lg disabled:opacity-40 disabled:cursor-not-allowed text-white flex items-center gap-1.5 cursor-pointer ${
-              canHandoff ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'
-            }`}
+            className="px-3.5 py-1.5 text-xs font-semibold rounded-lg disabled:opacity-40 disabled:cursor-not-allowed bg-[#f0f0f0] hover:bg-white text-[#141414] flex items-center gap-1.5 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5" />
             {submitting
               ? 'Đang mở terminal...'
               : canNativeResume
-                ? `Native Resume với ${selectedCand?.account.display_name}`
+                ? `Resume với ${selectedCand?.account.display_name}`
                 : canHandoff
-                  ? `Context Handoff với ${selectedCand?.account.display_name} (Phiên mới)`
+                  ? `Handoff sang ${selectedCand?.account.display_name}`
                   : 'Không khả dụng'}
           </button>
         </div>

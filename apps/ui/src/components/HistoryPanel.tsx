@@ -29,18 +29,24 @@ const VirtualLogViewerModal: React.FC<{
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 md:p-4">
-      <div className="w-full max-w-3xl h-[84vh] flex flex-col rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl">
-        <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800 shrink-0">
-          <span className="text-sm font-semibold text-zinc-100">
-            Native Session Log (Read-only · {items.length} entries)
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 md:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl h-[84vh] flex flex-col rounded-xl border border-white/[0.08] bg-[#141416] shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07] shrink-0">
+          <span className="text-sm font-medium text-[#f0f0f0]">
+            Session Log <span className="text-xs text-[#737373] font-normal">({items.length} entries)</span>
           </span>
-          <button onClick={onClose} className="text-zinc-400 hover:text-zinc-100 cursor-pointer">
+          <button onClick={onClose} className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 text-xs">
-          {isLoading && <div className="text-zinc-400 text-center py-6">Đang đọc file JSONL gốc...</div>}
+          {isLoading && <div className="text-[#8a8a90] text-center py-6">Đang đọc file JSONL gốc...</div>}
           {!isLoading && items.length > 0 && (
             <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
               {rowVirtualizer.getVirtualItems().map((vRow) => {
@@ -62,16 +68,16 @@ const VirtualLogViewerModal: React.FC<{
                     <div
                       className={`rounded-lg p-3 border ${
                         entry.kind === 'user'
-                          ? 'bg-sky-950/30 border-sky-900/50'
+                          ? 'bg-white/[0.05] border-white/[0.1]'
                           : entry.kind === 'assistant'
-                            ? 'bg-zinc-950 border-zinc-800'
-                            : 'bg-zinc-950/60 border-zinc-800/60 font-mono text-[11px] text-zinc-400'
+                            ? 'bg-[#101012] border-white/[0.06]'
+                            : 'bg-[#0c0c0e] border-white/[0.04] font-mono text-[11px] text-[#8a8a90]'
                       }`}
                     >
-                      <div className="text-[10px] uppercase tracking-wider text-zinc-500 mb-1">
+                      <div className="text-[10px] uppercase tracking-wider text-[#737373] mb-1">
                         {entry.kind} {entry.tool_name ? `(${entry.tool_name})` : ''}
                       </div>
-                      <pre className="whitespace-pre-wrap break-words font-sans text-zinc-200">{entry.text}</pre>
+                      <pre className="whitespace-pre-wrap break-words font-sans text-[#e5e5e5]">{entry.text}</pre>
                     </div>
                   </div>
                 );
@@ -120,7 +126,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const rowVirtualizer = useVirtualizer({
     count: sessions.length,
     getScrollElement: () => listScrollRef.current,
-    estimateSize: () => 124,
+    estimateSize: () => 114,
     overscan: 8,
   });
 
@@ -130,10 +136,25 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full">
-      <div className="p-2.5 border-b border-zinc-800 space-y-2 shrink-0">
+    <div className="flex flex-col h-full bg-[#141416] select-none">
+      {/* Header Controls (Orca Agent Session History style) */}
+      <div className="p-2.5 border-b border-white/[0.06] space-y-2 shrink-0">
+        <div className="flex items-center justify-between px-0.5">
+          <div>
+            <div className="text-xs font-medium text-[#f0f0f0]">Agent Session History</div>
+            <div className="text-[10px] text-[#737373]">Indexed history</div>
+          </div>
+          <button
+            onClick={handleRescan}
+            title="Refresh indexed history"
+            className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#f0f0f0]' : ''}`} />
+          </button>
+        </div>
+
         {/* Orca-style 3-tab Scope Segmented Control: Workspace | Project | All */}
-        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-zinc-950 border border-zinc-800/80 text-[11px]">
+        <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0e0e10] border border-white/[0.07] text-[11px]">
           {(
             [
               { id: 'workspace', label: 'Workspace' },
@@ -145,7 +166,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               key={tab.id}
               onClick={() => setScope(tab.id)}
               className={`py-1 rounded-md font-medium transition-colors cursor-pointer ${
-                scope === tab.id ? 'bg-zinc-800 text-zinc-100 shadow-xs' : 'text-zinc-400 hover:text-zinc-200'
+                scope === tab.id ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#d4d4d4]'
               }`}
             >
               {tab.label}
@@ -154,24 +175,19 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
 
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-zinc-500 absolute left-2.5 top-2" />
+          <Search className="w-3.5 h-3.5 text-[#737373] absolute left-2.5 top-2" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search sessions..."
-            className="w-full pl-8 pr-8 py-1.5 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 placeholder:text-zinc-500 focus:outline-none focus:border-emerald-500"
+            className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-[#1c1c1f] border border-white/[0.07] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.18]"
           />
-          <button
-            onClick={handleRescan}
-            title="Refresh indexed history"
-            className="absolute right-2 top-1.5 p-0.5 rounded text-zinc-500 hover:text-zinc-200 cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-emerald-400' : ''}`} />
-          </button>
         </div>
 
-        <div className="flex items-center justify-between text-[10px] text-zinc-500 px-0.5">
-          <span>{sessions.length} session{sessions.length === 1 ? '' : 's'}</span>
+        <div className="flex items-center justify-between text-[10px] text-[#737373] px-0.5">
+          <span>
+            {sessions.length} session{sessions.length === 1 ? '' : 's'}
+          </span>
           <div className="flex gap-1">
             {(
               [
@@ -183,10 +199,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               <button
                 key={pf.id}
                 onClick={() => setProviderFilter(pf.id)}
-                className={`px-1.5 py-0.2 rounded cursor-pointer ${
+                className={`px-1.5 py-0.5 rounded transition-colors cursor-pointer ${
                   providerFilter === pf.id
-                    ? 'bg-emerald-500/15 text-emerald-300 font-medium'
-                    : 'text-zinc-500 hover:text-zinc-300'
+                    ? 'bg-white/[0.1] text-[#f0f0f0] font-medium'
+                    : 'text-[#737373] hover:text-[#c4c4c4]'
                 }`}
               >
                 {pf.label}
@@ -196,11 +212,11 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
       </div>
 
-      {/* Virtualized History List (@tanstack/react-virtual) */}
+      {/* Virtualized History List */}
       <div ref={listScrollRef} className="flex-1 min-h-0 overflow-y-auto p-2">
-        {isLoading && <div className="text-xs text-zinc-500 text-center py-6">Đang tải lịch sử...</div>}
+        {isLoading && <div className="text-xs text-[#737373] text-center py-6">Đang tải lịch sử...</div>}
         {!isLoading && sessions.length === 0 && (
-          <div className="text-xs text-zinc-500 text-center py-8 px-3">Chưa có session native nào khớp bộ lọc.</div>
+          <div className="text-xs text-[#737373] text-center py-8 px-3">Chưa có session nào trong phạm vi này.</div>
         )}
         {!isLoading && sessions.length > 0 && (
           <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
@@ -218,62 +234,59 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     left: 0,
                     width: '100%',
                     transform: `translateY(${vRow.start}px)`,
-                    paddingBottom: '8px',
+                    paddingBottom: '6px',
                   }}
                 >
-                  <div className="rounded-lg border border-zinc-800/90 bg-zinc-900/60 hover:border-zinc-700 p-2.5 space-y-1.5 transition-colors">
+                  <div className="group rounded-lg border border-white/[0.06] bg-[#1a1a1d]/70 hover:bg-[#202024] hover:border-white/[0.11] p-2.5 space-y-1.5 transition-colors">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="text-xs font-medium text-zinc-100 line-clamp-2 leading-snug">{sess.title}</div>
+                      <div className="text-xs font-medium text-[#f0f0f0] line-clamp-1 leading-snug">{sess.title}</div>
                     </div>
 
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="px-1.5 py-0.5 rounded text-[9px] uppercase font-mono bg-zinc-800 text-zinc-400">
-                        {sess.provider}
-                      </span>
-                      {sess.last_account && (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-sky-500/15 text-sky-300 border border-sky-500/25">
+                    {sess.first_prompt && (
+                      <p className="text-[11px] text-[#8a8a90] line-clamp-2 leading-relaxed">{sess.first_prompt}</p>
+                    )}
+
+                    <div className="flex items-center justify-between pt-1 text-[10px] text-[#737373]">
+                      <div className="flex items-center gap-1.5 min-w-0 truncate">
+                        <span className="uppercase font-mono text-[#9e9e9e]">{sess.provider}</span>
+                        <span>·</span>
+                        <span>{sess.turn_count} msg</span>
+                        {sess.last_account && (
+                          <>
+                            <span>·</span>
+                            <span className="inline-flex items-center gap-1 text-[#a3a3a3] truncate">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  sess.last_account.status === 'ready' ? 'bg-emerald-400' : 'bg-amber-400'
+                                }`}
+                              />
+                              {sess.last_account.display_name}
+                            </span>
+                          </>
+                        )}
+                        {mismatch && (
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              sess.last_account.status === 'ready' ? 'bg-emerald-400' : 'bg-amber-400'
-                            }`}
-                          />
-                          Last: {sess.last_account.display_name}
-                        </span>
-                      )}
-                      {mismatch && (
-                        <span
-                          title="Account cuối cùng của session này khác với Account mặc định đang set cho Workspace"
-                          className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30"
-                        >
-                          <AlertCircle className="w-2.5 h-2.5" /> Khác acc WS
-                        </span>
-                      )}
-                      {sess.availability === 'source_missing' && (
-                        <span className="px-1.5 py-0.5 rounded text-[10px] bg-red-950 text-red-300 border border-red-900">
-                          Source missing
-                        </span>
-                      )}
-                    </div>
+                            title="Account cuối cùng khác với Account mặc định của Project"
+                            className="inline-flex items-center gap-0.5 text-amber-400/90"
+                          >
+                            <AlertCircle className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                      </div>
 
-                    {sess.first_prompt && <p className="text-[11px] text-zinc-400 line-clamp-2">{sess.first_prompt}</p>}
-
-                    <div className="flex items-center justify-between pt-1 text-[10px] text-zinc-500">
-                      <span>
-                        {sess.turn_count} turns {sess.model ? `· ${sess.model}` : ''}
-                      </span>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           onClick={() => setLogSessionId(sess.id)}
-                          className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[#c4c4c4] hover:text-white flex items-center gap-1 cursor-pointer"
                         >
                           <FileText className="w-2.5 h-2.5" /> Log
                         </button>
                         <button
                           onClick={() => onRequestResume(sess.id)}
                           disabled={sess.availability === 'source_missing'}
-                          className="px-2 py-0.5 rounded bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white font-medium flex items-center gap-1 cursor-pointer"
+                          className="px-2 py-0.5 rounded bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] font-medium flex items-center gap-1 cursor-pointer"
                         >
-                          <Play className="w-2.5 h-2.5" /> Resume...
+                          <Play className="w-2.5 h-2.5" /> Resume
                         </button>
                       </div>
                     </div>

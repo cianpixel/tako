@@ -1,18 +1,39 @@
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 
+:root {
+  --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", "SF Mono", Consolas, monospace;
+
+  /* Orca-inspired restrained monochrome dark tokens */
+  --bg-canvas: #0a0a0a;
+  --bg-sidebar: #141414;
+  --bg-elevated: #1c1c1c;
+  --bg-hover: #242424;
+  --bg-active: #2a2a2a;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --fg-primary: #f0f0f0;
+  --fg-secondary: #a3a3a3;
+  --fg-muted: #737373;
+}
+
 html, body, #root {
   height: 100dvh;
   margin: 0;
   padding: 0;
   overflow: hidden;
-  background: #09090b;
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;
 }
 
-/* Global sleek dark scrollbars (no white track, no ugly Windows arrow buttons) */
+/* Global sleek dark scrollbars (no white track, no Windows arrow buttons) */
 * {
-  scrollbar-color: rgba(113, 113, 122, 0.35) transparent;
+  scrollbar-color: rgba(163, 163, 163, 0.28) transparent;
 }
 
 *::-webkit-scrollbar {
@@ -29,12 +50,12 @@ html, body, #root {
 }
 
 *::-webkit-scrollbar-thumb {
-  background: rgba(113, 113, 122, 0.32);
+  background: rgba(163, 163, 163, 0.24);
   border-radius: 9999px;
 }
 
 *::-webkit-scrollbar-thumb:hover {
-  background: rgba(161, 161, 170, 0.55);
+  background: rgba(212, 212, 212, 0.45);
 }
 
 *::-webkit-scrollbar-button {

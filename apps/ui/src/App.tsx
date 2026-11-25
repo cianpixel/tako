@@ -633,14 +633,14 @@ export default function App() {
   const hasNativePicker = !!window.go?.main?.App?.PickFolder;
 
   return (
-    <div className="h-full flex flex-col bg-[#0d0d0f] text-zinc-100">
+    <div className="h-full flex flex-col bg-[#0a0a0c] text-[#f0f0f0]">
       {/* Orca-Style Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
-      <header className="h-10 shrink-0 flex items-center border-b border-zinc-800/80 bg-[#111113] select-none">
+      <header className="h-9 shrink-0 flex items-center border-b border-white/[0.07] bg-[#141416] select-none">
         {/* Left Chrome Zone (matches Left Sidebar width when open on Desktop) */}
         <div
           style={leftSidebarOpen ? ({ '--left-w': `${leftSidebarWidth}px` } as React.CSSProperties) : undefined}
           className={`relative flex items-center justify-between px-2.5 h-full shrink-0 ${
-            leftSidebarOpen ? 'md:w-[var(--left-w)] md:border-r md:border-zinc-800/80' : ''
+            leftSidebarOpen ? 'md:w-[var(--left-w)] md:border-r md:border-white/[0.07]' : ''
           }`}
         >
           <div className="flex items-center gap-2">
@@ -648,19 +648,19 @@ export default function App() {
             <button
               onClick={() => setMobileDrawerOpen(true)}
               title="Menu (Workspaces, History, Accounts, Remote)"
-              className="md:hidden p-1.5 -ml-1 rounded-md text-zinc-300 hover:bg-zinc-800"
+              className="md:hidden p-1.5 -ml-1 rounded-md text-[#c4c4c4] hover:bg-white/[0.06]"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <span className="font-bold tracking-tight text-emerald-400 text-xs">TAKO</span>
+            <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs">tako</span>
 
             {/* Desktop Left Sidebar Collapse Toggle (Orca PanelLeft icon) */}
             <button
               onClick={() => setLeftSidebarOpen((v) => !v)}
               title="Ẩn/Hiện Sidebar Workspaces (Ctrl+Shift+B)"
               className={`hidden md:inline-flex p-1 rounded-md transition-colors cursor-pointer ${
-                leftSidebarOpen ? 'text-zinc-300 hover:bg-zinc-800' : 'text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800'
+                leftSidebarOpen ? 'text-[#c4c4c4] hover:bg-white/[0.06]' : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
               }`}
             >
               <PanelLeft className="w-3.5 h-3.5" />
@@ -671,9 +671,9 @@ export default function App() {
             <button
               onClick={() => setCreateWTProjectId(activeProject.id)}
               title="New Workspace (Git Worktree) — Ctrl+Shift+N"
-              className="hidden md:inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              className="hidden md:inline-flex items-center gap-1 p-1 rounded text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
-              <Plus className="w-3 h-3" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           )}
 
@@ -683,7 +683,7 @@ export default function App() {
               onDoubleClick={() => setLeftSidebarWidth(256)}
               title="Kéo để chỉnh độ rộng (Double-click để reset)"
               className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
-                resizingSide === 'left' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+                resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
           )}
@@ -697,14 +697,14 @@ export default function App() {
               <div
                 onClick={() => setCreateWTProjectId(activeProject.id)}
                 title={`Project: ${activeProject.name} · Branch: ${effectiveWorktreeBranch || 'main'}\nClick để tạo hoặc chuyển Workspace`}
-                className="flex items-center gap-1.5 px-2 py-1 mr-1 rounded-md bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800/90 text-[11px] text-zinc-300 shrink-0 cursor-pointer transition-colors"
+                className="flex items-center gap-1.5 px-2 py-0.5 mr-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[11px] text-[#c4c4c4] shrink-0 cursor-pointer transition-colors"
               >
-                <GitBranch className="w-3 h-3 text-emerald-400 shrink-0" />
-                <span className="font-medium text-zinc-200 truncate max-w-28">{activeProject.name}</span>
+                <GitBranch className="w-3 h-3 text-[#8a8a90] shrink-0" />
+                <span className="font-medium text-[#e5e5e5] truncate max-w-28">{activeProject.name}</span>
                 {effectiveWorktreeBranch && (
                   <>
-                    <span className="text-zinc-600">/</span>
-                    <span className="font-mono text-emerald-300 truncate max-w-28">{effectiveWorktreeBranch}</span>
+                    <span className="text-[#52525b]">/</span>
+                    <span className="font-mono text-[#a3a3a3] truncate max-w-28">{effectiveWorktreeBranch}</span>
                   </>
                 )}
               </div>
@@ -721,29 +721,33 @@ export default function App() {
                   onClick={() => handleSelectTab(tab.id)}
                   onDoubleClick={() => handleRenameTab(tab)}
                   title={`${tab.title} (${tab.cwd})\nDouble-click để đổi tên tab`}
-                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 transition-all border ${
+                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 transition-colors border ${
                     isFocused
-                      ? 'bg-zinc-800/90 text-zinc-100 border-zinc-700/80 shadow-xs'
+                      ? 'bg-[#252529] text-[#f0f0f0] border-white/[0.1]'
                       : inSplit
-                        ? 'bg-zinc-900/80 text-zinc-200 border-sky-500/30'
-                        : 'bg-transparent text-zinc-400 hover:text-zinc-200 hover:bg-zinc-900/50 border-transparent'
+                        ? 'bg-white/[0.05] text-[#d4d4d4] border-white/[0.07]'
+                        : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
                   }`}
                 >
-                  {isCodex ? (
-                    <Sparkles className="w-3 h-3 text-emerald-400 shrink-0" />
-                  ) : (
-                    <TerminalIcon className="w-3 h-3 text-sky-400 shrink-0" />
-                  )}
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      tab.status === 'running'
+                        ? isCodex
+                          ? 'bg-emerald-400'
+                          : 'bg-[#a3a3a3]'
+                        : 'bg-[#52525b]'
+                    }`}
+                  />
                   <span className="max-w-40 truncate">{tab.title}</span>
                   {tab.account_name && (
-                    <span className="px-1 py-0.2 rounded bg-sky-500/15 text-sky-300 text-[10px]">{tab.account_name}</span>
+                    <span className="px-1 py-0 rounded bg-white/[0.06] text-[#9e9e9e] text-[10px]">{tab.account_name}</span>
                   )}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       requestCloseTab(tab);
                     }}
-                    className="opacity-60 group-hover:opacity-100 p-0.5 rounded hover:bg-zinc-700/80 text-zinc-400 hover:text-zinc-100 cursor-pointer"
+                    className="opacity-50 group-hover:opacity-100 p-0.5 rounded hover:bg-white/[0.1] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -756,21 +760,21 @@ export default function App() {
               <button
                 onClick={() => handleNewTerminal('codex')}
                 title="Start Codex CLI tab mới (Ctrl+Shift+K)"
-                className="p-1.5 rounded-l-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+                className="p-1 rounded-l-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setPlusMenuOpen((v) => !v)}
                 title="Chọn loại Tab mới (Codex / Shell / Account cụ thể)"
-                className="p-1 rounded-r-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 cursor-pointer"
+                className="p-1 rounded-r-md text-[#737373] hover:text-[#e5e5e5] hover:bg-white/[0.06] cursor-pointer"
               >
                 <ChevronDown className="w-3 h-3" />
               </button>
 
               {plusMenuOpen && (
                 <div
-                  className="fixed mt-1 top-9 z-50 w-56 rounded-xl border border-zinc-800 bg-zinc-900 shadow-2xl p-1.5 text-xs"
+                  className="fixed mt-1 top-9 z-50 w-56 rounded-xl border border-white/[0.09] bg-[#161619] shadow-2xl p-1.5 text-xs"
                   onMouseLeave={() => setPlusMenuOpen(false)}
                 >
                   <button
@@ -778,32 +782,32 @@ export default function App() {
                       setPlusMenuOpen(false);
                       handleNewTerminal('codex');
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 flex items-center justify-between text-zinc-100 cursor-pointer"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#f0f0f0] cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                      <Sparkles className="w-3.5 h-3.5 text-[#c4c4c4]" />
                       <span>Start Codex CLI</span>
                     </span>
-                    <kbd className="text-[10px] text-zinc-500 font-mono">^⇧K</kbd>
+                    <kbd className="text-[10px] text-[#737373] font-mono">^⇧K</kbd>
                   </button>
                   <button
                     onClick={() => {
                       setPlusMenuOpen(false);
                       handleNewTerminal();
                     }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 flex items-center justify-between text-zinc-200 cursor-pointer"
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#d4d4d4] cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <TerminalIcon className="w-3.5 h-3.5 text-sky-400" />
+                      <TerminalIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Blank PowerShell</span>
                     </span>
-                    <kbd className="text-[10px] text-zinc-500 font-mono">^⇧T</kbd>
+                    <kbd className="text-[10px] text-[#737373] font-mono">^⇧T</kbd>
                   </button>
 
                   {codexAccounts.length > 0 && (
                     <>
-                      <div className="my-1 border-t border-zinc-800/80" />
-                      <div className="px-2.5 py-1 text-[10px] text-zinc-500 uppercase">Codex với Account</div>
+                      <div className="my-1 border-t border-white/[0.07]" />
+                      <div className="px-2.5 py-1 text-[10px] text-[#737373] uppercase">Codex với Account</div>
                       {codexAccounts.map((acc) => (
                         <button
                           key={acc.id}
@@ -811,11 +815,11 @@ export default function App() {
                             setPlusMenuOpen(false);
                             handleNewTerminal('codex', acc.id);
                           }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-zinc-800 flex items-center justify-between text-zinc-300 cursor-pointer"
+                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#c4c4c4] cursor-pointer"
                         >
                           <span className="truncate">{acc.display_name}</span>
                           {activeProject?.default_codex_account_id === acc.id && (
-                            <span className="text-[9px] px-1 rounded bg-violet-500/20 text-violet-300">Default</span>
+                            <span className="text-[9px] px-1 rounded bg-white/[0.07] text-[#c4c4c4]">Default</span>
                           )}
                         </button>
                       ))}
@@ -829,7 +833,7 @@ export default function App() {
             <button
               onClick={() => setPaletteOpen(true)}
               title="Command Palette & Quick Actions (Ctrl+Shift+P)"
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800/80 transition-colors shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
             >
               <Play className="w-3 h-3" />
               <span>Command</span>
@@ -837,7 +841,7 @@ export default function App() {
           </div>
 
           {/* Right side of Center Tab Bar: Pane Split Controls & Right Inspector Toggle */}
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0">
             {visiblePanes.length > 1 && (
               <button
                 onClick={() =>
@@ -847,7 +851,7 @@ export default function App() {
                     splitPaneIds: [activeTabId],
                   }))
                 }
-                className="text-[11px] text-sky-400 hover:text-sky-300 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 cursor-pointer"
+                className="text-[11px] text-[#e5e5e5] hover:bg-white/[0.1] px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] cursor-pointer mr-1"
               >
                 Unsplit ({visiblePanes.length})
               </button>
@@ -856,37 +860,37 @@ export default function App() {
             <button
               onClick={() => handleSplit('vertical')}
               title="Split Pane dọc (Ctrl+Shift+\)"
-              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Columns2 className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => handleSplit('horizontal')}
               title="Split Pane ngang (Ctrl+Shift+-)"
-              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Rows2 className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={handleOpenExternal}
               title="Mở thư mục Workspace trong Windows Terminal bên ngoài"
-              className="hidden md:inline-flex p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => openSettings('general')}
               title="Cài đặt (Settings — Ctrl+,)"
-              className="p-1.5 rounded-md text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 cursor-pointer"
+              className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Settings className="w-3.5 h-3.5" />
             </button>
 
-            { !rightSidebarOpen && (
+            {!rightSidebarOpen && (
               <button
                 onClick={() => setRightSidebarOpen(true)}
                 title="Mở Right Inspector (Agent Session History, Accounts, Remote)"
-                className="hidden md:inline-flex p-1.5 rounded-md text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors cursor-pointer"
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 <PanelRight className="w-3.5 h-3.5" />
               </button>
@@ -898,14 +902,14 @@ export default function App() {
         {rightSidebarOpen && (
           <div
             style={{ width: rightSidebarWidth }}
-            className="relative hidden md:flex md:shrink-0 h-full items-center justify-between px-2.5 border-l border-zinc-800/80"
+            className="relative hidden md:flex md:shrink-0 h-full items-center justify-between px-2.5 border-l border-white/[0.07]"
           >
             <div
               onMouseDown={startResizeRight}
               onDoubleClick={() => setRightSidebarWidth(320)}
               title="Kéo để chỉnh độ rộng (Double-click để reset)"
               className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
-                resizingSide === 'right' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+                resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
             <div className="flex items-center gap-1">
@@ -913,37 +917,37 @@ export default function App() {
                 onClick={() => setRightTab('history')}
                 title="Agent Session History (Ctrl+Shift+H)"
                 className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'history' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  rightTab === 'history' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
                 }`}
               >
-                <History className="w-3.5 h-3.5 text-emerald-400" />
+                <History className="w-3.5 h-3.5" />
                 <span>History</span>
               </button>
               <button
                 onClick={() => setRightTab('accounts')}
                 title="Codex & Antigravity Accounts"
                 className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'accounts' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  rightTab === 'accounts' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
                 }`}
               >
-                <Users className="w-3.5 h-3.5 text-sky-400" />
+                <Users className="w-3.5 h-3.5" />
                 <span>Accounts</span>
               </button>
               <button
                 onClick={() => setRightTab('remote')}
                 title="Mobile Remote Pairing"
                 className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'remote' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-400 hover:text-zinc-200'
+                  rightTab === 'remote' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
                 }`}
               >
-                <Smartphone className="w-3.5 h-3.5 text-violet-400" />
+                <Smartphone className="w-3.5 h-3.5" />
                 <span>Remote</span>
               </button>
             </div>
             <button
               onClick={() => setRightSidebarOpen(false)}
               title="Ẩn Right Inspector"
-              className="p-1.5 rounded-md text-zinc-300 hover:bg-zinc-800 transition-colors cursor-pointer"
+              className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <PanelRight className="w-3.5 h-3.5" />
             </button>
@@ -957,14 +961,14 @@ export default function App() {
         {leftSidebarOpen && (
           <aside
             style={{ width: leftSidebarWidth }}
-            className="relative hidden md:flex md:shrink-0 border-r border-zinc-800/80 bg-[#111113] flex-col min-h-0"
+            className="relative hidden md:flex md:shrink-0 border-r border-white/[0.07] bg-[#141416] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeLeft}
               onDoubleClick={() => setLeftSidebarWidth(256)}
               title="Kéo để chỉnh độ rộng (Double-click để reset)"
               className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
-                resizingSide === 'left' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+                resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
             <WorkspaceTreePanel
@@ -977,7 +981,7 @@ export default function App() {
               onSelectWorktree={selectWorkspace}
               onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
               onQuickCreateWorkspace={handleQuickCreateWorkspace}
-              onQuickStartCodex={(pid, cwd, branch) => handleNewTerminal('codex', undefined, false, cwd, pid, branch)}
+              onQuickStartCodex={(pid, cwd, branch, accId) => handleNewTerminal('codex', accId, false, cwd, pid, branch)}
               onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
               onAttachTerminal={(t) => attachTab(t)}
               onKillTerminal={killAndCloseTab}
@@ -1010,7 +1014,7 @@ export default function App() {
 
             {/* Keep all openTabs mounted across workspaces so switching worktrees is 0ms instant */}
             <div
-              className={`h-full w-full flex ${splitDir === 'vertical' ? 'flex-row' : 'flex-col'} gap-px bg-zinc-800`}
+              className={`h-full w-full flex ${splitDir === 'vertical' ? 'flex-row' : 'flex-col'} gap-px bg-white/[0.08]`}
               style={{ display: workspaceTabs.length > 0 ? 'flex' : 'none' }}
             >
               {openTabs.map((tab) => {
@@ -1025,7 +1029,7 @@ export default function App() {
                     }
                     style={{ display: isVisible ? 'flex' : 'none' }}
                     className={`flex-1 min-w-0 min-h-0 flex-col bg-[#09090b] ${
-                      visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-emerald-500/60' : ''
+                      visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
                     }`}
                   >
                     <TerminalView
@@ -1049,14 +1053,14 @@ export default function App() {
         {rightSidebarOpen && (
           <aside
             style={{ width: rightSidebarWidth }}
-            className="relative hidden md:flex md:shrink-0 border-l border-zinc-800/80 bg-[#111113] flex-col min-h-0"
+            className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#141416] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeRight}
               onDoubleClick={() => setRightSidebarWidth(320)}
               title="Kéo để chỉnh độ rộng (Double-click để reset)"
               className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
-                resizingSide === 'right' ? 'bg-emerald-500/50' : 'hover:bg-emerald-500/35'
+                resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
             {/* Right Inspector Body */}
@@ -1071,14 +1075,14 @@ export default function App() {
               {rightTab === 'accounts' && (
                 <div className="flex-1 min-h-0 flex flex-col">
                   {activeProject && (
-                    <div className="p-2.5 border-b border-zinc-800/80 bg-zinc-950/40 space-y-1">
-                      <label className="block text-[11px] text-zinc-400">
-                        Default Account cho Project <strong className="text-zinc-200">{activeProject.name}</strong>:
+                    <div className="p-2.5 border-b border-white/[0.07] bg-[#101012] space-y-1">
+                      <label className="block text-[11px] text-[#8a8a90]">
+                        Default Account cho Project <strong className="text-[#e5e5e5]">{activeProject.name}</strong>:
                       </label>
                       <select
                         value={activeProject.default_codex_account_id ?? ''}
                         onChange={(e) => handleWorkspaceDefaultAccountChange(e.target.value)}
-                        className="w-full bg-zinc-900 border border-zinc-800 rounded-md px-2 py-1 text-xs text-zinc-200"
+                        className="w-full bg-[#1a1a1d] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-[#e5e5e5]"
                       >
                         <option value="">(Dùng Global Default)</option>
                         {codexAccounts.map((a) => (
@@ -1107,10 +1111,10 @@ export default function App() {
           onClick={() => setMobileDrawerOpen(false)}
         >
           <div
-            className="w-[85vw] max-w-xs h-full bg-[#111113] border-r border-zinc-800 flex flex-col shadow-2xl"
+            className="w-[85vw] max-w-xs h-full bg-[#141416] border-r border-white/[0.08] flex flex-col shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-3 py-2.5 border-b border-zinc-800">
+            <div className="flex items-center justify-between px-3 py-2.5 border-b border-white/[0.07]">
               <div className="flex gap-1 text-[11px]">
                 {(
                   [
@@ -1124,14 +1128,14 @@ export default function App() {
                     key={t.id}
                     onClick={() => setMobileTab(t.id)}
                     className={`px-2 py-1 rounded-md font-medium ${
-                      mobileTab === t.id ? 'bg-emerald-600 text-white' : 'text-zinc-400'
+                      mobileTab === t.id ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90]'
                     }`}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
-              <button onClick={() => setMobileDrawerOpen(false)} className="p-1 text-zinc-400">
+              <button onClick={() => setMobileDrawerOpen(false)} className="p-1 text-[#8a8a90]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1156,7 +1160,7 @@ export default function App() {
                     setMobileDrawerOpen(false);
                     await handleQuickCreateWorkspace(pid);
                   }}
-                  onQuickStartCodex={(pid, cwd, branch) => handleNewTerminal('codex', undefined, false, cwd, pid, branch)}
+                  onQuickStartCodex={(pid, cwd, branch, accId) => handleNewTerminal('codex', accId, false, cwd, pid, branch)}
                   onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
                   onAttachTerminal={(t) => {
                     attachTab(t);
@@ -1196,42 +1200,38 @@ export default function App() {
       )}
 
       {/* Orca-Style Compact Bottom Status Bar (Desktop) */}
-      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-zinc-800/80 bg-[#111113] text-[11px] text-zinc-400 select-none">
+      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#141416] text-[11px] text-[#8a8a90] select-none">
         <div className="flex items-center gap-3 min-w-0">
           <span className="flex items-center gap-1.5 shrink-0">
             <span className={`w-1.5 h-1.5 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
-            Tako {healthQ.data ? `v${healthQ.data.version}` : 'Offline'}
+            tako {healthQ.data ? `v${healthQ.data.version}` : 'offline'}
           </span>
-          {activeProject && (
-            <span className="text-zinc-300 font-medium truncate">
-              {activeProject.name}
-            </span>
-          )}
+          {activeProject && <span className="text-[#c4c4c4] font-medium truncate">{activeProject.name}</span>}
           {effectiveWorktreeBranch && (
-            <span className="flex items-center gap-1 text-emerald-400 font-mono shrink-0">
-              <GitBranch className="w-3 h-3" /> {effectiveWorktreeBranch}
+            <span className="flex items-center gap-1 text-[#a3a3a3] font-mono shrink-0">
+              <GitBranch className="w-3 h-3 text-[#737373]" /> {effectiveWorktreeBranch}
               {(activeWorktreeObj?.dirty_count ?? 0) > 0 ? ` (+${activeWorktreeObj?.dirty_count})` : ''}
             </span>
           )}
           {effectiveWorktreePath && (
-            <span className="hidden lg:inline font-mono text-zinc-500 truncate max-w-md">{effectiveWorktreePath}</span>
+            <span className="hidden lg:inline font-mono text-[#696970] truncate max-w-md">{effectiveWorktreePath}</span>
           )}
         </div>
         <div className="flex items-center gap-3 shrink-0">
           <button
-            onClick={() => {
-              setRightSidebarOpen(true);
-              setRightTab('accounts');
-            }}
-            className="hover:text-zinc-200 cursor-pointer"
+            onClick={() => openSettings('accounts')}
+            className="hover:text-[#f0f0f0] transition-colors cursor-pointer"
           >
-            Acc: <strong className="text-zinc-300">{codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name || 'Default'}</strong>
+            Acc:{' '}
+            <span className="text-[#c4c4c4]">
+              {codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name || 'Default'}
+            </span>
           </button>
-          <span className="text-zinc-700">·</span>
+          <span className="text-white/[0.14]">·</span>
           <span>
             {workspaceTabs.length} tab{workspaceTabs.length === 1 ? '' : 's'}
           </span>
-          <span className="text-zinc-700">·</span>
+          <span className="text-white/[0.14]">·</span>
           <span>{openTabs.filter((t) => t.status === 'running').length} running</span>
         </div>
       </footer>
@@ -1292,30 +1292,30 @@ export default function App() {
 
       {/* Close Running Terminal Prompt (Detach vs Kill) */}
       {closePromptTab && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-sm rounded-xl border border-zinc-800 bg-zinc-900 p-5 space-y-4">
-            <h3 className="text-sm font-semibold text-zinc-100">Đóng tab "{closePromptTab.title}"?</h3>
-            <p className="text-xs text-zinc-400">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-white/[0.08] bg-[#141416] p-5 space-y-4 shadow-2xl">
+            <h3 className="text-sm font-semibold text-[#f0f0f0]">Đóng tab "{closePromptTab.title}"?</h3>
+            <p className="text-xs text-[#8a8a90] leading-relaxed">
               Tiến trình terminal vẫn đang chạy trên Go daemon. Bạn muốn chỉ ẩn tab hay dừng hẳn tiến trình?
             </p>
             <div className="flex flex-col gap-2">
               <button
                 onClick={() => detachTabFromUI(closePromptTab.id)}
-                className="w-full py-2 rounded-lg text-xs bg-zinc-800 hover:bg-zinc-700 text-zinc-100 font-medium cursor-pointer"
+                className="w-full py-2 rounded-lg text-xs bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.08] text-[#f0f0f0] font-medium cursor-pointer"
               >
                 Đóng tab (Giữ tiến trình chạy nền)
               </button>
               <button
                 onClick={() => killAndCloseTab(closePromptTab.id)}
-                className="w-full py-2 rounded-lg text-xs bg-red-600 hover:bg-red-500 text-white font-medium cursor-pointer"
+                className="w-full py-2 rounded-lg text-xs bg-red-600/90 hover:bg-red-500 text-white font-medium cursor-pointer"
               >
                 Dừng hẳn tiến trình (Kill Job Object)
               </button>
               <button
                 onClick={() => setClosePromptTab(null)}
-                className="w-full py-1.5 rounded-lg text-xs text-zinc-400 hover:text-zinc-200 cursor-pointer"
+                className="w-full py-1.5 rounded-lg text-xs text-[#8a8a90] hover:text-[#e5e5e5] cursor-pointer"
               >
-                Hủy
+                Cancel
               </button>
             </div>
           </div>
