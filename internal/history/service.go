@@ -321,7 +321,11 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 		}
 		title := truncateStr(firstLine(agg.first), 90)
 		if title == "" {
-			title = "Antigravity " + agg.convID[:8]
+			shortID := agg.convID
+			if len(shortID) > 8 {
+				shortID = shortID[:8]
+			}
+			title = "Antigravity " + shortID
 		}
 		createdAt := now
 		if agg.firstTs > 0 {
@@ -1168,6 +1172,9 @@ func extractAntigravityUserText(raw string) string {
 }
 
 func (s *Service) getAntigravityLog(convID, historyPath string, offset, limit int) ([]LogEntry, error) {
+	if convID == "" || strings.ContainsAny(convID, `/\`) || strings.Contains(convID, "..") {
+		return []LogEntry{}, nil
+	}
 	home, _ := os.UserHomeDir()
 	transcriptPath := filepath.Join(home, ".gemini", "antigravity-cli", "brain", convID, ".system_generated", "logs", "transcript.jsonl")
 	if f, err := openWithRetry(transcriptPath); err == nil {
@@ -1244,23 +1251,34 @@ func (s *Service) getAntigravityLog(convID, historyPath string, offset, limit in
 			trimmed := strings.TrimSpace(string(line))
 			if trimmed != "" {
 				var row struct {
-					ConversationID string `json:"conversation_id"`
-					Prompt         string `json:"prompt"`
-					Text           string `json:"text"`
-					Timestamp      int64  `json:"timestamp"`
+					ConversationID      string `json:"conversationId"`
+					LegacyConversation  string `json:"conversation_id"`
+					Display             string `json:"display"`
+					Prompt              string `json:"prompt"`
+					Text                string `json:"text"`
+					Timestamp           int64  `json:"timestamp"`
 				}
-				if json.Unmarshal([]byte(trimmed), &row) == nil && row.ConversationID == convID {
-					txt := strings.TrimSpace(row.Prompt)
-					if txt == "" {
-						txt = strings.TrimSpace(row.Text)
+				if json.Unmarshal([]byte(trimmed), &row) == nil {
+					cid := row.ConversationID
+					if cid == "" {
+						cid = row.LegacyConversation
 					}
-					if txt != "" {
-						ts := ""
-						if row.Timestamp > 0 {
-							ts = time.UnixMilli(row.Timestamp).UTC().Format(time.RFC3339)
+					if cid == convID {
+						txt := strings.TrimSpace(row.Display)
+						if txt == "" {
+							txt = strings.TrimSpace(row.Prompt)
 						}
-						all = append(all, LogEntry{Index: idx, Timestamp: ts, Kind: "user", Text: txt})
-						idx++
+						if txt == "" {
+							txt = strings.TrimSpace(row.Text)
+						}
+						if txt != "" {
+							ts := ""
+							if row.Timestamp > 0 {
+								ts = time.UnixMilli(row.Timestamp).UTC().Format(time.RFC3339)
+							}
+							all = append(all, LogEntry{Index: idx, Timestamp: ts, Kind: "user", Text: txt})
+							idx++
+						}
 					}
 				}
 			}

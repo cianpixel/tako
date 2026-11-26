@@ -262,7 +262,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   // 1) Synchronously probe exact proposed {cols, rows} via FitAddon without painting a stretched intermediate frame.
   // 2) Keep the smooth CSS scale preview on screen while ConPTY/Codex streams its ESC[3J repaint into rafWriter's hold buffer.
   // 3) Once the repaint has arrived, swap fontSize + fit() + write(payload) + restore scroll in ONE single render!
-  const applyFontSize = (nextSize: number, showHud = true) => {
+  const applyFontSize = (nextSize: number, showHud = true, persist = true) => {
     const clamped = clampTerminalFontSize(nextSize);
     if (showHud) flashZoomHud(clamped);
     if (clamped === fontSizeRef.current) {
@@ -270,7 +270,9 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       return;
     }
     fontSizeRef.current = clamped;
-    saveSettings({ fontSize: clamped });
+    if (persist) {
+      saveSettings({ fontSize: clamped });
+    }
     const term = termRef.current;
     const fitAddon = fitRef.current;
     if (!term || !fitAddon) return;
@@ -478,7 +480,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                   exited = true;
                   setConnState('exited');
                 }
-                onStatusChange?.(msg.status, msg.role);
+                onStatusChangeRef.current?.(msg.status, msg.role);
                 if (msg.role === 'controller') {
                   try {
                     fitAddon.fit();
@@ -492,13 +494,18 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
               case 'control_changed':
                 setRole(msg.role);
                 if (msg.cols && msg.rows) setDims({ cols: msg.cols, rows: msg.rows });
-                onStatusChange?.('running', msg.role);
+                onStatusChangeRef.current?.('running', msg.role);
                 break;
               case 'replay_end':
                 requestAnimationFrame(() => {
-                  term.scrollToBottom();
-                  syncScrollBadge();
-                  syncMobileKeyboardShift();
+                  if (cancelled) return;
+                  try {
+                    term.scrollToBottom();
+                    syncScrollBadge();
+                    syncMobileKeyboardShift();
+                  } catch {
+                    // ignore if terminal already disposed
+                  }
                 });
                 break;
               case 'resized':
@@ -508,7 +515,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 exited = true;
                 setConnState('exited');
                 term.writeln(`\r\n\x1b[90m[Process exited with code ${msg.exit_code ?? 0}]\x1b[0m`);
-                onStatusChange?.('exited', roleRef.current);
+                onStatusChangeRef.current?.('exited', roleRef.current);
                 break;
             }
           } catch {
@@ -695,7 +702,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       term.options.cursorBlink = next.cursorBlink;
       term.options.scrollback = window.innerWidth < 768 ? next.scrollbackMobile : next.scrollbackDesktop;
       if (Math.abs(next.fontSize - fontSizeRef.current) >= 0.1) {
-        applyFontSize(next.fontSize, false);
+        applyFontSize(next.fontSize, false, false);
       } else {
         syncResizeIfController();
       }
@@ -717,6 +724,18 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
     }
   }, [active]);
 
+  const onStatusChangeRef = useRef(onStatusChange);
+  onStatusChangeRef.current = onStatusChange;
+  const flashControlTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (flashControlTimerRef.current !== null) {
+        window.clearTimeout(flashControlTimerRef.current);
+      }
+    };
+  }, []);
+
   const resetLiveInput = () => {
     livePrevRef.current = '';
     setLiveValue('');
@@ -725,7 +744,13 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   const sendRawSequence = (seq: string) => {
     if (roleRef.current !== 'controller') {
       setFlashTakeControl(true);
-      setTimeout(() => setFlashTakeControl(false), 600);
+      if (flashControlTimerRef.current !== null) {
+        window.clearTimeout(flashControlTimerRef.current);
+      }
+      flashControlTimerRef.current = window.setTimeout(() => {
+        flashControlTimerRef.current = null;
+        setFlashTakeControl(false);
+      }, 600);
       return;
     }
     if (mobileUserPanPxRef.current !== 0) {

@@ -7,6 +7,7 @@ import { ProviderIcon } from './ProviderIcons';
 import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
+import { normalizePathKey } from '../utils/workspaceNames';
 import {
   AlertCircle,
   ArchiveRestore,
@@ -547,10 +548,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
   const scopedSessions = useMemo(() => {
     if (effectiveScope === 'workspace' && activeWorktreePath) {
-      const target = activeWorktreePath.replace(/[\\/]+$/, '').toLowerCase();
-      return rawSessions.filter(
-        (s) => !s.raw_cwd || s.raw_cwd.replace(/[\\/]+$/, '').toLowerCase() === target,
-      );
+      const target = normalizePathKey(activeWorktreePath);
+      return rawSessions.filter((s) => !s.raw_cwd || normalizePathKey(s.raw_cwd) === target);
     }
     return rawSessions;
   }, [rawSessions, effectiveScope, activeWorktreePath]);

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -90,6 +91,10 @@ func resolveSafeWorkspacePath(cwd, rel string) (string, string, error) {
 	if err != nil || !info.IsDir() {
 		return "", "", errors.New("workspace directory does not exist")
 	}
+	realRoot, err := filepath.EvalSymlinks(absRoot)
+	if err != nil {
+		realRoot = absRoot
+	}
 	cleanRel := filepath.Clean(strings.TrimSpace(rel))
 	if cleanRel == "." || cleanRel == "" {
 		return absRoot, absRoot, nil
@@ -99,10 +104,17 @@ func resolveSafeWorkspacePath(cwd, rel string) (string, string, error) {
 	if err != nil {
 		return "", "", err
 	}
-	// Ensure target stays within absRoot.
+	// Ensure target stays within absRoot (without falsely rejecting filenames like "..foo").
 	relCheck, err := filepath.Rel(absRoot, absTarget)
-	if err != nil || strings.HasPrefix(relCheck, "..") {
+	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
 		return "", "", errors.New("path escapes workspace root")
+	}
+	// Also verify resolved symlinks stay inside realRoot (prevents symlink escape).
+	if realTarget, symErr := filepath.EvalSymlinks(absTarget); symErr == nil {
+		symRel, relErr := filepath.Rel(realRoot, realTarget)
+		if relErr != nil || symRel == ".." || strings.HasPrefix(symRel, ".."+string(filepath.Separator)) {
+			return "", "", errors.New("symlink escapes workspace root")
+		}
 	}
 	return absRoot, absTarget, nil
 }
@@ -390,7 +402,13 @@ func (s *Server) handleWorkspaceGitDiff(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if untracked {
-		b, readErr := os.ReadFile(targetFile)
+		f, openErr := os.Open(targetFile)
+		if openErr != nil {
+			writeErr(w, 400, "READ_FILE_FAILED", openErr.Error())
+			return
+		}
+		b, readErr := io.ReadAll(io.LimitReader(f, 256*1024))
+		_ = f.Close()
 		if readErr != nil {
 			writeErr(w, 400, "READ_FILE_FAILED", readErr.Error())
 			return
@@ -398,9 +416,6 @@ func (s *Server) handleWorkspaceGitDiff(w http.ResponseWriter, r *http.Request) 
 		if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
 			writeJSON(w, 200, map[string]any{"path": filePath, "diff": "Binary file (untracked)"})
 			return
-		}
-		if len(b) > 256*1024 {
-			b = b[:256*1024]
 		}
 		var sb strings.Builder
 		sb.WriteString(fmt.Sprintf("--- /dev/null\n+++ b/%s\n", filepath.ToSlash(filePath)))
@@ -442,8 +457,16 @@ func (s *Server) handleWorkspaceGitStage(w http.ResponseWriter, r *http.Request)
 	if body.All || len(body.Paths) == 0 {
 		args = append(args, "-A")
 	} else {
+		safePaths := make([]string, 0, len(body.Paths))
+		for _, p := range body.Paths {
+			if _, _, pErr := resolveSafeWorkspacePath(absRoot, p); pErr != nil {
+				writeErr(w, 400, "INVALID_PATH", pErr.Error())
+				return
+			}
+			safePaths = append(safePaths, p)
+		}
 		args = append(args, "--")
-		args = append(args, body.Paths...)
+		args = append(args, safePaths...)
 	}
 	if _, stderr, err := runGitCommand(r.Context(), absRoot, args...); err != nil {
 		writeErr(w, 400, "GIT_STAGE_FAILED", strings.TrimSpace(stderr))
@@ -469,8 +492,16 @@ func (s *Server) handleWorkspaceGitUnstage(w http.ResponseWriter, r *http.Reques
 	}
 	args := []string{"reset", "HEAD"}
 	if !body.All && len(body.Paths) > 0 {
+		safePaths := make([]string, 0, len(body.Paths))
+		for _, p := range body.Paths {
+			if _, _, pErr := resolveSafeWorkspacePath(absRoot, p); pErr != nil {
+				writeErr(w, 400, "INVALID_PATH", pErr.Error())
+				return
+			}
+			safePaths = append(safePaths, p)
+		}
 		args = append(args, "--")
-		args = append(args, body.Paths...)
+		args = append(args, safePaths...)
 	}
 	if _, stderr, err := runGitCommand(r.Context(), absRoot, args...); err != nil {
 		writeErr(w, 400, "GIT_UNSTAGE_FAILED", strings.TrimSpace(stderr))
@@ -489,9 +520,17 @@ func (s *Server) handleWorkspaceGitDiscard(w http.ResponseWriter, r *http.Reques
 		writeErr(w, 400, "BAD_JSON", err.Error())
 		return
 	}
+	if strings.TrimSpace(body.Path) == "" {
+		writeErr(w, 400, "INVALID_PATH", "file path is required")
+		return
+	}
 	absRoot, targetFile, err := resolveSafeWorkspacePath(body.Cwd, body.Path)
 	if err != nil {
 		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	if strings.EqualFold(filepath.Clean(targetFile), filepath.Clean(absRoot)) {
+		writeErr(w, 400, "INVALID_PATH", "cannot discard workspace root directory")
 		return
 	}
 	if body.Untracked {

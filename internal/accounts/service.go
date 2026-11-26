@@ -95,8 +95,14 @@ func (s *Service) List(provider string) ([]Account, error) {
 			return nil, err
 		}
 		a.IsGlobalDefault = isDef == 1
-		s.enrichCodexIdentity(&a)
 		out = append(out, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	_ = rows.Close()
+	for i := range out {
+		s.enrichCodexIdentity(&out[i])
 	}
 	return out, nil
 }
@@ -248,8 +254,13 @@ func (s *Service) Update(id string, displayName *string, isGlobalDefault *bool) 
 		if err != nil {
 			return nil, err
 		}
-		_, _ = tx.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider=?`, acc.Provider)
-		_, _ = tx.Exec(`UPDATE accounts SET is_global_default=1, updated_at=? WHERE id=?`, now, id)
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider=?`, acc.Provider); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`UPDATE accounts SET is_global_default=1, updated_at=? WHERE id=?`, now, id); err != nil {
+			return nil, err
+		}
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
@@ -345,8 +356,15 @@ func (s *Service) SyncActiveAntigravityAccount(ctx context.Context) (*Account, e
 			meta.IdentityLabel, now, now, targetID)
 	}
 
-	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider='antigravity'`)
-	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=1, updated_at=? WHERE id=?`, now, targetID)
+	if tx, txErr := s.db.Begin(); txErr == nil {
+		_, err1 := tx.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider='antigravity'`)
+		_, err2 := tx.Exec(`UPDATE accounts SET is_global_default=1, updated_at=? WHERE id=?`, now, targetID)
+		if err1 == nil && err2 == nil {
+			_ = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+	}
 	return s.Get(targetID)
 }
 
@@ -395,16 +413,34 @@ func (s *Service) SwitchAntigravityAccount(ctx context.Context, id string) (*Acc
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
-	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider='antigravity'`)
-	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=1, status='ready', last_checked_at=?, updated_at=? WHERE id=?`, now, now, id)
+	if tx, txErr := s.db.Begin(); txErr == nil {
+		_, err1 := tx.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider='antigravity'`)
+		_, err2 := tx.Exec(`UPDATE accounts SET is_global_default=1, status='ready', last_checked_at=?, updated_at=? WHERE id=?`, now, now, id)
+		if err1 == nil && err2 == nil {
+			_ = tx.Commit()
+		} else {
+			_ = tx.Rollback()
+		}
+	}
 	return s.Get(id)
 }
 
 func writeFileAtomic(destPath string, data []byte, perm os.FileMode) error {
-	tmpPath := destPath + ".tako.tmp"
-	if err := os.WriteFile(tmpPath, data, perm); err != nil {
+	f, err := os.CreateTemp(filepath.Dir(destPath), ".tako-tmp-*")
+	if err != nil {
 		return err
 	}
+	tmpPath := f.Name()
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	_ = os.Chmod(tmpPath, perm)
 	if err := os.Rename(tmpPath, destPath); err != nil {
 		_ = os.Remove(tmpPath)
 		return err

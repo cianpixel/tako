@@ -350,28 +350,27 @@ func (s *Server) handlePickFolder(w http.ResponseWriter, r *http.Request) {
 	if title == "" {
 		title = "Select Folder"
 	}
-	title = strings.ReplaceAll(title, "'", "''")
 	initPath := strings.TrimSpace(body.InitialPath)
 	if initPath == "" {
 		if home, err := os.UserHomeDir(); err == nil {
 			initPath = home
 		}
 	}
-	initPath = strings.ReplaceAll(initPath, "'", "''")
 
-	// Bring foreground dialog cleanly using Win32 SetForegroundWindow so it never hides behind the browser
-	psScript := fmt.Sprintf(`
+	// Pass parameters via environment variables to avoid any PowerShell quote/smart-quote injection.
+	const psScript = `
 Add-Type -AssemblyName System.Windows.Forms
 $sh = New-Object -ComObject Shell.Application
-$folder = $sh.BrowseForFolder(0, '%s', 0x51, '%s')
+$folder = $sh.BrowseForFolder(0, $env:TAKO_PICKER_TITLE, 0x51, $env:TAKO_PICKER_INIT)
 if ($folder -ne $null) {
   [Console]::Out.Write($folder.Self.Path)
 }
-`, title, initPath)
+`
 
 	cctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "powershell.exe", "-NoProfile", "-STA", "-Command", psScript)
+	cmd.Env = append(os.Environ(), "TAKO_PICKER_TITLE="+title, "TAKO_PICKER_INIT="+initPath)
 	out, err := cmd.Output()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "PICKER_FAILED", err.Error())
@@ -1111,6 +1110,15 @@ func (s *Server) handleSessionHandoff(w http.ResponseWriter, r *http.Request) {
 
 	// Pass the handoff prompt safely as a single-line quoted initial prompt to `codex`
 	singleLine := strings.ReplaceAll(strings.ReplaceAll(summaryPrompt, "\r\n", " | "), "\n", " | ")
+	// Strip Unicode smart quotes / backticks / NULs so PowerShell cannot break out of single quotes
+	singleLine = strings.NewReplacer(
+		"\x00", "",
+		"\u2018", "'",
+		"\u2019", "'",
+		"\u201a", "'",
+		"\u201b", "'",
+		"`", "",
+	).Replace(singleLine)
 	singleLine = strings.ReplaceAll(singleLine, `'`, `''`)
 	cmdStr := fmt.Sprintf("codex --no-alt-screen '%s'", singleLine)
 
@@ -1294,13 +1302,15 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 		if bin, err := exec.LookPath("code"); err == nil {
 			cmd = exec.Command(bin, cwd)
 		} else {
-			cmd = exec.Command("cmd.exe", "/C", "code", cwd)
+			cmd = exec.Command("cmd.exe", "/C", "code", ".")
+			cmd.Dir = cwd
 		}
 	case "cursor":
 		if bin, err := exec.LookPath("cursor"); err == nil {
 			cmd = exec.Command(bin, cwd)
 		} else {
-			cmd = exec.Command("cmd.exe", "/C", "cursor", cwd)
+			cmd = exec.Command("cmd.exe", "/C", "cursor", ".")
+			cmd.Dir = cwd
 		}
 	case "powershell":
 		cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
@@ -1320,6 +1330,7 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusInternalServerError, "EXTERNAL_OPEN_FAILED", err.Error())
 		return
 	}
+	go func() { _ = cmd.Wait() }()
 	writeJSON(w, http.StatusOK, map[string]string{"status": "opened", "cwd": cwd, "app": body.App})
 }
 

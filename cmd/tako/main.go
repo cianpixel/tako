@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -374,14 +375,14 @@ func cmdHistory(args []string) {
 		proj := fs.String("project", "", "Project ID")
 		_ = fs.Bool("json", false, "Output JSON")
 		_ = fs.Parse(args[1:])
-		_, body, err := apiCall("GET", "/api/v1/sessions?project_id="+*proj, nil)
+		_, body, err := apiCall("GET", "/api/v1/sessions?project_id="+url.QueryEscape(*proj), nil)
 		mustPrint(body, err)
 	case "search":
 		if len(args) < 2 {
 			fmt.Println("Usage: tako history search <query>")
 			os.Exit(1)
 		}
-		_, body, err := apiCall("GET", "/api/v1/sessions?q="+args[1], nil)
+		_, body, err := apiCall("GET", "/api/v1/sessions?q="+url.QueryEscape(args[1]), nil)
 		mustPrint(body, err)
 	}
 }

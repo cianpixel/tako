@@ -22,20 +22,44 @@ export const SYNCED_PREF_SPECS: readonly SyncedPrefSpec[] = [
 ] as const;
 
 const pendingTimers = new Map<SyncedPrefKey, number>();
+const pendingValues = new Map<SyncedPrefKey, unknown>();
 let hydratedOnce = false;
+let flushListenerRegistered = false;
+
+function ensureFlushOnUnload(): void {
+  if (flushListenerRegistered || typeof window === 'undefined') return;
+  flushListenerRegistered = true;
+  const flush = () => {
+    for (const [key, timer] of pendingTimers.entries()) {
+      window.clearTimeout(timer);
+      pendingTimers.delete(key);
+      const val = pendingValues.get(key);
+      pendingValues.delete(key);
+      if (val !== undefined) {
+        void api.putSetting(key, val).catch(() => {});
+      }
+    }
+  };
+  window.addEventListener('pagehide', flush);
+  window.addEventListener('beforeunload', flush);
+}
 
 /**
  * Persists a preference value to the Go daemon's SQLite settings table (debounced per key).
  * LocalStorage remains an immediate synchronous cache so the UI never flickers.
  */
 export function pushSyncedPref(key: SyncedPrefKey, value: unknown): void {
+  ensureFlushOnUnload();
+  pendingValues.set(key, value);
   const existing = pendingTimers.get(key);
   if (existing !== undefined) {
     window.clearTimeout(existing);
   }
   const timer = window.setTimeout(() => {
     pendingTimers.delete(key);
-    void api.putSetting(key, value).catch(() => {
+    const payload = pendingValues.get(key);
+    pendingValues.delete(key);
+    void api.putSetting(key, payload).catch(() => {
       // Ignore transient network/daemon restart errors; local cache still holds the latest state.
     });
   }, 150);
@@ -44,6 +68,10 @@ export function pushSyncedPref(key: SyncedPrefKey, value: unknown): void {
 
 function applyServerItemsToCache(serverItems: Record<string, unknown>): void {
   for (const spec of SYNCED_PREF_SPECS) {
+    // Never clobber a key that has an unsaved local edit waiting in the debounce queue
+    if (pendingTimers.has(spec.serverKey)) {
+      continue;
+    }
     if (!Object.prototype.hasOwnProperty.call(serverItems, spec.serverKey)) {
       continue;
     }

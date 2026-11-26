@@ -622,6 +622,20 @@ var codexModelRates = map[string]tokenRates{
 	"gpt-6-luna":          {input: 0.1, cachedInput: 0.01, output: 0.5, longInput: 0.2, longCached: 0.02, longOutput: 0.75},
 }
 
+var codexModelPrefixesDesc = func() []string {
+	keys := make([]string, 0, len(codexModelRates))
+	for k := range codexModelRates {
+		keys = append(keys, k)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if len(keys[i]) != len(keys[j]) {
+			return len(keys[i]) > len(keys[j])
+		}
+		return keys[i] < keys[j]
+	})
+	return keys
+}()
+
 func normalizeModelForPricing(raw string) string {
 	m := strings.ToLower(strings.TrimSpace(raw))
 	if m == "" {
@@ -633,8 +647,11 @@ func normalizeModelForPricing(raw string) string {
 	for _, tier := range []string{"-minimal", "-low", "-medium", "-high", "-xhigh", "-auto", "-none"} {
 		m = strings.TrimSuffix(m, tier)
 	}
-	for prefix := range codexModelRates {
-		if m == prefix || strings.HasPrefix(m, prefix+"-") {
+	if _, exact := codexModelRates[m]; exact {
+		return m
+	}
+	for _, prefix := range codexModelPrefixesDesc {
+		if strings.HasPrefix(m, prefix+"-") {
 			return prefix
 		}
 	}
@@ -703,6 +720,7 @@ func (s *Service) computeTokenAnalytics(
 	}
 
 	var allSessions []parsedSessionFile
+	var scannedDirs []os.FileInfo
 
 	for _, acc := range accs {
 		if acc.HomePath == "" {
@@ -714,6 +732,18 @@ func (s *Service) computeTokenAnalytics(
 			if err != nil || !info.IsDir() {
 				continue
 			}
+			// Deduplicate shared NTFS junctions so accounts sharing sessions/ never N-count tokens
+			alreadyScanned := false
+			for _, prev := range scannedDirs {
+				if os.SameFile(prev, info) {
+					alreadyScanned = true
+					break
+				}
+			}
+			if alreadyScanned {
+				continue
+			}
+			scannedDirs = append(scannedDirs, info)
 			_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 				if ctx.Err() != nil {
 					return ctx.Err()

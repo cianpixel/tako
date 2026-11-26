@@ -303,6 +303,7 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 
 exited:
 	exitCode, _ := mt.pty.Wait()
+	_ = mt.pty.Close()
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	mt.mu.Lock()
@@ -376,22 +377,36 @@ func (m *Manager) Attach(id, clientID string, afterSeq int64, requestRedraw bool
 	if mt.info.ControllerClientID == clientID {
 		role = "controller"
 	}
+	if oldSub, exists := mt.subs[clientID]; exists && oldSub != nil {
+		select {
+		case oldSub.Ctrl <- ControlEvent{Type: "replaced", ControllerClientID: mt.info.ControllerClientID, Role: "viewer"}:
+		default:
+		}
+	}
 	mt.subs[clientID] = sub
 	replay, curSeq := mt.ring.Snapshot(afterSeq)
 	infoCopy := mt.info
 	cols, rows := mt.info.Cols, mt.info.Rows
 	mt.mu.Unlock()
 
-	// Trigger a gentle ConPTY resize refresh on reconnect so alt-screen TUIs redraw cleanly
+	// Trigger a gentle ConPTY resize refresh on reconnect without holding mt.mu across sleep
 	if requestRedraw && infoCopy.Status == "running" && cols > 2 && rows > 2 {
 		go func() {
 			mt.mu.Lock()
-			defer mt.mu.Unlock()
+			if mt.info.Status != "running" {
+				mt.mu.Unlock()
+				return
+			}
+			_ = mt.pty.Resize(cols-1, rows)
+			mt.mu.Unlock()
+
+			time.Sleep(25 * time.Millisecond)
+
+			mt.mu.Lock()
 			if mt.info.Status == "running" {
-				_ = mt.pty.Resize(cols-1, rows)
-				time.Sleep(25 * time.Millisecond)
 				_ = mt.pty.Resize(cols, rows)
 			}
+			mt.mu.Unlock()
 		}()
 	}
 

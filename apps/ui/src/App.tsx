@@ -68,8 +68,8 @@ declare global {
 export default function App() {
   const qc = useQueryClient();
   const { t } = useTranslation();
-  const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
-  const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
+  const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
+  const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(() => loadSettings().defaultRightSidebarOpen);
   const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('tako_left_sidebar_width'));
     return Number.isFinite(saved) && saved >= 190 && saved <= 520 ? saved : 256;
@@ -556,9 +556,16 @@ export default function App() {
   const handleAddProject = async (pathStr: string) => {
     const p = pathStr.trim();
     if (!p) return;
-    const prj = await api.createProject(p);
-    selectWorkspace(prj.id, prj.display_path, prj.git_branch);
-    qc.invalidateQueries({ queryKey: ['projects'] });
+    try {
+      const prj = await api.createProject(p);
+      selectWorkspace(prj.id, prj.display_path, prj.git_branch);
+      qc.invalidateQueries({ queryKey: ['projects'] });
+    } catch (err) {
+      void showAlert({
+        title: t('app.addProjectFailedTitle', 'Failed to add project'),
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
   const handleRenameTab = async (tab: TerminalInfo) => {
@@ -570,8 +577,15 @@ export default function App() {
       confirmLabel: t('app.saveName', 'Save name'),
     });
     if (!next || !next.trim() || next.trim() === tab.title) return;
-    const updated = await api.renameTerminal(tab.id, next.trim());
-    setOpenTabs((prev) => prev.map((tabItem) => (tabItem.id === tab.id ? { ...tabItem, title: updated.title } : tabItem)));
+    try {
+      const updated = await api.renameTerminal(tab.id, next.trim());
+      setOpenTabs((prev) => prev.map((tabItem) => (tabItem.id === tab.id ? { ...tabItem, title: updated.title } : tabItem)));
+    } catch (err) {
+      void showAlert({
+        title: t('app.renameTabTitle', 'Rename Terminal Tab'),
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
   const handleNativeFolderPick = async () => {
@@ -586,11 +600,18 @@ export default function App() {
   };
 
   const handleOpenExternal = useCallback(async () => {
-    await api.openExternalTerminal(
-      effectiveWorktreePath || activeProject?.display_path,
-      effectiveWorkspaceCodexAccountId,
-    );
-  }, [effectiveWorktreePath, activeProject, effectiveWorkspaceCodexAccountId]);
+    try {
+      await api.openExternalTerminal(
+        effectiveWorktreePath || activeProject?.display_path,
+        effectiveWorkspaceCodexAccountId,
+      );
+    } catch (err) {
+      void showAlert({
+        title: t('app.openExternalFailedTitle', 'Failed to open external terminal'),
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }, [effectiveWorktreePath, activeProject, effectiveWorkspaceCodexAccountId, t]);
 
   const handleStopDaemon = useCallback(async () => {
     const ok = await showConfirm({
@@ -603,8 +624,15 @@ export default function App() {
       danger: true,
     });
     if (!ok) return;
-    await api.stopDaemon();
-    qc.invalidateQueries({ queryKey: ['health'] });
+    try {
+      await api.stopDaemon();
+      qc.invalidateQueries({ queryKey: ['health'] });
+    } catch (err) {
+      void showAlert({
+        title: t('app.stopDaemonTitle', 'Stop Go ConPTY Daemon?'),
+        description: err instanceof Error ? err.message : String(err),
+      });
+    }
   }, [qc, t]);
 
   const detachTabFromUI = useCallback(
@@ -1584,12 +1612,29 @@ export default function App() {
           {workspaceTabs.length > 1 && (
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
                 const keepId = tabCtxMenu.tab.id;
+                const others = workspaceTabs.filter((other) => other.id !== keepId);
                 setTabCtxMenu(null);
-                workspaceTabs.forEach((other) => {
-                  if (other.id !== keepId) void requestCloseTab(other);
-                });
+                const runningOthers = others.filter((other) => other.status === 'running');
+                if (runningOthers.length > 0 && loadSettings().confirmOnCloseRunningTab) {
+                  const ok = await showConfirm({
+                    title: t('app.closeOtherTabsConfirmTitle', 'Close {{count}} other terminal tab(s)?', {
+                      count: others.length,
+                    }),
+                    description: t(
+                      'app.closeOtherTabsConfirmDesc',
+                      '{{running}} running terminal process(es) will be terminated.',
+                      { running: runningOthers.length },
+                    ),
+                    confirmLabel: t('app.closeOtherTabs', 'Close Others'),
+                    danger: true,
+                  });
+                  if (!ok) return;
+                }
+                for (const other of others) {
+                  await killAndCloseTab(other.id);
+                }
               }}
               className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-rose-400 cursor-pointer"
             >

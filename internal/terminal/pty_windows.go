@@ -8,6 +8,7 @@ import (
 	"io"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 	"unsafe"
 
@@ -23,8 +24,10 @@ type PTYProcess interface {
 }
 
 type windowsPTY struct {
-	cpty *conpty.ConPty
-	job  windows.Handle
+	cpty    *conpty.ConPty
+	closeMu sync.Mutex
+	closed  bool
+	job     windows.Handle
 }
 
 func resolveShellCommand(shell string, command string) string {
@@ -152,9 +155,18 @@ func (w *windowsPTY) Wait() (int, error) {
 }
 
 func (w *windowsPTY) Close() error {
-	if w.job != 0 {
-		_ = windows.CloseHandle(w.job)
-		w.job = 0
+	w.closeMu.Lock()
+	if w.closed {
+		w.closeMu.Unlock()
+		return nil
+	}
+	w.closed = true
+	job := w.job
+	w.job = 0
+	w.closeMu.Unlock()
+
+	if job != 0 {
+		_ = windows.CloseHandle(job)
 	}
 	return w.cpty.Close()
 }

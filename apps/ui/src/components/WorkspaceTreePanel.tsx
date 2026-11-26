@@ -604,18 +604,18 @@ const ImportedWorktreesVisibilityLine: React.FC<{
             <p className="rounded-lg bg-white/[0.04] border border-white/[0.05] px-2.5 py-1.5 text-[10.5px] font-medium leading-4 text-[#d4d4d8]">
               {t('sidebar.changeFromProjectMenu', 'Change this later from the project menu.')}
             </p>
-            <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
               <button
                 type="button"
                 onClick={onKeepHidden}
-                className="h-6 rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+                className="h-6 shrink-0 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
               >
                 {t('sidebar.keepHidden', 'Keep hidden')}
               </button>
               <button
                 type="button"
                 onClick={onShow}
-                className="h-6 rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+                className="h-6 shrink-0 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
               >
                 {t('sidebar.showWorktree', 'Show worktree')}
               </button>

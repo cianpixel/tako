@@ -30,15 +30,19 @@ type pendingPair struct {
 }
 
 type Service struct {
-	db      *sql.DB
-	mu      sync.Mutex
-	pending map[string]pendingPair
+	db           *sql.DB
+	mu           sync.Mutex
+	pending      map[string]pendingPair
+	failedTries  int
+	lockedUntil  time.Time
+	lastSeenMemo map[string]time.Time
 }
 
 func NewService(db *sql.DB) *Service {
 	return &Service{
-		db:      db,
-		pending: make(map[string]pendingPair),
+		db:           db,
+		pending:      make(map[string]pendingPair),
+		lastSeenMemo: make(map[string]time.Time),
 	}
 }
 
@@ -59,6 +63,8 @@ func (s *Service) StartPairing() (code string, expiresAt string, err error) {
 			delete(s.pending, k)
 		}
 	}
+	s.failedTries = 0
+	s.lockedUntil = time.Time{}
 	s.pending[code] = pendingPair{code: code, expiresAt: exp}
 	return code, exp.UTC().Format(time.RFC3339), nil
 }
@@ -71,14 +77,29 @@ func (s *Service) CompletePairing(code, deviceName string) (*PairedDevice, strin
 		deviceName = "Mobile Device"
 	}
 
+	nowTime := time.Now()
 	s.mu.Lock()
+	if !s.lockedUntil.IsZero() && nowTime.Before(s.lockedUntil) {
+		s.mu.Unlock()
+		return nil, "", fmt.Errorf("too many failed pairing attempts; start a new pairing code")
+	}
 	entry, ok := s.pending[code]
-	if ok {
+	if ok && !nowTime.After(entry.expiresAt) {
 		delete(s.pending, code)
+		s.failedTries = 0
+		s.lockedUntil = time.Time{}
+	} else {
+		ok = false
+		s.failedTries++
+		if s.failedTries >= 5 {
+			// Invalidate active codes after 5 wrong guesses to prevent brute force
+			s.pending = make(map[string]pendingPair)
+			s.lockedUntil = nowTime.Add(1 * time.Minute)
+		}
 	}
 	s.mu.Unlock()
 
-	if !ok || time.Now().After(entry.expiresAt) {
+	if !ok {
 		return nil, "", fmt.Errorf("invalid or expired pairing code")
 	}
 
@@ -119,7 +140,17 @@ func (s *Service) ValidateDeviceToken(rawToken string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	_, _ = s.db.Exec(`UPDATE paired_devices SET last_seen_at=? WHERE id=?`, time.Now().UTC().Format(time.RFC3339), id)
+	nowTime := time.Now()
+	s.mu.Lock()
+	prev := s.lastSeenMemo[id]
+	shouldUpdate := prev.IsZero() || nowTime.Sub(prev) >= time.Minute
+	if shouldUpdate {
+		s.lastSeenMemo[id] = nowTime
+	}
+	s.mu.Unlock()
+	if shouldUpdate {
+		_, _ = s.db.Exec(`UPDATE paired_devices SET last_seen_at=? WHERE id=?`, nowTime.UTC().Format(time.RFC3339), id)
+	}
 	return id, true
 }
 

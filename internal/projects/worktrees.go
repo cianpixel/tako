@@ -135,12 +135,18 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 		return nil, err
 	}
 	branch = strings.TrimSpace(branch)
-	if branch == "" || !safeBranchRe.MatchString(branch) || strings.Contains(branch, "..") {
+	if branch == "" || strings.HasPrefix(branch, "-") || !safeBranchRe.MatchString(branch) || strings.Contains(branch, "..") {
 		return nil, fmt.Errorf("invalid branch name: %q", branch)
+	}
+	baseBranch = strings.TrimSpace(baseBranch)
+	if baseBranch != "" && (strings.HasPrefix(baseBranch, "-") || !safeBranchRe.MatchString(baseBranch) || strings.Contains(baseBranch, "..")) {
+		return nil, fmt.Errorf("invalid base branch name: %q", baseBranch)
 	}
 
 	// Verify repo is Git
-	if _, err := exec.CommandContext(ctx, "git", "-C", prj.DisplayPath, "rev-parse", "--git-dir").Output(); err != nil {
+	chkCtx, chkCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer chkCancel()
+	if _, err := exec.CommandContext(chkCtx, "git", "-C", prj.DisplayPath, "rev-parse", "--git-dir").Output(); err != nil {
 		return nil, ErrNotGitRepo
 	}
 
@@ -156,15 +162,17 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 	targetPath = config.CleanDisplayPath(targetPath)
 
 	// Check whether branch already exists locally
-	branchExists := exec.CommandContext(ctx, "git", "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
+	refCtx, refCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer refCancel()
+	branchExists := exec.CommandContext(refCtx, "git", "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
 
 	var args []string
 	if branchExists {
-		args = []string{"-C", prj.DisplayPath, "worktree", "add", targetPath, branch}
+		args = []string{"-C", prj.DisplayPath, "worktree", "add", "--", targetPath, branch}
 	} else {
-		args = []string{"-C", prj.DisplayPath, "worktree", "add", "-b", branch, targetPath}
-		if strings.TrimSpace(baseBranch) != "" {
-			args = append(args, strings.TrimSpace(baseBranch))
+		args = []string{"-C", prj.DisplayPath, "worktree", "add", "-b", branch, "--", targetPath}
+		if baseBranch != "" {
+			args = append(args, baseBranch)
 		}
 	}
 
@@ -212,7 +220,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, projectID, worktreePath st
 	if force {
 		args = append(args, "--force")
 	}
-	args = append(args, config.CleanDisplayPath(worktreePath))
+	args = append(args, "--", config.CleanDisplayPath(worktreePath))
 
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

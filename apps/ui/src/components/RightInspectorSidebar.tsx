@@ -260,14 +260,14 @@ const ExplorerDirectoryNode: React.FC<{
     if (collapseRev > 0) setExpanded(false);
   }, [collapseRev]);
 
-  if (!showDotfiles && entry.hidden) return null;
-
   const childrenQ = useQuery({
     queryKey: ['workspace-tree', cwd, entry.path],
     queryFn: () => api.workspaceTree(cwd, entry.path),
-    enabled: entry.is_dir && expanded,
+    enabled: (showDotfiles || !entry.hidden) && entry.is_dir && expanded,
     staleTime: 15000,
   });
+
+  if (!showDotfiles && entry.hidden) return null;
 
   if (!entry.is_dir) {
     if (filter && !entry.name.toLowerCase().includes(filter) && !entry.path.toLowerCase().includes(filter)) {
@@ -715,7 +715,7 @@ const SourceControlPanel: React.FC<{
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['workspace-git-status', cwd] });
-    qc.invalidateQueries({ queryKey: ['workspace-checks', cwd] });
+    qc.invalidateQueries({ queryKey: ['workspace-pr', cwd] });
     qc.invalidateQueries({ queryKey: ['worktrees'] });
   };
 
