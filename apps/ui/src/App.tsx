@@ -14,6 +14,7 @@ import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TabLauncherMenu } from './components/TabLauncherMenu';
+import { RightInspectorSidebar } from './components/RightInspectorSidebar';
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, OpenAIIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
@@ -23,11 +24,9 @@ import { useTranslation } from './i18n';
 import { loadSettings, saveSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
-  BarChart3,
   Columns2,
   ExternalLink,
   GitBranch,
-  History,
   Menu,
   PanelLeft,
   PanelRight,
@@ -35,9 +34,7 @@ import {
   Plus,
   Rows2,
   Settings,
-  Smartphone,
   Terminal as TerminalIcon,
-  Users,
   X,
 } from 'lucide-react';
 
@@ -75,7 +72,6 @@ export default function App() {
     return Number.isFinite(saved) && saved >= 240 && saved <= 640 ? saved : 320;
   });
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
-  const [rightTab, setRightTab] = useState<RightPanelTab>('history');
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'projects' | RightPanelTab>('projects');
   const [pairCodeInput, setPairCodeInput] = useState('');
@@ -611,7 +607,6 @@ export default function App() {
         } else if (k === 'h') {
           e.preventDefault();
           setRightSidebarOpen(true);
-          setRightTab('history');
         } else if (k === 'w' && activeTabId) {
           e.preventDefault();
           const tab = workspaceTabs.find((t) => t.id === activeTabId);
@@ -877,8 +872,11 @@ export default function App() {
                     );
                   }}
                   onOpenRightPanel={(tab) => {
-                    setRightSidebarOpen(true);
-                    setRightTab(tab);
+                    if (tab === 'history') {
+                      setRightSidebarOpen(true);
+                    } else {
+                      openSettings(tab);
+                    }
                   }}
                   onOpenSettings={(tab) => openSettings(tab ?? 'general')}
                 />
@@ -947,84 +945,26 @@ export default function App() {
               </button>
             </TakoTooltip>
 
-            {!rightSidebarOpen && (
-              <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (History, Accounts, Usage, Remote)')}>
-                <button
-                  onClick={() => setRightSidebarOpen(true)}
-                  className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
-                >
-                  <PanelRight className="w-3.5 h-3.5" />
-                </button>
-              </TakoTooltip>
-            )}
+            <TakoTooltip
+              content={
+                rightSidebarOpen
+                  ? t('app.hideRightInspector', 'Hide Right Inspector')
+                  : t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')
+              }
+            >
+              <button
+                onClick={() => setRightSidebarOpen((v) => !v)}
+                className={`hidden md:inline-flex p-1.5 rounded-md transition-colors cursor-pointer ${
+                  rightSidebarOpen
+                    ? 'text-[#c4c4c4] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
+                    : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
+                }`}
+              >
+                <PanelRight className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
           </div>
         </div>
-
-        {/* Right Chrome Zone (matches Right Sidebar width when open, so the vertical border cuts straight through the top bar!) */}
-        {rightSidebarOpen && (
-          <div
-            style={{ width: rightSidebarWidth }}
-            className="relative hidden md:flex md:shrink-0 h-full items-center justify-between px-2.5 border-l border-white/[0.07]"
-          >
-            <div
-              onMouseDown={startResizeRight}
-              onDoubleClick={() => setRightSidebarWidth(320)}
-              title={t('app.resizeHandleTooltip', 'Drag to resize (Double-click to reset)')}
-              className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
-                resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
-              }`}
-            />
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setRightTab('history')}
-                title="Agent Session History (Ctrl+Shift+H)"
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'history' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
-                }`}
-              >
-                <History className="w-3.5 h-3.5" />
-                <span>{t('app.tabHistory', 'History')}</span>
-              </button>
-              <button
-                onClick={() => setRightTab('accounts')}
-                title="Codex & Antigravity Accounts"
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'accounts' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>{t('app.tabAccounts', 'Accounts')}</span>
-              </button>
-              <button
-                onClick={() => setRightTab('usage')}
-                title="Usage, Rate Limits (5h / 7d) & Token Analytics"
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'usage' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
-                }`}
-              >
-                <BarChart3 className="w-3.5 h-3.5" />
-                <span>{t('app.tabUsage', 'Usage')}</span>
-              </button>
-              <button
-                onClick={() => setRightTab('remote')}
-                title="Mobile Remote Pairing"
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                  rightTab === 'remote' ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90] hover:text-[#e5e5e5]'
-                }`}
-              >
-                <Smartphone className="w-3.5 h-3.5" />
-                <span>{t('app.tabRemote', 'Remote')}</span>
-              </button>
-            </div>
-            <button
-              onClick={() => setRightSidebarOpen(false)}
-              title={t('app.hideRightInspector', 'Hide Right Inspector')}
-              className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
-            >
-              <PanelRight className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
       </header>
 
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
@@ -1135,45 +1075,13 @@ export default function App() {
                 resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
-            {/* Right Inspector Body */}
-            <div className="flex-1 min-h-0 flex flex-col">
-              {rightTab === 'history' && (
-                <HistoryPanel
-                  activeProjectId={activeProjectId}
-                  activeWorktreePath={effectiveWorktreePath}
-                  onRequestResume={(sid) => setResumeSessionId(sid)}
-                />
-              )}
-              {rightTab === 'accounts' && (
-                <div className="flex-1 min-h-0 flex flex-col">
-                  {activeProject && (
-                    <div className="p-2.5 border-b border-white/[0.07] bg-[#101012] space-y-1">
-                      <label className="block text-[11px] text-[#8a8a90]">
-                        {t('app.defaultAccountForProject', 'Default Account for Project')}{' '}
-                        <strong className="text-[#e5e5e5]">{activeProject.name}</strong>:
-                      </label>
-                      <select
-                        value={activeProject.default_codex_account_id ?? ''}
-                        onChange={(e) => handleWorkspaceDefaultAccountChange(e.target.value)}
-                        className="w-full bg-[#1a1a1d] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-[#e5e5e5]"
-                      >
-                        <option value="">{t('app.useGlobalDefault', '(Use Global Default)')}</option>
-                        {codexAccounts.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.display_name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  )}
-                  <div className="flex-1 min-h-0">
-                    <AccountsPanel onOpenTerminal={(t) => attachTab(t)} />
-                  </div>
-                </div>
-              )}
-              {rightTab === 'usage' && <UsagePanel compact />}
-              {rightTab === 'remote' && <RemotePanel />}
-            </div>
+            <RightInspectorSidebar
+              activeProjectId={activeProjectId}
+              activeWorktreePath={effectiveWorktreePath}
+              workspaceTabs={workspaceTabs}
+              onSelectTab={handleSelectTab}
+              onRequestResume={(sid) => setResumeSessionId(sid)}
+            />
           </aside>
         )}
       </div>
@@ -1309,10 +1217,7 @@ export default function App() {
             return (
               <>
                 <button
-                  onClick={() => {
-                    setRightSidebarOpen(true);
-                    setRightTab('usage');
-                  }}
+                  onClick={() => openSettings('usage')}
                   title={t('app.openUsageTooltip', 'Click to open Usage, Rate Limits & Token Analytics')}
                   className="flex items-center gap-2.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
                 >
@@ -1411,9 +1316,10 @@ export default function App() {
         onSwitchSidebar={(t) => {
           if (t === 'projects') {
             setLeftSidebarOpen(true);
-          } else {
+          } else if (t === 'history') {
             setRightSidebarOpen(true);
-            setRightTab(t);
+          } else {
+            openSettings(t);
           }
         }}
         onOpenSettings={() => openSettings('general')}

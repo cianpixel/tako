@@ -49,6 +49,7 @@ import {
   X,
   GitFork,
   Loader2,
+  LocateFixed,
 } from 'lucide-react';
 
 export type ProjectIconKey = 'monogram' | 'folder' | 'git' | 'terminal' | 'code' | 'cpu' | 'globe' | 'circle';
@@ -1296,6 +1297,7 @@ const ProjectWorkspacesGroup: React.FC<{
             return (
               <div
                 key={wt.path}
+                data-active-workspace={isSelected ? 'true' : undefined}
                 onClick={() => {
                   if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
                   if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
@@ -2310,7 +2312,20 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     }
   };
 
-  const hiddenProjectsCount = projects.filter((p) => metaMap[p.id]?.hidden).length;
+  const hiddenProjects = React.useMemo(
+    () => projects.filter((p) => metaMap[p.id]?.hidden),
+    [projects, metaMap],
+  );
+  const hiddenProjectsCount = hiddenProjects.length;
+  const [hiddenProjectsExpanded, setHiddenProjectsExpanded] = useState(false);
+  const listViewportRef = useRef<HTMLDivElement>(null);
+
+  const scrollToActiveWorkspace = () => {
+    const el = listViewportRef.current?.querySelector('[data-active-workspace="true"]');
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+  };
   const visibleProjects = React.useMemo(() => {
     const base = showHiddenProjects
       ? projects
@@ -2419,43 +2434,46 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
           <div className="flex shrink-0 items-center gap-1">
             {/* 1. Tako Activity Bell Button with Status Dot & Superscript Count */}
-            <button
-              type="button"
-              onClick={() => setAgentsViewActive((v) => !v)}
-              title={
+            <TakoTooltip
+              content={
                 agentsViewActive
                   ? t('sidebar.turnOffActivityView', 'Turn off activity view')
                   : t('sidebar.viewActivity', 'View activity ({{count}})', { count: activityBadgeCount })
               }
-              aria-pressed={agentsViewActive}
-              className={`relative flex h-6 w-8 items-center justify-center rounded-md transition-colors cursor-pointer ${
-                agentsViewActive
-                  ? 'bg-white/[0.12] text-[#f4f4f5]'
-                  : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
-              }`}
             >
-              <span className="relative h-5 w-6 shrink-0">
-                <Bell className="absolute left-0 top-1 w-3.5 h-3.5" />
-                <span className="pointer-events-none absolute inset-0">
-                  <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        workingAgentCount > 0
-                          ? 'bg-amber-400'
-                          : unreadWorkspaceCount > 0
-                            ? 'bg-sky-400'
-                            : 'bg-[#8a8a90]'
-                      }`}
-                    />
-                  </span>
-                  <span className="absolute right-0 top-2.5 flex h-2.5 w-3 items-center justify-center">
-                    <span className="text-[10px] font-bold leading-none tabular-nums text-[#f0f0f2]">
-                      {activityBadgeCount > 99 ? '99+' : activityBadgeCount}
+              <button
+                type="button"
+                onClick={() => setAgentsViewActive((v) => !v)}
+                aria-pressed={agentsViewActive}
+                className={`relative flex h-6 w-8 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  agentsViewActive
+                    ? 'bg-white/[0.12] text-[#f4f4f5]'
+                    : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                }`}
+              >
+                <span className="relative h-5 w-6 shrink-0">
+                  <Bell className="absolute left-0 top-1 w-3.5 h-3.5" />
+                  <span className="pointer-events-none absolute inset-0">
+                    <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          workingAgentCount > 0
+                            ? 'bg-amber-400'
+                            : unreadWorkspaceCount > 0
+                              ? 'bg-sky-400'
+                              : 'bg-[#8a8a90]'
+                        }`}
+                      />
+                    </span>
+                    <span className="absolute right-0 top-2.5 flex h-2.5 w-3 items-center justify-center">
+                      <span className="text-[10px] font-bold leading-none tabular-nums text-[#f0f0f2]">
+                        {activityBadgeCount > 99 ? '99+' : activityBadgeCount}
+                      </span>
                     </span>
                   </span>
                 </span>
-              </span>
-            </button>
+              </button>
+            </TakoTooltip>
 
             {/* 2. Tako Workspace Options Button (SlidersHorizontal) */}
             <div ref={optionsMenuRef} className="relative flex items-center">
@@ -2805,21 +2823,22 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             </div>
 
             {/* 4. Tako New Workspace Button (Plus) */}
-            <button
-              type="button"
-              onClick={() => {
-                const targetPid = activeProjectId || projects[0]?.id;
-                if (targetPid) {
-                  onRequestCreateWorktree(targetPid);
-                } else {
-                  void onNativePickFolder();
-                }
-              }}
-              title="New workspace (^⇧N)"
-              className="flex h-6 w-6 items-center justify-center rounded-md text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2] transition-colors cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" strokeWidth={2.25} />
-            </button>
+            <TakoTooltip content={t('sidebar.newWorkspaceShort', 'New workspace (Ctrl+Shift+N)')}>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetPid = activeProjectId || projects[0]?.id;
+                  if (targetPid) {
+                    onRequestCreateWorktree(targetPid);
+                  } else {
+                    void onNativePickFolder();
+                  }
+                }}
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2] transition-colors cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" strokeWidth={2.25} />
+              </button>
+            </TakoTooltip>
           </div>
         </div>
 
@@ -2848,7 +2867,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       </div>
 
       {/* Project -> Worktree Workspace List OR Tako Activity View */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2.5">
+      <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2.5">
         {agentsViewActive ? (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between px-1.5 py-0.5 text-[10px] text-[#8a8a90]">
@@ -2994,32 +3013,89 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         ) : null}
       </div>
 
-      {/* Tako-Style Bottom Sidebar Toolbar: Settings, Accounts, Mobile Remote */}
+      {/* Collapsible Hidden Projects Section (only shown when projects are hidden) */}
+      {hiddenProjects.length > 0 && !showHiddenProjects && (
+        <section className="max-h-[38%] shrink-0 overflow-y-auto border-t border-white/[0.07] px-2 py-1">
+          <button
+            type="button"
+            aria-expanded={hiddenProjectsExpanded}
+            onClick={() => setHiddenProjectsExpanded((v) => !v)}
+            className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-[11px] leading-none text-[#8a8a90] transition-colors hover:bg-white/[0.06] hover:text-[#e4e4e7] cursor-pointer"
+          >
+            <ChevronRight
+              className={`size-3 shrink-0 transition-transform ${hiddenProjectsExpanded ? 'rotate-90' : ''}`}
+            />
+            <span className="min-w-0 flex-1 truncate">
+              {t('sidebar.hiddenProjectsSection', 'Hidden projects ({{count}})', {
+                count: hiddenProjects.length,
+              })}
+            </span>
+          </button>
+          {hiddenProjectsExpanded && (
+            <ul className="flex flex-col pb-1">
+              {hiddenProjects.map((prj) => (
+                <li
+                  key={prj.id}
+                  className="group/hidden-project flex h-7 min-w-0 items-center gap-1.5 rounded-md pl-1.5 pr-0.5 transition-colors hover:bg-white/[0.06]"
+                >
+                  {renderProjectIcon(metaMap[prj.id]?.icon, false, prj.name)}
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 text-[#d4d4d8]">
+                    {prj.name}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => updateProjectMeta(prj.id, { hidden: false })}
+                    className="opacity-0 group-hover/hidden-project:opacity-100 focus-visible:opacity-100 px-1.5 py-0.5 rounded text-[11px] text-[#a1a1aa] hover:text-white hover:bg-white/[0.1] transition-opacity cursor-pointer"
+                  >
+                    {t('sidebar.showProjectBtn', 'Show')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      {/* Tako-Style Bottom Sidebar Toolbar: Settings, Locate Active, Accounts, Mobile Remote */}
       <div className="shrink-0 h-9 px-2 border-t border-white/[0.06] bg-[#111113] flex items-center justify-between text-[#8a8a90]">
-        <button
-          onClick={() => onOpenSettings('general')}
-          title={t('app.settingsTooltip', 'Settings (Ctrl+,)')}
-          className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
-        >
-          <Settings className="w-3.5 h-3.5" />
-          <span className="text-[11px] font-medium">{t('settings.title', 'Settings')}</span>
-        </button>
+        <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')} side="top">
+          <button
+            onClick={() => onOpenSettings('general')}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+          >
+            <Settings className="w-3.5 h-3.5" />
+            <span className="text-[11px] font-medium">{t('settings.title', 'Settings')}</span>
+          </button>
+        </TakoTooltip>
 
         <div className="flex items-center gap-0.5">
-          <button
-            onClick={() => onOpenSettings('accounts')}
-            title={t('settings.navAccounts', 'Accounts & Providers')}
-            className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
-          >
-            <Users className="w-3.5 h-3.5" />
-          </button>
-          <button
-            onClick={() => onOpenSettings('remote')}
-            title={t('settings.navRemote', 'Mobile Remote & Pairing')}
-            className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
-          >
-            <Smartphone className="w-3.5 h-3.5" />
-          </button>
+          {activeWorktreePath && (
+            <TakoTooltip content={t('sidebar.scrollToActive', 'Scroll to current workspace')} side="top">
+              <button
+                type="button"
+                onClick={scrollToActiveWorkspace}
+                className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
+          )}
+          <TakoTooltip content={t('settings.navAccounts', 'Accounts & Providers')} side="top">
+            <button
+              onClick={() => onOpenSettings('accounts')}
+              className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+            >
+              <Users className="w-3.5 h-3.5" />
+            </button>
+          </TakoTooltip>
+          <TakoTooltip content={t('settings.navRemote', 'Mobile Remote & Pairing')} side="top">
+            <button
+              onClick={() => onOpenSettings('remote')}
+              className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+            </button>
+          </TakoTooltip>
         </div>
       </div>
 

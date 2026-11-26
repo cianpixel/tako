@@ -268,6 +268,66 @@ export interface SessionUsageRow {
   estimated_cost_usd: number;
 }
 
+export interface WorkspaceTreeEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+  size: number;
+  hidden: boolean;
+}
+
+export interface WorkspaceFileContent {
+  path: string;
+  content: string;
+  size: number;
+  is_binary: boolean;
+  truncated: boolean;
+}
+
+export interface GitFileChange {
+  path: string;
+  status: string;
+  orig_path?: string;
+  additions?: number;
+  deletions?: number;
+}
+
+export interface GitStatusResponse {
+  is_git: boolean;
+  branch: string;
+  upstream?: string;
+  remote_url?: string;
+  ahead: number;
+  behind: number;
+  staged: GitFileChange[];
+  unstaged: GitFileChange[];
+  untracked: GitFileChange[];
+}
+
+export interface GitCommitSummary {
+  hash: string;
+  subject: string;
+  author: string;
+  rel_time: string;
+}
+
+export interface ListeningPortInfo {
+  port: number;
+  address: string;
+  pid: number;
+}
+
+export interface WorkspaceChecksResponse {
+  is_git: boolean;
+  branch: string;
+  upstream?: string;
+  ahead: number;
+  behind: number;
+  dirty_count: number;
+  recent_commits: GitCommitSummary[];
+  ports: ListeningPortInfo[];
+}
+
 export interface UsageSnapshot {
   codex_accounts: AccountQuota[];
   antigravity?: AccountQuota;
@@ -454,4 +514,61 @@ export const api = {
   },
   listRemoteDevices: () => request<{ items: PairedDevice[] }>('/api/v1/remote/devices'),
   revokeRemoteDevice: (id: string) => request<{ revoked: string }>(`/api/v1/remote/devices/${id}`, { method: 'DELETE' }),
+
+  workspaceTree: (cwd: string, rel = '') => {
+    const sp = new URLSearchParams({ cwd });
+    if (rel) sp.set('rel', rel);
+    return request<{ root: string; rel: string; items: WorkspaceTreeEntry[] }>(`/api/v1/workspace/tree?${sp.toString()}`);
+  },
+  workspaceFile: (cwd: string, filePath: string) => {
+    const sp = new URLSearchParams({ cwd, path: filePath });
+    return request<WorkspaceFileContent>(`/api/v1/workspace/file?${sp.toString()}`);
+  },
+  workspaceGitStatus: (cwd: string) =>
+    request<GitStatusResponse>(`/api/v1/workspace/git/status?${new URLSearchParams({ cwd }).toString()}`),
+  workspaceGitDiff: (cwd: string, filePath: string, opts?: { staged?: boolean; untracked?: boolean }) => {
+    const sp = new URLSearchParams({ cwd, path: filePath });
+    if (opts?.staged) sp.set('staged', 'true');
+    if (opts?.untracked) sp.set('untracked', 'true');
+    return request<{ path: string; diff: string }>(`/api/v1/workspace/git/diff?${sp.toString()}`);
+  },
+  workspaceGitStage: (cwd: string, paths?: string[], all?: boolean) =>
+    request<GitStatusResponse>('/api/v1/workspace/git/stage', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, paths, all }),
+    }),
+  workspaceGitUnstage: (cwd: string, paths?: string[], all?: boolean) =>
+    request<GitStatusResponse>('/api/v1/workspace/git/unstage', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, paths, all }),
+    }),
+  workspaceGitDiscard: (cwd: string, filePath: string, untracked: boolean) =>
+    request<GitStatusResponse>('/api/v1/workspace/git/discard', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, path: filePath, untracked }),
+    }),
+  workspaceGitCommit: (cwd: string, message: string) =>
+    request<{ ok: boolean; output: string; status: GitStatusResponse }>('/api/v1/workspace/git/commit', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, message }),
+    }),
+  workspaceGitSync: (cwd: string, action: 'fetch' | 'pull' | 'push' | 'force_push' | 'publish' | 'sync') =>
+    request<{ ok: boolean; output: string; status: GitStatusResponse }>('/api/v1/workspace/git/sync', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, action }),
+    }),
+  workspaceGitBranches: (cwd: string) =>
+    request<{ current: string; branches: { name: string; current: boolean; upstream?: string }[] }>(
+      `/api/v1/workspace/git/branches?${new URLSearchParams({ cwd }).toString()}`,
+    ),
+  workspaceGitCheckout: (cwd: string, branch: string, create = false) =>
+    request<{ ok: boolean; branch: string; status: GitStatusResponse }>('/api/v1/workspace/git/checkout', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, branch, create }),
+    }),
+  workspaceChecks: (cwd?: string) => {
+    const sp = new URLSearchParams();
+    if (cwd) sp.set('cwd', cwd);
+    return request<WorkspaceChecksResponse>(`/api/v1/workspace/checks?${sp.toString()}`);
+  },
 };

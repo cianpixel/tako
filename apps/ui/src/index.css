@@ -1,9 +1,27 @@
 @import "tailwindcss";
 @import "@xterm/xterm/css/xterm.css";
 
+@font-face {
+  font-family: "Geist";
+  src: url("./assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Tako Nerd Font Symbols";
+  src: url("./assets/fonts/SymbolsNerdFontMono-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+E000-F8FF, U+F0000-FFFFD, U+100000-10FFFD;
+}
+
 :root {
-  --font-sans: "Inter", "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  --font-mono: "Cascadia Code", "JetBrains Mono", "SF Mono", Consolas, monospace;
+  --app-font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: var(--app-font-family);
+  --font-mono: "SF Mono", SFMono-Regular, ui-monospace, "Cascadia Code", Menlo, Consolas, "Liberation Mono", "Tako Nerd Font Symbols", monospace;
 
   /* Tako restrained monochrome dark tokens */
   --bg-canvas: #0a0a0a;
@@ -219,37 +237,14 @@ html, body, #root {
   color-scheme: dark;
 }
 
-/* Global sleek dark scrollbars (no white track, no Windows arrow buttons) */
+/* Global sleek dark scrollbars (exact Chromium thin scrollbar with native hover tint) */
 * {
-  scrollbar-color: rgba(163, 163, 163, 0.28) transparent;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, #acacac 34%, transparent) transparent;
 }
 
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-*::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-corner {
-  background: transparent;
-}
-
-*::-webkit-scrollbar-thumb {
-  background: rgba(163, 163, 163, 0.24);
-  border-radius: 9999px;
-}
-
-*::-webkit-scrollbar-thumb:hover {
-  background: rgba(212, 212, 212, 0.45);
-}
-
-*::-webkit-scrollbar-button {
-  display: none;
-  width: 0;
-  height: 0;
+*:hover {
+  scrollbar-color: color-mix(in srgb, #acacac 48%, transparent) transparent;
 }
 
 .xterm {

@@ -1,0 +1,765 @@
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+)
+
+type workspaceTreeEntry struct {
+	Name   string `json:"name"`
+	Path   string `json:"path"`
+	IsDir  bool   `json:"is_dir"`
+	Size   int64  `json:"size"`
+	Hidden bool   `json:"hidden"`
+}
+
+type workspaceFileContent struct {
+	Path      string `json:"path"`
+	Content   string `json:"content"`
+	Size      int64  `json:"size"`
+	IsBinary  bool   `json:"is_binary"`
+	Truncated bool   `json:"truncated"`
+}
+
+type gitFileChange struct {
+	Path      string `json:"path"`
+	Status    string `json:"status"`
+	OrigPath  string `json:"orig_path,omitempty"`
+	Additions int    `json:"additions,omitempty"`
+	Deletions int    `json:"deletions,omitempty"`
+}
+
+type gitStatusResponse struct {
+	IsGit     bool            `json:"is_git"`
+	Branch    string          `json:"branch"`
+	Upstream  string          `json:"upstream,omitempty"`
+	RemoteURL string          `json:"remote_url,omitempty"`
+	Ahead     int             `json:"ahead"`
+	Behind    int             `json:"behind"`
+	Staged    []gitFileChange `json:"staged"`
+	Unstaged  []gitFileChange `json:"unstaged"`
+	Untracked []gitFileChange `json:"untracked"`
+}
+
+type gitCommitSummary struct {
+	Hash    string `json:"hash"`
+	Subject string `json:"subject"`
+	Author  string `json:"author"`
+	RelTime string `json:"rel_time"`
+}
+
+type listeningPortInfo struct {
+	Port    int    `json:"port"`
+	Address string `json:"address"`
+	PID     int    `json:"pid"`
+}
+
+type workspaceChecksResponse struct {
+	IsGit         bool                `json:"is_git"`
+	Branch        string              `json:"branch"`
+	Upstream      string              `json:"upstream,omitempty"`
+	Ahead         int                 `json:"ahead"`
+	Behind        int                 `json:"behind"`
+	DirtyCount    int                 `json:"dirty_count"`
+	RecentCommits []gitCommitSummary  `json:"recent_commits"`
+	Ports         []listeningPortInfo `json:"ports"`
+}
+
+func resolveSafeWorkspacePath(cwd, rel string) (string, string, error) {
+	cwd = strings.TrimSpace(cwd)
+	if cwd == "" {
+		return "", "", errors.New("workspace cwd is required")
+	}
+	absRoot, err := filepath.Abs(cwd)
+	if err != nil {
+		return "", "", err
+	}
+	info, err := os.Stat(absRoot)
+	if err != nil || !info.IsDir() {
+		return "", "", errors.New("workspace directory does not exist")
+	}
+	cleanRel := filepath.Clean(strings.TrimSpace(rel))
+	if cleanRel == "." || cleanRel == "" {
+		return absRoot, absRoot, nil
+	}
+	target := filepath.Join(absRoot, cleanRel)
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return "", "", err
+	}
+	// Ensure target stays within absRoot.
+	relCheck, err := filepath.Rel(absRoot, absTarget)
+	if err != nil || strings.HasPrefix(relCheck, "..") {
+		return "", "", errors.New("path escapes workspace root")
+	}
+	return absRoot, absTarget, nil
+}
+
+func runGitCommand(ctx context.Context, cwd string, args ...string) (string, string, error) {
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", args...)
+	cmd.Dir = cwd
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	return stdout.String(), stderr.String(), err
+}
+
+func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	rel := r.URL.Query().Get("rel")
+	absRoot, targetDir, err := resolveSafeWorkspacePath(cwd, rel)
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	entries, err := os.ReadDir(targetDir)
+	if err != nil {
+		writeErr(w, 400, "READ_DIR_FAILED", err.Error())
+		return
+	}
+	out := make([]workspaceTreeEntry, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if name == ".git" {
+			continue
+		}
+		full := filepath.Join(targetDir, name)
+		relPath, _ := filepath.Rel(absRoot, full)
+		relPath = filepath.ToSlash(relPath)
+		var size int64
+		if !e.IsDir() {
+			if info, statErr := e.Info(); statErr == nil {
+				size = info.Size()
+			}
+		}
+		out = append(out, workspaceTreeEntry{
+			Name:   name,
+			Path:   relPath,
+			IsDir:  e.IsDir(),
+			Size:   size,
+			Hidden: strings.HasPrefix(name, "."),
+		})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].IsDir != out[j].IsDir {
+			return out[i].IsDir
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	writeJSON(w, 200, map[string]any{
+		"root":  absRoot,
+		"rel":   filepath.ToSlash(strings.TrimSpace(rel)),
+		"items": out,
+	})
+}
+
+func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	rel := r.URL.Query().Get("path")
+	if strings.TrimSpace(rel) == "" {
+		writeErr(w, 400, "INVALID_PATH", "file path is required")
+		return
+	}
+	_, targetFile, err := resolveSafeWorkspacePath(cwd, rel)
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	info, err := os.Stat(targetFile)
+	if err != nil {
+		writeErr(w, 404, "FILE_NOT_FOUND", err.Error())
+		return
+	}
+	if info.IsDir() {
+		writeErr(w, 400, "IS_DIRECTORY", "requested path is a directory")
+		return
+	}
+	const maxBytes = 512 * 1024
+	f, err := os.Open(targetFile)
+	if err != nil {
+		writeErr(w, 400, "READ_FILE_FAILED", err.Error())
+		return
+	}
+	defer f.Close()
+
+	buf := make([]byte, minInt64(info.Size(), maxBytes))
+	n, _ := f.Read(buf)
+	buf = buf[:n]
+	truncated := info.Size() > maxBytes
+	isBin := bytes.IndexByte(buf, 0) >= 0 || !utf8.Valid(buf)
+	content := ""
+	if !isBin {
+		content = string(buf)
+	}
+	writeJSON(w, 200, workspaceFileContent{
+		Path:      filepath.ToSlash(rel),
+		Content:   content,
+		Size:      info.Size(),
+		IsBinary:  isBin,
+		Truncated: truncated,
+	})
+}
+
+func minInt64(a, b int64) int64 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func parseGitNumstat(ctx context.Context, cwd string, cached bool) map[string][2]int {
+	args := []string{"diff", "--numstat"}
+	if cached {
+		args = []string{"diff", "--cached", "--numstat"}
+	}
+	stdout, _, err := runGitCommand(ctx, cwd, args...)
+	res := map[string][2]int{}
+	if err != nil {
+		return res
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		add, _ := strconv.Atoi(parts[0])
+		del, _ := strconv.Atoi(parts[1])
+		p := filepath.ToSlash(strings.TrimSpace(parts[2]))
+		res[p] = [2]int{add, del}
+	}
+	return res
+}
+
+func countTextLinesQuick(fullPath string) int {
+	info, err := os.Stat(fullPath)
+	if err != nil || info.IsDir() || info.Size() > 4*1024*1024 {
+		return 0
+	}
+	b, err := os.ReadFile(fullPath)
+	if err != nil || bytes.IndexByte(b, 0) >= 0 {
+		return 0
+	}
+	if len(b) == 0 {
+		return 0
+	}
+	return bytes.Count(b, []byte{'\n'}) + 1
+}
+
+func parseGitPorcelainStatus(ctx context.Context, cwd string) gitStatusResponse {
+	res := gitStatusResponse{
+		Staged:    []gitFileChange{},
+		Unstaged:  []gitFileChange{},
+		Untracked: []gitFileChange{},
+	}
+	stdout, _, err := runGitCommand(ctx, cwd, "status", "--porcelain=v1", "-b", "-uall")
+	if err != nil {
+		return res
+	}
+	res.IsGit = true
+	if remoteOut, _, rErr := runGitCommand(ctx, cwd, "remote", "get-url", "origin"); rErr == nil {
+		res.RemoteURL = strings.TrimSpace(remoteOut)
+	}
+	unstagedStats := parseGitNumstat(ctx, cwd, false)
+	stagedStats := parseGitNumstat(ctx, cwd, true)
+	lines := strings.Split(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n")
+	for _, line := range lines {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "## ") {
+			header := strings.TrimPrefix(line, "## ")
+			if idx := strings.Index(header, "..."); idx >= 0 {
+				res.Branch = header[:idx]
+				rest := header[idx+3:]
+				if bIdx := strings.Index(rest, " ["); bIdx >= 0 {
+					res.Upstream = strings.TrimSpace(rest[:bIdx])
+					bracket := strings.TrimSuffix(rest[bIdx+2:], "]")
+					for _, part := range strings.Split(bracket, ",") {
+						p := strings.TrimSpace(part)
+						if strings.HasPrefix(p, "ahead ") {
+							res.Ahead, _ = strconv.Atoi(strings.TrimPrefix(p, "ahead "))
+						} else if strings.HasPrefix(p, "behind ") {
+							res.Behind, _ = strconv.Atoi(strings.TrimPrefix(p, "behind "))
+						}
+					}
+				} else {
+					res.Upstream = strings.TrimSpace(rest)
+				}
+			} else {
+				res.Branch = strings.TrimPrefix(header, "No commits yet on ")
+			}
+			continue
+		}
+		if len(line) < 4 {
+			continue
+		}
+		x := line[0]
+		y := line[1]
+		rawPath := strings.TrimSpace(line[3:])
+		rawPath = strings.Trim(rawPath, `"`)
+		origPath := ""
+		if arrow := strings.Index(rawPath, " -> "); arrow >= 0 {
+			origPath = strings.Trim(rawPath[:arrow], `"`)
+			rawPath = strings.Trim(rawPath[arrow+4:], `"`)
+		}
+		normPath := filepath.ToSlash(rawPath)
+		if x == '?' && y == '?' {
+			adds := countTextLinesQuick(filepath.Join(cwd, filepath.FromSlash(normPath)))
+			res.Untracked = append(res.Untracked, gitFileChange{
+				Path:      normPath,
+				Status:    "?",
+				Additions: adds,
+			})
+			continue
+		}
+		if x != ' ' && x != '?' {
+			st := stagedStats[normPath]
+			res.Staged = append(res.Staged, gitFileChange{
+				Path:      normPath,
+				Status:    string(x),
+				OrigPath:  origPath,
+				Additions: st[0],
+				Deletions: st[1],
+			})
+		}
+		if y != ' ' && y != '?' {
+			st := unstagedStats[normPath]
+			res.Unstaged = append(res.Unstaged, gitFileChange{
+				Path:      normPath,
+				Status:    string(y),
+				OrigPath:  origPath,
+				Additions: st[0],
+				Deletions: st[1],
+			})
+		}
+	}
+	return res
+}
+
+func (s *Server) handleWorkspaceGitStatus(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	absRoot, _, err := resolveSafeWorkspacePath(cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	writeJSON(w, 200, status)
+}
+
+func (s *Server) handleWorkspaceGitDiff(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	filePath := strings.TrimSpace(r.URL.Query().Get("path"))
+	staged := r.URL.Query().Get("staged") == "true"
+	untracked := r.URL.Query().Get("untracked") == "true"
+	absRoot, targetFile, err := resolveSafeWorkspacePath(cwd, filePath)
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	if filePath == "" {
+		var combined strings.Builder
+		if outStaged, _, _ := runGitCommand(r.Context(), absRoot, "diff", "--cached"); strings.TrimSpace(outStaged) != "" {
+			combined.WriteString(outStaged)
+			if !strings.HasSuffix(outStaged, "\n") {
+				combined.WriteString("\n")
+			}
+		}
+		if outUnstaged, _, _ := runGitCommand(r.Context(), absRoot, "diff"); strings.TrimSpace(outUnstaged) != "" {
+			combined.WriteString(outUnstaged)
+		}
+		writeJSON(w, 200, map[string]any{"path": "All changes", "diff": combined.String()})
+		return
+	}
+	if untracked {
+		b, readErr := os.ReadFile(targetFile)
+		if readErr != nil {
+			writeErr(w, 400, "READ_FILE_FAILED", readErr.Error())
+			return
+		}
+		if bytes.IndexByte(b, 0) >= 0 || !utf8.Valid(b) {
+			writeJSON(w, 200, map[string]any{"path": filePath, "diff": "Binary file (untracked)"})
+			return
+		}
+		if len(b) > 256*1024 {
+			b = b[:256*1024]
+		}
+		var sb strings.Builder
+		sb.WriteString(fmt.Sprintf("--- /dev/null\n+++ b/%s\n", filepath.ToSlash(filePath)))
+		for _, ln := range strings.Split(strings.ReplaceAll(string(b), "\r\n", "\n"), "\n") {
+			sb.WriteString("+" + ln + "\n")
+		}
+		writeJSON(w, 200, map[string]any{"path": filePath, "diff": sb.String()})
+		return
+	}
+	args := []string{"diff"}
+	if staged {
+		args = append(args, "--cached")
+	}
+	args = append(args, "--", filePath)
+	stdout, stderr, err := runGitCommand(r.Context(), absRoot, args...)
+	if err != nil && stdout == "" {
+		writeErr(w, 400, "GIT_DIFF_FAILED", strings.TrimSpace(stderr))
+		return
+	}
+	writeJSON(w, 200, map[string]any{"path": filePath, "diff": stdout})
+}
+
+func (s *Server) handleWorkspaceGitStage(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd   string   `json:"cwd"`
+		Paths []string `json:"paths"`
+		All   bool     `json:"all"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "BAD_JSON", err.Error())
+		return
+	}
+	absRoot, _, err := resolveSafeWorkspacePath(body.Cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	args := []string{"add"}
+	if body.All || len(body.Paths) == 0 {
+		args = append(args, "-A")
+	} else {
+		args = append(args, "--")
+		args = append(args, body.Paths...)
+	}
+	if _, stderr, err := runGitCommand(r.Context(), absRoot, args...); err != nil {
+		writeErr(w, 400, "GIT_STAGE_FAILED", strings.TrimSpace(stderr))
+		return
+	}
+	writeJSON(w, 200, parseGitPorcelainStatus(r.Context(), absRoot))
+}
+
+func (s *Server) handleWorkspaceGitUnstage(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd   string   `json:"cwd"`
+		Paths []string `json:"paths"`
+		All   bool     `json:"all"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "BAD_JSON", err.Error())
+		return
+	}
+	absRoot, _, err := resolveSafeWorkspacePath(body.Cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	args := []string{"reset", "HEAD"}
+	if !body.All && len(body.Paths) > 0 {
+		args = append(args, "--")
+		args = append(args, body.Paths...)
+	}
+	if _, stderr, err := runGitCommand(r.Context(), absRoot, args...); err != nil {
+		writeErr(w, 400, "GIT_UNSTAGE_FAILED", strings.TrimSpace(stderr))
+		return
+	}
+	writeJSON(w, 200, parseGitPorcelainStatus(r.Context(), absRoot))
+}
+
+func (s *Server) handleWorkspaceGitDiscard(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd       string `json:"cwd"`
+		Path      string `json:"path"`
+		Untracked bool   `json:"untracked"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "BAD_JSON", err.Error())
+		return
+	}
+	absRoot, targetFile, err := resolveSafeWorkspacePath(body.Cwd, body.Path)
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	if body.Untracked {
+		if err := os.RemoveAll(targetFile); err != nil {
+			writeErr(w, 400, "DISCARD_FAILED", err.Error())
+			return
+		}
+	} else {
+		if _, stderr, err := runGitCommand(r.Context(), absRoot, "checkout", "--", body.Path); err != nil {
+			writeErr(w, 400, "DISCARD_FAILED", strings.TrimSpace(stderr))
+			return
+		}
+	}
+	writeJSON(w, 200, parseGitPorcelainStatus(r.Context(), absRoot))
+}
+
+func (s *Server) handleWorkspaceGitCommit(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd     string `json:"cwd"`
+		Message string `json:"message"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "BAD_JSON", err.Error())
+		return
+	}
+	msg := strings.TrimSpace(body.Message)
+	if msg == "" {
+		writeErr(w, 400, "EMPTY_MESSAGE", "commit message cannot be empty")
+		return
+	}
+	absRoot, _, err := resolveSafeWorkspacePath(body.Cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	stdout, stderr, err := runGitCommand(r.Context(), absRoot, "commit", "-m", msg)
+	if err != nil {
+		errText := strings.TrimSpace(stderr)
+		if errText == "" {
+			errText = strings.TrimSpace(stdout)
+		}
+		writeErr(w, 400, "GIT_COMMIT_FAILED", errText)
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":     true,
+		"output": strings.TrimSpace(stdout),
+		"status": parseGitPorcelainStatus(r.Context(), absRoot),
+	})
+}
+
+func (s *Server) handleWorkspaceGitSync(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd    string `json:"cwd"`
+		Action string `json:"action"` // fetch | pull | push
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "BAD_JSON", err.Error())
+		return
+	}
+	absRoot, _, err := resolveSafeWorkspacePath(body.Cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	var args []string
+	switch body.Action {
+	case "fetch":
+		args = []string{"fetch", "--all", "--prune"}
+	case "pull":
+		args = []string{"pull"}
+	case "push":
+		args = []string{"push"}
+	case "force_push":
+		args = []string{"push", "--force-with-lease"}
+	case "publish":
+		args = []string{"push", "-u", "origin", "HEAD"}
+	case "sync":
+		if _, pullErrOut, pullErr := runGitCommand(r.Context(), absRoot, "pull"); pullErr != nil {
+			writeErr(w, 400, "GIT_SYNC_FAILED", strings.TrimSpace(pullErrOut))
+			return
+		}
+		args = []string{"push"}
+	default:
+		writeErr(w, 400, "INVALID_ACTION", "action must be fetch, pull, push, publish, or sync")
+		return
+	}
+	stdout, stderr, err := runGitCommand(r.Context(), absRoot, args...)
+	if err != nil {
+		errText := strings.TrimSpace(stderr)
+		if errText == "" {
+			errText = strings.TrimSpace(stdout)
+		}
+		writeErr(w, 400, "GIT_SYNC_FAILED", errText)
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":     true,
+		"output": strings.TrimSpace(stdout + "\n" + stderr),
+		"status": parseGitPorcelainStatus(r.Context(), absRoot),
+	})
+}
+
+type gitBranchItem struct {
+	Name     string `json:"name"`
+	Current  bool   `json:"current"`
+	Upstream string `json:"upstream,omitempty"`
+}
+
+func (s *Server) handleWorkspaceGitBranches(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	absRoot, _, err := resolveSafeWorkspacePath(cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	stdout, stderr, err := runGitCommand(r.Context(), absRoot, "for-each-ref", "--sort=-committerdate", "--format=%(HEAD)|%(refname:short)|%(upstream:short)", "refs/heads")
+	if err != nil {
+		writeErr(w, 400, "GIT_BRANCHES_FAILED", strings.TrimSpace(stderr))
+		return
+	}
+	items := make([]gitBranchItem, 0, 16)
+	current := ""
+	for _, line := range strings.Split(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "|", 3)
+		if len(parts) < 2 {
+			continue
+		}
+		isCur := strings.TrimSpace(parts[0]) == "*"
+		name := strings.TrimSpace(parts[1])
+		upstream := ""
+		if len(parts) >= 3 {
+			upstream = strings.TrimSpace(parts[2])
+		}
+		if isCur {
+			current = name
+		}
+		items = append(items, gitBranchItem{
+			Name:     name,
+			Current:  isCur,
+			Upstream: upstream,
+		})
+	}
+	writeJSON(w, 200, map[string]any{
+		"current":  current,
+		"branches": items,
+	})
+}
+
+func (s *Server) handleWorkspaceGitCheckout(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Cwd    string `json:"cwd"`
+		Branch string `json:"branch"`
+		Create bool   `json:"create"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, 400, "BAD_JSON", err.Error())
+		return
+	}
+	branch := strings.TrimSpace(body.Branch)
+	if branch == "" || strings.HasPrefix(branch, "-") {
+		writeErr(w, 400, "INVALID_BRANCH", "invalid branch name")
+		return
+	}
+	absRoot, _, err := resolveSafeWorkspacePath(body.Cwd, "")
+	if err != nil {
+		writeErr(w, 400, "INVALID_PATH", err.Error())
+		return
+	}
+	args := []string{"checkout"}
+	if body.Create {
+		args = append(args, "-b")
+	}
+	args = append(args, branch)
+	stdout, stderr, err := runGitCommand(r.Context(), absRoot, args...)
+	if err != nil {
+		errText := strings.TrimSpace(stderr)
+		if errText == "" {
+			errText = strings.TrimSpace(stdout)
+		}
+		writeErr(w, 400, "GIT_CHECKOUT_FAILED", errText)
+		return
+	}
+	writeJSON(w, 200, map[string]any{
+		"ok":     true,
+		"branch": branch,
+		"status": parseGitPorcelainStatus(r.Context(), absRoot),
+	})
+}
+
+func scanListeningDevPorts(ctx context.Context) []listeningPortInfo {
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "netstat", "-ano", "-p", "TCP")
+	out, err := cmd.Output()
+	if err != nil {
+		return []listeningPortInfo{}
+	}
+	seen := map[int]bool{}
+	ports := make([]listeningPortInfo, 0, 16)
+	for _, line := range strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 5 || fields[0] != "TCP" || fields[3] != "LISTENING" {
+			continue
+		}
+		localAddr := fields[1]
+		lastColon := strings.LastIndex(localAddr, ":")
+		if lastColon < 0 {
+			continue
+		}
+		port, err := strconv.Atoi(localAddr[lastColon+1:])
+		if err != nil || port < 1024 || port > 65535 || seen[port] {
+			continue
+		}
+		// Skip ephemeral Windows RPC high ports above 49151 except common dev ports.
+		if port >= 49152 {
+			continue
+		}
+		pid, _ := strconv.Atoi(fields[4])
+		seen[port] = true
+		ports = append(ports, listeningPortInfo{
+			Port:    port,
+			Address: localAddr[:lastColon],
+			PID:     pid,
+		})
+	}
+	sort.Slice(ports, func(i, j int) bool { return ports[i].Port < ports[j].Port })
+	if len(ports) > 24 {
+		ports = ports[:24]
+	}
+	return ports
+}
+
+func (s *Server) handleWorkspaceChecks(w http.ResponseWriter, r *http.Request) {
+	cwd := r.URL.Query().Get("cwd")
+	resp := workspaceChecksResponse{
+		RecentCommits: []gitCommitSummary{},
+		Ports:         scanListeningDevPorts(r.Context()),
+	}
+	if absRoot, _, err := resolveSafeWorkspacePath(cwd, ""); err == nil {
+		st := parseGitPorcelainStatus(r.Context(), absRoot)
+		resp.IsGit = st.IsGit
+		resp.Branch = st.Branch
+		resp.Upstream = st.Upstream
+		resp.Ahead = st.Ahead
+		resp.Behind = st.Behind
+		resp.DirtyCount = len(st.Staged) + len(st.Unstaged) + len(st.Untracked)
+		if st.IsGit {
+			if logOut, _, logErr := runGitCommand(r.Context(), absRoot, "log", "-n", "6", "--pretty=format:%h\t%s\t%an\t%cr"); logErr == nil {
+				for _, line := range strings.Split(strings.ReplaceAll(logOut, "\r\n", "\n"), "\n") {
+					if strings.TrimSpace(line) == "" {
+						continue
+					}
+					parts := strings.SplitN(line, "\t", 4)
+					if len(parts) == 4 {
+						resp.RecentCommits = append(resp.RecentCommits, gitCommitSummary{
+							Hash:    parts[0],
+							Subject: parts[1],
+							Author:  parts[2],
+							RelTime: parts[3],
+						})
+					}
+				}
+			}
+		}
+	}
+	writeJSON(w, 200, resp)
+}
