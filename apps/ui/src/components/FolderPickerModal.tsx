@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { OpenAIIcon } from './ProviderIcons';
+import { useTranslation } from '../i18n';
 import {
   ArrowUp,
   Check,
@@ -27,12 +28,14 @@ interface FolderPickerModalProps {
 
 export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
   open,
-  title = 'Chọn thư mục',
+  title,
   initialPath,
   highlightCodexHome = false,
   onClose,
   onSelect,
 }) => {
+  const { t } = useTranslation();
+  const effectiveTitle = title || t('folderPicker.defaultTitle', 'Select Folder');
   const [currentPath, setCurrentPath] = useState<string>(initialPath || '');
   const [pathInput, setPathInput] = useState<string>(initialPath || '');
   const [filter, setFilter] = useState<string>('');
@@ -108,7 +111,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
         <div className="px-4 py-3 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FolderOpen className="w-4 h-4 text-[#e4e4e7]" />
-            <span className="font-semibold text-[#f4f4f5] text-[13px]">{title}</span>
+            <span className="font-semibold text-[#f4f4f5] text-[13px]">{effectiveTitle}</span>
           </div>
           <button
             type="button"
@@ -187,7 +190,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
                   setFilter('');
                 }
               }}
-              title="Lên thư mục cha"
+              title={t('folderPicker.upTooltip', 'Up to parent directory')}
               className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-35 border border-white/[0.08] text-[#e4e4e7] shrink-0 cursor-pointer"
             >
               <ArrowUp className="w-3.5 h-3.5" />
@@ -195,7 +198,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
             <input
               value={pathInput}
               onChange={(e) => setPathInput(e.target.value)}
-              placeholder="Nhập đường dẫn thư mục..."
+              placeholder={t('folderPicker.pathPlaceholder', 'Enter folder path...')}
               spellCheck={false}
               className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-[#0a0a0c] border border-white/[0.09] font-mono text-[11px] text-[#f4f4f5] focus:outline-none focus:border-white/[0.25]"
             />
@@ -203,7 +206,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
               type="submit"
               className="px-2.5 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[11px] text-[#e4e4e7] shrink-0 cursor-pointer"
             >
-              Go
+              {t('folderPicker.goBtn', 'Go')}
             </button>
           </form>
 
@@ -213,7 +216,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
             <input
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
-              placeholder="Lọc nhanh thư mục con..."
+              placeholder={t('folderPicker.filterPlaceholder', 'Filter subfolders...')}
               className="w-full pl-8 pr-2.5 py-1 rounded-lg bg-[#0e0e10] border border-white/[0.07] text-[11px] text-[#e4e4e7] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.2]"
             />
           </div>
@@ -224,14 +227,14 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
           {dirsQ.isLoading ? (
             <div className="h-full flex items-center justify-center text-[#8a8a90] gap-2">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Đang đọc danh sách thư mục…</span>
+              <span>{t('folderPicker.loading', 'Reading directory…')}</span>
             </div>
           ) : sortedItems.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-[#73737a] gap-1">
-              <span>Không có thư mục con nào</span>
+              <span>{t('folderPicker.empty', 'No subfolders found')}</span>
               {listing?.is_codex_home && (
                 <span className="text-[11px] text-emerald-400">
-                  Đây là thư mục CODEX_HOME hợp lệ — bấm "Chọn thư mục này" ở dưới
+                  {t('folderPicker.validCodexHomeHint', 'Valid CODEX_HOME directory — click "Select this folder" below')}
                 </span>
               )}
             </div>
@@ -275,7 +278,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
                   }}
                   className="opacity-0 group-hover:opacity-100 px-2 py-0.5 rounded bg-[#f0f0f0] hover:bg-white text-[#09090b] text-[10px] font-semibold shrink-0 cursor-pointer transition-opacity"
                 >
-                  Chọn
+                  {t('common.select', 'Select')}
                 </button>
               </div>
             ))
@@ -286,10 +289,10 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
         <div className="px-4 py-3 border-t border-white/[0.08] bg-[#101012] flex items-center justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="text-[10px] text-[#8a8a90] flex items-center gap-1.5">
-              <span>Đang mở:</span>
+              <span>{t('folderPicker.currentLabel', 'Current:')}</span>
               {listing?.is_codex_home && (
                 <span className="text-emerald-400 font-medium flex items-center gap-0.5">
-                  <Check className="w-3 h-3" /> Có auth.json / sessions
+                  <Check className="w-3 h-3" /> {t('folderPicker.hasAuthSessions', 'Contains auth.json / sessions')}
                 </span>
               )}
               {listing?.is_git_repo && (
@@ -309,7 +312,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
               onClick={onClose}
               className="px-2.5 py-1.5 rounded-lg text-[11px] text-[#9e9e9e] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
             >
-              Cancel
+              {t('common.cancel', 'Cancel')}
             </button>
             <button
               type="button"
@@ -322,7 +325,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
               }}
               className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white text-[#09090b] text-[11px] font-semibold cursor-pointer"
             >
-              Chọn thư mục này
+              {t('folderPicker.selectThisFolder', 'Select this folder')}
             </button>
           </div>
         </div>

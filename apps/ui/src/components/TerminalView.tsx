@@ -12,6 +12,7 @@ import {
   type RafWriter,
 } from '../utils/terminalGestures';
 import { loadSettings, saveSettings, TakoSettings } from '../utils/settings';
+import { useTranslation } from '../i18n';
 import { ArrowDown, CornerDownLeft, Eye, Hand, Keyboard, Maximize2, RefreshCw } from 'lucide-react';
 
 interface TerminalViewProps {
@@ -47,6 +48,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
   active,
   onStatusChange,
 }) => {
+  const { t } = useTranslation();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -804,20 +806,20 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         >
           <span className="flex items-center gap-2">
             <Eye className="w-3.5 h-3.5 text-amber-400" />
-            Chỉ xem ({dims.cols}×{dims.rows})
+            {t('terminal.viewOnly', 'View only ({{cols}}×{{rows}})', { cols: dims.cols, rows: dims.rows })}
           </span>
           <div className="flex items-center gap-2">
             <button
               onClick={() => handleTakeControl(false)}
               className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium flex items-center gap-1 cursor-pointer"
             >
-              <Hand className="w-3 h-3" /> Take Control
+              <Hand className="w-3 h-3" /> {t('terminal.takeControl', 'Take Control')}
             </button>
             <button
               onClick={() => handleTakeControl(true)}
               className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 flex items-center gap-1 cursor-pointer"
             >
-              <Maximize2 className="w-3 h-3" /> Fit
+              <Maximize2 className="w-3 h-3" /> {t('terminal.fit', 'Fit')}
             </button>
           </div>
         </div>
@@ -825,7 +827,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
 
       {connState === 'reconnecting' && (
         <div className="flex items-center gap-2 px-3 py-1 text-xs bg-amber-950/60 border-b border-amber-800/60 text-amber-300">
-          <RefreshCw className="w-3 h-3 animate-spin" /> Đang kết nối lại terminal...
+          <RefreshCw className="w-3 h-3 animate-spin" /> {t('terminal.reconnecting', 'Reconnecting to terminal...')}
         </div>
       )}
 
@@ -843,7 +845,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
               termRef.current?.scrollToBottom();
               setShowScrollBottom(false);
             }}
-            title="Xuống cuối terminal"
+            title={t('terminal.scrollToBottomTooltip', 'Scroll to bottom')}
             className="absolute right-3 bottom-3 z-20 p-2 rounded-full bg-zinc-900/90 hover:bg-emerald-600 text-zinc-200 hover:text-white border border-zinc-700 shadow-lg backdrop-blur-xs cursor-pointer"
           >
             <ArrowDown className="w-4 h-4" />
@@ -865,7 +867,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
             onClick={handleMobilePaste}
             className="px-3.5 py-2 rounded-xl bg-zinc-800/90 active:bg-emerald-600 text-zinc-100 text-sm font-medium shrink-0"
           >
-            Paste
+            {t('terminal.paste', 'Paste')}
           </button>
           {MOBILE_KEYS.map((k) => (
             <button
@@ -909,7 +911,9 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
           >
             <Keyboard className="w-5 h-5 text-zinc-400 shrink-0" />
             <div className="flex-1 min-w-0 flex flex-col">
-              <span className="text-[11px] font-semibold text-zinc-200 leading-tight select-none">Live input</span>
+              <span className="text-[11px] font-semibold text-zinc-200 leading-tight select-none">
+                {t('terminal.liveInput', 'Live input')}
+              </span>
               <textarea
                 ref={liveInputRef}
                 rows={1}
@@ -921,7 +925,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="Tap to show keyboard"
+                placeholder={t('terminal.tapToType', 'Tap to show keyboard')}
                 className="w-full bg-transparent text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none leading-snug resize-none overflow-hidden whitespace-nowrap"
               />
             </div>

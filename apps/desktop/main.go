@@ -48,7 +48,7 @@ func (a *App) domReady(ctx context.Context) {
 // PickFolder opens a native Windows directory dialog.
 func (a *App) PickFolder() (string, error) {
 	return wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
-		Title: "Chọn thư mục Workspace / Project",
+		Title: "Select Workspace / Project Folder",
 	})
 }
 

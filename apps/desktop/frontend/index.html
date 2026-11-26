@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="vi">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <title>Tako — Terminal-first AI Workspace</title>
@@ -44,7 +44,7 @@
     </svg>
     <div style="display:flex;align-items:center;gap:8px;">
       <div class="spinner"></div>
-      <div id="status">Đang kết nối Tako Go Daemon...</div>
+      <div id="status">Connecting to Tako Go Daemon...</div>
     </div>
     <script>
       async function boot() {
@@ -52,7 +52,7 @@
           const url = await window.go.main.App.EnsureDaemonAndBootstrapURL();
           window.location.replace(url);
         } catch (err) {
-          document.getElementById('status').textContent = 'Không thể khởi động Tako Daemon: ' + err;
+          document.getElementById('status').textContent = 'Failed to start Tako Daemon: ' + err;
         }
       }
       window.addEventListener('DOMContentLoaded', boot);

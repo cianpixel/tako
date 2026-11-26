@@ -1,9 +1,11 @@
+export type UILanguage = 'en' | 'vi';
 export type DefaultLaunchAgent = 'codex' | 'shell' | 'none';
 export type DefaultShellType = 'powershell' | 'pwsh' | 'cmd';
 export type CursorStyleType = 'block' | 'bar' | 'underline';
 
 export interface TakoSettings {
   // General & Workspace
+  language: UILanguage;
   defaultLaunchAgent: DefaultLaunchAgent;
   defaultShell: DefaultShellType;
   confirmOnCloseRunningTab: boolean;
@@ -23,6 +25,7 @@ export interface TakoSettings {
 const SETTINGS_STORAGE_KEY = 'tako_settings_v1';
 
 export const DEFAULT_SETTINGS: TakoSettings = {
+  language: 'en',
   defaultLaunchAgent: 'codex',
   defaultShell: 'powershell',
   confirmOnCloseRunningTab: true,
@@ -42,9 +45,11 @@ export function loadSettings(): TakoSettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     const legacyFont = Number(localStorage.getItem('tako_term_font_size'));
     const parsed = raw ? JSON.parse(raw) : {};
+    const lang: UILanguage = parsed.language === 'vi' ? 'vi' : 'en';
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      language: lang,
       fontSize:
         typeof parsed.fontSize === 'number'
           ? parsed.fontSize

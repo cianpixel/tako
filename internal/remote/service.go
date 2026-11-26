@@ -79,7 +79,7 @@ func (s *Service) CompletePairing(code, deviceName string) (*PairedDevice, strin
 	s.mu.Unlock()
 
 	if !ok || time.Now().After(entry.expiresAt) {
-		return nil, "", fmt.Errorf("mã pairing không hợp lệ hoặc đã hết hạn")
+		return nil, "", fmt.Errorf("invalid or expired pairing code")
 	}
 
 	rawBytes := make([]byte, 32)

@@ -5,6 +5,7 @@ import { loadSettings } from '../utils/settings';
 import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
 import { Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, X } from 'lucide-react';
 import { OpenAIIcon } from './ProviderIcons';
+import { useTranslation } from '../i18n';
 
 export type WorkspaceLaunchMode = 'codex' | 'shell' | 'none';
 
@@ -31,6 +32,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
   onCreated,
 }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const [selectedProjectId, setSelectedProjectId] = useState<string>(projectId || '');
   const [branchInput, setBranchInput] = useState('');
   const [baseBranch, setBaseBranch] = useState('');
@@ -116,7 +118,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       setBranchInput('');
       onClose();
     } catch (e: any) {
-      setErr(e.message || 'Tạo Workspace (Worktree) thất bại');
+      setErr(e.message || t('worktree.createFailed', 'Failed to create workspace (worktree)'));
     } finally {
       setBusy(false);
     }
@@ -138,9 +140,14 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               <GitBranch className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#f0f0f0]">New Workspace</h2>
+              <h2 className="text-sm font-semibold text-[#f0f0f0]">
+                {t('worktree.modalTitle', 'New Workspace')}
+              </h2>
               <p className="text-[11px] text-[#8a8a90]">
-                Mỗi Workspace là một Git Worktree độc lập với cụm tab terminal riêng
+                {t(
+                  'worktree.modalSubtitle',
+                  'Each workspace is an isolated Git worktree with its own terminal tabs',
+                )}
               </p>
             </div>
           </div>
@@ -156,7 +163,9 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           {/* 1. Project & Base Branch Row */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[#9e9e9e] font-medium mb-1">Project</label>
+              <label className="block text-[#9e9e9e] font-medium mb-1">
+                {t('worktree.projectLabel', 'Project')}
+              </label>
               <select
                 value={selectedProjectId}
                 onChange={(e) => {
@@ -176,7 +185,9 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
             </div>
 
             <div>
-              <label className="block text-[#9e9e9e] font-medium mb-1">Create From (Base ref)</label>
+              <label className="block text-[#9e9e9e] font-medium mb-1">
+                {t('worktree.createFromLabel', 'Create From (Base ref)')}
+              </label>
               <select
                 value={baseBranch}
                 onChange={(e) => setBaseBranch(e.target.value)}
@@ -197,7 +208,8 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-[#c4c4c4] font-medium">
-                Workspace / Branch name <span className="text-[#737373] font-normal">[Optional]</span>
+                {t('worktree.branchNameLabel', 'Workspace / Branch name')}{' '}
+                <span className="text-[#737373] font-normal">{t('common.optional', '[Optional]')}</span>
               </label>
               <button
                 type="button"
@@ -205,10 +217,11 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   setBranchInput('');
                   setRandomSeed((s) => s + 1);
                 }}
-                title="Đổi tên gợi ý ngẫu nhiên"
+                title={t('worktree.randomizeTooltip', 'Randomize suggested name')}
                 className="text-[11px] text-[#a3a3a3] hover:text-[#f0f0f0] flex items-center gap-1 cursor-pointer"
               >
-                <Dices className="w-3 h-3" /> Gợi ý: <span className="font-mono text-[#e5e5e5]">{suggestedName}</span>
+                <Dices className="w-3 h-3" /> {t('worktree.suggestedPrefix', 'Suggested:')}{' '}
+                <span className="font-mono text-[#e5e5e5]">{suggestedName}</span>
               </button>
             </div>
 
@@ -227,15 +240,19 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               </span>
               {existingWorktreeForBranch ? (
                 <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#c4c4c4] border border-white/[0.08]">
-                  Đã có Worktree — Chuyển thẳng tới Workspace này
+                  {t('worktree.existingWorktreeBadge', 'Worktree exists — Switch directly to this workspace')}
                 </span>
               ) : isExistingBranch ? (
                 <span className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#c4c4c4] border border-white/[0.08]">
-                  Mở nhánh có sẵn ({effectiveBranch})
+                  {t('worktree.existingBranchBadge', 'Checkout existing branch ({{branch}})', {
+                    branch: effectiveBranch,
+                  })}
                 </span>
               ) : (
                 <span className="px-1.5 py-0.5 rounded bg-white/[0.04] text-[#9e9e9e] border border-white/[0.06]">
-                  Tạo nhánh mới -b {effectiveBranch}
+                  {t('worktree.newBranchBadge', 'Create new branch -b {{branch}}', {
+                    branch: effectiveBranch,
+                  })}
                 </span>
               )}
             </div>
@@ -244,7 +261,8 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           {/* 3. Agent / Startup Terminal Selection */}
           <div className="space-y-2">
             <label className="block text-[#c4c4c4] font-medium">
-              Agent <span className="text-[#737373] font-normal">[Optional]</span>
+              {t('worktree.agentLabel', 'Agent')}{' '}
+              <span className="text-[#737373] font-normal">{t('common.optional', '[Optional]')}</span>
             </label>
             <div className="grid grid-cols-3 gap-2">
               <button
@@ -260,7 +278,9 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                   Codex CLI
                 </div>
-                <div className="text-[10px] text-[#737373] mt-0.5">Chạy AI agent ngay</div>
+                <div className="text-[10px] text-[#737373] mt-0.5">
+                  {t('worktree.launchCodexSub', 'Launch AI agent immediately')}
+                </div>
               </button>
 
               <button
@@ -274,9 +294,11 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
                   <TerminalIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
-                  Blank Terminal
+                  {t('worktree.launchShellTitle', 'Blank Terminal')}
                 </div>
-                <div className="text-[10px] text-[#737373] mt-0.5">Mở PowerShell mới</div>
+                <div className="text-[10px] text-[#737373] mt-0.5">
+                  {t('worktree.launchShellSub', 'Open a new PowerShell')}
+                </div>
               </button>
 
               <button
@@ -290,21 +312,25 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
                   <GitBranch className="w-3.5 h-3.5 text-[#d4d4d4]" />
-                  Chỉ tạo WT
+                  {t('worktree.launchNoneTitle', 'Worktree only')}
                 </div>
-                <div className="text-[10px] text-[#737373] mt-0.5">Mở Launchpad trống</div>
+                <div className="text-[10px] text-[#737373] mt-0.5">
+                  {t('worktree.launchNoneSub', 'Open empty Launchpad')}
+                </div>
               </button>
             </div>
 
             {launchMode === 'codex' && codexAccounts.length > 0 && (
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[#8a8a90] text-[11px]">Tài khoản Codex (CODEX_HOME):</span>
+                <span className="text-[#8a8a90] text-[11px]">
+                  {t('worktree.codexAccountLabel', 'Codex Account (CODEX_HOME):')}
+                </span>
                 <select
                   value={selectedAccountId}
                   onChange={(e) => setSelectedAccountId(e.target.value)}
                   className="px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] text-xs"
                 >
-                  <option value="">(Mặc định của Project / Global)</option>
+                  <option value="">{t('worktree.projectOrGlobalDefault', '(Project / Global Default)')}</option>
                   {codexAccounts.map((acc) => {
                     const label =
                       acc.email && acc.email !== acc.display_name
@@ -326,7 +352,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           {/* Footer (Orca style high-contrast white primary button) */}
           <div className="flex items-center justify-between pt-2 border-t border-white/[0.07]">
             <span className="text-[11px] text-[#737373]">
-              Nhấn <kbd className="px-1.5 py-0.5 rounded bg-white/[0.06] text-[#c4c4c4] font-mono">Enter</kbd> để tạo ngay
+              {t('worktree.pressEnterHint', 'Press Enter to create')}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -334,7 +360,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onClick={onClose}
                 className="px-3 py-1.5 rounded-lg border border-white/[0.08] text-[#c4c4c4] hover:bg-white/[0.05] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="submit"
@@ -343,10 +369,10 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               >
                 <Plus className="w-3.5 h-3.5" />
                 {busy
-                  ? 'Creating...'
+                  ? t('worktree.creatingBtn', 'Creating...')
                   : existingWorktreeForBranch
-                    ? `Open "${effectiveBranch}"`
-                    : `Create "${effectiveBranch}"`}
+                    ? t('worktree.openExistingBtn', 'Open "{{branch}}"', { branch: effectiveBranch })
+                    : t('worktree.createNewBtn', 'Create "{{branch}}"', { branch: effectiveBranch })}
               </button>
             </div>
           </div>

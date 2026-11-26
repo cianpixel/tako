@@ -960,7 +960,7 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 		body.AccountID = ownerAccID
 	}
 	if body.AccountID != ownerAccID {
-		writeErr(w, http.StatusConflict, "RESUME_ACCOUNT_MISMATCH", "Account đã chọn khác CODEX_HOME gốc của session — không thể Native Resume xuyên home.")
+		writeErr(w, http.StatusConflict, "RESUME_ACCOUNT_MISMATCH", "Selected account belongs to a different CODEX_HOME than the original session — native resume across homes is not supported.")
 		return
 	}
 	acc, err := s.Accounts.Get(body.AccountID)

@@ -911,7 +911,7 @@ func (s *Service) GetResumeOptions(sessionID string, workspaceProjectID string) 
 			IsLastUsed:  true,
 			Mode:        "native_resume",
 			Recommended: avail != "source_missing",
-			Reason:      "Chạy trực tiếp `agy --conversation` trên runtime Antigravity dùng chung hiện tại.",
+			Reason:      "Runs `agy --conversation` directly on the shared Antigravity runtime.",
 		})
 		return opts, nil
 	}
@@ -939,26 +939,26 @@ func (s *Service) GetResumeOptions(sessionID string, workspaceProjectID string) 
 
 		if avail == "source_missing" {
 			cand.Mode = "incompatible"
-			cand.Reason = "File lịch sử gốc không còn tồn tại trên ổ đĩa."
+			cand.Reason = "The original session history file no longer exists on disk."
 		} else if isOwner {
 			if acc.Status == "ready" {
 				cand.Mode = "native_resume"
 				cand.Recommended = true
-				cand.Reason = "Trùng CODEX_HOME gốc của session — hỗ trợ Native Resume nguyên bản."
+				cand.Reason = "Matches the session's original CODEX_HOME — supports full Native Resume."
 			} else {
 				cand.Mode = "account_action_required"
-				cand.Reason = "Account gốc đang hết hạn hoặc không khả dụng. Cần đăng nhập lại trước khi Native Resume."
+				cand.Reason = "The original account is expired or unavailable. Please sign in again before using Native Resume."
 			}
 		} else if acc.Status == "ready" {
 			cand.Mode = "handoff_only"
 			if isWSDef {
-				cand.Reason = "Account mặc định của workspace nhưng khác CODEX_HOME gốc — chọn Context Handoff để mở phiên mới kèm ngữ cảnh tóm tắt (KHÔNG phải Native Resume)."
+				cand.Reason = "Workspace default account, but uses a different CODEX_HOME — select Context Handoff to start a new session with a context summary (not a Native Resume)."
 			} else {
-				cand.Reason = "Khác CODEX_HOME gốc — chọn Context Handoff để mở phiên mới kèm ngữ cảnh tóm tắt (KHÔNG phải Native Resume)."
+				cand.Reason = "Uses a different CODEX_HOME — select Context Handoff to start a new session with a context summary (not a Native Resume)."
 			}
 		} else {
 			cand.Mode = "incompatible"
-			cand.Reason = "Khác CODEX_HOME gốc và account chưa sẵn sàng."
+			cand.Reason = "Uses a different CODEX_HOME and this account is not ready."
 		}
 		opts.Candidates = append(opts.Candidates, cand)
 	}

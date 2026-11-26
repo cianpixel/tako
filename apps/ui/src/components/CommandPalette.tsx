@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Account, Project } from '../api/client';
 import { OpenAIIcon } from './ProviderIcons';
+import { useTranslation } from '../i18n';
 import {
   BarChart3,
   Columns2,
@@ -55,6 +56,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenSettings,
   onStopDaemon,
 }) => {
+  const { t } = useTranslation();
   const [query, setQuery] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -71,77 +73,80 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     const list: PaletteAction[] = [
       {
         id: 'new-workspace',
-        group: 'Workspace',
-        label: 'New Workspace (Tạo Git Worktree mới)',
+        group: t('palette.groupWorkspace', 'Workspace'),
+        label: t('palette.actNewWorkspace', 'New Workspace (Create a new Git Worktree)'),
         hint: 'Ctrl+Shift+N',
         icon: <Plus className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onNewWorkspace,
       },
       {
         id: 'new-shell',
-        group: 'Terminal',
-        label: 'Mở Shell Native mới trong Workspace hiện tại',
+        group: t('palette.groupTerminal', 'Terminal'),
+        label: t('palette.actNewShell', 'Open a new native shell in the current Workspace'),
         hint: 'Ctrl+Shift+T',
         icon: <Plus className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onNewShell,
       },
       {
         id: 'start-codex-default',
-        group: 'Terminal',
-        label: 'Start Codex CLI (Account mặc định Workspace)',
+        group: t('palette.groupTerminal', 'Terminal'),
+        label: t('palette.actStartCodexDefault', 'Start Codex CLI (Workspace default account)'),
         hint: 'Ctrl+Shift+K',
         icon: <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />,
         run: () => onStartCodex(),
       },
       {
         id: 'split-v',
-        group: 'Layout',
-        label: 'Chia Split Pane dọc (Side-by-side)',
+        group: t('palette.groupLayout', 'Layout'),
+        label: t('palette.actSplitV', 'Split Pane Vertically (Side-by-side)'),
         hint: 'Ctrl+Shift+\\',
         icon: <Columns2 className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSplit('vertical'),
       },
       {
         id: 'split-h',
-        group: 'Layout',
-        label: 'Chia Split Pane ngang (Top/Bottom)',
+        group: t('palette.groupLayout', 'Layout'),
+        label: t('palette.actSplitH', 'Split Pane Horizontally (Top / Bottom)'),
         hint: 'Ctrl+Shift+-',
         icon: <Rows2 className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSplit('horizontal'),
       },
       {
         id: 'open-external',
-        group: 'Terminal',
-        label: 'Mở thư mục hiện tại trong Windows Terminal ngoài',
+        group: t('palette.groupTerminal', 'Terminal'),
+        label: t('palette.actOpenExternal', 'Open current directory in external Windows Terminal'),
         icon: <ExternalLink className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onOpenExternal,
       },
       {
         id: 'nav-history',
-        group: 'Navigation',
-        label: 'Mở Agent Session History & FTS5 Search',
+        group: t('palette.groupNavigation', 'Navigation'),
+        label: t('palette.actNavHistory', 'Open Agent Session History & FTS5 Search'),
         hint: 'Ctrl+Shift+H',
         icon: <History className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSwitchSidebar('history'),
       },
       {
         id: 'nav-accounts',
-        group: 'Navigation',
-        label: 'Quản lý Accounts (Codex / AGY)',
+        group: t('palette.groupNavigation', 'Navigation'),
+        label: t('palette.actNavAccounts', 'Manage Accounts (Codex / AGY)'),
         icon: <Users className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSwitchSidebar('accounts'),
       },
       {
         id: 'nav-usage',
-        group: 'Navigation',
-        label: 'Xem Usage, Rate Limits (5h / 7d) & Thống kê Token',
+        group: t('palette.groupNavigation', 'Navigation'),
+        label: t('palette.actNavUsage', 'View Usage, Rate Limits (5h / 7d) & Token Analytics'),
         icon: <BarChart3 className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: () => onSwitchSidebar('usage'),
       },
       {
         id: 'open-settings',
-        group: 'Settings',
-        label: 'Mở trang Cài đặt (Settings — General, Terminal, Accounts, Remote, Shortcuts)',
+        group: t('palette.groupSettings', 'Settings'),
+        label: t(
+          'palette.actOpenSettings',
+          'Open Settings (General, Language, Terminal, Accounts, Remote, Shortcuts)',
+        ),
         hint: 'Ctrl+,',
         icon: <Settings className="w-3.5 h-3.5 text-[#d4d4d4]" />,
         run: onOpenSettings,
@@ -151,7 +156,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     for (const acc of accounts.filter((a) => a.provider === 'codex')) {
       list.push({
         id: `codex-acc-${acc.id}`,
-        group: 'Start Codex với Account cụ thể',
+        group: t('palette.groupCodexAccount', 'Start Codex with Specific Account'),
         label: `Start Codex — ${acc.display_name}`,
         hint: acc.status,
         icon: <OpenAIIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />,
@@ -162,7 +167,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
     for (const p of projects) {
       list.push({
         id: `prj-${p.id}`,
-        group: 'Chuyển Project',
+        group: t('palette.groupSwitchProject', 'Switch Project'),
         label: p.name,
         hint: p.display_path,
         icon: <Folder className="w-3.5 h-3.5 text-[#a3a3a3]" />,
@@ -172,14 +177,27 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
     list.push({
       id: 'stop-daemon',
-      group: 'Daemon',
-      label: 'Dừng Go Daemon (Stop Daemon — sẽ dừng toàn bộ terminal)',
+      group: t('palette.groupDaemon', 'Daemon'),
+      label: t('palette.actStopDaemon', 'Stop Go Daemon (Terminates all running terminals)'),
       icon: <Power className="w-3.5 h-3.5 text-red-400" />,
       run: onStopDaemon,
     });
 
     return list;
-  }, [projects, accounts, onNewWorkspace, onNewShell, onStartCodex, onSplit, onOpenExternal, onSwitchSidebar, onOpenSettings, onSelectProject, onStopDaemon]);
+  }, [
+    t,
+    projects,
+    accounts,
+    onNewWorkspace,
+    onNewShell,
+    onStartCodex,
+    onSplit,
+    onOpenExternal,
+    onSwitchSidebar,
+    onOpenSettings,
+    onSelectProject,
+    onStopDaemon,
+  ]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -231,7 +249,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type a command, project, or account..."
+            placeholder={t('palette.placeholder', 'Type a command, project, or account...')}
             className="flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
           />
           <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#8a8a90] font-mono">ESC</kbd>
@@ -239,7 +257,9 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
         <div className="max-h-80 overflow-y-auto p-1.5 space-y-0.5">
           {filtered.length === 0 && (
-            <div className="text-xs text-[#737373] text-center py-6">Không tìm thấy lệnh phù hợp.</div>
+            <div className="text-xs text-[#737373] text-center py-6">
+              {t('palette.empty', 'No matching commands found.')}
+            </div>
           )}
           {filtered.map((item, idx) => (
             <button

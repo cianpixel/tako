@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AccountQuota, api, RateLimitWindow } from '../api/client';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
+import { useTranslation } from '../i18n';
 import {
   Activity,
   ArrowUpDown,
@@ -69,6 +70,7 @@ export const QuotaMeterRow: React.FC<{
   window?: RateLimitWindow | null;
   mode: UsagePercentMode;
 }> = ({ label, window: win, mode }) => {
+  const { t } = useTranslation();
   if (!win) return null;
   const val = mode === 'remaining' ? win.remaining_percent : win.used_percent;
   const barWidth = Math.max(0, Math.min(100, val));
@@ -79,9 +81,13 @@ export const QuotaMeterRow: React.FC<{
       <div className="flex items-center justify-between text-[11px]">
         <span className="text-[#c4c4c4] font-medium">{label}</span>
         <div className="flex items-center gap-2">
-          {resetStr && <span className="text-[10px] text-[#73737a] font-mono">Resets in {resetStr}</span>}
+          {resetStr && (
+            <span className="text-[10px] text-[#73737a] font-mono">
+              {t('usage.resetsIn', 'Resets in {{time}}', { time: resetStr })}
+            </span>
+          )}
           <span className="font-mono font-semibold text-[#f4f4f5] tabular-nums">
-            {Math.round(val)}% {mode === 'remaining' ? 'left' : 'used'}
+            {Math.round(val)}% {mode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
           </span>
         </div>
       </div>
@@ -99,6 +105,7 @@ export const AccountQuotaCard: React.FC<{
   quota: AccountQuota;
   mode: UsagePercentMode;
 }> = ({ quota, mode }) => {
+  const { t } = useTranslation();
   const isCodex = quota.provider === 'codex';
   return (
     <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-2.5">
@@ -126,7 +133,7 @@ export const AccountQuotaCard: React.FC<{
 
       {quota.status !== 'ok' ? (
         <div className="text-[11px] text-[#8a8a90] bg-white/[0.03] border border-white/[0.06] rounded-lg px-2.5 py-1.5">
-          {quota.error || 'Quota unavailable'}
+          {quota.error || t('usage.quotaUnavailable', 'Quota unavailable')}
         </div>
       ) : (
         <div className="space-y-2">
@@ -146,9 +153,9 @@ export const AccountQuotaCard: React.FC<{
             ))
           ) : (
             <>
-              <QuotaMeterRow label="5-hour limit (5h)" window={quota.session_window} mode={mode} />
-              <QuotaMeterRow label="Weekly limit (7d)" window={quota.weekly_window} mode={mode} />
-              <QuotaMeterRow label="Monthly limit (30d)" window={quota.monthly_window} mode={mode} />
+              <QuotaMeterRow label={t('usage.limit5h', '5-hour limit (5h)')} window={quota.session_window} mode={mode} />
+              <QuotaMeterRow label={t('usage.limit7d', 'Weekly limit (7d)')} window={quota.weekly_window} mode={mode} />
+              <QuotaMeterRow label={t('usage.limit30d', 'Monthly limit (30d)')} window={quota.monthly_window} mode={mode} />
             </>
           )}
 
@@ -169,6 +176,7 @@ export const AccountQuotaCard: React.FC<{
 
 export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const [range, setRange] = useState<'7d' | '30d' | '90d' | 'all'>('30d');
   const [mode, setMode] = useState<UsagePercentMode>(() => loadUsagePercentMode());
   const [refreshing, setRefreshing] = useState(false);
@@ -213,7 +221,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
               subTab === 'quotas' ? 'bg-[#232326] text-[#f4f4f5]' : 'text-[#8a8a90] hover:text-[#e4e4e7]'
             }`}
           >
-            Rate Limits
+            {t('usage.rateLimitsTab', 'Rate Limits')}
           </button>
           <button
             type="button"
@@ -222,7 +230,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
               subTab === 'analytics' ? 'bg-[#232326] text-[#f4f4f5]' : 'text-[#8a8a90] hover:text-[#e4e4e7]'
             }`}
           >
-            Tokens & Cost
+            {t('usage.tokensCostTab', 'Tokens & Cost')}
           </button>
         </div>
 
@@ -231,10 +239,10 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             <button
               type="button"
               onClick={handleToggleMode}
-              title="Đổi hiển thị giữa % Còn lại (Left) và % Đã dùng (Used)"
+              title={t('usage.toggleModeTooltip', 'Switch between Remaining (%) and Used (%)')}
               className="px-2 py-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[11px] text-[#c4c4c4] hover:text-[#f4f4f5] flex items-center gap-1 cursor-pointer"
             >
-              <span>{mode === 'remaining' ? 'Left %' : 'Used %'}</span>
+              <span>{mode === 'remaining' ? t('usage.leftPct', 'Left %') : t('usage.usedPct', 'Used %')}</span>
               <ArrowUpDown className="w-3 h-3 text-[#8a8a90]" />
             </button>
           ) : (
@@ -258,7 +266,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             type="button"
             onClick={handleRefresh}
             disabled={refreshing || usageQ.isFetching}
-            title="Làm mới Usage ngay"
+            title={t('usage.refreshTooltip', 'Refresh usage now')}
             className="p-1.5 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-[#c4c4c4] hover:text-[#f4f4f5] disabled:opacity-40 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${refreshing || usageQ.isFetching ? 'animate-spin' : ''}`} />
@@ -271,7 +279,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
         {usageQ.isLoading && !snap ? (
           <div className="py-12 text-center text-[#73737a] space-y-2">
             <RefreshCw className="w-4 h-4 animate-spin mx-auto text-[#a1a1aa]" />
-            <div className="text-[11px]">Đang kiểm tra hạn mức tài khoản & thống kê token…</div>
+            <div className="text-[11px]">{t('usage.loading', 'Fetching account rate limits & token analytics…')}</div>
           </div>
         ) : subTab === 'quotas' ? (
           <>
@@ -279,18 +287,22 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8a8a90]">
-                  Codex Plan Limits ({snap?.codex_accounts?.length ?? 0})
+                  {t('usage.codexPlanLimits', 'Codex Plan Limits ({{count}})', {
+                    count: snap?.codex_accounts?.length ?? 0,
+                  })}
                 </span>
                 {snap?.updated_at && (
                   <span className="text-[10px] text-[#696970] font-mono">
-                    Updated {new Date(snap.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                    {t('usage.updatedAt', 'Updated {{time}}', {
+                      time: new Date(snap.updated_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+                    })}
                   </span>
                 )}
               </div>
 
               {(snap?.codex_accounts ?? []).length === 0 ? (
                 <div className="p-3 rounded-xl border border-white/[0.07] bg-[#101012] text-[11px] text-[#73737a]">
-                  Chưa có tài khoản Codex nào được kết nối.
+                  {t('usage.noCodexAccounts', 'No Codex accounts connected yet.')}
                 </div>
               ) : (
                 <div className="space-y-2.5">
@@ -304,7 +316,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             {snap?.antigravity && (
               <div className="space-y-2.5 pt-2 border-t border-white/[0.07]">
                 <span className="text-[11px] font-semibold uppercase tracking-wider text-[#8a8a90]">
-                  Antigravity (AGY) Quota Pools
+                  {t('usage.agyQuotaPools', 'Antigravity (AGY) Quota Pools')}
                 </span>
                 <AccountQuotaCard quota={snap.antigravity} mode={mode} />
               </div>
@@ -319,12 +331,16 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
                   className="w-full p-3 rounded-xl border border-white/[0.08] bg-[#101012] hover:bg-[#18181b] transition-colors flex items-center justify-between text-left cursor-pointer"
                 >
                   <div className="space-y-0.5">
-                    <div className="text-[11px] text-[#8a8a90]">Tổng tiêu thụ ({summary.range.toUpperCase()})</div>
+                    <div className="text-[11px] text-[#8a8a90]">
+                      {t('usage.totalUsageRange', 'Total usage ({{range}})', { range: summary.range.toUpperCase() })}
+                    </div>
                     <div className="text-xs font-semibold text-[#f4f4f5] font-mono">
                       {formatCompactTokens(summary.total_tokens)} tokens · ~{formatUSD(summary.estimated_cost_usd)}
                     </div>
                   </div>
-                  <span className="text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5]">Chi tiết →</span>
+                  <span className="text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5]">
+                    {t('usage.detailsLink', 'Details →')}
+                  </span>
                 </button>
               </div>
             )}
@@ -336,7 +352,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             <div className={`grid ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'} gap-2.5`}>
               <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-1">
                 <div className="flex items-center justify-between text-[#8a8a90]">
-                  <span className="text-[11px]">Total Tokens</span>
+                  <span className="text-[11px]">{t('usage.totalTokensCard', 'Total Tokens')}</span>
                   <Layers className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-sm font-semibold text-[#f4f4f5] font-mono tabular-nums">
@@ -349,20 +365,20 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
 
               <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-1">
                 <div className="flex items-center justify-between text-[#8a8a90]">
-                  <span className="text-[11px]">Est. API Value</span>
+                  <span className="text-[11px]">{t('usage.estApiValueCard', 'Est. API Value')}</span>
                   <Coins className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-sm font-semibold text-[#f4f4f5] font-mono tabular-nums">
                   {formatUSD(summary?.estimated_cost_usd ?? 0)}
                 </div>
                 <div className="text-[10px] text-[#73737a]">
-                  Giá quy đổi tương đương API
+                  {t('usage.estApiValueSub', 'Equivalent standard API pricing')}
                 </div>
               </div>
 
               <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-1">
                 <div className="flex items-center justify-between text-[#8a8a90]">
-                  <span className="text-[11px]">Cache Hit Rate</span>
+                  <span className="text-[11px]">{t('usage.cacheHitRateCard', 'Cache Hit Rate')}</span>
                   <Cpu className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-sm font-semibold text-[#f4f4f5] font-mono tabular-nums">
@@ -377,7 +393,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
 
               <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-1">
                 <div className="flex items-center justify-between text-[#8a8a90]">
-                  <span className="text-[11px]">Activity</span>
+                  <span className="text-[11px]">{t('usage.activityCard', 'Activity')}</span>
                   <Activity className="w-3.5 h-3.5" />
                 </div>
                 <div className="text-sm font-semibold text-[#f4f4f5] font-mono tabular-nums">
@@ -395,9 +411,11 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-[#e4e4e7] flex items-center gap-1.5">
                     <BarChart3 className="w-3.5 h-3.5 text-[#8a8a90]" />
-                    Biểu đồ Token theo ngày
+                    {t('usage.dailyChartTitle', 'Daily Token Usage')}
                   </span>
-                  <span className="text-[10px] font-mono text-[#73737a]">{daily.length} ngày có hoạt động</span>
+                  <span className="text-[10px] font-mono text-[#73737a]">
+                    {t('usage.activeDaysCount', '{{count}} active days', { count: daily.length })}
+                  </span>
                 </div>
                 <div className="h-24 flex items-end gap-1 pt-2 px-1 border-b border-white/[0.06]">
                   {daily.slice(-21).map((d) => {
@@ -427,7 +445,9 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             {(snap?.model_breakdown ?? []).length > 0 && (
               <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-[#e4e4e7]">Theo Model</span>
+                  <span className="text-[11px] font-semibold text-[#e4e4e7]">
+                    {t('usage.byModelTitle', 'By Model')}
+                  </span>
                   {summary?.top_model && (
                     <span className="text-[10px] font-mono text-[#8a8a90]">Top: {summary.top_model}</span>
                   )}
@@ -459,7 +479,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-semibold text-[#e4e4e7] flex items-center gap-1.5">
                     <FolderGit2 className="w-3.5 h-3.5 text-[#8a8a90]" />
-                    Theo Project
+                    {t('usage.byProjectTitle', 'By Project')}
                   </span>
                   {summary?.top_project && (
                     <span className="text-[10px] font-mono text-[#8a8a90]">Top: {summary.top_project}</span>
@@ -483,7 +503,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
               <div className="p-3 rounded-xl border border-white/[0.08] bg-[#101012] space-y-2">
                 <span className="text-[11px] font-semibold text-[#e4e4e7] flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-[#8a8a90]" />
-                  Phiên gần đây
+                  {t('usage.recentSessionsTitle', 'Recent Sessions')}
                 </span>
                 <div className="divide-y divide-white/[0.06]">
                   {(snap?.recent_sessions ?? []).slice(0, 10).map((s) => (

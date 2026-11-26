@@ -17,6 +17,7 @@ import { AntigravityIcon, OpenAIIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
+import { useTranslation } from './i18n';
 import { loadSettings, saveSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
@@ -61,6 +62,7 @@ declare global {
 
 export default function App() {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const [leftSidebarOpen, setLeftSidebarOpen] = useState(true);
   const [rightSidebarOpen, setRightSidebarOpen] = useState(true);
   const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
@@ -453,15 +455,15 @@ export default function App() {
 
   const handleRenameTab = async (tab: TerminalInfo) => {
     const next = await showPrompt({
-      title: 'Đổi tên tab Terminal',
-      description: 'Nhập tên hiển thị mới cho tab này:',
+      title: t('app.renameTabTitle', 'Rename Terminal Tab'),
+      description: t('app.renameTabDesc', 'Enter a new display name for this tab:'),
       defaultValue: tab.title,
-      placeholder: 'Tên tab...',
-      confirmLabel: 'Lưu tên',
+      placeholder: t('app.renameTabPlaceholder', 'Tab name...'),
+      confirmLabel: t('app.saveName', 'Save name'),
     });
     if (!next || !next.trim() || next.trim() === tab.title) return;
     const updated = await api.renameTerminal(tab.id, next.trim());
-    setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, title: updated.title } : t)));
+    setOpenTabs((prev) => prev.map((tabItem) => (tabItem.id === tab.id ? { ...tabItem, title: updated.title } : tabItem)));
   };
 
   const handleNativeFolderPick = async () => {
@@ -484,15 +486,18 @@ export default function App() {
 
   const handleStopDaemon = useCallback(async () => {
     const ok = await showConfirm({
-      title: 'Dừng Go ConPTY Daemon?',
-      description: 'Dừng Go Daemon sẽ kết thúc TOÀN BỘ các tiến trình terminal đang chạy nền. Bạn có chắc chắn muốn dừng?',
-      confirmLabel: 'Stop Daemon',
+      title: t('app.stopDaemonTitle', 'Stop Go ConPTY Daemon?'),
+      description: t(
+        'app.stopDaemonDesc',
+        'Stopping the Go Daemon will terminate ALL background terminal processes. Are you sure you want to stop it?',
+      ),
+      confirmLabel: t('app.stopDaemonBtn', 'Stop Daemon'),
       danger: true,
     });
     if (!ok) return;
     await api.stopDaemon();
     qc.invalidateQueries({ queryKey: ['health'] });
-  }, [qc]);
+  }, [qc, t]);
 
   const detachTabFromUI = useCallback(
     (id: string) => {
@@ -614,7 +619,7 @@ export default function App() {
       await api.completePairing(pairCodeInput.trim(), pairDeviceName.trim() || 'Mobile Device');
       window.location.reload();
     } catch (err: any) {
-      setPairErr(err.message || 'Pairing thất bại');
+      setPairErr(err.message || t('app.pairFailed', 'Pairing failed'));
     } finally {
       setPairBusy(false);
     }
@@ -628,16 +633,23 @@ export default function App() {
           <div className="flex flex-col items-center text-center space-y-2">
             <TakoLogo className="w-11 h-11" />
             <div className="space-y-1">
-              <h1 className="text-lg font-semibold text-zinc-100">Kết nối tới Tako Daemon</h1>
+              <h1 className="text-lg font-semibold text-zinc-100">
+                {t('app.connectTitle', 'Connect to Tako Daemon')}
+              </h1>
               <p className="text-xs text-zinc-400">
-                Nhập mã Pairing 6 số từ máy tính (Mobile Remote), hoặc chạy <code className="text-emerald-400">tako ui</code> nếu đang mở cục bộ.
+                {t(
+                  'app.connectSubtitle',
+                  'Enter the 6-digit pairing code from your computer (Mobile Remote), or run the command below on the local host.',
+                )}
               </p>
             </div>
           </div>
 
           <form onSubmit={handleCompletePair} className="space-y-3">
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">Mã Pairing 6 số</label>
+              <label className="block text-xs text-zinc-400 mb-1">
+                {t('app.pairCodeLabel', '6-Digit Pairing Code')}
+              </label>
               <input
                 value={pairCodeInput}
                 onChange={(e) => setPairCodeInput(e.target.value)}
@@ -648,7 +660,9 @@ export default function App() {
               />
             </div>
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">Tên thiết bị</label>
+              <label className="block text-xs text-zinc-400 mb-1">
+                {t('app.deviceNameLabel', 'Device Name')}
+              </label>
               <input
                 value={pairDeviceName}
                 onChange={(e) => setPairDeviceName(e.target.value)}
@@ -661,12 +675,14 @@ export default function App() {
               disabled={pairBusy || pairCodeInput.trim().length < 6}
               className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
             >
-              {pairBusy ? 'Đang ghép nối...' : 'Ghép nối & Mở Terminal'}
+              {pairBusy ? t('app.pairingBtn', 'Pairing...') : t('app.pairAndOpenBtn', 'Pair & Open Terminal')}
             </button>
           </form>
 
           <div className="pt-3 border-t border-zinc-800 text-center space-y-1.5">
-            <div className="text-[11px] text-zinc-500">Đang ở trên máy tính chạy daemon?</div>
+            <div className="text-[11px] text-zinc-500">
+              {t('app.onHostHint', 'On the machine running the daemon?')}
+            </div>
             <pre className="p-2 rounded-lg bg-zinc-950 border border-zinc-800 text-emerald-400 font-mono text-xs">tako ui</pre>
           </div>
         </div>
@@ -692,7 +708,7 @@ export default function App() {
             {/* Mobile Hamburger */}
             <button
               onClick={() => setMobileDrawerOpen(true)}
-              title="Menu (Workspaces, History, Accounts, Remote)"
+              title={t('app.mobileMenuTooltip', 'Menu (Workspaces, History, Accounts, Remote)')}
               className="md:hidden p-1.5 -ml-1 rounded-md text-[#c4c4c4] hover:bg-white/[0.06]"
             >
               <Menu className="w-4 h-4" />
@@ -706,7 +722,7 @@ export default function App() {
             {/* Desktop Left Sidebar Collapse Toggle (Orca PanelLeft icon) */}
             <button
               onClick={() => setLeftSidebarOpen((v) => !v)}
-              title="Ẩn/Hiện Sidebar Workspaces (Ctrl+Shift+B)"
+              title={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar (Ctrl+Shift+B)')}
               className={`hidden md:inline-flex p-1 rounded-md transition-colors cursor-pointer ${
                 leftSidebarOpen ? 'text-[#c4c4c4] hover:bg-white/[0.06]' : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
               }`}
@@ -718,7 +734,7 @@ export default function App() {
           {leftSidebarOpen && activeProject && (
             <button
               onClick={() => setCreateWTProjectId(activeProject.id)}
-              title="New Workspace (Git Worktree) — Ctrl+Shift+N"
+              title={t('app.newWorkspaceTooltip', 'New Workspace (Git Worktree) — Ctrl+Shift+N')}
               className="hidden md:inline-flex items-center gap-1 p-1 rounded text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
@@ -729,7 +745,7 @@ export default function App() {
             <div
               onMouseDown={startResizeLeft}
               onDoubleClick={() => setLeftSidebarWidth(256)}
-              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              title={t('app.resizeHandleTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
@@ -744,7 +760,10 @@ export default function App() {
             {activeProject && (
               <div
                 onClick={() => setCreateWTProjectId(activeProject.id)}
-                title={`Project: ${activeProject.name} · Branch: ${effectiveWorktreeBranch || 'main'}\nClick để tạo hoặc chuyển Workspace`}
+                title={t('app.activeWorkspaceTooltip', 'Project: {{project}} · Branch: {{branch}}\nClick to create or switch Workspace', {
+                  project: activeProject.name,
+                  branch: effectiveWorktreeBranch || 'main',
+                })}
                 className="flex items-center gap-1.5 px-2 py-0.5 mr-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[11px] text-[#c4c4c4] shrink-0 cursor-pointer transition-colors"
               >
                 <GitBranch className="w-3 h-3 text-[#8a8a90] shrink-0" />
@@ -769,7 +788,10 @@ export default function App() {
                   key={tab.id}
                   onClick={() => handleSelectTab(tab.id)}
                   onDoubleClick={() => handleRenameTab(tab)}
-                  title={`${tab.title} (${tab.cwd})\nDouble-click để đổi tên tab`}
+                  title={t('app.renameTabTooltip', '{{title}} ({{cwd}})\nDouble-click to rename tab', {
+                    title: tab.title,
+                    cwd: tab.cwd,
+                  })}
                   className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 transition-colors border ${
                     isFocused
                       ? 'bg-[#252529] text-[#f0f0f0] border-white/[0.1]'
@@ -813,14 +835,14 @@ export default function App() {
             <div className="relative flex items-center shrink-0">
               <button
                 onClick={() => handleNewTerminal('codex')}
-                title="Start Codex CLI tab mới (Ctrl+Shift+K)"
+                title={t('app.startCodexNewTab', 'Start new Codex CLI tab (Ctrl+Shift+K)')}
                 className="p-1 rounded-l-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setPlusMenuOpen((v) => !v)}
-                title="Chọn loại Tab mới (Codex / Shell / Account cụ thể)"
+                title={t('app.newTabMenuTooltip', 'Choose new tab type (Codex / Shell / Account)')}
                 className="p-1 rounded-r-md text-[#737373] hover:text-[#e5e5e5] hover:bg-white/[0.06] cursor-pointer"
               >
                 <ChevronDown className="w-3 h-3" />
@@ -840,7 +862,7 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2">
                       <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
-                      <span>Start Codex CLI</span>
+                      <span>{t('app.startCodexCli', 'Start Codex CLI')}</span>
                     </span>
                     <kbd className="text-[10px] text-[#737373] font-mono">^⇧K</kbd>
                   </button>
@@ -853,7 +875,7 @@ export default function App() {
                   >
                     <span className="flex items-center gap-2">
                       <TerminalIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />
-                      <span>Blank PowerShell</span>
+                      <span>{t('app.blankPowershell', 'Blank PowerShell')}</span>
                     </span>
                     <kbd className="text-[10px] text-[#737373] font-mono">^⇧T</kbd>
                   </button>
@@ -861,7 +883,9 @@ export default function App() {
                   {codexAccounts.length > 0 && (
                     <>
                       <div className="my-1 border-t border-white/[0.07]" />
-                      <div className="px-2.5 py-1 text-[10px] text-[#737373] uppercase">Codex với Account</div>
+                      <div className="px-2.5 py-1 text-[10px] text-[#737373] uppercase">
+                        {t('app.codexWithAccount', 'Codex with Account')}
+                      </div>
                       {codexAccounts.map((acc) => {
                         const primaryLabel =
                           acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
@@ -944,28 +968,28 @@ export default function App() {
 
             <button
               onClick={() => handleSplit('vertical')}
-              title="Split Pane dọc (Ctrl+Shift+\)"
+              title={t('app.splitVertical', 'Split Pane Vertically (Ctrl+Shift+\\)')}
               className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Columns2 className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => handleSplit('horizontal')}
-              title="Split Pane ngang (Ctrl+Shift+-)"
+              title={t('app.splitHorizontal', 'Split Pane Horizontally (Ctrl+Shift+-)')}
               className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Rows2 className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={handleOpenExternal}
-              title="Mở thư mục Workspace trong Windows Terminal bên ngoài"
+              title={t('app.openExternalTerminal', 'Open workspace folder in external Windows Terminal')}
               className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <ExternalLink className="w-3.5 h-3.5" />
             </button>
             <button
               onClick={() => openSettings('general')}
-              title="Cài đặt (Settings — Ctrl+,)"
+              title={t('app.settingsTooltip', 'Settings (Ctrl+,)')}
               className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <Settings className="w-3.5 h-3.5" />
@@ -974,7 +998,7 @@ export default function App() {
             {!rightSidebarOpen && (
               <button
                 onClick={() => setRightSidebarOpen(true)}
-                title="Mở Right Inspector (Agent Session History, Accounts, Remote)"
+                title={t('app.openRightInspector', 'Open Right Inspector (History, Accounts, Usage, Remote)')}
                 className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 <PanelRight className="w-3.5 h-3.5" />
@@ -992,7 +1016,7 @@ export default function App() {
             <div
               onMouseDown={startResizeRight}
               onDoubleClick={() => setRightSidebarWidth(320)}
-              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              title={t('app.resizeHandleTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
@@ -1006,7 +1030,7 @@ export default function App() {
                 }`}
               >
                 <History className="w-3.5 h-3.5" />
-                <span>History</span>
+                <span>{t('app.tabHistory', 'History')}</span>
               </button>
               <button
                 onClick={() => setRightTab('accounts')}
@@ -1016,7 +1040,7 @@ export default function App() {
                 }`}
               >
                 <Users className="w-3.5 h-3.5" />
-                <span>Accounts</span>
+                <span>{t('app.tabAccounts', 'Accounts')}</span>
               </button>
               <button
                 onClick={() => setRightTab('usage')}
@@ -1026,7 +1050,7 @@ export default function App() {
                 }`}
               >
                 <BarChart3 className="w-3.5 h-3.5" />
-                <span>Usage</span>
+                <span>{t('app.tabUsage', 'Usage')}</span>
               </button>
               <button
                 onClick={() => setRightTab('remote')}
@@ -1036,12 +1060,12 @@ export default function App() {
                 }`}
               >
                 <Smartphone className="w-3.5 h-3.5" />
-                <span>Remote</span>
+                <span>{t('app.tabRemote', 'Remote')}</span>
               </button>
             </div>
             <button
               onClick={() => setRightSidebarOpen(false)}
-              title="Ẩn Right Inspector"
+              title={t('app.hideRightInspector', 'Hide Right Inspector')}
               className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <PanelRight className="w-3.5 h-3.5" />
@@ -1061,7 +1085,7 @@ export default function App() {
             <div
               onMouseDown={startResizeLeft}
               onDoubleClick={() => setLeftSidebarWidth(256)}
-              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              title={t('app.resizeSidebarTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
@@ -1153,7 +1177,7 @@ export default function App() {
             <div
               onMouseDown={startResizeRight}
               onDoubleClick={() => setRightSidebarWidth(320)}
-              title="Kéo để chỉnh độ rộng (Double-click để reset)"
+              title={t('app.resizeSidebarTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
@@ -1172,14 +1196,15 @@ export default function App() {
                   {activeProject && (
                     <div className="p-2.5 border-b border-white/[0.07] bg-[#101012] space-y-1">
                       <label className="block text-[11px] text-[#8a8a90]">
-                        Default Account cho Project <strong className="text-[#e5e5e5]">{activeProject.name}</strong>:
+                        {t('app.defaultAccountForProject', 'Default Account for Project')}{' '}
+                        <strong className="text-[#e5e5e5]">{activeProject.name}</strong>:
                       </label>
                       <select
                         value={activeProject.default_codex_account_id ?? ''}
                         onChange={(e) => handleWorkspaceDefaultAccountChange(e.target.value)}
                         className="w-full bg-[#1a1a1d] border border-white/[0.08] rounded-md px-2 py-1 text-xs text-[#e5e5e5]"
                       >
-                        <option value="">(Dùng Global Default)</option>
+                        <option value="">{t('app.useGlobalDefault', '(Use Global Default)')}</option>
                         {codexAccounts.map((a) => (
                           <option key={a.id} value={a.id}>
                             {a.display_name}
@@ -1335,7 +1360,7 @@ export default function App() {
                     setRightSidebarOpen(true);
                     setRightTab('usage');
                   }}
-                  title="Click để mở bảng Usage, Rate Limits & Token Analytics"
+                  title={t('app.openUsageTooltip', 'Click to open Usage, Rate Limits & Token Analytics')}
                   className="flex items-center gap-2.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
                 >
                   {(c5h || c7d) && (
@@ -1472,7 +1497,7 @@ export default function App() {
       {/* Instant In-App Folder Picker Modal (works on Desktop Browser & Mobile Remote!) */}
       <FolderPickerModal
         open={projectPickerOpen}
-        title="Chọn thư mục Project / Git Repository"
+        title={t('app.selectProjectFolderTitle', 'Select Project / Git Repository Folder')}
         onClose={() => setProjectPickerOpen(false)}
         onSelect={(picked) => {
           void handleAddProject(picked);
@@ -1492,7 +1517,9 @@ export default function App() {
             className="w-full max-w-[380px] rounded-[10px] orca-dialog p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[13.5px] font-semibold text-[#f4f4f5]">Stop the running command?</h3>
+            <h3 className="text-[13.5px] font-semibold text-[#f4f4f5]">
+              {t('app.stopRunningCommandTitle', 'Stop the running command?')}
+            </h3>
             <div className="flex items-center justify-between gap-3 pt-0.5">
               <label className="flex items-center gap-2 text-xs text-[#9e9ea6] hover:text-[#d4d4d8] cursor-pointer select-none">
                 <input
@@ -1501,7 +1528,7 @@ export default function App() {
                   onChange={(e) => setDontAskCloseAgain(e.target.checked)}
                   className="w-3.5 h-3.5 rounded border-white/20 bg-transparent accent-[#a34848] cursor-pointer"
                 />
-                <span>Don&apos;t ask again</span>
+                <span>{t('app.dontAskAgain', "Don't ask again")}</span>
               </label>
 
               <div className="flex items-center gap-2">
@@ -1510,7 +1537,7 @@ export default function App() {
                   onClick={() => setClosePromptTab(null)}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#141416] hover:bg-white/[0.06] border border-white/[0.12] text-[#e4e4e7] transition-colors cursor-pointer"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="button"
@@ -1522,7 +1549,7 @@ export default function App() {
                   }}
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#9e4b4b] hover:bg-[#b25555] text-white transition-colors cursor-pointer"
                 >
-                  Stop and close
+                  {t('app.stopAndClose', 'Stop and close')}
                 </button>
               </div>
             </div>

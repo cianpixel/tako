@@ -7,6 +7,7 @@ import {
   Project,
 } from '../api/client';
 import { FolderPickerModal } from './FolderPickerModal';
+import { useTranslation } from '../i18n';
 import {
   ArrowLeft,
   ChevronDown,
@@ -77,6 +78,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   onProjectsBatchAdded,
 }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const defaultsQ = useQuery({
     queryKey: ['project-defaults'],
     queryFn: api.getProjectDefaults,
@@ -461,7 +463,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 className="inline-flex items-center gap-1 text-xs text-[#9e9ea6] hover:text-[#f0f0f2] transition-colors cursor-pointer disabled:opacity-40"
               >
                 <ArrowLeft className="w-3 h-3" />
-                <span>Back</span>
+                <span>{t('common.back', 'Back')}</span>
               </button>
             </div>
           )}
@@ -470,9 +472,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'start' && (
             <>
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-[#f4f4f5]">Add a project</h2>
+                <h2 className="text-base font-semibold text-[#f4f4f5]">
+                  {t('addProject.startTitle', 'Add a project')}
+                </h2>
                 <p className="text-xs text-[#9e9ea6]">
-                  Choose a local repository, clone from URL, or start a new project.
+                  {t('addProject.startSubtitle', 'Choose a local repository, clone from URL, or start a new project.')}
                 </p>
               </div>
 
@@ -487,9 +491,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       <FolderOpen className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-[#f4f4f5]">Browse folder</div>
+                      <div className="text-[13px] font-medium text-[#f4f4f5]">
+                        {t('addProject.browseCardTitle', 'Browse folder')}
+                      </div>
                       <div className="text-[11px] text-[#8a8a90] truncate">
-                        Local project, Git repo, or folder with many repos
+                        {t('addProject.browseCardDesc', 'Local project, Git repo, or folder with many repos')}
                       </div>
                     </div>
                   </div>
@@ -500,7 +506,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
 
                 <div className="space-y-1.5">
                   <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#7c7c85]">
-                    Other ways to add
+                    {t('addProject.otherWays', 'Other ways to add')}
                   </p>
                   <div className="overflow-hidden rounded-lg border border-white/[0.1] bg-[#141416]/70 divide-y divide-white/[0.07]">
                     <button
@@ -510,9 +516,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     >
                       <Globe className="w-4 h-4 text-[#9e9ea6] shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-[#e4e4e7]">Clone from URL</div>
+                        <div className="text-xs font-medium text-[#e4e4e7]">
+                          {t('addProject.cloneCardTitle', 'Clone from URL')}
+                        </div>
                         <div className="text-[11px] text-[#8a8a90]">
-                          Clone a remote Git repository
+                          {t('addProject.cloneCardDesc', 'Clone a remote Git repository')}
                         </div>
                       </div>
                     </button>
@@ -523,9 +531,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     >
                       <Plus className="w-4 h-4 text-[#9e9ea6] shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-[#e4e4e7]">Create new project</div>
+                        <div className="text-xs font-medium text-[#e4e4e7]">
+                          {t('addProject.createCardTitle', 'Create new project')}
+                        </div>
                         <div className="text-[11px] text-[#8a8a90]">
-                          Start from an empty folder
+                          {t('addProject.createCardDesc', 'Start from an empty folder')}
                         </div>
                       </div>
                     </button>
@@ -542,16 +552,18 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             <>
               <div className="space-y-1.5">
                 <h2 className="text-base font-semibold leading-none text-[#f4f4f5]">
-                  Clone from URL
+                  {t('addProject.cloneTitle', 'Clone from URL')}
                 </h2>
                 <p className="text-xs text-[#9e9ea6]">
-                  Enter the Git URL and choose where to clone it.
+                  {t('addProject.cloneSubtitle', 'Enter the Git URL and choose where to clone it.')}
                 </p>
               </div>
 
               <div className="space-y-3 pt-1">
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-medium text-[#9e9ea6]">Git URL</label>
+                  <label className="block text-[11px] font-medium text-[#9e9ea6]">
+                    {t('addProject.gitUrlLabel', 'Git URL')}
+                  </label>
                   <input
                     value={cloneUrl}
                     onChange={(e) => {
@@ -575,7 +587,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
 
                 <div className="space-y-1">
                   <label className="block text-[11px] font-medium text-[#9e9ea6]">
-                    Parent folder
+                    {t('addProject.parentFolderLabel', 'Parent folder')}
                   </label>
                   <div className="flex gap-2">
                     <input
@@ -602,8 +614,8 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       onClick={() =>
                         void pickDirectory('clone-dest', 'Choose Parent Folder', cloneDestination)
                       }
-                      title="Choose folder"
-                      aria-label="Choose folder"
+                      title={t('addProject.chooseFolderTooltip', 'Choose folder')}
+                      aria-label={t('addProject.chooseFolderTooltip', 'Choose folder')}
                       className="h-8 px-2.5 shrink-0 inline-flex items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.08] text-[#d4d4d8] transition-colors cursor-pointer disabled:opacity-40"
                     >
                       <Folder className="w-3.5 h-3.5" />
@@ -615,7 +627,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 {cloneFolder && (
                   <div className="space-y-1">
                     <label className="block text-[11px] font-medium text-[#9e9ea6]">
-                      Folder name
+                      {t('addProject.folderNameLabel', 'Folder name')}
                     </label>
                     <input
                       value={cloneFolder.name}
@@ -636,8 +648,16 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     />
                     <p className="text-[11px] text-[#9e9ea6] leading-relaxed">
                       {cloneFolder.taken.reason === 'other-repository'
-                        ? `"${cloneFolder.taken.folderName}" in this folder is already a different repository, so this clone needs its own folder.`
-                        : `"${cloneFolder.taken.folderName}" already exists in this folder, so this clone needs its own folder.`}
+                        ? t(
+                            'addProject.folderTakenByRepo',
+                            '"{{name}}" in this folder is already a different repository, so this clone needs its own folder.',
+                            { name: cloneFolder.taken.folderName },
+                          )
+                        : t(
+                            'addProject.folderNotEmpty',
+                            '"{{name}}" already exists in this folder, so this clone needs its own folder.',
+                            { name: cloneFolder.taken.folderName },
+                          )}
                     </p>
                   </div>
                 )}
@@ -651,7 +671,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   className="h-9 w-full rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default"
                 >
                   {isCloning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isCloning ? 'Cloning...' : 'Clone'}</span>
+                  <span>{isCloning ? t('addProject.cloningBtn', 'Cloning...') : t('addProject.cloneBtn', 'Clone')}</span>
                 </button>
               </div>
             </>
@@ -662,10 +682,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             <>
               <div className="space-y-1.5">
                 <h2 className="text-base font-semibold leading-none text-[#f4f4f5]">
-                  Create a new project
+                  {t('addProject.createTitle', 'Create a new project')}
                 </h2>
                 <p className="text-xs text-[#9e9ea6]">
-                  Name it and Tako will create a real project with sensible defaults.
+                  {t('addProject.createSubtitle', 'Name it and Tako will create a real project with sensible defaults.')}
                 </p>
               </div>
 
@@ -675,7 +695,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     htmlFor="create-project-name"
                     className="block text-[11px] font-medium text-[#9e9ea6]"
                   >
-                    Name
+                    {t('addProject.nameLabel', 'Name')}
                   </label>
                   <input
                     id="create-project-name"
@@ -712,11 +732,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     </span>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-[13px] font-medium text-[#f0f0f2]">
-                        Git repository in {summaryParent}
+                        {t('addProject.gitRepoIn', 'Git repository in {{parent}}', { parent: summaryParent })}
                       </p>
                       {defaultsQ.data?.git_available === false ? (
                         <p className="mt-0.5 text-[11px] text-red-400">
-                          Git is required to create a project.
+                          {t('addProject.gitRequiredError', 'Git is required to create a project.')}
                         </p>
                       ) : targetPathPreview ? (
                         <p
@@ -738,7 +758,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     <div className="space-y-3 border-t border-white/[0.08] px-3 py-3">
                       <div className="space-y-1">
                         <span className="block text-[11px] font-medium text-[#9e9ea6]">
-                          Location
+                          {t('addProject.locationLabel', 'Location')}
                         </span>
                         {createParent ? (
                           <div className="group flex items-center gap-2.5 rounded-md border border-white/[0.1] bg-[#101012]/70 h-11 min-w-0 px-3 text-sm">
@@ -761,7 +781,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                               className="shrink-0 inline-flex items-center gap-1 text-[11px] text-[#9e9ea6] hover:text-white transition-colors cursor-pointer"
                             >
                               <Pencil className="w-3 h-3" />
-                              <span>Change</span>
+                              <span>{t('common.change', 'Change')}</span>
                             </button>
                           </div>
                         ) : (
@@ -776,7 +796,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                             <span className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-md border border-white/[0.08] bg-[#141416]">
                               <Folder className="w-3.5 h-3.5" />
                             </span>
-                            <span>Choose parent folder...</span>
+                            <span>{t('addProject.chooseParentFolder', 'Choose parent folder...')}</span>
                           </button>
                         )}
                       </div>
@@ -803,7 +823,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   className="h-10 w-full rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default"
                 >
                   {isCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{isCreating ? 'Creating…' : 'Create project'}</span>
+                  <span>
+                    {isCreating
+                      ? t('addProject.creatingBtn', 'Creating…')
+                      : t('addProject.createProjectBtn', 'Create project')}
+                  </span>
                 </button>
               </div>
             </>
@@ -814,12 +838,18 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             <>
               <div className="space-y-1.5">
                 <h2 className="text-base font-semibold leading-none text-[#f4f4f5]">
-                  Import repositories from folder
+                  {t('addProject.nestedTitle', 'Import repositories from folder')}
                 </h2>
                 <p className="text-xs text-[#9e9ea6] truncate" title={inspectResult.selected_path}>
-                  Found {inspectResult.repos.length}{' '}
-                  {inspectResult.repos.length === 1 ? 'repository' : 'repositories'} in{' '}
-                  {inspectResult.selected_path}.
+                  {inspectResult.repos.length === 1
+                    ? t('addProject.nestedSubtitleOne', 'Found {{count}} repository in {{path}}.', {
+                        count: 1,
+                        path: inspectResult.selected_path,
+                      })
+                    : t('addProject.nestedSubtitleMany', 'Found {{count}} repositories in {{path}}.', {
+                        count: inspectResult.repos.length,
+                        path: inspectResult.selected_path,
+                      })}
                 </p>
               </div>
 
@@ -844,11 +874,14 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     />
                     <span className="text-[12.5px] font-semibold text-[#f0f0f2]">
                       {nestedSelectedPaths.size === inspectResult.repos.length
-                        ? 'Deselect all'
-                        : 'Select all'}
+                        ? t('addProject.deselectAll', 'Deselect all')
+                        : t('addProject.selectAll', 'Select all')}
                     </span>
                     <span className="ml-auto text-[11px] text-[#8a8a90]">
-                      {nestedSelectedPaths.size} of {inspectResult.repos.length} selected
+                      {t('addProject.selectedOfTotal', '{{selected}} of {{total}} selected', {
+                        selected: nestedSelectedPaths.size,
+                        total: inspectResult.repos.length,
+                      })}
                     </span>
                   </label>
 
@@ -888,10 +921,14 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <p className="text-sm font-medium text-[#f0f0f2]">Group these repositories?</p>
+                  <p className="text-sm font-medium text-[#f0f0f2]">
+                    {t('addProject.groupReposQuestion', 'Group these repositories?')}
+                  </p>
                   <p className="text-xs text-[#9e9ea6] leading-relaxed">
-                    Choose this if these projects belong together — a monorepo, or just a set of
-                    related repos. Tako will group them in the sidebar.
+                    {t(
+                      'addProject.groupReposDesc',
+                      'Choose this if these projects belong together — a monorepo, or just a set of related repos. Tako will group them in the sidebar.',
+                    )}
                   </p>
                 </div>
 
@@ -900,7 +937,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     htmlFor={groupNameInputId}
                     className="block text-[11px] font-medium text-[#9e9ea6]"
                   >
-                    Group name
+                    {t('addProject.groupNameLabel', 'Group name')}
                   </label>
                   <input
                     id={groupNameInputId}
@@ -916,8 +953,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
 
                 {nestedSelectedPaths.size === 0 && (
                   <p className="text-xs text-[#9e9ea6]">
-                    No repositories are selected. Open the parent folder instead to use terminal and
-                    agents without Git features.
+                    {t(
+                      'addProject.noReposSelectedHint',
+                      'No repositories are selected. Open the parent folder instead to use terminal and agents without Git features.',
+                    )}
                   </p>
                 )}
 
@@ -934,7 +973,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       {isImporting && pendingImportMode === 'folder' && (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
                       )}
-                      <span>Open as Folder</span>
+                      <span>{t('addProject.openAsFolderBtn', 'Open as Folder')}</span>
                     </button>
                   )}
                   <button
@@ -946,7 +985,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     {isImporting && pendingImportMode === 'separate' && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     )}
-                    <span>Import separately</span>
+                    <span>{t('addProject.importSeparatelyBtn', 'Import separately')}</span>
                   </button>
                   <button
                     type="button"
@@ -957,7 +996,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     {isImporting && pendingImportMode === 'group' && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     )}
-                    <span>Yes, import as group</span>
+                    <span>{t('addProject.importAsGroupBtn', 'Yes, import as group')}</span>
                   </button>
                 </div>
               </div>
@@ -968,11 +1007,17 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'non-git' && inspectResult && (
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <h2 className="text-sm font-semibold text-[#f4f4f5]">Open as Folder</h2>
+                <h2 className="text-sm font-semibold text-[#f4f4f5]">
+                  {t('addProject.nonGitTitle', 'Open as Folder')}
+                </h2>
                 <p className="text-xs text-[#9e9ea6] leading-relaxed">
-                  This folder isn&apos;t a Git repository. You&apos;ll have the terminal and coding
-                  agents, but Git worktree features won&apos;t be available.
-                  <span className="mt-2 block text-[#8a8a90]">This path was checked locally.</span>
+                  {t(
+                    'addProject.nonGitDesc',
+                    "This folder isn't a Git repository. You'll have the terminal and coding agents, but Git worktree features won't be available.",
+                  )}
+                  <span className="mt-2 block text-[#8a8a90]">
+                    {t('addProject.checkedLocally', 'This path was checked locally.')}
+                  </span>
                 </p>
               </div>
 
@@ -991,7 +1036,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   onClick={onClose}
                   className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#141416] hover:bg-white/[0.06] text-[#e4e4e7] text-xs font-medium cursor-pointer"
                 >
-                  Cancel
+                  {t('common.cancel', 'Cancel')}
                 </button>
                 <button
                   type="button"
@@ -1000,7 +1045,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   className="px-3.5 py-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {isImporting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Open as Folder</span>
+                  <span>{t('addProject.openAsFolderBtn', 'Open as Folder')}</span>
                 </button>
               </div>
             </div>

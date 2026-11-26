@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, TerminalInfo } from '../api/client';
 import { OpenAIIcon } from './ProviderIcons';
+import { useTranslation } from '../i18n';
 import { AlertTriangle, CheckCircle2, Play, ShieldAlert, X } from 'lucide-react';
 
 interface ResumeAccountModalProps {
@@ -17,6 +18,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   onClose,
   onResumed,
 }) => {
+  const { t } = useTranslation();
   const { data, isLoading, error } = useQuery({
     queryKey: ['resume-options', sessionId, workspaceProjectId],
     queryFn: () => api.getResumeOptions(sessionId!, workspaceProjectId),
@@ -66,7 +68,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
       }
       onClose();
     } catch (e: any) {
-      setSubmitErr(e.message || 'Thao tác thất bại');
+      setSubmitErr(e.message || t('resume.actionFailed', 'Failed to resume session'));
     } finally {
       setSubmitting(false);
     }
@@ -83,7 +85,9 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
           <div>
-            <h2 className="text-sm font-semibold text-[#f0f0f0]">Resume Session — Chọn Account</h2>
+            <h2 className="text-sm font-semibold text-[#f0f0f0]">
+              {t('resume.modalTitle', 'Resume Session — Select Account')}
+            </h2>
             {data && (
               <p className="text-xs text-[#8a8a90] mt-0.5 truncate max-w-md">
                 {data.session.title} ·{' '}
@@ -101,7 +105,9 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
           {isLoading && (
-            <div className="text-xs text-[#8a8a90] py-6 text-center">Đang kiểm tra tương thích account...</div>
+            <div className="text-xs text-[#8a8a90] py-6 text-center">
+              {t('resume.checkingCompatibility', 'Checking account compatibility...')}
+            </div>
           )}
           {error && (
             <div className="text-xs text-red-400 bg-red-950/50 border border-red-900 rounded-lg p-3">
@@ -115,14 +121,19 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                 <div className="flex items-start gap-2.5 rounded-lg bg-amber-950/30 border border-amber-800/50 p-3 text-xs text-amber-200/90">
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                   <div>
-                    <strong>Lưu ý lệch Account:</strong> Phiên này lần cuối chạy bằng <strong>Acc cuối</strong> khác với{' '}
-                    <strong>Account mặc định của Project</strong>. Chọn đúng <strong>Acc cuối</strong> để Native Resume nguyên bản.
+                    <strong>{t('resume.mismatchTitle', 'Account mismatch notice:')}</strong>{' '}
+                    {t(
+                      'resume.mismatchBody',
+                      'This session was last run with an account different from the Project default. Select the "Last used" account for full Native Resume.',
+                    )}
                   </div>
                 </div>
               )}
 
               <div className="space-y-2">
-                <label className="text-xs font-medium text-[#c4c4c4]">Chọn account để tiếp tục phiên:</label>
+                <label className="text-xs font-medium text-[#c4c4c4]">
+                  {t('resume.selectAccountLabel', 'Select an account to continue this session:')}
+                </label>
                 {data.candidates.map((cand) => {
                   const isSelected = cand.account.id === selectedAccountId;
                   return (
@@ -154,12 +165,12 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {cand.is_last_used && (
                             <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.07] text-[#e5e5e5] border border-white/[0.08]">
-                              Last used
+                              {t('resume.lastUsedBadge', 'Last used')}
                             </span>
                           )}
                           {cand.is_workspace_default && (
                             <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.05] text-[#b8b8b8] border border-white/[0.07]">
-                              Project default
+                              {t('resume.projectDefaultBadge', 'Project default')}
                             </span>
                           )}
                           {cand.mode === 'native_resume' ? (
@@ -172,7 +183,9 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                             </span>
                           ) : (
                             <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
-                              {cand.mode === 'account_action_required' ? 'Cần đăng nhập lại' : 'Khác CODEX_HOME'}
+                              {cand.mode === 'account_action_required'
+                                ? t('resume.reloginRequiredBadge', 'Sign-in required')
+                                : t('resume.differentHomeBadge', 'Different CODEX_HOME')}
                             </span>
                           )}
                         </div>
@@ -191,7 +204,9 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-[#9e9e9e] mb-1">Working Directory (CWD)</label>
+                <label className="block text-xs font-medium text-[#9e9e9e] mb-1">
+                  {t('resume.cwdLabel', 'Working Directory (CWD)')}
+                </label>
                 <input
                   value={cwd}
                   onChange={(e) => setCwd(e.target.value)}
@@ -213,7 +228,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
             onClick={onClose}
             className="px-3 py-1.5 text-xs rounded-lg border border-white/[0.08] text-[#c4c4c4] hover:bg-white/[0.05] cursor-pointer"
           >
-            Cancel
+            {t('common.cancel', 'Cancel')}
           </button>
           <button
             onClick={handleConfirm}
@@ -222,12 +237,12 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
           >
             <Play className="w-3.5 h-3.5" />
             {submitting
-              ? 'Đang mở terminal...'
+              ? t('resume.openingTerminal', 'Opening terminal...')
               : canNativeResume
-                ? `Resume với ${selectedCand?.account.display_name}`
+                ? t('resume.resumeWithBtn', 'Resume with {{name}}', { name: selectedCand?.account.display_name ?? '' })
                 : canHandoff
-                  ? `Handoff sang ${selectedCand?.account.display_name}`
-                  : 'Không khả dụng'}
+                  ? t('resume.handoffToBtn', 'Handoff to {{name}}', { name: selectedCand?.account.display_name ?? '' })
+                  : t('resume.unavailableBtn', 'Unavailable')}
           </button>
         </div>
       </div>

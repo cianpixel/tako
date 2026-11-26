@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api, LogEntry, SessionSummary } from '../api/client';
 import { ProviderIcon } from './ProviderIcons';
+import { useTranslation } from '../i18n';
 import { AlertCircle, FileText, Play, RefreshCw, Search, X } from 'lucide-react';
 
 interface HistoryPanelProps {
@@ -15,6 +16,7 @@ const VirtualLogViewerModal: React.FC<{
   sessionId: string;
   onClose: () => void;
 }> = ({ sessionId, onClose }) => {
+  const { t } = useTranslation();
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const { data, isLoading } = useQuery({
     queryKey: ['session-log', sessionId],
@@ -40,14 +42,21 @@ const VirtualLogViewerModal: React.FC<{
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07] shrink-0">
           <span className="text-sm font-medium text-[#f0f0f0]">
-            Session Log <span className="text-xs text-[#737373] font-normal">({items.length} entries)</span>
+            {t('history.sessionLogTitle', 'Session Log')}{' '}
+            <span className="text-xs text-[#737373] font-normal">
+              {t('history.entriesCount', '({{count}} entries)', { count: items.length })}
+            </span>
           </span>
           <button onClick={onClose} className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer">
             <X className="w-4 h-4" />
           </button>
         </div>
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-3 md:p-4 text-xs">
-          {isLoading && <div className="text-[#8a8a90] text-center py-6">Đang đọc file JSONL gốc...</div>}
+          {isLoading && (
+            <div className="text-[#8a8a90] text-center py-6">
+              {t('history.readingJsonl', 'Reading native JSONL log...')}
+            </div>
+          )}
           {!isLoading && items.length > 0 && (
             <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
               {rowVirtualizer.getVirtualItems().map((vRow) => {
@@ -97,6 +106,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   onRequestResume,
 }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const [scope, setScope] = useState<'workspace' | 'project' | 'all'>('workspace');
   const [providerFilter, setProviderFilter] = useState<'' | 'codex' | 'antigravity'>('');
   const [search, setSearch] = useState('');
@@ -144,12 +154,16 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       <div className="p-2.5 border-b border-white/[0.06] space-y-2 shrink-0">
         <div className="flex items-center justify-between px-0.5">
           <div>
-            <div className="text-xs font-medium text-[#f0f0f0]">Agent Session History</div>
-            <div className="text-[10px] text-[#737373]">Indexed history</div>
+            <div className="text-xs font-medium text-[#f0f0f0]">
+              {t('history.panelTitle', 'Agent Session History')}
+            </div>
+            <div className="text-[10px] text-[#737373]">
+              {t('history.panelSubtitle', 'Indexed history')}
+            </div>
           </div>
           <button
             onClick={handleRescan}
-            title="Refresh indexed history"
+            title={t('history.refreshTooltip', 'Refresh indexed history')}
             className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isFetching ? 'animate-spin text-[#f0f0f0]' : ''}`} />
@@ -160,9 +174,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0e0e10] border border-white/[0.07] text-[11px]">
           {(
             [
-              { id: 'workspace', label: 'Workspace' },
-              { id: 'project', label: 'Project' },
-              { id: 'all', label: 'All' },
+              { id: 'workspace', label: t('history.scopeWorkspace', 'Workspace') },
+              { id: 'project', label: t('history.scopeProject', 'Project') },
+              { id: 'all', label: t('history.scopeAll', 'All') },
             ] as const
           ).map((tab) => (
             <button
@@ -182,7 +196,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search sessions..."
+            placeholder={t('history.searchPlaceholder', 'Search sessions...')}
             className="w-full pl-8 pr-2.5 py-1.5 text-xs rounded-lg bg-[#1c1c1f] border border-white/[0.07] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.18]"
           />
         </div>
@@ -194,7 +208,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <div className="flex gap-1">
             {(
               [
-                { id: '', label: 'All' },
+                { id: '', label: t('history.scopeAll', 'All') },
                 { id: 'codex', label: 'Codex' },
                 { id: 'antigravity', label: 'AGY' },
               ] as const
@@ -217,9 +231,15 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
       {/* Virtualized History List */}
       <div ref={listScrollRef} className="flex-1 min-h-0 overflow-y-auto p-2">
-        {isLoading && <div className="text-xs text-[#737373] text-center py-6">Đang tải lịch sử...</div>}
+        {isLoading && (
+          <div className="text-xs text-[#737373] text-center py-6">
+            {t('history.loading', 'Loading session history...')}
+          </div>
+        )}
         {!isLoading && sessions.length === 0 && (
-          <div className="text-xs text-[#737373] text-center py-8 px-3">Chưa có session nào trong phạm vi này.</div>
+          <div className="text-xs text-[#737373] text-center py-8 px-3">
+            {t('history.empty', 'No sessions found in this scope.')}
+          </div>
         )}
         {!isLoading && sessions.length > 0 && (
           <div style={{ height: `${rowVirtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
@@ -270,7 +290,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         )}
                         {mismatch && (
                           <span
-                            title="Account cuối cùng khác với Account mặc định của Project"
+                            title={t(
+                              'history.mismatchTooltip',
+                              'Last used account differs from the Project default account',
+                            )}
                             className="inline-flex items-center gap-0.5 text-amber-400/90"
                           >
                             <AlertCircle className="w-2.5 h-2.5" />
@@ -283,14 +306,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           onClick={() => setLogSessionId(sess.id)}
                           className="px-2 py-0.5 rounded bg-white/[0.05] hover:bg-white/[0.1] text-[#c4c4c4] hover:text-white flex items-center gap-1 cursor-pointer"
                         >
-                          <FileText className="w-2.5 h-2.5" /> Log
+                          <FileText className="w-2.5 h-2.5" /> {t('history.logBtn', 'Log')}
                         </button>
                         <button
                           onClick={() => onRequestResume(sess.id)}
                           disabled={sess.availability === 'source_missing'}
                           className="px-2 py-0.5 rounded bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] font-medium flex items-center gap-1 cursor-pointer"
                         >
-                          <Play className="w-2.5 h-2.5" /> Resume
+                          <Play className="w-2.5 h-2.5" /> {t('history.resumeBtn', 'Resume')}
                         </button>
                       </div>
                     </div>

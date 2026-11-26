@@ -5,6 +5,7 @@ import { AccountsPanel } from './AccountsPanel';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { RemotePanel } from './RemotePanel';
 import { UsagePanel } from './UsagePanel';
+import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
 import {
   CursorStyleType,
   DEFAULT_SETTINGS,
@@ -17,6 +18,7 @@ import {
 import {
   BarChart3,
   Check,
+  Globe,
   Keyboard,
   Layers,
   Power,
@@ -59,19 +61,67 @@ const FONT_FAMILIES = [
   },
 ];
 
-const SHORTCUT_ITEMS = [
-  { keys: 'Ctrl + Shift + P', desc: 'Mở Command Palette & tìm kiếm nhanh' },
-  { keys: 'Ctrl + Shift + N', desc: 'Tạo Workspace mới (Git Worktree Composer)' },
-  { keys: 'Ctrl + Shift + K', desc: 'Mở tab Codex CLI mới trong Workspace hiện tại' },
-  { keys: 'Ctrl + Shift + T', desc: 'Mở tab Blank Shell mới trong Workspace hiện tại' },
-  { keys: 'Ctrl + Shift + W', desc: 'Đóng tab terminal đang chọn' },
-  { keys: 'Ctrl + Shift + \\', desc: 'Chia Split Pane dọc (Side-by-side)' },
-  { keys: 'Ctrl + Shift + -', desc: 'Chia Split Pane ngang (Top / Bottom)' },
-  { keys: 'Ctrl + Shift + B', desc: 'Ẩn / Hiện Left Sidebar (Workspaces & Projects)' },
-  { keys: 'Ctrl + Shift + H', desc: 'Mở Right Inspector (Agent Session History)' },
-  { keys: 'Ctrl + ,', desc: 'Mở trang Cài đặt (Settings)' },
-  { keys: 'Alt + 1..9', desc: 'Chuyển nhanh tới tab số 1..9 trong Workspace hiện tại' },
-  { keys: 'Shift + Click (+)', desc: 'Tạo nhanh 1-click Git Worktree + chạy ngay Codex CLI' },
+const SHORTCUT_ITEMS: readonly { keys: string; descKey: string; defaultDesc: string }[] = [
+  {
+    keys: 'Ctrl + Shift + P',
+    descKey: 'shortcut.commandPalette',
+    defaultDesc: 'Open Command Palette & quick search',
+  },
+  {
+    keys: 'Ctrl + Shift + N',
+    descKey: 'shortcut.newWorkspace',
+    defaultDesc: 'Create a new Workspace (Git Worktree Composer)',
+  },
+  {
+    keys: 'Ctrl + Shift + K',
+    descKey: 'shortcut.newCodexTab',
+    defaultDesc: 'Open a new Codex CLI tab in the current Workspace',
+  },
+  {
+    keys: 'Ctrl + Shift + T',
+    descKey: 'shortcut.newShellTab',
+    defaultDesc: 'Open a new Blank Shell tab in the current Workspace',
+  },
+  {
+    keys: 'Ctrl + Shift + W',
+    descKey: 'shortcut.closeTab',
+    defaultDesc: 'Close the active terminal tab',
+  },
+  {
+    keys: 'Ctrl + Shift + \\',
+    descKey: 'shortcut.splitVertical',
+    defaultDesc: 'Split pane vertically (Side-by-side)',
+  },
+  {
+    keys: 'Ctrl + Shift + -',
+    descKey: 'shortcut.splitHorizontal',
+    defaultDesc: 'Split pane horizontally (Top / Bottom)',
+  },
+  {
+    keys: 'Ctrl + Shift + B',
+    descKey: 'shortcut.toggleSidebar',
+    defaultDesc: 'Toggle Left Sidebar (Workspaces & Projects)',
+  },
+  {
+    keys: 'Ctrl + Shift + H',
+    descKey: 'shortcut.openHistory',
+    defaultDesc: 'Open Right Inspector (Agent Session History)',
+  },
+  {
+    keys: 'Ctrl + ,',
+    descKey: 'shortcut.openSettings',
+    defaultDesc: 'Open Settings dialog',
+  },
+  {
+    keys: 'Alt + 1..9',
+    descKey: 'shortcut.switchTabNum',
+    defaultDesc: 'Jump directly to tab 1..9 in the current Workspace',
+  },
+  {
+    keys: 'Shift + Click (+)',
+    descKey: 'shortcut.quickCreateWorktree',
+    defaultDesc: '1-click create Git Worktree & launch Codex CLI immediately',
+  },
 ];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -83,6 +133,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onStopDaemon,
 }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
   const [settings, setSettings] = useState<TakoSettings>(() => loadSettings());
   const [savedToast, setSavedToast] = useState(false);
@@ -138,13 +189,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
 
   const navItems: { id: SettingsTabId; label: string; icon: React.ReactNode }[] = [
-    { id: 'general', label: 'General & Workspace', icon: <Layers className="w-3.5 h-3.5" /> },
-    { id: 'terminal', label: 'Terminal & Appearance', icon: <TerminalIcon className="w-3.5 h-3.5" /> },
-    { id: 'accounts', label: 'Accounts & Providers', icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'usage', label: 'Usage & Rate Limits', icon: <BarChart3 className="w-3.5 h-3.5" /> },
-    { id: 'remote', label: 'Mobile Remote & Pairing', icon: <Smartphone className="w-3.5 h-3.5" /> },
-    { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: <Keyboard className="w-3.5 h-3.5" /> },
-    { id: 'daemon', label: 'Daemon & System', icon: <Server className="w-3.5 h-3.5" /> },
+    { id: 'general', label: t('settings.navGeneral', 'General & Workspace'), icon: <Layers className="w-3.5 h-3.5" /> },
+    { id: 'terminal', label: t('settings.navTerminal', 'Terminal & Appearance'), icon: <TerminalIcon className="w-3.5 h-3.5" /> },
+    { id: 'accounts', label: t('settings.navAccounts', 'Accounts & Providers'), icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'usage', label: t('settings.navUsage', 'Usage & Rate Limits'), icon: <BarChart3 className="w-3.5 h-3.5" /> },
+    { id: 'remote', label: t('settings.navRemote', 'Mobile Remote & Pairing'), icon: <Smartphone className="w-3.5 h-3.5" /> },
+    { id: 'shortcuts', label: t('settings.navShortcuts', 'Keyboard Shortcuts'), icon: <Keyboard className="w-3.5 h-3.5" /> },
+    { id: 'daemon', label: t('settings.navDaemon', 'Daemon & System'), icon: <Server className="w-3.5 h-3.5" /> },
   ];
 
   return (
@@ -163,15 +214,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <Settings className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-[#f0f0f0]">Settings</h2>
-              <p className="text-[11px] text-[#8a8a90]">Cấu hình Workspace, Terminal, Accounts, Remote &amp; Phím tắt</p>
+              <h2 className="text-sm font-semibold text-[#f0f0f0]">{t('settings.title', 'Settings')}</h2>
+              <p className="text-[11px] text-[#8a8a90]">
+                {t('settings.subtitle', 'Configure language, Workspace, Terminal, Accounts, Remote & Shortcuts')}
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
             {savedToast && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] text-[#e5e5e5] border border-white/[0.1] text-[11px]">
-                <Check className="w-3 h-3 text-emerald-400" /> Saved
+                <Check className="w-3 h-3 text-emerald-400" /> {t('common.saved', 'Saved')}
               </span>
             )}
             <button
@@ -209,19 +262,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'general' && (
               <div className="space-y-6 max-w-2xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f0f0f0]">General &amp; Workspace</h3>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                    {t('settings.generalTitle', 'General & Workspace')}
+                  </h3>
                   <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                    Cài đặt hành vi mặc định khi tạo Git Worktree mới, khởi chạy Agent và quản lý tab.
+                    {t(
+                      'settings.generalSubtitle',
+                      'Configure interface language, default behavior when creating new Git Worktrees, and terminal tab management.',
+                    )}
                   </p>
                 </div>
 
                 <div className="space-y-4 divide-y divide-white/[0.06]">
-                  {/* Default Agent when creating new Workspace */}
+                  {/* Interface Language */}
                   <div className="pt-3 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Khởi chạy mặc định khi tạo Workspace mới</div>
+                      <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                        <span>{t('settings.languageLabel', 'Interface Language')}</span>
+                      </div>
                       <div className="text-[11px] text-[#8a8a90]">
-                        Loại terminal được chọn sẵn trong hộp thoại New Workspace
+                        {t('settings.languageDesc', 'Display language used across all Tako menus, panels, and dialogs')}
+                      </div>
+                    </div>
+                    <select
+                      value={settings.language}
+                      onChange={(e) => updateField('language', e.target.value as UILanguage)}
+                      className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5]"
+                    >
+                      {SUPPORTED_LANGUAGES.map((l) => (
+                        <option key={l.id} value={l.id}>
+                          {l.nativeLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Default Agent when creating new Workspace */}
+                  <div className="pt-4 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.defaultAgentLabel', 'Default startup action for new Workspaces')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t('settings.defaultAgentDesc', 'Pre-selected terminal option in the New Workspace dialog')}
                       </div>
                     </div>
                     <select
@@ -229,18 +313,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(e) => updateField('defaultLaunchAgent', e.target.value as DefaultLaunchAgent)}
                       className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5]"
                     >
-                      <option value="codex">Codex CLI (AI Agent)</option>
-                      <option value="shell">Blank Shell (PowerShell)</option>
-                      <option value="none">Chỉ tạo Worktree (Mở Launchpad)</option>
+                      <option value="codex">{t('settings.agentOptCodex', 'Codex CLI (AI Agent)')}</option>
+                      <option value="shell">{t('settings.agentOptShell', 'Blank Shell (PowerShell)')}</option>
+                      <option value="none">{t('settings.agentOptNone', 'Worktree only (Open Launchpad)')}</option>
                     </select>
                   </div>
 
                   {/* Default Shell */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Shell mặc định trên Windows</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.defaultShellLabel', 'Default Windows Shell')}
+                      </div>
                       <div className="text-[11px] text-[#8a8a90]">
-                        Shell được dùng khi mở Blank Terminal hoặc chạy lệnh trên ConPTY
+                        {t('settings.defaultShellDesc', 'Shell executable used when opening Blank Terminals on ConPTY')}
                       </div>
                     </div>
                     <select
@@ -260,10 +346,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div>
                         <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
                           <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8]" />
-                          Account Codex mặc định cho Project "{activeProject.name}"
+                          {t(
+                            'settings.projectDefaultAccLabel',
+                            'Default Codex Account for Project "{{project}}"',
+                            { project: activeProject.name },
+                          )}
                         </div>
                         <div className="text-[11px] text-[#8a8a90]">
-                          Tự động gắn CODEX_HOME này cho mọi Worktree và tab Codex mở trong dự án hiện tại
+                          {t(
+                            'settings.projectDefaultAccDesc',
+                            'Automatically binds this CODEX_HOME to all worktrees and Codex tabs in the current project',
+                          )}
                         </div>
                       </div>
                       <select
@@ -271,7 +364,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         onChange={(e) => handleProjectDefaultAccount(e.target.value)}
                         className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.1] text-[#f0f0f0]"
                       >
-                        <option value="">(Theo Global Default)</option>
+                        <option value="">{t('app.useGlobalDefault', '(Use Global Default)')}</option>
                         {codexAccounts.map((acc) => (
                           <option key={acc.id} value={acc.id}>
                             {acc.display_name} ({acc.status})
@@ -284,9 +377,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Confirm before closing running tab */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Hỏi trước khi đóng tab đang chạy</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.confirmCloseLabel', 'Confirm before closing a running tab')}
+                      </div>
                       <div className="text-[11px] text-[#8a8a90]">
-                        Hiển thị lựa chọn "Ẩn tab (Giữ chạy nền)" hoặc "Dừng hẳn tiến trình (Kill Job Object)"
+                        {t(
+                          'settings.confirmCloseDesc',
+                          'Ask "Stop the running command?" before terminating an active terminal tab',
+                        )}
                       </div>
                     </div>
                     <input
@@ -300,9 +398,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Auto-restore running terminals on load */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Tự động khôi phục các terminal đang chạy khi mở UI</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.autoRestoreLabel', 'Automatically restore running terminals on startup')}
+                      </div>
                       <div className="text-[11px] text-[#8a8a90]">
-                        Tự gắn lại các tiến trình ConPTY đang sống trên Go daemon vào đúng từng Workspace
+                        {t(
+                          'settings.autoRestoreDesc',
+                          'Re-attach active ConPTY processes running on the Go daemon to their respective Workspaces',
+                        )}
                       </div>
                     </div>
                     <input
@@ -321,16 +424,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="space-y-6 max-w-2xl">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-sm font-semibold text-[#f0f0f0]">Terminal &amp; Appearance</h3>
+                    <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                      {t('settings.terminalTitle', 'Terminal & Appearance')}
+                    </h3>
                     <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                      Tùy chỉnh cỡ chữ, phông chữ, con trỏ và bộ đệm cuộn (áp dụng tức thì cho các terminal đang mở).
+                      {t(
+                        'settings.terminalSubtitle',
+                        'Customize font size, font family, cursor style, and scrollback buffer (applied immediately to open terminals).',
+                      )}
                     </p>
                   </div>
                   <button
                     onClick={handleResetDefaults}
                     className="px-2.5 py-1 rounded-lg border border-white/[0.08] hover:bg-white/[0.06] text-[#a3a3a3] hover:text-[#f0f0f0] flex items-center gap-1 cursor-pointer"
                   >
-                    <RotateCcw className="w-3 h-3" /> Reset
+                    <RotateCcw className="w-3 h-3" /> {t('common.reset', 'Reset')}
                   </button>
                 </div>
 
@@ -338,8 +446,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Font Size */}
                   <div className="pt-3 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Cỡ chữ Terminal (Font Size)</div>
-                      <div className="text-[11px] text-[#8a8a90]">Từ 8px đến 28px (hỗ trợ số thập phân .5)</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.fontSizeLabel', 'Terminal Font Size')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t('settings.fontSizeDesc', 'From 8px to 28px (supports 0.5px steps)')}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <button
@@ -363,8 +475,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Font Family */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Phông chữ (Font Family)</div>
-                      <div className="text-[11px] text-[#8a8a90]">Phông chữ monospace hiển thị trong xterm.js WebGL</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.fontFamilyLabel', 'Font Family')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t('settings.fontFamilyDesc', 'Monospace typeface rendered in the xterm.js WebGL canvas')}
+                      </div>
                     </div>
                     <select
                       value={settings.fontFamily}
@@ -382,8 +498,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Cursor Style */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Kiểu con trỏ (Cursor Style)</div>
-                      <div className="text-[11px] text-[#8a8a90]">Hình dáng con trỏ trong terminal</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.cursorStyleLabel', 'Cursor Style')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t('settings.cursorStyleDesc', 'Cursor shape inside the terminal')}
+                      </div>
                     </div>
                     <div className="flex gap-1.5">
                       {(['block', 'bar', 'underline'] as CursorStyleType[]).map((cs) => (
@@ -405,8 +525,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Cursor Blink */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Nhấp nháy con trỏ (Cursor Blink)</div>
-                      <div className="text-[11px] text-[#8a8a90]">Bật hiệu ứng nhấp nháy con trỏ terminal</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.cursorBlinkLabel', 'Cursor Blink')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t('settings.cursorBlinkDesc', 'Enable blinking animation for the terminal cursor')}
+                      </div>
                     </div>
                     <input
                       type="checkbox"
@@ -419,18 +543,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {/* Scrollback Desktop */}
                   <div className="pt-4 flex items-center justify-between gap-4">
                     <div>
-                      <div className="font-medium text-[#e5e5e5]">Số dòng lưu lịch sử cuộn (Scrollback Buffer)</div>
-                      <div className="text-[11px] text-[#8a8a90]">Số dòng tối đa lưu trên mỗi tab terminal Desktop</div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.scrollbackLabel', 'Scrollback Buffer')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t('settings.scrollbackDesc', 'Maximum lines retained per desktop terminal tab')}
+                      </div>
                     </div>
                     <select
                       value={settings.scrollbackDesktop}
                       onChange={(e) => updateField('scrollbackDesktop', Number(e.target.value))}
                       className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] font-mono"
                     >
-                      <option value={2500}>2,500 dòng</option>
-                      <option value={5000}>5,000 dòng (Default)</option>
-                      <option value={10000}>10,000 dòng</option>
-                      <option value={20000}>20,000 dòng</option>
+                      <option value={2500}>{t('settings.linesCount', '2,500 lines', { count: '2,500' })}</option>
+                      <option value={5000}>{t('settings.linesDefault', '5,000 lines (Default)', { count: '5,000' })}</option>
+                      <option value={10000}>{t('settings.linesCount', '10,000 lines', { count: '10,000' })}</option>
+                      <option value={20000}>{t('settings.linesCount', '20,000 lines', { count: '20,000' })}</option>
                     </select>
                   </div>
                 </div>
@@ -441,9 +569,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'accounts' && (
               <div className="space-y-4 max-w-2xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f0f0f0]">Accounts &amp; AI Providers</h3>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                    {t('settings.accountsTitle', 'Accounts & AI Providers')}
+                  </h3>
                   <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                    Quản lý nhiều tài khoản OpenAI Codex CLI (cách ly qua CODEX_HOME riêng) và kiểm tra Google Antigravity CLI.
+                    {t(
+                      'settings.accountsSubtitle',
+                      'Manage multiple OpenAI Codex CLI accounts (isolated via separate CODEX_HOME directories) and inspect Google Antigravity CLI.',
+                    )}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
@@ -461,9 +594,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'usage' && (
               <div className="space-y-4 max-w-3xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f0f0f0]">Usage, Plan Rate Limits &amp; Token Analytics</h3>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                    {t('settings.usageTitle', 'Usage, Plan Rate Limits & Token Analytics')}
+                  </h3>
                   <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                    Theo dõi hạn mức 5 giờ / hàng tuần của các tài khoản Codex, các nhóm quota của Antigravity (AGY) và thống kê chi tiết Token / Chi phí API quy đổi.
+                    {t(
+                      'settings.usageSubtitle',
+                      'Monitor 5-hour and weekly rate limits across Codex accounts, Antigravity (AGY) quota pools, and detailed token/cost analytics.',
+                    )}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
@@ -476,9 +614,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'remote' && (
               <div className="space-y-4 max-w-2xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f0f0f0]">Mobile Remote &amp; Device Pairing</h3>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                    {t('settings.remoteTitle', 'Mobile Remote & Device Pairing')}
+                  </h3>
                   <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                    Tạo mã Pairing 6 số dùng 1 lần để điều khiển các terminal từ điện thoại qua mạng LAN hoặc Tailscale.
+                    {t(
+                      'settings.remoteSubtitle',
+                      'Generate a one-time 6-digit pairing code to control terminals from your phone over LAN or Tailscale.',
+                    )}
                   </p>
                 </div>
                 <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
@@ -487,21 +630,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {/* TAB 5: KEYBOARD SHORTCUTS */}
+            {/* TAB 6: KEYBOARD SHORTCUTS */}
             {tab === 'shortcuts' && (
               <div className="space-y-4 max-w-2xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f0f0f0]">Keyboard Shortcuts</h3>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                    {t('settings.shortcutsTitle', 'Keyboard Shortcuts')}
+                  </h3>
                   <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                    Toàn bộ phím tắt sử dụng tổ hợp <code className="text-[#e5e5e5]">Ctrl+Shift</code> hoặc{' '}
-                    <code className="text-[#e5e5e5]">Alt</code> để không xung đột với phím tắt bên trong TUI / Shell.
+                    {t(
+                      'settings.shortcutsSubtitle',
+                      'All shortcuts use Ctrl+Shift or Alt modifiers so they never conflict with keybindings inside TUI agents or shells.',
+                    )}
                   </p>
                 </div>
 
                 <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
                   {SHORTCUT_ITEMS.map((item) => (
                     <div key={item.keys} className="flex items-center justify-between px-4 py-2.5">
-                      <span className="text-[#c4c4c4]">{item.desc}</span>
+                      <span className="text-[#c4c4c4]">{t(item.descKey, item.defaultDesc)}</span>
                       <kbd className="px-2 py-1 rounded-md bg-white/[0.06] border border-white/[0.08] text-[#e5e5e5] font-mono text-[11px] shrink-0">
                         {item.keys}
                       </kbd>
@@ -511,32 +658,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {/* TAB 6: DAEMON & SYSTEM */}
+            {/* TAB 7: DAEMON & SYSTEM */}
             {tab === 'daemon' && (
               <div className="space-y-6 max-w-2xl">
                 <div>
-                  <h3 className="text-sm font-semibold text-[#f0f0f0]">Go ConPTY Daemon &amp; System Info</h3>
+                  <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                    {t('settings.daemonTitle', 'Go ConPTY Daemon & System Info')}
+                  </h3>
                   <p className="text-[#8a8a90] text-[11px] mt-0.5">
-                    Trạng thái tiến trình chạy nền quản lý Windows ConPTY, Job Objects và SQLite FTS5 History Indexer.
+                    {t(
+                      'settings.daemonSubtitle',
+                      'Background daemon process managing Windows ConPTY sessions, Job Objects, and the SQLite FTS5 history indexer.',
+                    )}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#101012] space-y-1">
-                    <div className="text-[10px] uppercase text-[#737373]">Trạng thái Daemon</div>
+                    <div className="text-[10px] uppercase text-[#737373]">
+                      {t('settings.daemonStatus', 'Daemon Status')}
+                    </div>
                     <div className="text-sm font-semibold text-[#f0f0f0] flex items-center gap-1.5">
                       <span className="w-2 h-2 rounded-full bg-emerald-400" />
                       {healthQ.data?.status === 'ok' ? `Online (v${healthQ.data.version})` : 'Connecting...'}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#101012] space-y-1">
-                    <div className="text-[10px] uppercase text-[#737373]">Active ConPTY Processes</div>
+                    <div className="text-[10px] uppercase text-[#737373]">
+                      {t('settings.activeProcesses', 'Active ConPTY Processes')}
+                    </div>
                     <div className="text-sm font-semibold text-[#f0f0f0] font-mono">
-                      {healthQ.data?.active_terminals ?? 0} tiến trình
+                      {t('settings.processCount', '{{count}} processes', {
+                        count: healthQ.data?.active_terminals ?? 0,
+                      })}
                     </div>
                   </div>
                   <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#101012] space-y-1">
-                    <div className="text-[10px] uppercase text-[#737373]">Thời gian hoạt động (Uptime)</div>
+                    <div className="text-[10px] uppercase text-[#737373]">
+                      {t('settings.uptime', 'Uptime')}
+                    </div>
                     <div className="text-sm font-semibold text-[#f0f0f0] font-mono">
                       {healthQ.data ? `${Math.floor(healthQ.data.uptime_sec / 60)}m ${healthQ.data.uptime_sec % 60}s` : '—'}
                     </div>
@@ -544,7 +704,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <div className="p-4 rounded-xl border border-white/[0.07] bg-[#101012] space-y-2">
-                  <div className="font-medium text-[#e5e5e5]">Detected AI Providers</div>
+                  <div className="font-medium text-[#e5e5e5]">
+                    {t('settings.detectedProviders', 'Detected AI Providers')}
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
                     <div className="p-3 rounded-lg border border-white/[0.06] bg-[#161619] space-y-1">
                       <div className="font-semibold text-[#f0f0f0] flex items-center gap-1.5">
@@ -552,7 +714,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span>OpenAI Codex CLI</span>
                       </div>
                       <div className="text-[11px] font-mono text-[#c4c4c4]">
-                        {capQ.data?.codex.installed ? capQ.data.codex.version : 'Not installed'}
+                        {capQ.data?.codex.installed ? capQ.data.codex.version : t('settings.notInstalled', 'Not installed')}
                       </div>
                       <div className="text-[10px] text-[#737373]">{capQ.data?.codex.notes}</div>
                     </div>
@@ -562,7 +724,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span>Google Antigravity (AGY)</span>
                       </div>
                       <div className="text-[11px] font-mono text-[#c4c4c4]">
-                        {capQ.data?.antigravity.installed ? capQ.data.antigravity.version : 'Not installed'}
+                        {capQ.data?.antigravity.installed
+                          ? capQ.data.antigravity.version
+                          : t('settings.notInstalled', 'Not installed')}
                       </div>
                       <div className="text-[10px] text-[#737373]">{capQ.data?.antigravity.notes}</div>
                     </div>
@@ -571,16 +735,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="p-4 rounded-xl border border-red-900/40 bg-red-950/15 flex items-center justify-between gap-4">
                   <div>
-                    <div className="font-semibold text-red-300">Dừng Go Daemon (Shutdown Daemon)</div>
+                    <div className="font-semibold text-red-300">
+                      {t('settings.shutdownDaemonTitle', 'Shutdown Go Daemon')}
+                    </div>
                     <div className="text-[11px] text-[#8a8a90]">
-                      Kết thúc toàn bộ các tiến trình ConPTY / Job Object đang chạy nền và đóng máy chủ daemon.
+                      {t(
+                        'settings.shutdownDaemonDesc',
+                        'Terminate all running background ConPTY / Job Object processes and stop the daemon server.',
+                      )}
                     </div>
                   </div>
                   <button
                     onClick={onStopDaemon}
                     className="px-3.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-500 text-white font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
-                    <Power className="w-3.5 h-3.5" /> Stop Daemon
+                    <Power className="w-3.5 h-3.5" /> {t('app.stopDaemonBtn', 'Stop Daemon')}
                   </button>
                 </div>
               </div>

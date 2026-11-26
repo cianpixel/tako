@@ -4,6 +4,7 @@ import { api, Project } from '../api/client';
 import { Clock, GitBranch, Play, Terminal as TerminalIcon } from 'lucide-react';
 import { OpenAIIcon, ProviderIcon } from './ProviderIcons';
 import { TakoLogo } from './TakoLogo';
+import { useTranslation } from '../i18n';
 
 interface WorkspaceLaunchpadProps {
   project?: Project;
@@ -26,6 +27,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   onCreateWorktree,
   onResumeSession,
 }) => {
+  const { t } = useTranslation();
   const recentQ = useQuery({
     queryKey: ['sessions', 'launchpad', project?.id],
     queryFn: () => api.listSessions({ project_id: project?.id }),
@@ -73,9 +75,11 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
               <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#a3a3a3]">^⇧K</kbd>
             </div>
-            <div className="text-xs font-semibold text-[#f0f0f0]">Start Codex CLI</div>
+            <div className="text-xs font-semibold text-[#f0f0f0]">
+              {t('app.startCodexCli', 'Start Codex CLI')}
+            </div>
             <div className="text-[11px] text-[#8a8a90] leading-relaxed">
-              Chạy AI agent nguyên bản với CODEX_HOME cách ly.
+              {t('launchpad.startCodexDesc', 'Run native AI coding agent with an isolated CODEX_HOME.')}
             </div>
           </button>
 
@@ -87,9 +91,11 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               <TerminalIcon className="w-4 h-4 text-[#b8b8b8]" />
               <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#a3a3a3]">^⇧T</kbd>
             </div>
-            <div className="text-xs font-semibold text-[#f0f0f0]">Blank Shell</div>
+            <div className="text-xs font-semibold text-[#f0f0f0]">
+              {t('launchpad.blankShell', 'Blank Shell')}
+            </div>
             <div className="text-[11px] text-[#8a8a90] leading-relaxed">
-              Mở PowerShell / CMD thật qua Windows ConPTY.
+              {t('launchpad.blankShellDesc', 'Open a native PowerShell or CMD terminal over Windows ConPTY.')}
             </div>
           </button>
 
@@ -102,9 +108,11 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               <GitBranch className="w-4 h-4 text-[#b8b8b8]" />
               <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#a3a3a3]">^⇧N</kbd>
             </div>
-            <div className="text-xs font-semibold text-[#f0f0f0]">New Workspace</div>
+            <div className="text-xs font-semibold text-[#f0f0f0]">
+              {t('launchpad.newWorkspace', 'New Workspace')}
+            </div>
             <div className="text-[11px] text-[#8a8a90] leading-relaxed">
-              Tách nhánh Git Worktree độc lập để chạy song song.
+              {t('launchpad.newWorkspaceDesc', 'Branch off an isolated Git Worktree to work in parallel.')}
             </div>
           </button>
         </div>
@@ -113,7 +121,8 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
         {recent.length > 0 && (
           <div className="space-y-2">
             <div className="text-xs font-medium text-[#8a8a90] flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5 text-[#737373]" /> Phiên làm việc gần đây
+              <Clock className="w-3.5 h-3.5 text-[#737373]" />{' '}
+              {t('launchpad.recentSessions', 'Recent Sessions')}
             </div>
             <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#131316] overflow-hidden">
               {recent.map((s) => (
@@ -133,14 +142,14 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                         </>
                       )}
                       <span>·</span>
-                      <span>{s.turn_count} turns</span>
+                      <span>{t('launchpad.turns', '{{count}} turns', { count: s.turn_count })}</span>
                     </div>
                   </div>
                   <button
                     onClick={() => onResumeSession(s.id)}
                     className="shrink-0 px-2.5 py-1 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-[#f0f0f0] text-[11px] font-medium flex items-center gap-1 transition-colors cursor-pointer"
                   >
-                    <Play className="w-2.5 h-2.5" /> Resume
+                    <Play className="w-2.5 h-2.5" /> {t('launchpad.resume', 'Resume')}
                   </button>
                 </div>
               ))}

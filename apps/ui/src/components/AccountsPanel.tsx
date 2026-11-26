@@ -5,6 +5,7 @@ import { showConfirm, showPrompt } from './AppDialog';
 import { FolderPickerModal } from './FolderPickerModal';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { formatResetCountdown, loadUsagePercentMode, QuotaMeterRow } from './UsagePanel';
+import { useTranslation } from '../i18n';
 import {
   Check,
   FolderOpen,
@@ -22,6 +23,7 @@ interface AccountsPanelProps {
 
 export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const { data: accData } = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   const { data: capData } = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities });
   const { data: usageData } = useQuery({
@@ -72,11 +74,11 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const handleRename = async (e: React.MouseEvent, acc: Account) => {
     e.stopPropagation();
     const next = await showPrompt({
-      title: 'Đổi tên tài khoản Codex',
-      description: `Nhập tên hiển thị mới cho "${acc.display_name}":`,
+      title: t('accounts.renamePromptTitle', 'Rename Codex Account'),
+      description: t('accounts.renamePromptDesc', 'Enter a new display name for "{{name}}":', { name: acc.display_name }),
       defaultValue: acc.display_name,
       placeholder: 'Codex Account...',
-      confirmLabel: 'Lưu tên',
+      confirmLabel: t('app.saveName', 'Save name'),
     });
     if (!next || !next.trim() || next.trim() === acc.display_name) return;
     setBusyId(`rename:${acc.id}`);
@@ -106,9 +108,12 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
     const ok = await showConfirm({
-      title: `Gỡ tài khoản "${name}"?`,
-      description: 'Tài khoản sẽ được gỡ khỏi danh sách Tako. Thư mục CODEX_HOME gốc và dữ liệu phiên trên ổ đĩa KHÔNG bị xóa.',
-      confirmLabel: 'Remove Account',
+      title: t('accounts.removeConfirmTitle', 'Remove account "{{name}}"?', { name }),
+      description: t(
+        'accounts.removeConfirmDesc',
+        'This account will be removed from Tako. The original CODEX_HOME directory and session data on disk will NOT be deleted.',
+      ),
+      confirmLabel: t('accounts.removeConfirmBtn', 'Remove Account'),
       danger: true,
     });
     if (!ok) return;
@@ -194,7 +199,10 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               )}
             </div>
             <p className="text-[11px] text-[#8a8a90] leading-relaxed">
-              Mỗi tài khoản giữ một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> độc lập trên máy này. Click vào một tài khoản để đặt làm mặc định.
+              {t(
+                'accounts.codexDesc',
+                'Each account keeps an isolated CODEX_HOME directory on this machine. Click an account to set it as default.',
+              )}
             </p>
           </div>
         </div>
@@ -202,7 +210,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         {/* Action Bar: "Import from home…" + "+ Add account" */}
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <span className="text-[11px] font-medium text-[#a3a3a3]">
-            Accounts ({accounts.length})
+            {t('accounts.accountsCount', 'Accounts ({{count}})', { count: accounts.length })}
           </span>
           <div className="flex items-center gap-1.5">
             <button
@@ -214,7 +222,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               className="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <FolderOpen className="w-3 h-3 text-[#9e9e9e]" />
-              <span>Import from home…</span>
+              <span>{t('accounts.importFromHome', 'Import from home…')}</span>
             </button>
 
             <button
@@ -226,7 +234,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               className="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-[#f0f0f0] hover:bg-white text-[#141414] border-transparent flex items-center gap-1 transition-colors cursor-pointer"
             >
               <Plus className="w-3 h-3" />
-              <span>Add account</span>
+              <span>{t('accounts.addAccount', 'Add account')}</span>
             </button>
           </div>
         </div>
@@ -243,7 +251,11 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <div
                 key={acc.id}
                 onClick={() => handleSetDefault(acc)}
-                title={isActive ? 'Đang là tài khoản Codex mặc định' : 'Click để đặt làm tài khoản Codex mặc định'}
+                title={
+                  isActive
+                    ? t('accounts.activeDefaultTooltip', 'Current default Codex account')
+                    : t('accounts.clickToSetDefaultTooltip', 'Click to set as default Codex account')
+                }
                 className={`group flex items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 transition-colors cursor-pointer ${
                   isActive
                     ? 'border-white/[0.16] bg-[#202024]'
@@ -272,11 +284,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       </span>
                     )}
                     <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
-                      {acc.source_type === 'imported' ? 'System / Home' : 'Managed'}
+                      {acc.source_type === 'imported'
+                        ? t('accounts.sourceImported', 'System / Home')
+                        : t('accounts.sourceManaged', 'Managed')}
                     </span>
                     {isActive && (
                       <span className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.1] text-[#f0f0f0] border border-white/[0.12]">
-                        <Check className="w-2.5 h-2.5 text-emerald-400" /> Active
+                        <Check className="w-2.5 h-2.5 text-emerald-400" /> {t('common.active', 'Active')}
                       </span>
                     )}
                   </div>
@@ -314,7 +328,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           </div>
                           <span className="text-[#e4e4e7]">
                             {Math.round(usageMode === 'remaining' ? quota.session_window.remaining_percent : quota.session_window.used_percent)}%{' '}
-                            {usageMode === 'remaining' ? 'left' : 'used'}
+                            {usageMode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
                           </span>
                         </div>
                       )}
@@ -331,7 +345,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           </div>
                           <span className="text-[#e4e4e7]">
                             {Math.round(usageMode === 'remaining' ? quota.weekly_window.remaining_percent : quota.weekly_window.used_percent)}%{' '}
-                            {usageMode === 'remaining' ? 'left' : 'used'}
+                            {usageMode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
                           </span>
                         </div>
                       )}
@@ -344,7 +358,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <button
                     type="button"
                     onClick={(e) => handleRename(e, acc)}
-                    title="Đổi tên hiển thị"
+                    title={t('accounts.renameTooltip', 'Rename display label')}
                     className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
                   >
                     <Pencil className="w-3 h-3" />
@@ -352,7 +366,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <button
                     type="button"
                     onClick={(e) => handleCheck(e, acc.id)}
-                    title="Kiểm tra lại trạng thái đăng nhập"
+                    title={t('accounts.recheckTooltip', 'Recheck authentication status')}
                     className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
                   >
                     <RefreshCw className={`w-3 h-3 ${isChecking ? 'animate-spin text-[#f0f0f0]' : ''}`} />
@@ -360,7 +374,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <button
                     type="button"
                     onClick={(e) => handleDelete(e, acc.id, acc.display_name)}
-                    title="Gỡ tài khoản khỏi Tako"
+                    title={t('accounts.removeTooltip', 'Remove account from Tako')}
                     className="p-1.5 rounded-md text-[#8a8a90] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -386,7 +400,10 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               )}
             </div>
             <p className="text-[11px] text-[#8a8a90] leading-relaxed">
-              Dùng chung tài khoản Google đã đăng nhập trong <code className="text-[#c4c4c4]">agy</code> CLI trên máy. Hỗ trợ tự động đồng bộ lịch sử và Resume hội thoại.
+              {t(
+                'accounts.agyDesc',
+                'Shares the Google account signed in to the local agy CLI. Supports automatic history indexing and native conversation resume.',
+              )}
             </p>
           </div>
         </div>
@@ -401,7 +418,9 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               />
               <span className="text-xs font-medium text-[#f0f0f0]">Host Default (agy CLI)</span>
               <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
-                {capData?.antigravity.installed ? 'Installed' : 'Not found'}
+                {capData?.antigravity.installed
+                  ? t('accounts.installed', 'Installed')
+                  : t('accounts.notFound', 'Not found')}
               </span>
             </div>
             <div className="text-[11px] text-[#8a8a90] pl-3.5">
@@ -437,7 +456,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               className="shrink-0 px-2.5 py-1.5 rounded-md bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[#e5e5e5] text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <TerminalIcon className="w-3 h-3 text-[#a3a3a3]" />
-              <span>Launch agy</span>
+              <span>{t('accounts.launchAgy', 'Launch agy')}</span>
             </button>
           )}
         </div>
@@ -445,7 +464,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
       <FolderPickerModal
         open={browsingFolder}
-        title="Chọn thư mục CODEX_HOME"
+        title={t('accounts.pickCodexHomeTitle', 'Select CODEX_HOME Directory')}
         initialPath={importPath || undefined}
         highlightCodexHome
         onClose={() => setBrowsingFolder(false)}
@@ -476,7 +495,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   }`}
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Add new account</span>
+                  <span>{t('accounts.addNewAccountTab', 'Add new account')}</span>
                 </button>
                 <button
                   type="button"
@@ -489,7 +508,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   }`}
                 >
                   <FolderOpen className="w-3 h-3" />
-                  <span>Import from home…</span>
+                  <span>{t('accounts.importFromHome', 'Import from home…')}</span>
                 </button>
               </div>
               <button
@@ -513,12 +532,16 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
             {mode === 'add' ? (
               <form onSubmit={handleAddCodex} className="p-4 space-y-4">
                 <p className="text-[11px] text-[#8a8a90] leading-relaxed">
-                  Tạo một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> độc lập mới và mở phiên đăng nhập trực tiếp trong Terminal của Tako.
+                  {t(
+                    'accounts.addAccountDesc',
+                    'Creates a new isolated CODEX_HOME directory and starts the sign-in flow directly in a Tako Terminal.',
+                  )}
                 </p>
 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-medium text-[#c4c4c4]">
-                    Account label <span className="text-[#73737a] font-normal">[Optional]</span>
+                    {t('accounts.accountLabel', 'Account label')}{' '}
+                    <span className="text-[#73737a] font-normal">{t('common.optional', '[Optional]')}</span>
                   </label>
                   <input
                     value={newName}
@@ -530,7 +553,9 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-[11px] font-medium text-[#c4c4c4]">Sign-in method</label>
+                  <label className="block text-[11px] font-medium text-[#c4c4c4]">
+                    {t('accounts.signInMethod', 'Sign-in method')}
+                  </label>
                   <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#0a0a0c] border border-white/[0.08]">
                     <button
                       type="button"
@@ -541,7 +566,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           : 'text-[#8a8a90] hover:text-[#d4d4d8]'
                       }`}
                     >
-                      Browser OAuth
+                      {t('accounts.browserOAuth', 'Browser OAuth')}
                     </button>
                     <button
                       type="button"
@@ -552,7 +577,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           : 'text-[#8a8a90] hover:text-[#d4d4d8]'
                       }`}
                     >
-                      Device Code (--device-auth)
+                      {t('accounts.deviceCode', 'Device Code (--device-auth)')}
                     </button>
                   </div>
                 </div>
@@ -563,25 +588,32 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     onClick={() => setMode('idle')}
                     className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
                   >
-                    Cancel
+                    {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={busyId === 'adding'}
                     className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] text-[11px] font-semibold cursor-pointer"
                   >
-                    {busyId === 'adding' ? 'Starting sign-in…' : 'Sign in & Add'}
+                    {busyId === 'adding'
+                      ? t('accounts.startingSignIn', 'Starting sign-in…')
+                      : t('accounts.signInAndAdd', 'Sign in & Add')}
                   </button>
                 </div>
               </form>
             ) : (
               <form onSubmit={handleImport} className="p-4 space-y-4">
                 <p className="text-[11px] text-[#8a8a90] leading-relaxed">
-                  Liên kết một thư mục <code className="text-[#c4c4c4]">CODEX_HOME</code> có sẵn trên máy. Phiên đăng nhập và lịch sử gốc được giữ nguyên.
+                  {t(
+                    'accounts.importAccountDesc',
+                    'Link an existing CODEX_HOME directory on this machine. Existing sign-in credentials and session history remain untouched.',
+                  )}
                 </p>
 
                 <div className="space-y-1.5">
-                  <label className="block text-[11px] font-medium text-[#c4c4c4]">Codex home directory</label>
+                  <label className="block text-[11px] font-medium text-[#c4c4c4]">
+                    {t('accounts.codexHomeDirLabel', 'Codex home directory')}
+                  </label>
                   <div className="flex gap-1.5">
                     <input
                       value={importPath}
@@ -597,22 +629,26 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-[#f0f0f0] text-[11px] font-medium shrink-0 flex items-center gap-1.5 cursor-pointer"
                     >
                       <FolderOpen className="w-3.5 h-3.5 text-[#a1a1aa]" />
-                      <span>Browse…</span>
+                      <span>{t('common.browse', 'Browse…')}</span>
                     </button>
                   </div>
                   <p className="text-[10px] text-[#73737a]">
-                    Chọn thư mục chứa <code className="text-[#a1a1aa]">auth.json</code> / <code className="text-[#a1a1aa]">sessions</code> của Codex, không phải từng file lẻ.
+                    {t(
+                      'accounts.codexHomeDirHint',
+                      'Select the folder containing Codex auth.json / sessions, not individual files.',
+                    )}
                   </p>
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-medium text-[#c4c4c4]">
-                    Display name <span className="text-[#73737a] font-normal">[Optional]</span>
+                    {t('accounts.displayNameLabel', 'Display name')}{' '}
+                    <span className="text-[#73737a] font-normal">{t('common.optional', '[Optional]')}</span>
                   </label>
                   <input
                     value={importName}
                     onChange={(e) => setImportName(e.target.value)}
-                    placeholder="Tự lấy theo tên thư mục nếu bỏ trống"
+                    placeholder={t('accounts.displayNamePlaceholder', 'Auto-detected from folder or email if left blank')}
                     className="w-full px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
                   />
                 </div>
@@ -623,14 +659,16 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     onClick={() => setMode('idle')}
                     className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
                   >
-                    Cancel
+                    {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={busyId === 'importing' || !importPath.trim()}
                     className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] text-[11px] font-semibold cursor-pointer"
                   >
-                    {busyId === 'importing' ? 'Importing…' : 'Import account'}
+                    {busyId === 'importing'
+                      ? t('accounts.importing', 'Importing…')
+                      : t('accounts.importAccountBtn', 'Import account')}
                   </button>
                 </div>
               </form>

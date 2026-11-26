@@ -136,7 +136,7 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 	}
 	branch = strings.TrimSpace(branch)
 	if branch == "" || !safeBranchRe.MatchString(branch) || strings.Contains(branch, "..") {
-		return nil, fmt.Errorf("tên nhánh không hợp lệ: %q", branch)
+		return nil, fmt.Errorf("invalid branch name: %q", branch)
 	}
 
 	// Verify repo is Git

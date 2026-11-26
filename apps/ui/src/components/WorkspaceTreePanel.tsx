@@ -7,6 +7,7 @@ import { showAlert, showConfirm, showPrompt } from './AppDialog';
 import { FolderPickerModal } from './FolderPickerModal';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { TakoLogo } from './TakoLogo';
+import { useTranslation } from '../i18n';
 import {
   Activity,
   Bell,
@@ -474,6 +475,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
   onShow: () => void;
   onKeepHidden: () => void;
 }> = ({ repoDisplayName, hiddenWorktrees, onShow, onKeepHidden }) => {
+  const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);
   const [expandedGroupPaths, setExpandedGroupPaths] = useState<Record<string, boolean>>({});
   const hiddenCount = hiddenWorktrees.length;
@@ -512,7 +514,13 @@ const ImportedWorktreesVisibilityLine: React.FC<{
           onClick={() => setIsExpanded((v) => !v)}
           className="min-w-0 flex-1 truncate text-left cursor-pointer py-1"
         >
-          Hiding {hiddenCount} discovered {hiddenCount === 1 ? 'worktree' : 'worktrees'}
+          {hiddenCount === 1
+            ? t('sidebar.hidingDiscoveredWorktreesOne', 'Hiding {{count}} discovered worktree', {
+                count: hiddenCount,
+              })
+            : t('sidebar.hidingDiscoveredWorktreesMany', 'Hiding {{count}} discovered worktrees', {
+                count: hiddenCount,
+              })}
         </button>
         <button
           type="button"
@@ -566,7 +574,9 @@ const ImportedWorktreesVisibilityLine: React.FC<{
                         }
                         className="h-5 px-0 text-[11px] font-normal text-[#8a8a90] hover:text-[#e4e4e7] cursor-pointer"
                       >
-                        {isGroupExpanded ? 'Show fewer' : `Show ${remaining} more`}
+                        {isGroupExpanded
+                          ? t('sidebar.showFewer', 'Show fewer')
+                          : t('sidebar.showMore', 'Show {{count}} more', { count: remaining })}
                       </button>
                     </li>
                   )}
@@ -577,7 +587,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
 
           <div className="grid gap-1.5 px-1 pb-1 pt-0.5">
             <p className="rounded-lg bg-white/[0.04] border border-white/[0.05] px-2.5 py-1.5 text-[10.5px] font-medium leading-4 text-[#d4d4d8]">
-              Change this later from the project menu.
+              {t('sidebar.changeFromProjectMenu', 'Change this later from the project menu.')}
             </p>
             <div className="flex min-w-0 items-center gap-1.5">
               <button
@@ -585,14 +595,14 @@ const ImportedWorktreesVisibilityLine: React.FC<{
                 onClick={onKeepHidden}
                 className="h-6 rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
               >
-                Keep hidden
+                {t('sidebar.keepHidden', 'Keep hidden')}
               </button>
               <button
                 type="button"
                 onClick={onShow}
                 className="h-6 rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
               >
-                Show worktree
+                {t('sidebar.showWorktree', 'Show worktree')}
               </button>
             </div>
           </div>
@@ -669,6 +679,7 @@ const ProjectWorkspacesGroup: React.FC<{
   onRemoveProject,
 }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(true);
   const [quickBusy, setQuickBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -815,21 +826,29 @@ const ProjectWorkspacesGroup: React.FC<{
   const handleRemoveWT = async (wt: Worktree) => {
     setWtMenu(null);
     if (wt.is_main) return;
-    const wtRunning = terminals.filter((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path));
+    const wtRunning = terminals.filter((term) => term.status === 'running' && pathsMatch(term.cwd, wt.path));
+    const name = wt.branch || wt.name;
     const msg =
       wtRunning.length > 0
-        ? `Workspace "${wt.branch || wt.name}" đang có ${wtRunning.length} terminal đang chạy. Xóa worktree này và kết thúc các terminal bên trong?`
-        : `Xóa Git Worktree nhánh "${wt.branch || wt.name}" tại:\n${wt.path}`;
+        ? t(
+            'sidebar.deleteWorktreeRunningDesc',
+            'Workspace "{{name}}" has {{count}} running terminals. Delete this worktree and terminate its terminals?',
+            { name, count: wtRunning.length },
+          )
+        : t('sidebar.deleteWorktreeDesc', 'Delete Git Worktree for branch "{{name}}" at:\n{{path}}', {
+            name,
+            path: wt.path,
+          });
     const ok = await showConfirm({
-      title: `Delete Worktree "${wt.branch || wt.name}"?`,
+      title: t('sidebar.deleteWorktreeConfirmTitle', 'Delete Worktree "{{name}}"?', { name }),
       description: msg,
-      confirmLabel: 'Delete Worktree',
+      confirmLabel: t('sidebar.deleteWorktreeBtn', 'Delete Worktree'),
       danger: true,
     });
     if (!ok) return;
     try {
-      for (const t of wtRunning) {
-        await api.killTerminal(t.id).catch(() => {});
+      for (const term of wtRunning) {
+        await api.killTerminal(term.id).catch(() => {});
       }
       await api.removeWorktree(project.id, wt.path, false);
       qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
@@ -840,8 +859,11 @@ const ProjectWorkspacesGroup: React.FC<{
     } catch (err: any) {
       if (err.code === 'WORKTREE_DIRTY') {
         const forceOk = await showConfirm({
-          title: 'Worktree có thay đổi chưa commit',
-          description: 'Worktree này đang có file đã sửa hoặc chưa commit. Bạn có chắc chắn muốn Force Delete không?',
+          title: t('sidebar.dirtyWorktreeTitle', 'Worktree has uncommitted changes'),
+          description: t(
+            'sidebar.dirtyWorktreeDesc',
+            'This worktree contains modified or uncommitted files. Are you sure you want to Force Delete?',
+          ),
           confirmLabel: 'Force Delete',
           danger: true,
         });
@@ -854,8 +876,8 @@ const ProjectWorkspacesGroup: React.FC<{
         }
       } else {
         await showAlert({
-          title: 'Không thể xóa Worktree',
-          description: err.message || 'Đã xảy ra lỗi khi xóa worktree.',
+          title: t('sidebar.deleteWorktreeBtn', 'Delete Worktree'),
+          description: err.message || 'Failed to delete worktree.',
         });
       }
     }
@@ -948,7 +970,7 @@ const ProjectWorkspacesGroup: React.FC<{
               }
             }}
             disabled={quickBusy}
-            title="New Workspace in this Project (Shift+Click để tạo nhanh 1-click kèm Codex)"
+            title={t('sidebar.newWorkspaceTooltip', 'New Workspace in this Project (Shift+Click for 1-click quick create with Codex)')}
             className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#8a8a90] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
@@ -1037,11 +1059,11 @@ const ProjectWorkspacesGroup: React.FC<{
             onClick={async () => {
               setMenuOpen(false);
               const nextGroup = await showPrompt({
-                title: 'Project Group',
-                description: `Nhập tên Group cho project "${project.name}" (bỏ trống để gỡ khỏi group):`,
+                title: t('sidebar.projectGroupTitle', 'Project Group'),
+                description: t('sidebar.projectGroupDesc', 'Enter a group name for project "{{name}}" (leave blank to ungroup):', { name: project.name }),
                 defaultValue: meta.group || '',
-                placeholder: 'Ví dụ: Core, Client, Experiments...',
-                confirmLabel: 'Lưu Group',
+                placeholder: t('sidebar.projectGroupPlaceholder', 'e.g. Core, Client, Experiments...'),
+                confirmLabel: t('sidebar.saveGroup', 'Save Group'),
                 allowEmpty: true,
               });
               if (nextGroup !== null) {
@@ -1833,11 +1855,11 @@ const ProjectWorkspacesGroup: React.FC<{
                         onClick={async () => {
                           setWtMenu(null);
                           const g = await showPrompt({
-                            title: 'Project Group',
-                            description: `Đặt tên Group cho project "${project.name}":`,
+                            title: t('sidebar.projectGroupTitle', 'Project Group'),
+                            description: t('sidebar.projectGroupDescShort', 'Set group name for project "{{name}}":', { name: project.name }),
                             defaultValue: meta.group || '',
-                            placeholder: 'Ví dụ: Core, Client...',
-                            confirmLabel: 'Lưu Group',
+                            placeholder: t('sidebar.projectGroupPlaceholder', 'e.g. Core, Client, Experiments...'),
+                            confirmLabel: t('sidebar.saveGroup', 'Save Group'),
                             allowEmpty: true,
                           });
                           if (g !== null) onUpdateMeta({ group: g.trim() || undefined });
@@ -1877,12 +1899,16 @@ const ProjectWorkspacesGroup: React.FC<{
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-[#f0f0f0]">Edit Workspace Details</h3>
+              <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                {t('sidebar.editWorkspaceDetailsTitle', 'Edit Workspace Details')}
+              </h3>
               <span className="font-mono text-[11px] text-[#73737a]">{editModalWt.branch}</span>
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[#c4c4c4] font-medium">Display Name</label>
+              <label className="block text-[#c4c4c4] font-medium">
+                {t('sidebar.displayNameLabel', 'Display Name')}
+              </label>
               <input
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
@@ -1892,11 +1918,13 @@ const ProjectWorkspacesGroup: React.FC<{
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-[#c4c4c4] font-medium">Note / Comment</label>
+              <label className="block text-[#c4c4c4] font-medium">
+                {t('sidebar.noteCommentLabel', 'Note / Comment')}
+              </label>
               <input
                 value={editComment}
                 onChange={(e) => setEditComment(e.target.value)}
-                placeholder="Ghi chú ngắn cho workspace này..."
+                placeholder={t('sidebar.noteCommentPlaceholder', 'Short note for this workspace...')}
                 className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-[#f0f0f0] focus:outline-none focus:border-white/[0.22]"
               />
             </div>
@@ -1907,7 +1935,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 onClick={() => setEditModalWt(null)}
                 className="px-3 py-1.5 rounded-lg border border-white/[0.08] text-[#c4c4c4] hover:bg-white/[0.05] cursor-pointer"
               >
-                Cancel
+                {t('common.cancel', 'Cancel')}
               </button>
               <button
                 type="button"
@@ -1920,7 +1948,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 }}
                 className="px-4 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white text-[#141414] font-semibold cursor-pointer"
               >
-                Save
+                {t('common.save', 'Save')}
               </button>
             </div>
           </div>
@@ -1949,6 +1977,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   onOpenSettings,
 }) => {
   const qc = useQueryClient();
+  const { t } = useTranslation();
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   const allSessionsQ = useQuery({
     queryKey: ['sessions', 'sidebar-all'],
@@ -2078,8 +2107,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       dragDepthRef.current = 0;
       setIsSidebarDragOver(false);
       await showAlert({
-        title: 'Drop one folder at a time',
-        description: 'Vui lòng kéo thả từng thư mục một vào thanh Sidebar.',
+        title: t('sidebar.dropOneAtATimeTitle', 'Drop one folder at a time'),
+        description: t('sidebar.dropOneAtATimeDesc', 'Please drop one folder at a time onto the sidebar.'),
       });
       return;
     }
@@ -2110,8 +2139,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       dragDepthRef.current = 0;
       setIsSidebarDragOver(false);
       await showAlert({
-        title: 'Drop a folder to add it as a project',
-        description: 'Chỉ hỗ trợ kéo thả thư mục (Folder / Git repository) vào Sidebar.',
+        title: t('sidebar.dropFolderOnlyTitle', 'Drop a folder to add it as a project'),
+        description: t('sidebar.dropFolderOnlyDesc', 'Only folders and Git repositories can be dropped onto the sidebar.'),
       });
       return;
     }
@@ -2251,9 +2280,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
   const handleRemoveProject = async (project: Project) => {
     const ok = await showConfirm({
-      title: `Remove "${project.name}" from Tako?`,
-      description: `Dự án sẽ được gỡ khỏi danh sách Tako.\nMã nguồn và các file trên ổ đĩa tại ${project.display_path} hoàn toàn KHÔNG bị xóa.`,
-      confirmLabel: 'Remove Project',
+      title: t('sidebar.removeProjectConfirmTitle', 'Remove "{{name}}" from Tako?', { name: project.name }),
+      description: t(
+        'sidebar.removeProjectConfirmDesc',
+        'This project will be removed from Tako.\nSource code and files on disk at {{path}} will NOT be deleted.',
+        { path: project.display_path },
+      ),
+      confirmLabel: t('sidebar.removeProjectConfirmBtn', 'Remove Project'),
       danger: true,
     });
     if (!ok) {
@@ -2270,8 +2303,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       }
     } catch (err: any) {
       await showAlert({
-        title: 'Không thể gỡ Project',
-        description: err.message || 'Đã xảy ra lỗi khi gỡ Project khỏi Tako.',
+        title: t('sidebar.removeProjectConfirmBtn', 'Remove Project'),
+        description: err.message || 'Failed to remove project from Tako.',
       });
     }
   };
@@ -2338,12 +2371,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             <FolderPlus className="w-5 h-5 text-[#9e9ea6]" />
           )}
           <div className="text-sm font-medium">
-            {isHandlingDrop ? 'Checking folder' : 'Drop folder to add project'}
+            {isHandlingDrop
+              ? t('sidebar.dropCheckingTitle', 'Checking folder')
+              : t('sidebar.dropReadyTitle', 'Drop folder to add project')}
           </div>
           <div className="text-xs text-[#9e9ea6]">
             {isHandlingDrop
-              ? 'Preparing the project add flow'
-              : 'Local folders and Git repositories'}
+              ? t('sidebar.dropCheckingDesc', 'Preparing the project add flow')
+              : t('sidebar.dropReadyDesc', 'Local folders and Git repositories')}
           </div>
         </div>
       )}
@@ -2354,7 +2389,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search"
+            placeholder={t('sidebar.searchPlaceholder', 'Search')}
             className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[#1c1c1f] border border-white/[0.07] text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.18]"
           />
         </div>
@@ -2364,7 +2399,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           <button
             type="button"
             onClick={() => setProjectsSectionCollapsed((v) => !v)}
-            title={projectsSectionCollapsed ? 'Expand Projects' : 'Collapse Projects'}
+            title={
+              projectsSectionCollapsed
+                ? t('sidebar.expandProjects', 'Expand Projects')
+                : t('sidebar.collapseProjects', 'Collapse Projects')
+            }
             className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#9e9ea6] hover:text-[#e4e4e7] transition-colors cursor-pointer"
           >
             <ChevronDown
@@ -2372,7 +2411,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 projectsSectionCollapsed ? '-rotate-90' : ''
               }`}
             />
-            <span className="truncate">{agentsViewActive ? 'Activity' : 'Projects'}</span>
+            <span className="truncate">
+              {agentsViewActive ? t('sidebar.activityHeader', 'Activity') : t('sidebar.projectsHeader', 'Projects')}
+            </span>
           </button>
 
           <div className="flex shrink-0 items-center gap-1">
@@ -2380,7 +2421,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             <button
               type="button"
               onClick={() => setAgentsViewActive((v) => !v)}
-              title={agentsViewActive ? 'Turn off activity view' : `View activity (${activityBadgeCount})`}
+              title={
+                agentsViewActive
+                  ? t('sidebar.turnOffActivityView', 'Turn off activity view')
+                  : t('sidebar.viewActivity', 'View activity ({{count}})', { count: activityBadgeCount })
+              }
               aria-pressed={agentsViewActive}
               className={`relative flex h-6 w-8 items-center justify-center rounded-md transition-colors cursor-pointer ${
                 agentsViewActive
@@ -2555,7 +2600,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   {/* Header row: "Add project" on left + "Local Windows >" host chip on right (AddProjectMenu.tsx) */}
                   <div className="relative flex min-h-[26px] items-center justify-between gap-2 py-0.5 pr-1 pl-2.5">
                     <span className="shrink-0 text-[11px] font-semibold text-[#8a8a90] select-none">
-                      Add project
+                      {t('addProject.menuHeader', 'Add project')}
                     </span>
 
                     <div
@@ -2584,7 +2629,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       {addProjectHostSubOpen && (
                         <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5]">
                           <div className="px-2.5 py-1 text-[11px] font-semibold text-[#8a8a90]">
-                            Project host
+                            {t('addProject.projectHostHeader', 'Project host')}
                           </div>
                           <button
                             type="button"
@@ -2599,7 +2644,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                 Local Windows
                               </span>
                               <span className="mt-0.5 block truncate text-[11px] leading-4 text-[#8a8a90]">
-                                This computer
+                                {t('addProject.thisComputer', 'This computer')}
                               </span>
                             </span>
                           </button>
@@ -2621,7 +2666,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                               <span className="flex items-center gap-2 min-w-0">
                                 <Plus className="w-[15px] h-[15px] text-[#9e9ea6] shrink-0" />
                                 <span className="truncate text-[13px] text-[#f0f0f2]">
-                                  Add remote host…
+                                  {t('addProject.addRemoteHost', 'Add remote host…')}
                                 </span>
                               </span>
                               <ChevronRight className="w-3.5 h-3.5 text-[#8a8a90] shrink-0" />
@@ -2638,10 +2683,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                                 >
                                   <span className="text-xs font-medium text-[#f0f0f2]">
-                                    Add SSH host
+                                    {t('addProject.addSshHost', 'Add SSH host')}
                                   </span>
                                   <span className="text-[11px] text-[#8a8a90]">
-                                    Use an existing machine over SSH.
+                                    {t('addProject.addSshHostDesc', 'Use an existing machine over SSH.')}
                                   </span>
                                 </button>
                                 <button
@@ -2653,10 +2698,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                                 >
                                   <span className="text-xs font-medium text-[#f0f0f2]">
-                                    Add remote server
+                                    {t('addProject.addRemoteServer', 'Add remote server')}
                                   </span>
                                   <span className="text-[11px] text-[#8a8a90]">
-                                    Pair with Tako running on another computer.
+                                    {t('addProject.addRemoteServerDesc', 'Pair with Tako running on another computer.')}
                                   </span>
                                 </button>
                                 <button
@@ -2668,10 +2713,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                                 >
                                   <span className="text-xs font-medium text-[#f0f0f2]">
-                                    Add WSL distro
+                                    {t('addProject.addWslDistro', 'Add WSL distro')}
                                   </span>
                                   <span className="text-[11px] text-[#8a8a90]">
-                                    Run workspaces inside a WSL 2 distro.
+                                    {t('addProject.addWslDistroDesc', 'Run workspaces inside a WSL 2 distro.')}
                                   </span>
                                 </button>
                               </div>
@@ -2698,7 +2743,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   >
                     <span className="flex items-center gap-2 min-w-0">
                       <FolderOpen className="w-4 h-4 text-[#a3a3a3] shrink-0" />
-                      <span className="truncate text-[13px] font-medium">Browse folder…</span>
+                      <span className="truncate text-[13px] font-medium">
+                        {t('addProject.browseFolderMenu', 'Browse folder…')}
+                      </span>
                     </span>
                     <kbd className="text-xs text-[#8a8a90] font-mono">↵</kbd>
                   </button>
@@ -2721,7 +2768,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     }`}
                   >
                     <Globe className="w-4 h-4 text-[#a3a3a3] shrink-0" />
-                    <span className="truncate text-[13px] font-medium">Clone from URL…</span>
+                    <span className="truncate text-[13px] font-medium">
+                      {t('addProject.cloneFromUrlMenu', 'Clone from URL…')}
+                    </span>
                   </button>
 
                   {/* 3. Create new project… */}
@@ -2742,7 +2791,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     }`}
                   >
                     <Plus className="w-4 h-4 text-[#a3a3a3] shrink-0" />
-                    <span className="truncate text-[13px] font-medium">Create new project…</span>
+                    <span className="truncate text-[13px] font-medium">
+                      {t('addProject.createNewProjectMenu', 'Create new project…')}
+                    </span>
                   </button>
                 </div>
               )}
@@ -2942,24 +2993,24 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       <div className="shrink-0 h-9 px-2 border-t border-white/[0.06] bg-[#111113] flex items-center justify-between text-[#8a8a90]">
         <button
           onClick={() => onOpenSettings('general')}
-          title="Cài đặt (Settings — Ctrl+,)"
+          title={t('app.settingsTooltip', 'Settings (Ctrl+,)')}
           className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
         >
           <Settings className="w-3.5 h-3.5" />
-          <span className="text-[11px] font-medium">Settings</span>
+          <span className="text-[11px] font-medium">{t('settings.title', 'Settings')}</span>
         </button>
 
         <div className="flex items-center gap-0.5">
           <button
             onClick={() => onOpenSettings('accounts')}
-            title="Quản lý Accounts & Providers (CODEX_HOME / AGY)"
+            title={t('settings.navAccounts', 'Accounts & Providers')}
             className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
           >
             <Users className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={() => onOpenSettings('remote')}
-            title="Mobile Remote Pairing"
+            title={t('settings.navRemote', 'Mobile Remote & Pairing')}
             className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
           >
             <Smartphone className="w-3.5 h-3.5" />

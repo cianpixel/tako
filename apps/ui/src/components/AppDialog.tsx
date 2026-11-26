@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, X } from 'lucide-react';
+import { useTranslation } from '../i18n';
 
 export interface ConfirmOptions {
   title: string;
@@ -66,6 +67,7 @@ export function showAlert(opts: AlertOptions): Promise<void> {
 }
 
 export const AppDialogHost: React.FC = () => {
+  const { t } = useTranslation();
   const [req, setReq] = useState<DialogRequest | null>(null);
   const [inputValue, setInputValue] = useState('');
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -196,7 +198,7 @@ export const AppDialogHost: React.FC = () => {
                 onClick={() => finish(req.kind === 'confirm' ? false : null)}
                 className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.05] cursor-pointer"
               >
-                {req.opts.cancelLabel || 'Cancel'}
+                {req.opts.cancelLabel || t('common.cancel', 'Cancel')}
               </button>
             )}
             <button
@@ -208,7 +210,7 @@ export const AppDialogHost: React.FC = () => {
                   : 'bg-[#f0f0f0] hover:bg-white text-[#09090b]'
               }`}
             >
-              {req.opts.confirmLabel || (req.kind === 'alert' ? 'OK' : 'Confirm')}
+              {req.opts.confirmLabel || (req.kind === 'alert' ? t('common.ok', 'OK') : t('common.confirm', 'Confirm'))}
             </button>
           </div>
         </form>

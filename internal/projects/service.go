@@ -412,7 +412,7 @@ func (s *Service) ResolveDroppedFolder(ctx context.Context, rawPath, folderName 
 	}
 
 	if len(candidates) == 0 {
-		return nil, fmt.Errorf("không tìm thấy đường dẫn đầy đủ cho thư mục %q", name)
+		return nil, fmt.Errorf("could not resolve full path for dropped folder %q", name)
 	}
 
 	bestPath := candidates[0]
