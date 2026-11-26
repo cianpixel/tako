@@ -1170,9 +1170,14 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 		cwd, _ = os.UserHomeDir()
 	}
 
+	cmdTrimmed := strings.TrimSpace(body.Command)
+	cmdLower := strings.ToLower(cmdTrimmed)
+	isCodexCmd := cmdLower == "codex" || strings.HasPrefix(cmdLower, "codex ")
+
 	var acc *accounts.Account
 	selectedAccID := body.AccountID
-	if (selectedAccID == nil || *selectedAccID == "") && strings.HasPrefix(strings.ToLower(strings.TrimSpace(body.Command)), "codex") {
+	explicitAccount := selectedAccID != nil && *selectedAccID != ""
+	if !explicitAccount {
 		if prjDefaultAccID != nil && *prjDefaultAccID != "" {
 			selectedAccID = prjDefaultAccID
 		} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil {
@@ -1184,13 +1189,19 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	if selectedAccID != nil && *selectedAccID != "" {
 		a, err := s.Accounts.Get(*selectedAccID)
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "ACCOUNT_NOT_FOUND", "Selected account not found")
-			return
-		}
-		acc = a
-		accName = a.DisplayName
-		if a.Provider == "codex" && a.HomePath != "" {
-			env = providers.FilteredEnvWithCodexHome(a.HomePath)
+			if explicitAccount {
+				writeErr(w, http.StatusBadRequest, "ACCOUNT_NOT_FOUND", "Selected account not found")
+				return
+			}
+		} else {
+			if a.Provider == "codex" && a.HomePath != "" {
+				env = providers.FilteredEnvWithCodexHome(a.HomePath)
+			}
+			// Only attach account badge/owner metadata to the tab when explicitly requested or running Codex.
+			if explicitAccount || isCodexCmd {
+				acc = a
+				accName = a.DisplayName
+			}
 		}
 	}
 	var accIDPtr *string
@@ -1199,8 +1210,12 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Preserve native terminal scrollback (essential for smooth desktop & mobile scrolling)
-	if strings.EqualFold(strings.TrimSpace(body.Command), "codex") {
-		body.Command = "codex --no-alt-screen"
+	if isCodexCmd && !strings.HasPrefix(cmdLower, "codex login") && !strings.Contains(cmdLower, "--no-alt-screen") {
+		if cmdLower == "codex" {
+			body.Command = "codex --no-alt-screen"
+		} else {
+			body.Command = "codex --no-alt-screen " + strings.TrimSpace(cmdTrimmed[len("codex"):])
+		}
 	}
 
 	info, err := s.Terminals.Create(terminal.CreateRequest{
@@ -1249,6 +1264,8 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 		if acc, err := s.Accounts.Get(*body.AccountID); err == nil && acc.HomePath != "" {
 			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
 		}
+	} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil && defAcc.HomePath != "" {
+		env = providers.FilteredEnvWithCodexHome(defAcc.HomePath)
 	}
 	var cmd *exec.Cmd
 	switch strings.ToLower(strings.TrimSpace(body.App)) {

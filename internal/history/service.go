@@ -303,7 +303,7 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 	for _, agg := range byConv {
 		var projID *string
 		if agg.workspace != "" {
-			if prj, err := s.projects.EnsureByPath(ctx, agg.workspace, "", nil); err == nil && prj != nil {
+			if prj, err := s.projects.FindByPath(agg.workspace); err == nil && prj != nil {
 				projID = &prj.ID
 			}
 		}
@@ -377,7 +377,7 @@ func (s *Service) scanCodexDir(ctx context.Context, acc accounts.Account, dir st
 		}
 		var projID *string
 		if parsed.CWD != "" {
-			if prj, err := s.projects.EnsureByPath(ctx, parsed.CWD, "", nil); err == nil && prj != nil {
+			if prj, err := s.projects.FindByPath(parsed.CWD); err == nil && prj != nil {
 				projID = &prj.ID
 			}
 		}

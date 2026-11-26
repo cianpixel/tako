@@ -904,13 +904,14 @@ const ProjectWorkspacesGroup: React.FC<{
     <div className="space-y-1 relative">
       {/* Tako-Style Project Section Header */}
       <div
+        data-project-header="true"
         onClick={() => setExpanded((v) => !v)}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
           setMenuOpen((v) => !v);
         }}
-        className="group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md cursor-pointer text-[#e5e5e5] hover:text-white hover:bg-white/[0.04] transition-colors"
+        className="group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md cursor-grab active:cursor-grabbing text-[#e5e5e5] hover:text-white hover:bg-white/[0.04] transition-colors"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           {renderProjectIcon(meta.icon, isActiveProject, project.name)}
@@ -2040,6 +2041,23 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const lastDropTimestampRef = useRef(0);
   const nextAddReqIdRef = useRef(1);
   const [projectOrderBy, setProjectOrderBy] = useState<'default' | 'alphabetical'>('default');
+  const [customProjectOrder, setCustomProjectOrder] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('tako_project_order_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null);
+  const [dragPointerPos, setDragPointerPos] = useState<{ x: number; y: number } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    projectId: string;
+    position: 'before' | 'after';
+    groupName?: string;
+  } | null>(null);
+  const dragSwallowClickRef = useRef(false);
   const [agentDisplayMode, setAgentDisplayMode] = useState<'compact' | 'expanded' | 'hidden'>('compact');
   const [showAgentModels, setShowAgentModels] = useState(true);
   const [hideSleepingWorkspaces, setHideSleepingWorkspaces] = useState(false);
@@ -2366,8 +2384,136 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     if (projectOrderBy === 'alphabetical') {
       return [...base].sort((a, b) => a.name.localeCompare(b.name));
     }
-    return base;
-  }, [projects, metaMap, showHiddenProjects, projectOrderBy]);
+    if (customProjectOrder.length === 0) return base;
+    const rank = new Map<string, number>();
+    customProjectOrder.forEach((id, idx) => rank.set(id, idx));
+    return [...base].sort((a, b) => {
+      const ra = rank.has(a.id) ? rank.get(a.id)! : Number.MAX_SAFE_INTEGER;
+      const rb = rank.has(b.id) ? rank.get(b.id)! : Number.MAX_SAFE_INTEGER;
+      if (ra !== rb) return ra - rb;
+      return 0;
+    });
+  }, [projects, metaMap, showHiddenProjects, projectOrderBy, customProjectOrder]);
+
+  const reorderProject = (
+    sourceId: string,
+    targetId: string,
+    position: 'before' | 'after',
+    targetGroup?: string,
+  ) => {
+    if (!sourceId || !targetId || sourceId === targetId) return;
+    const currentIds = visibleProjects.map((p) => p.id);
+    // Include any hidden projects in their existing positions so order isn't lost
+    for (const p of projects) {
+      if (!currentIds.includes(p.id)) currentIds.push(p.id);
+    }
+    const filtered = currentIds.filter((id) => id !== sourceId);
+    const targetIdx = filtered.indexOf(targetId);
+    if (targetIdx < 0) return;
+    const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+    filtered.splice(insertIdx, 0, sourceId);
+
+    setCustomProjectOrder(filtered);
+    try {
+      localStorage.setItem('tako_project_order_v1', JSON.stringify(filtered));
+    } catch {
+      // ignore storage errors
+    }
+    if (projectOrderBy !== 'default') {
+      setProjectOrderBy('default');
+    }
+    const sourceGroup = metaMap[sourceId]?.group?.trim() || undefined;
+    const normTargetGroup = targetGroup?.trim() || undefined;
+    if (sourceGroup !== normTargetGroup) {
+      updateProjectMeta(sourceId, { group: normTargetGroup });
+    }
+  };
+
+  const startProjectPointerDrag = (e: React.PointerEvent, projectId: string) => {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (!target?.closest('[data-project-header="true"]')) return;
+    if (target.closest('button, input, textarea')) return;
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active = false;
+    let latestTarget: { projectId: string; position: 'before' | 'after'; groupName?: string } | null =
+      null;
+
+    const resolveDropTarget = (clientY: number) => {
+      const container = listViewportRef.current;
+      if (!container) return null;
+      const nodes = Array.from(
+        container.querySelectorAll<HTMLElement>('[data-project-drag-item]'),
+      );
+      for (const node of nodes) {
+        const pid = node.dataset.projectDragItem;
+        if (!pid || pid === projectId) continue;
+        const rect = node.getBoundingClientRect();
+        if (clientY >= rect.top - 4 && clientY <= rect.bottom + 4) {
+          const pos: 'before' | 'after' =
+            clientY < rect.top + rect.height / 2 ? 'before' : 'after';
+          return {
+            projectId: pid,
+            position: pos,
+            groupName: node.dataset.projectDragGroup || undefined,
+          };
+        }
+      }
+      return null;
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!active) {
+        if (Math.hypot(dx, dy) < 5) return;
+        active = true;
+        setDraggingProjectId(projectId);
+        document.body.classList.add('tako-dragging-grabbing');
+        document.body.style.userSelect = 'none';
+      }
+      setDragPointerPos({ x: ev.clientX, y: ev.clientY });
+      const next = resolveDropTarget(ev.clientY);
+      latestTarget = next;
+      setDropTarget(next);
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      if (active) {
+        document.body.classList.remove('tako-dragging-grabbing');
+        document.body.style.userSelect = '';
+        setDraggingProjectId(null);
+        setDragPointerPos(null);
+        setDropTarget(null);
+      }
+    };
+
+    const onUp = () => {
+      if (active) {
+        dragSwallowClickRef.current = true;
+        setTimeout(() => {
+          dragSwallowClickRef.current = false;
+        }, 0);
+        if (latestTarget) {
+          reorderProject(projectId, latestTarget.projectId, latestTarget.position, latestTarget.groupName);
+        }
+      }
+      cleanup();
+    };
+
+    const onCancel = () => {
+      cleanup();
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+  };
 
   // Compute Tako SidebarActivityBadge counts (working + unread)
   const workingAgentCount = terminals.filter(
@@ -2981,9 +3127,99 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#696970]">
                   {groupName}
                 </div>
-                {groupProjects.map((p) => (
+                {groupProjects.map((p) => {
+                  const isDragging = draggingProjectId === p.id;
+                  const dropPos =
+                    dropTarget?.projectId === p.id && draggingProjectId && draggingProjectId !== p.id
+                      ? dropTarget.position
+                      : null;
+                  return (
+                    <div
+                      key={p.id}
+                      data-project-drag-item={p.id}
+                      data-project-drag-group={groupName}
+                      onPointerDown={(e) => startProjectPointerDrag(e, p.id)}
+                      onClickCapture={(e) => {
+                        if (dragSwallowClickRef.current) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                        }
+                      }}
+                      className={`relative transition-opacity ${isDragging ? 'opacity-40' : ''}`}
+                    >
+                      {dropPos === 'before' && (
+                        <div className="pointer-events-none absolute -top-1 left-1 right-1 z-20 flex items-center">
+                          <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
+                          <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                        </div>
+                      )}
+                      <ProjectWorkspacesGroup
+                        project={p}
+                        meta={metaMap[p.id] ?? {}}
+                        onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
+                        wtMetaMap={wtMetaMap}
+                        onUpdateWtMeta={updateWorktreeMeta}
+                        accounts={accounts}
+                        isActiveProject={p.id === activeProjectId}
+                        activeWorktreePath={activeWorktreePath}
+                        filterQuery={searchQuery}
+                        terminals={terminals}
+                        hideSleepingWorkspaces={hideSleepingWorkspaces}
+                        agentDisplayMode={agentDisplayMode}
+                        showAgentModels={showAgentModels}
+                        onSelectWorktree={onSelectWorktree}
+                        onRequestCreateWorktree={onRequestCreateWorktree}
+                        onQuickCreateWorkspace={onQuickCreateWorkspace}
+                        onQuickStartCodex={onQuickStartCodex}
+                        onQuickStartShell={onQuickStartShell}
+                        onAttachTerminal={onAttachTerminal}
+                        onRequestResume={onRequestResume}
+                        onKillTerminal={onKillTerminal}
+                        onOpenProjectSettings={(pid) => {
+                          onSelectWorktree(pid, p.display_path, p.git_branch);
+                          onOpenSettings('general');
+                        }}
+                        onRemoveProject={handleRemoveProject}
+                      />
+                      {dropPos === 'after' && (
+                        <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 flex items-center">
+                          <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
+                          <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
+
+            {groupedSections.ungrouped.map((p) => {
+              const isDragging = draggingProjectId === p.id;
+              const dropPos =
+                dropTarget?.projectId === p.id && draggingProjectId && draggingProjectId !== p.id
+                  ? dropTarget.position
+                  : null;
+              return (
+                <div
+                  key={p.id}
+                  data-project-drag-item={p.id}
+                  data-project-drag-group=""
+                  onPointerDown={(e) => startProjectPointerDrag(e, p.id)}
+                  onClickCapture={(e) => {
+                    if (dragSwallowClickRef.current) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }
+                  }}
+                  className={`relative transition-opacity ${isDragging ? 'opacity-40' : ''}`}
+                >
+                  {dropPos === 'before' && (
+                    <div className="pointer-events-none absolute -top-1 left-1 right-1 z-20 flex items-center">
+                      <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
+                      <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                    </div>
+                  )}
                   <ProjectWorkspacesGroup
-                    key={p.id}
                     project={p}
                     meta={metaMap[p.id] ?? {}}
                     onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
@@ -3011,41 +3247,33 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     }}
                     onRemoveProject={handleRemoveProject}
                   />
-                ))}
-              </div>
-            ))}
+                  {dropPos === 'after' && (
+                    <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 flex items-center">
+                      <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
+                      <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                    </div>
+                  )}
+                </div>
+              );
+            })}
 
-            {groupedSections.ungrouped.map((p) => (
-              <ProjectWorkspacesGroup
-                key={p.id}
-                project={p}
-                meta={metaMap[p.id] ?? {}}
-                onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
-                wtMetaMap={wtMetaMap}
-                onUpdateWtMeta={updateWorktreeMeta}
-                accounts={accounts}
-                isActiveProject={p.id === activeProjectId}
-                activeWorktreePath={activeWorktreePath}
-                filterQuery={searchQuery}
-                terminals={terminals}
-                hideSleepingWorkspaces={hideSleepingWorkspaces}
-                agentDisplayMode={agentDisplayMode}
-                showAgentModels={showAgentModels}
-                onSelectWorktree={onSelectWorktree}
-                onRequestCreateWorktree={onRequestCreateWorktree}
-                onQuickCreateWorkspace={onQuickCreateWorkspace}
-                onQuickStartCodex={onQuickStartCodex}
-                onQuickStartShell={onQuickStartShell}
-                onAttachTerminal={onAttachTerminal}
-                onRequestResume={onRequestResume}
-                onKillTerminal={onKillTerminal}
-                onOpenProjectSettings={(pid) => {
-                  onSelectWorktree(pid, p.display_path, p.git_branch);
-                  onOpenSettings('general');
-                }}
-                onRemoveProject={handleRemoveProject}
-              />
-            ))}
+            {draggingProjectId && dragPointerPos && (() => {
+              const draggedProj = projects.find((x) => x.id === draggingProjectId);
+              if (!draggedProj) return null;
+              return (
+                <div
+                  style={{
+                    position: 'fixed',
+                    left: dragPointerPos.x + 12,
+                    top: dragPointerPos.y - 14,
+                  }}
+                  className="pointer-events-none z-[99] flex items-center gap-1.5 rounded-md border border-white/[0.16] bg-[#1e1e23]/95 px-2.5 py-1 text-xs font-semibold text-[#f4f4f5] shadow-lg"
+                >
+                  {renderProjectIcon(metaMap[draggedProj.id]?.icon, true, draggedProj.name)}
+                  <span className="max-w-[180px] truncate">{draggedProj.name}</span>
+                </div>
+              );
+            })()}
           </>
         ) : null}
       </div>

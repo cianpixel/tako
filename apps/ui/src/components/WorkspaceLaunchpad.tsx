@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, Project } from '../api/client';
 import {
@@ -10,6 +10,10 @@ import {
   Terminal as TerminalIcon,
   X,
 } from 'lucide-react';
+import { AntigravityIcon, CmdIcon, OpenAIIcon, PowerShellIcon, ProviderIcon } from './ProviderIcons';
+import { TakoLogo } from './TakoLogo';
+import { useTranslation } from '../i18n';
+import { DefaultShellType, loadSettings, TakoSettings } from '../utils/settings';
 
 function GitBranchIcon({ className }: { className?: string }) {
   return (
@@ -29,9 +33,6 @@ function GitBranchIcon({ className }: { className?: string }) {
     </svg>
   );
 }
-import { AntigravityIcon, OpenAIIcon, ProviderIcon } from './ProviderIcons';
-import { TakoLogo } from './TakoLogo';
-import { useTranslation } from '../i18n';
 
 interface WorkspaceLaunchpadProps {
   project?: Project;
@@ -73,6 +74,16 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   const { t } = useTranslation();
   const [sessionFilter, setSessionFilter] = useState('');
   const [pathCopied, setPathCopied] = useState(false);
+  const [defaultShell, setDefaultShell] = useState<DefaultShellType>(() => loadSettings().defaultShell);
+
+  useEffect(() => {
+    const onUpdate = (e: Event) => {
+      const detail = (e as CustomEvent<TakoSettings>).detail;
+      if (detail?.defaultShell) setDefaultShell(detail.defaultShell);
+    };
+    window.addEventListener('tako:settings-updated', onUpdate);
+    return () => window.removeEventListener('tako:settings-updated', onUpdate);
+  }, []);
 
   const effectivePath = worktreePath || project?.display_path;
   const effectiveBranch = worktreeBranch || project?.git_branch;
@@ -185,7 +196,13 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
             className="group text-left p-4 rounded-xl border border-white/[0.07] bg-[#131316] hover:bg-[#1b1b1f] hover:border-white/[0.14] transition-all space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <TerminalIcon className="w-4 h-4 text-[#b8b8b8]" />
+              {defaultShell === 'cmd' ? (
+                <CmdIcon className="w-4 h-4" />
+              ) : defaultShell === 'powershell' || defaultShell === 'pwsh' ? (
+                <PowerShellIcon className="w-4 h-4" />
+              ) : (
+                <TerminalIcon className="w-4 h-4 text-[#b8b8b8]" />
+              )}
               <kbd className="text-[10px] font-mono text-[#73737a] group-hover:text-[#acacac]">⌃⇧T</kbd>
             </div>
             <div className="text-xs font-semibold text-[#f0f0f0]">

@@ -266,3 +266,8 @@ html, body, #root {
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+body.tako-dragging-grabbing,
+body.tako-dragging-grabbing * {
+  cursor: grabbing !important;
+}

@@ -96,6 +96,19 @@ func (s *Service) Get(id string) (*Project, error) {
 	return &p, nil
 }
 
+// FindByPath looks up an already-registered project matching rawPath (never auto-creates one).
+func (s *Service) FindByPath(rawPath string) (*Project, error) {
+	canon := config.CanonicalizePath(rawPath)
+	if canon == "" {
+		return nil, nil
+	}
+	var existingID string
+	if err := s.db.QueryRow(`SELECT id FROM projects WHERE canonical_path=?`, canon).Scan(&existingID); err == nil {
+		return s.Get(existingID)
+	}
+	return nil, nil
+}
+
 func (s *Service) EnsureByPath(ctx context.Context, rawPath string, name string, defaultAccID *string) (*Project, error) {
 	cleanDisplay := config.CleanDisplayPath(rawPath)
 	canon := config.CanonicalizePath(rawPath)
@@ -129,6 +142,8 @@ func (s *Service) EnsureByPath(ctx context.Context, rawPath string, name string,
 	if err != nil {
 		return nil, err
 	}
+	// Link any previously indexed unattached sessions matching this project's path.
+	_, _ = s.db.Exec(`UPDATE native_sessions SET project_id=? WHERE project_id IS NULL AND lower(rtrim(replace(raw_cwd, '/', '\'), '\')) = lower(rtrim(replace(?, '/', '\'), '\'))`, id, cleanDisplay)
 	return s.Get(id)
 }
 
@@ -177,6 +192,7 @@ func (s *Service) Delete(id string) error {
 	if n == 0 {
 		return sql.ErrNoRows
 	}
+	_, _ = s.db.Exec(`UPDATE native_sessions SET project_id=NULL WHERE project_id=?`, id)
 	return nil
 }
 

@@ -141,13 +141,19 @@ func TestResumeOptionsHighlightsLastAndWorkspaceDefault(t *testing.T) {
 		t.Fatalf("rescan failed: %d", code)
 	}
 
-	// Find discovered project & set Workspace Default Account = accB (different from session's last_account accA!)
+	// Verify history rescan does NOT auto-create projects in the sidebar
 	_, prjs := doReq("GET", "/api/v1/projects", nil)
 	prjList := prjs["items"].([]any)
-	if len(prjList) == 0 {
-		t.Fatalf("expected auto-discovered project from session CWD")
+	if len(prjList) != 0 {
+		t.Fatalf("expected history rescan not to auto-create projects, got %d", len(prjList))
 	}
-	prjID := prjList[0].(map[string]any)["id"].(string)
+
+	// Explicitly add the project & set Workspace Default Account = accB (different from session's last_account accA!)
+	code, createdPrj := doReq("POST", "/api/v1/projects", map[string]any{"path": projDir})
+	if code != 201 {
+		t.Fatalf("expected 201 creating project, got %d", code)
+	}
+	prjID := createdPrj["id"].(string)
 	doReq("PATCH", "/api/v1/projects/"+prjID, map[string]any{"default_codex_account_id": accBID})
 
 	// List sessions -> verify last_account is accA & mismatch flag is false
