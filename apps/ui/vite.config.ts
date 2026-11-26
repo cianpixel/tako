@@ -20,6 +20,15 @@ export default defineConfig({
   build: {
     outDir: path.resolve(__dirname, '../../internal/uiembed/dist'),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          xterm: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-webgl', '@xterm/addon-web-links'],
+          tanstack: ['@tanstack/react-query', '@tanstack/react-virtual'],
+          icons: ['lucide-react'],
+        },
+      },
+    },
   },
   server: {
     port: 5173,

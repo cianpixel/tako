@@ -500,7 +500,13 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   }, [hostMenuOpen, viewMenuOpen, sortMenuOpen, rowMenuSessionId, ctxMenu]);
 
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [logSessionId, setLogSessionId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const tid = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
+    return () => window.clearTimeout(tid);
+  }, [search]);
 
   const accountsQ = useQuery({
     queryKey: ['accounts'],
@@ -509,9 +515,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   });
   const accounts = accountsQ.data?.items ?? [];
 
-  // Total indexed sessions across all scopes for the per-agent refresh progress breakdown
+  // Shared indexed sessions cache (also used by WorkspaceTreePanel)
   const allIndexedQ = useQuery({
-    queryKey: ['sessions', 'all-indexed-counts'],
+    queryKey: ['sessions', 'all'],
     queryFn: () => api.listSessions({}),
     staleTime: 30000,
   });
@@ -535,13 +541,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
   const projectFilter = effectiveScope === 'all' ? undefined : activeProjectId;
   const { data, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ['sessions', projectFilter, accountFilter, search],
+    queryKey: ['sessions', projectFilter, accountFilter, debouncedSearch],
     queryFn: () =>
       api.listSessions({
         project_id: projectFilter,
         account_id: accountFilter || undefined,
-        q: search.trim() || undefined,
+        q: debouncedSearch || undefined,
       }),
+    staleTime: 15000,
   });
 
   const rawSessions: SessionSummary[] = data?.items ?? [];

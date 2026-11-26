@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { loadSettings, saveSettings, TakoSettings, UILanguage } from '../utils/settings';
 
 export type { UILanguage };
@@ -697,28 +697,46 @@ export function translate(
   return interpolate(raw, params);
 }
 
+let currentLangSnapshot: UILanguage = getCurrentLanguage();
+const langListeners = new Set<() => void>();
+let langWindowListening = false;
+
+function ensureLangListener() {
+  if (langWindowListening || typeof window === 'undefined') return;
+  langWindowListening = true;
+  window.addEventListener('tako:settings-updated', (ev: Event) => {
+    const next = (ev as CustomEvent<TakoSettings>).detail;
+    const resolved = next?.language === 'vi' || next?.language === 'en' ? next.language : getCurrentLanguage();
+    if (resolved !== currentLangSnapshot) {
+      currentLangSnapshot = resolved;
+      for (const listener of langListeners) {
+        listener();
+      }
+    }
+  });
+}
+
+function subscribeLanguage(listener: () => void): () => void {
+  ensureLangListener();
+  langListeners.add(listener);
+  return () => {
+    langListeners.delete(listener);
+  };
+}
+
+function getLanguageSnapshot(): UILanguage {
+  return currentLangSnapshot;
+}
+
 /**
- * React hook that subscribes to language changes in real time and returns `{ t, lang, setLanguage }`.
+ * React hook that subscribes to language changes via a single shared listener and returns `{ t, lang, setLanguage }`.
  */
 export function useTranslation() {
-  const [lang, setLang] = useState<UILanguage>(() => getCurrentLanguage());
+  const lang = useSyncExternalStore(subscribeLanguage, getLanguageSnapshot, getLanguageSnapshot);
 
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
-
-  useEffect(() => {
-    const onSettingsUpdated = (ev: Event) => {
-      const next = (ev as CustomEvent<TakoSettings>).detail;
-      if (next?.language) {
-        setLang(next.language);
-      } else {
-        setLang(getCurrentLanguage());
-      }
-    };
-    window.addEventListener('tako:settings-updated', onSettingsUpdated);
-    return () => window.removeEventListener('tako:settings-updated', onSettingsUpdated);
-  }, []);
 
   const t = useCallback(
     (key: string, defaultEnglish: string, params?: Record<string, string | number>) =>
@@ -728,7 +746,6 @@ export function useTranslation() {
 
   const setLanguage = useCallback((nextLang: UILanguage) => {
     saveSettings({ language: nextLang });
-    setLang(nextLang);
   }, []);
 
   return { t, lang, setLanguage };

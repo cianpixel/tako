@@ -120,7 +120,11 @@ func resolveSafeWorkspacePath(cwd, rel string) (string, string, error) {
 }
 
 func runGitCommand(ctx context.Context, cwd string, args ...string) (string, string, error) {
-	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	return runGitCommandWithTimeout(ctx, 15*time.Second, cwd, args...)
+}
+
+func runGitCommandWithTimeout(ctx context.Context, timeout time.Duration, cwd string, args ...string) (string, string, error) {
+	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, "git", args...)
 	cmd.Dir = cwd

@@ -238,8 +238,8 @@ func (s *Server) handleWorkspacePR(w http.ResponseWriter, r *http.Request) {
 	resp.DefaultBranch = detectDefaultBranch(r.Context(), absRoot)
 	resp.IsDefaultBranch = st.Branch != "" && (st.Branch == resp.DefaultBranch || st.Branch == "main" || st.Branch == "master")
 
-	if remoteOut, _, rErr := runGitCommand(r.Context(), absRoot, "remote", "get-url", "origin"); rErr == nil {
-		resp.RemoteWebURL = parseRemoteWebURL(remoteOut)
+	if st.RemoteURL != "" {
+		resp.RemoteWebURL = parseRemoteWebURL(st.RemoteURL)
 		resp.CompareURL = buildCompareURL(resp.RemoteWebURL, resp.DefaultBranch, st.Branch)
 	}
 

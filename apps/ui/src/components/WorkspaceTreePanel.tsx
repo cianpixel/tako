@@ -759,13 +759,17 @@ const ProjectWorkspacesGroup: React.FC<{
   const wtQ = useQuery({
     queryKey: ['worktrees', project.id],
     queryFn: () => api.listWorktrees(project.id),
+    staleTime: 15000,
   });
 
+  // Share the single ['sessions', 'all'] cache across all project groups to eliminate N+1 requests
   const sessionsQ = useQuery({
-    queryKey: ['sessions', 'project-card', project.id],
-    queryFn: () => api.listSessions({ project_id: project.id }),
+    queryKey: ['sessions', 'all'],
+    queryFn: () => api.listSessions({}),
+    staleTime: 30000,
+    select: (res) => res.items.filter((s) => s.project_id === project.id),
   });
-  const projectSessions = sessionsQ.data?.items ?? [];
+  const projectSessions = sessionsQ.data ?? [];
 
   const rawWorktrees = wtQ.data?.items ?? [];
   const hiddenWTPaths = meta.hiddenWorktreePaths ?? [];
@@ -2030,8 +2034,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const { t } = useTranslation();
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
   const allSessionsQ = useQuery({
-    queryKey: ['sessions', 'sidebar-all'],
+    queryKey: ['sessions', 'all'],
     queryFn: () => api.listSessions({}),
+    staleTime: 30000,
   });
   const [adding, setAdding] = useState(false);
   const [newPath, setNewPath] = useState('');

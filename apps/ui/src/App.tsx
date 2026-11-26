@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, TerminalInfo } from './api/client';
 import { TerminalView } from './components/TerminalView';
@@ -6,21 +6,36 @@ import { HistoryPanel } from './components/HistoryPanel';
 import { AccountsPanel } from './components/AccountsPanel';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
 import { RemotePanel } from './components/RemotePanel';
-import { ResumeAccountModal } from './components/ResumeAccountModal';
-import { CommandPalette } from './components/CommandPalette';
 import {
   WorkspaceTreePanel,
   AgentStateDot,
   getWorktreeCodexAccountId,
   WORKTREE_META_UPDATED_EVENT,
 } from './components/WorkspaceTreePanel';
-import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
-import { FolderPickerModal } from './components/FolderPickerModal';
+import type { WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
-import { SettingsModal, SettingsTabId } from './components/SettingsModal';
-import { TabLauncherMenu } from './components/TabLauncherMenu';
+import type { SettingsTabId } from './components/SettingsModal';
 import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
+
+const ResumeAccountModal = lazy(() =>
+  import('./components/ResumeAccountModal').then((m) => ({ default: m.ResumeAccountModal })),
+);
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
+);
+const CreateWorktreeModal = lazy(() =>
+  import('./components/CreateWorktreeModal').then((m) => ({ default: m.CreateWorktreeModal })),
+);
+const FolderPickerModal = lazy(() =>
+  import('./components/FolderPickerModal').then((m) => ({ default: m.FolderPickerModal })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
+);
+const TabLauncherMenu = lazy(() =>
+  import('./components/TabLauncherMenu').then((m) => ({ default: m.TabLauncherMenu })),
+);
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
@@ -142,23 +157,27 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
-  const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 15000 });
-  const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects });
-  const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
-  const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals });
+  const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 20000 });
+  const isAuthed = healthQ.isSuccess;
+  const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed });
+  const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed });
+  const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed });
   const usageQ = useQuery({
     queryKey: ['usage', '30d'],
     queryFn: () => api.getUsage('30d', false),
+    enabled: isAuthed,
     refetchInterval: 60000,
+    staleTime: 30000,
   });
 
-  useGlobalEvents(healthQ.isSuccess);
+  useGlobalEvents(isAuthed);
 
   const activeProject = projectsQ.data?.items.find((p) => p.id === activeProjectId);
   const activeWorktreesQ = useQuery({
     queryKey: ['worktrees', activeProjectId],
     queryFn: () => api.listWorktrees(activeProjectId!),
-    enabled: !!activeProjectId,
+    enabled: isAuthed && !!activeProjectId,
+    staleTime: 15000,
   });
 
   // Resolve current workspace path & branch (strictly undefined when no active project is selected)
@@ -184,23 +203,17 @@ export default function App() {
     }
   }, [activeProjectId]);
 
-  useEffect(() => {
-    localStorage.setItem('tako_left_sidebar_width', String(leftSidebarWidth));
-  }, [leftSidebarWidth]);
-
-  useEffect(() => {
-    localStorage.setItem('tako_right_sidebar_width', String(rightSidebarWidth));
-  }, [rightSidebarWidth]);
-
   const startResizeLeft = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setResizingSide('left');
+    let latest = leftSidebarWidth;
     const onMove = (ev: MouseEvent) => {
-      const next = Math.max(190, Math.min(520, Math.round(ev.clientX)));
-      setLeftSidebarWidth(next);
+      latest = Math.max(190, Math.min(520, Math.round(ev.clientX)));
+      setLeftSidebarWidth(latest);
     };
     const onUp = () => {
       setResizingSide(null);
+      localStorage.setItem('tako_left_sidebar_width', String(latest));
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       window.removeEventListener('mousemove', onMove);
@@ -210,17 +223,19 @@ export default function App() {
     document.body.style.userSelect = 'none';
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, []);
+  }, [leftSidebarWidth]);
 
   const startResizeRight = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setResizingSide('right');
+    let latest = rightSidebarWidth;
     const onMove = (ev: MouseEvent) => {
-      const next = Math.max(240, Math.min(640, Math.round(window.innerWidth - ev.clientX)));
-      setRightSidebarWidth(next);
+      latest = Math.max(240, Math.min(640, Math.round(window.innerWidth - ev.clientX)));
+      setRightSidebarWidth(latest);
     };
     const onUp = () => {
       setResizingSide(null);
+      localStorage.setItem('tako_right_sidebar_width', String(latest));
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
       window.removeEventListener('mousemove', onMove);
@@ -230,7 +245,7 @@ export default function App() {
     document.body.style.userSelect = 'none';
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, []);
+  }, [rightSidebarWidth]);
 
   useEffect(() => {
     if (effectiveWorktreePath) {
@@ -1010,36 +1025,38 @@ export default function App() {
               </TakoTooltip>
 
               {plusMenuOpen && plusMenuPos && (
-                <TabLauncherMenu
-                  anchorPos={plusMenuPos}
-                  workspaceTabs={workspaceTabs}
-                  codexAccounts={codexAccounts}
-                  defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
-                  activeProjectId={activeProjectId}
-                  onClose={() => setPlusMenuOpen(false)}
-                  onSelectTab={handleSelectTab}
-                  onResumeSession={(sid) => setResumeSessionId(sid)}
-                  onLaunchTerminal={({ command, accountId, inNewSplit, shellOverride, titleOverride }) => {
-                    handleNewTerminal(
-                      command,
-                      accountId,
-                      inNewSplit ?? false,
-                      undefined,
-                      undefined,
-                      undefined,
-                      shellOverride,
-                      titleOverride,
-                    );
-                  }}
-                  onOpenRightPanel={(tab) => {
-                    if (tab === 'history') {
-                      setRightSidebarOpen(true);
-                    } else {
-                      openSettings(tab);
-                    }
-                  }}
-                  onOpenSettings={(tab) => openSettings(tab ?? 'general')}
-                />
+                <Suspense fallback={null}>
+                  <TabLauncherMenu
+                    anchorPos={plusMenuPos}
+                    workspaceTabs={workspaceTabs}
+                    codexAccounts={codexAccounts}
+                    defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
+                    activeProjectId={activeProjectId}
+                    onClose={() => setPlusMenuOpen(false)}
+                    onSelectTab={handleSelectTab}
+                    onResumeSession={(sid) => setResumeSessionId(sid)}
+                    onLaunchTerminal={({ command, accountId, inNewSplit, shellOverride, titleOverride }) => {
+                      handleNewTerminal(
+                        command,
+                        accountId,
+                        inNewSplit ?? false,
+                        undefined,
+                        undefined,
+                        undefined,
+                        shellOverride,
+                        titleOverride,
+                      );
+                    }}
+                    onOpenRightPanel={(tab) => {
+                      if (tab === 'history') {
+                        setRightSidebarOpen(true);
+                      } else {
+                        openSettings(tab);
+                      }
+                    }}
+                    onOpenSettings={(tab) => openSettings(tab ?? 'general')}
+                  />
+                </Suspense>
               )}
             </div>
           </div>
@@ -1498,7 +1515,7 @@ export default function App() {
           >
             Acc:{' '}
             <span className="text-[#c4c4c4]">
-              {codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name || 'Default'}
+              {codexAccounts.find((a) => a.id === effectiveWorkspaceCodexAccountId)?.display_name || 'Default'}
             </span>
           </button>
           <span className="text-white/[0.14]">·</span>
@@ -1511,53 +1528,61 @@ export default function App() {
       </footer>
 
       {/* Command Palette (Ctrl+Shift+P) */}
-      <CommandPalette
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-        projects={projectsQ.data?.items ?? []}
-        accounts={accountsQ.data?.items ?? []}
-        onSelectProject={(id) => {
-          const prj = projectsQ.data?.items.find((p) => p.id === id);
-          if (prj) selectWorkspace(prj.id, prj.display_path, prj.git_branch);
-        }}
-        onNewWorkspace={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
-        onNewShell={() => handleNewTerminal()}
-        onStartCodex={(accId) =>
-          handleNewTerminal(
-            buildEffectiveAgentCommand('codex', loadSettings()),
-            accId,
-            false,
-            undefined,
-            undefined,
-            undefined,
-            undefined,
-            'codex',
-          )
-        }
-        onSplit={handleSplit}
-        onOpenExternal={handleOpenExternal}
-        onSwitchSidebar={(t) => {
-          if (t === 'projects') {
-            setLeftSidebarOpen(true);
-          } else if (t === 'history') {
-            setRightSidebarOpen(true);
-          } else {
-            openSettings(t);
-          }
-        }}
-        onOpenSettings={() => openSettings('general')}
-        onStopDaemon={handleStopDaemon}
-      />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+            projects={projectsQ.data?.items ?? []}
+            accounts={accountsQ.data?.items ?? []}
+            onSelectProject={(id) => {
+              const prj = projectsQ.data?.items.find((p) => p.id === id);
+              if (prj) selectWorkspace(prj.id, prj.display_path, prj.git_branch);
+            }}
+            onNewWorkspace={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
+            onNewShell={() => handleNewTerminal()}
+            onStartCodex={(accId) =>
+              handleNewTerminal(
+                buildEffectiveAgentCommand('codex', loadSettings()),
+                accId,
+                false,
+                undefined,
+                undefined,
+                undefined,
+                undefined,
+                'codex',
+              )
+            }
+            onSplit={handleSplit}
+            onOpenExternal={handleOpenExternal}
+            onSwitchSidebar={(t) => {
+              if (t === 'projects') {
+                setLeftSidebarOpen(true);
+              } else if (t === 'history') {
+                setRightSidebarOpen(true);
+              } else {
+                openSettings(t);
+              }
+            }}
+            onOpenSettings={() => openSettings('general')}
+            onStopDaemon={handleStopDaemon}
+          />
+        </Suspense>
+      )}
 
       {/* Tako-Style Settings Modal (Ctrl+,) */}
-      <SettingsModal
-        open={settingsOpen}
-        initialTab={settingsTab}
-        activeProject={activeProject}
-        onClose={() => setSettingsOpen(false)}
-        onOpenTerminal={(t) => attachTab(t)}
-        onStopDaemon={handleStopDaemon}
-      />
+      {settingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            open={settingsOpen}
+            initialTab={settingsTab}
+            activeProject={activeProject}
+            onClose={() => setSettingsOpen(false)}
+            onOpenTerminal={(t) => attachTab(t)}
+            onStopDaemon={handleStopDaemon}
+          />
+        </Suspense>
+      )}
 
       {/* Terminal Tab Right-Click Context Menu */}
       {tabCtxMenu && (
@@ -1645,31 +1670,43 @@ export default function App() {
       )}
 
       {/* Tako-Style New Workspace (Git Worktree) Composer Modal */}
-      <CreateWorktreeModal
-        projectId={createWTProjectId}
-        projects={projectsQ.data?.items ?? []}
-        accounts={accountsQ.data?.items ?? []}
-        onClose={() => setCreateWTProjectId(null)}
-        onCreated={handleWorkspaceCreated}
-      />
+      {createWTProjectId && (
+        <Suspense fallback={null}>
+          <CreateWorktreeModal
+            projectId={createWTProjectId}
+            projects={projectsQ.data?.items ?? []}
+            accounts={accountsQ.data?.items ?? []}
+            onClose={() => setCreateWTProjectId(null)}
+            onCreated={handleWorkspaceCreated}
+          />
+        </Suspense>
+      )}
 
       {/* Resume Account Picker Modal */}
-      <ResumeAccountModal
-        sessionId={resumeSessionId}
-        workspaceProjectId={activeProjectId}
-        onClose={() => setResumeSessionId(null)}
-        onResumed={(t) => attachTab(t)}
-      />
+      {resumeSessionId && (
+        <Suspense fallback={null}>
+          <ResumeAccountModal
+            sessionId={resumeSessionId}
+            workspaceProjectId={activeProjectId}
+            onClose={() => setResumeSessionId(null)}
+            onResumed={(t) => attachTab(t)}
+          />
+        </Suspense>
+      )}
 
       {/* Instant In-App Folder Picker Modal (works on Desktop Browser & Mobile Remote!) */}
-      <FolderPickerModal
-        open={projectPickerOpen}
-        title={t('app.selectProjectFolderTitle', 'Select Project / Git Repository Folder')}
-        onClose={() => setProjectPickerOpen(false)}
-        onSelect={(picked) => {
-          void handleAddProject(picked);
-        }}
-      />
+      {projectPickerOpen && (
+        <Suspense fallback={null}>
+          <FolderPickerModal
+            open={projectPickerOpen}
+            title={t('app.selectProjectFolderTitle', 'Select Project / Git Repository Folder')}
+            onClose={() => setProjectPickerOpen(false)}
+            onSelect={(picked) => {
+              void handleAddProject(picked);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Global In-App Confirm / Prompt / Alert Dialog Host */}
       <AppDialogHost />

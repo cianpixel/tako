@@ -40,11 +40,8 @@ function loadSavedFontSize(): number {
   return clampTerminalFontSize(loadSettings().fontSize);
 }
 
-export const TerminalView: React.FC<TerminalViewProps> = ({
+export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   terminalId,
-  cwd,
-  accountName,
-  pid,
   active,
   onStatusChange,
 }) => {
@@ -972,4 +969,4 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
       </div>
     </div>
   );
-};
+});

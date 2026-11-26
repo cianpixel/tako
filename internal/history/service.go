@@ -123,6 +123,20 @@ func (s *Service) StartWatcher(ctx context.Context) error {
 		reconcile := time.NewTicker(45 * time.Second)
 		defer reconcile.Stop()
 
+		defer debounce.Stop()
+		scanBusy := make(chan struct{}, 1)
+		triggerScan := func() {
+			select {
+			case scanBusy <- struct{}{}:
+				go func() {
+					defer func() { <-scanBusy }()
+					_ = s.ScanAllCodexAccounts(ctx)
+				}()
+			default:
+				// A scan is already in flight
+			}
+		}
+
 		for {
 			select {
 			case <-ctx.Done():
@@ -143,10 +157,10 @@ func (s *Service) StartWatcher(ctx context.Context) error {
 			case <-debounce.C:
 				if len(pending) > 0 {
 					pending = make(map[string]struct{})
-					_ = s.ScanAllCodexAccounts(ctx)
+					triggerScan()
 				}
 			case <-reconcile.C:
-				_ = s.ScanAllCodexAccounts(ctx)
+				triggerScan()
 			case _, ok := <-w.Errors:
 				if !ok {
 					return
@@ -826,6 +840,17 @@ func (s *Service) List(projectID, provider, accountID, queryStr string, limit in
 	}
 	defer rows.Close()
 
+	agyMeta := providers.ReadAntigravityIdentity()
+	var agyBadge *AccountBadge
+	if agyMeta.Email != "" {
+		agyBadge = &AccountBadge{
+			ID:            "agy_global",
+			DisplayName:   agyMeta.Email,
+			IdentityLabel: agyMeta.IdentityLabel,
+			Status:        "active",
+		}
+	}
+
 	out := []SessionSummary{}
 	for rows.Next() {
 		var item SessionSummary
@@ -847,15 +872,9 @@ func (s *Service) List(projectID, provider, accountID, queryStr string, limit in
 		}
 		if laID.Valid {
 			item.LastAccount = &AccountBadge{ID: laID.String, DisplayName: laName, IdentityLabel: laLabel, Status: laStatus}
-		} else if item.Provider == "antigravity" {
-			if agyMeta := providers.ReadAntigravityIdentity(); agyMeta.Email != "" {
-				item.LastAccount = &AccountBadge{
-					ID:            "agy_global",
-					DisplayName:   agyMeta.Email,
-					IdentityLabel: agyMeta.IdentityLabel,
-					Status:        "active",
-				}
-			}
+		} else if item.Provider == "antigravity" && agyBadge != nil {
+			cp := *agyBadge
+			item.LastAccount = &cp
 		}
 		if wsDefID.Valid {
 			v := wsDefID.String
@@ -1144,6 +1163,9 @@ func (s *Service) GetLog(sessionID string, offset, limit int) ([]LogEntry, error
 								entries = append(entries, *entry)
 							}
 							idx++
+							if len(entries) >= limit {
+								return entries, nil
+							}
 						}
 					}
 				}

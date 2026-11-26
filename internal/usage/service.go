@@ -187,8 +187,26 @@ func (s *Service) GetSnapshot(ctx context.Context, rangeFilter string, forceRefr
 	if rangeFilter == "" {
 		rangeFilter = "30d"
 	}
-	codexQuotas, agyQuota := s.getRateLimits(ctx, forceRefresh)
-	summary, daily, byModel, byProj, recent := s.computeTokenAnalytics(ctx, rangeFilter)
+	var (
+		codexQuotas []AccountQuota
+		agyQuota    *AccountQuota
+		summary     TokenAnalyticsSummary
+		daily       []DailyTokenPoint
+		byModel     []BreakdownRow
+		byProj      []BreakdownRow
+		recent      []SessionUsageRow
+		wg          sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		codexQuotas, agyQuota = s.getRateLimits(ctx, forceRefresh)
+	}()
+	go func() {
+		defer wg.Done()
+		summary, daily, byModel, byProj, recent = s.computeTokenAnalytics(ctx, rangeFilter)
+	}()
+	wg.Wait()
 
 	return &UsageSnapshot{
 		CodexAccounts:  codexQuotas,
@@ -701,22 +719,33 @@ func (s *Service) computeTokenAnalytics(
 		rangeFilter = "all"
 	}
 
+	projLabelCache := make(map[string]string, 32)
 	resolveProjectLabel := func(rawCwd string) string {
 		if strings.TrimSpace(rawCwd) == "" {
 			return "Unassigned"
 		}
+		if cached, ok := projLabelCache[rawCwd]; ok {
+			return cached
+		}
+		label := rawCwd
 		canon := strings.ToLower(config.CanonicalizePath(rawCwd))
+		matched := false
 		for _, p := range prjs {
 			pCanon := strings.ToLower(p.CanonicalPath)
 			if canon == pCanon || strings.HasPrefix(canon, pCanon+string(os.PathSeparator)) {
-				return p.Name
+				label = p.Name
+				matched = true
+				break
 			}
 		}
-		base := filepath.Base(strings.TrimRight(rawCwd, `/\`))
-		if base != "" && base != "." {
-			return base
+		if !matched {
+			base := filepath.Base(strings.TrimRight(rawCwd, `/\`))
+			if base != "" && base != "." {
+				label = base
+			}
 		}
-		return rawCwd
+		projLabelCache[rawCwd] = label
+		return label
 	}
 
 	var allSessions []parsedSessionFile

@@ -158,6 +158,12 @@ CREATE TABLE IF NOT EXISTS handoffs (
 CREATE INDEX IF NOT EXISTS idx_handoffs_source ON handoffs(source_session_id, created_at DESC);
 `,
 	},
+	{
+		version: 3,
+		sql: `
+CREATE INDEX IF NOT EXISTS idx_sessions_source_path ON native_sessions(source_path, owner_account_id);
+`,
+	},
 }
 
 func Open(dbPath string) (*DB, error) {

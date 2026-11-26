@@ -68,7 +68,8 @@ func (r *ringBuffer) Write(p []byte) int64 {
 	r.data = append(r.data, p...)
 	if len(r.data) > r.maxSize {
 		drop := len(r.data) - r.maxSize
-		r.data = append([]byte(nil), r.data[drop:]...)
+		copy(r.data, r.data[drop:])
+		r.data = r.data[:r.maxSize]
 		r.baseSeq += int64(drop)
 	}
 	return r.baseSeq + int64(len(r.data))
