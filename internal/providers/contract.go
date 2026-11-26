@@ -264,15 +264,29 @@ type AntigravityIdentityMetadata struct {
 	IdentityLabel string `json:"identity_label,omitempty"`
 }
 
+// AntigravityTokenFilePath returns the host path where Antigravity CLI stores its active OAuth token.
+func AntigravityTokenFilePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
+}
+
 // ReadAntigravityIdentity reads public identity claims (email, name) from
 // ~/.gemini/jetski-standalone-oauth-token. Never exposes or returns tokens or secret keys.
 func ReadAntigravityIdentity() AntigravityIdentityMetadata {
+	return ReadAntigravityIdentityFromFile(AntigravityTokenFilePath())
+}
+
+// ReadAntigravityIdentityFromFile reads public identity claims (email, name) from a specific
+// jetski-standalone-oauth-token file path. Never exposes or returns tokens or secret keys.
+func ReadAntigravityIdentityFromFile(tokenPath string) AntigravityIdentityMetadata {
 	var meta AntigravityIdentityMetadata
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	if strings.TrimSpace(tokenPath) == "" {
 		return meta
 	}
-	b, err := os.ReadFile(filepath.Join(home, ".gemini", "jetski-standalone-oauth-token"))
+	b, err := os.ReadFile(tokenPath)
 	if err != nil {
 		return meta
 	}

@@ -408,6 +408,19 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ display_name, home_path }),
     }),
+  syncAntigravityAccount: () =>
+    request<{ account: Account | null }>('/api/v1/accounts/antigravity/sync', {
+      method: 'POST',
+    }),
+  addAntigravityAccount: () =>
+    request<{ login_terminal_id: string; terminal: TerminalInfo }>('/api/v1/accounts/antigravity/add', {
+      method: 'POST',
+      body: JSON.stringify({ client_id: CLIENT_ID }),
+    }),
+  switchAntigravityAccount: (id: string) =>
+    request<Account>(`/api/v1/accounts/antigravity/${id}/switch`, {
+      method: 'POST',
+    }),
   updateAccount: (id: string, patch: { display_name?: string; is_global_default?: boolean }) =>
     request<Account>(`/api/v1/accounts/${id}`, {
       method: 'PATCH',

@@ -119,8 +119,30 @@ func isRawHexFolderName(s string) bool {
 	return hexFolderNameRe.MatchString(strings.TrimSpace(s))
 }
 
+func (s *Service) antigravityHomesDir() string {
+	return filepath.Join(filepath.Dir(s.codexHomesDir), "antigravity")
+}
+
 func (s *Service) enrichCodexIdentity(a *Account) {
-	if a == nil || a.Provider != "codex" || a.HomePath == "" {
+	if a == nil || a.HomePath == "" {
+		return
+	}
+	if a.Provider == "antigravity" {
+		tokPath := filepath.Join(a.HomePath, "jetski-standalone-oauth-token")
+		meta := providers.ReadAntigravityIdentityFromFile(tokPath)
+		a.Email = meta.Email
+		a.WorkspaceLabel = meta.Name
+		if meta.IdentityLabel != "" && a.IdentityLabel != meta.IdentityLabel {
+			a.IdentityLabel = meta.IdentityLabel
+			_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)
+		}
+		if meta.Email != "" && (isRawHexFolderName(a.DisplayName) || a.DisplayName == "" || a.DisplayName == "Antigravity") {
+			a.DisplayName = meta.Email
+			_, _ = s.db.Exec(`UPDATE accounts SET display_name=? WHERE id=?`, meta.Email, a.ID)
+		}
+		return
+	}
+	if a.Provider != "codex" {
 		return
 	}
 	meta := providers.ReadCodexIdentity(a.HomePath)
@@ -260,6 +282,129 @@ func (s *Service) Delete(id string) error {
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return sql.ErrNoRows
+	}
+	return nil
+}
+
+// SyncActiveAntigravityAccount snapshots the currently signed-in ~/.gemini/jetski-standalone-oauth-token
+// into Tako's managed Antigravity profile directory and marks that profile as active.
+func (s *Service) SyncActiveAntigravityAccount(ctx context.Context) (*Account, error) {
+	activePath := providers.AntigravityTokenFilePath()
+	if activePath == "" {
+		return nil, nil
+	}
+	rawBytes, err := os.ReadFile(activePath)
+	if err != nil || len(rawBytes) == 0 {
+		return nil, nil
+	}
+	meta := providers.ReadAntigravityIdentityFromFile(activePath)
+	if meta.Email == "" {
+		return nil, nil
+	}
+
+	// Find existing Antigravity profile with the same email (case-insensitive)
+	existing, _ := s.List("antigravity")
+	var matched *Account
+	for i := range existing {
+		if strings.EqualFold(existing[i].Email, meta.Email) || strings.EqualFold(existing[i].DisplayName, meta.Email) {
+			matched = &existing[i]
+			break
+		}
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	var targetID, homePath string
+	if matched != nil {
+		targetID = matched.ID
+		homePath = matched.HomePath
+	} else {
+		targetID = "acc_" + uuid.NewString()[:8]
+		homePath = filepath.Join(s.antigravityHomesDir(), targetID)
+	}
+
+	if err := os.MkdirAll(homePath, 0o700); err != nil {
+		return nil, fmt.Errorf("create antigravity profile dir: %w", err)
+	}
+	profileTokenPath := filepath.Join(homePath, "jetski-standalone-oauth-token")
+	if err := writeFileAtomic(profileTokenPath, rawBytes, 0o600); err != nil {
+		return nil, fmt.Errorf("save antigravity token snapshot: %w", err)
+	}
+
+	if matched == nil {
+		_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
+			VALUES (?, 'antigravity', ?, ?, 'managed', ?, 'ready', 'Signed in via Antigravity CLI', 0, ?, ?, ?)`,
+			targetID, meta.Email, config.CleanDisplayPath(homePath), meta.IdentityLabel, now, now, now)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		_, _ = s.db.Exec(`UPDATE accounts SET identity_label=?, status='ready', status_reason='Signed in via Antigravity CLI', last_checked_at=?, updated_at=? WHERE id=?`,
+			meta.IdentityLabel, now, now, targetID)
+	}
+
+	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider='antigravity'`)
+	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=1, updated_at=? WHERE id=?`, now, targetID)
+	return s.Get(targetID)
+}
+
+// PrepareNewAntigravityLogin backs up the currently active Antigravity token (if any)
+// and clears the active host token file so launching `agy` triggers a fresh Google OAuth sign-in.
+func (s *Service) PrepareNewAntigravityLogin(ctx context.Context) error {
+	_, _ = s.SyncActiveAntigravityAccount(ctx)
+	activePath := providers.AntigravityTokenFilePath()
+	if activePath == "" {
+		return fmt.Errorf("unable to resolve home directory")
+	}
+	if err := os.Remove(activePath); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("clear active antigravity token: %w", err)
+	}
+	return nil
+}
+
+// SwitchAntigravityAccount saves the currently active host token back to its managed profile,
+// then restores the target profile's token to ~/.gemini/jetski-standalone-oauth-token.
+func (s *Service) SwitchAntigravityAccount(ctx context.Context, id string) (*Account, error) {
+	// Always snapshot current active token first so refreshed tokens are preserved.
+	_, _ = s.SyncActiveAntigravityAccount(ctx)
+
+	target, err := s.Get(id)
+	if err != nil {
+		return nil, err
+	}
+	if target.Provider != "antigravity" {
+		return nil, fmt.Errorf("account %s is not an antigravity profile", id)
+	}
+	profileTokenPath := filepath.Join(target.HomePath, "jetski-standalone-oauth-token")
+	rawBytes, err := os.ReadFile(profileTokenPath)
+	if err != nil || len(rawBytes) == 0 {
+		return nil, fmt.Errorf("saved Antigravity token not found for %s — sign in again", target.DisplayName)
+	}
+
+	activePath := providers.AntigravityTokenFilePath()
+	if activePath == "" {
+		return nil, fmt.Errorf("unable to resolve home directory")
+	}
+	if err := os.MkdirAll(filepath.Dir(activePath), 0o700); err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomic(activePath, rawBytes, 0o600); err != nil {
+		return nil, fmt.Errorf("restore antigravity token: %w", err)
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=0 WHERE provider='antigravity'`)
+	_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=1, status='ready', last_checked_at=?, updated_at=? WHERE id=?`, now, now, id)
+	return s.Get(id)
+}
+
+func writeFileAtomic(destPath string, data []byte, perm os.FileMode) error {
+	tmpPath := destPath + ".tako.tmp"
+	if err := os.WriteFile(tmpPath, data, perm); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, destPath); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
 	}
 	return nil
 }

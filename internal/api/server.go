@@ -100,6 +100,9 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/usage", s.handleGetUsage)
 	apiMux.HandleFunc("POST /api/v1/accounts/codex", s.handleCreateCodexAccount)
 	apiMux.HandleFunc("POST /api/v1/accounts/codex/import", s.handleImportCodexHome)
+	apiMux.HandleFunc("POST /api/v1/accounts/antigravity/sync", s.handleSyncAntigravityAccount)
+	apiMux.HandleFunc("POST /api/v1/accounts/antigravity/add", s.handleAddAntigravityAccount)
+	apiMux.HandleFunc("POST /api/v1/accounts/antigravity/{id}/switch", s.handleSwitchAntigravityAccount)
 	apiMux.HandleFunc("PATCH /api/v1/accounts/{id}", s.handleUpdateAccount)
 	apiMux.HandleFunc("POST /api/v1/accounts/{id}/check", s.handleCheckAccount)
 	apiMux.HandleFunc("DELETE /api/v1/accounts/{id}", s.handleDeleteAccount)
@@ -546,6 +549,56 @@ func (s *Server) handleImportCodexHome(w http.ResponseWriter, r *http.Request) {
 	go func() { _ = s.History.ScanAllCodexAccounts(context.Background()) }()
 	s.Events.Publish("account.changed", acc)
 	writeJSON(w, http.StatusCreated, acc)
+}
+
+func (s *Server) handleSyncAntigravityAccount(w http.ResponseWriter, r *http.Request) {
+	acc, err := s.Accounts.SyncActiveAntigravityAccount(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "AGY_SYNC_FAILED", err.Error())
+		return
+	}
+	s.Events.Publish("account.changed", acc)
+	writeJSON(w, http.StatusOK, map[string]any{"account": acc})
+}
+
+func (s *Server) handleAddAntigravityAccount(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ClientID string `json:"client_id"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := s.Accounts.PrepareNewAntigravityLogin(r.Context()); err != nil {
+		writeErr(w, http.StatusInternalServerError, "AGY_PREPARE_LOGIN_FAILED", err.Error())
+		return
+	}
+	cwd, _ := os.UserHomeDir()
+	trm, err := s.Terminals.Create(terminal.CreateRequest{
+		Title:    "Login: Antigravity",
+		Command:  "agy",
+		CWD:      cwd,
+		Cols:     100,
+		Rows:     30,
+		ClientID: body.ClientID,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "LOGIN_PTY_FAILED", err.Error())
+		return
+	}
+	s.Events.Publish("account.changed", nil)
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"login_terminal_id": trm.ID,
+		"terminal":          trm,
+	})
+}
+
+func (s *Server) handleSwitchAntigravityAccount(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	acc, err := s.Accounts.SwitchAntigravityAccount(r.Context(), id)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "AGY_SWITCH_FAILED", err.Error())
+		return
+	}
+	s.Events.Publish("account.changed", acc)
+	writeJSON(w, http.StatusOK, acc)
 }
 
 func (s *Server) handleUpdateAccount(w http.ResponseWriter, r *http.Request) {
