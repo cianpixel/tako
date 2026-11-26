@@ -8,7 +8,12 @@ import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/
 import { RemotePanel } from './components/RemotePanel';
 import { ResumeAccountModal } from './components/ResumeAccountModal';
 import { CommandPalette } from './components/CommandPalette';
-import { WorkspaceTreePanel, AgentStateDot } from './components/WorkspaceTreePanel';
+import {
+  WorkspaceTreePanel,
+  AgentStateDot,
+  getWorktreeCodexAccountId,
+  WORKTREE_META_UPDATED_EVENT,
+} from './components/WorkspaceTreePanel';
 import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
@@ -385,6 +390,19 @@ export default function App() {
     [workspaceKey, activeProjectId, effectiveWorktreePath, updateWorkspaceLayout, qc],
   );
 
+  const [wtMetaVersion, setWtMetaVersion] = useState(0);
+
+  useEffect(() => {
+    const onWtMetaUpdated = () => setWtMetaVersion((v) => v + 1);
+    window.addEventListener(WORKTREE_META_UPDATED_EVENT, onWtMetaUpdated);
+    return () => window.removeEventListener(WORKTREE_META_UPDATED_EVENT, onWtMetaUpdated);
+  }, []);
+
+  const effectiveWorkspaceCodexAccountId = useMemo(() => {
+    void wtMetaVersion;
+    return getWorktreeCodexAccountId(effectiveWorktreePath) ?? activeProject?.default_codex_account_id ?? undefined;
+  }, [wtMetaVersion, effectiveWorktreePath, activeProject?.default_codex_account_id]);
+
   const handleNewTerminal = useCallback(
     async (
       command?: string,
@@ -398,6 +416,7 @@ export default function App() {
     ) => {
       const targetProjectId = projectOverride ?? activeProjectId;
       const targetCwd = cwdOverride ?? effectiveWorktreePath;
+      const effectiveAccountId = accountId ?? getWorktreeCodexAccountId(targetCwd);
       if (targetProjectId && targetProjectId !== activeProjectId) {
         setActiveProjectId(targetProjectId);
       }
@@ -419,7 +438,7 @@ export default function App() {
       try {
         const term = await api.createTerminal({
           project_id: targetProjectId,
-          account_id: accountId,
+          account_id: effectiveAccountId,
           command,
           shell: shellOverride ?? cfg.defaultShell,
           cwd: targetCwd,
@@ -450,7 +469,16 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ['worktrees', projectId] });
       qc.invalidateQueries({ queryKey: ['branches', projectId] });
       selectWorkspace(projectId, wt.path, wt.branch);
-      await handleNewTerminal('codex', undefined, false, wt.path, projectId, wt.branch);
+      await handleNewTerminal(
+        buildEffectiveAgentCommand('codex', loadSettings()),
+        undefined,
+        false,
+        wt.path,
+        projectId,
+        wt.branch,
+        undefined,
+        'codex',
+      );
     },
     [qc, selectWorkspace, handleNewTerminal],
   );
@@ -459,7 +487,16 @@ export default function App() {
     async ({ projectId, worktree, launchMode, accountId }: WorkspaceCreatedAction) => {
       selectWorkspace(projectId, worktree.path, worktree.branch);
       if (launchMode === 'codex') {
-        await handleNewTerminal('codex', accountId, false, worktree.path, projectId, worktree.branch);
+        await handleNewTerminal(
+          buildEffectiveAgentCommand('codex', loadSettings()),
+          accountId,
+          false,
+          worktree.path,
+          projectId,
+          worktree.branch,
+          undefined,
+          'codex',
+        );
       } else if (launchMode === 'shell') {
         await handleNewTerminal(undefined, accountId, false, worktree.path, projectId, worktree.branch);
       }
@@ -544,9 +581,9 @@ export default function App() {
   const handleOpenExternal = useCallback(async () => {
     await api.openExternalTerminal(
       effectiveWorktreePath || activeProject?.display_path,
-      activeProject?.default_codex_account_id ?? undefined,
+      effectiveWorkspaceCodexAccountId,
     );
-  }, [effectiveWorktreePath, activeProject]);
+  }, [effectiveWorktreePath, activeProject, effectiveWorkspaceCodexAccountId]);
 
   const handleStopDaemon = useCallback(async () => {
     const ok = await showConfirm({
@@ -646,7 +683,16 @@ export default function App() {
           handleNewTerminal();
         } else if (k === 'k') {
           e.preventDefault();
-          handleNewTerminal('codex');
+          handleNewTerminal(
+            buildEffectiveAgentCommand('codex', loadSettings()),
+            undefined,
+            false,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            'codex',
+          );
         } else if (k === 'h') {
           e.preventDefault();
           setRightSidebarOpen(true);
@@ -933,7 +979,7 @@ export default function App() {
                   anchorPos={plusMenuPos}
                   workspaceTabs={workspaceTabs}
                   codexAccounts={codexAccounts}
-                  defaultCodexAccountId={activeProject?.default_codex_account_id}
+                  defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
                   activeProjectId={activeProjectId}
                   onClose={() => setPlusMenuOpen(false)}
                   onSelectTab={handleSelectTab}
@@ -1120,7 +1166,7 @@ export default function App() {
                   worktreePath={effectiveWorktreePath}
                   worktreeBranch={effectiveWorktreeBranch}
                   workspaceAccountName={
-                    codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name
+                    codexAccounts.find((a) => a.id === effectiveWorkspaceCodexAccountId)?.display_name
                   }
                   onAddProject={handleNativeFolderPick}
                   onNewShell={() => handleNewTerminal()}
@@ -1259,7 +1305,18 @@ export default function App() {
                     setMobileDrawerOpen(false);
                     await handleQuickCreateWorkspace(pid);
                   }}
-                  onQuickStartCodex={(pid, cwd, branch, accId) => handleNewTerminal('codex', accId, false, cwd, pid, branch)}
+                  onQuickStartCodex={(pid, cwd, branch, accId) =>
+                    handleNewTerminal(
+                      buildEffectiveAgentCommand('codex', loadSettings()),
+                      accId,
+                      false,
+                      cwd,
+                      pid,
+                      branch,
+                      undefined,
+                      'codex',
+                    )
+                  }
                   onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
                   onAttachTerminal={(t) => {
                     attachTab(t);
@@ -1430,7 +1487,18 @@ export default function App() {
         }}
         onNewWorkspace={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
         onNewShell={() => handleNewTerminal()}
-        onStartCodex={(accId) => handleNewTerminal('codex', accId)}
+        onStartCodex={(accId) =>
+          handleNewTerminal(
+            buildEffectiveAgentCommand('codex', loadSettings()),
+            accId,
+            false,
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            'codex',
+          )
+        }
         onSplit={handleSplit}
         onOpenExternal={handleOpenExternal}
         onSwitchSidebar={(t) => {

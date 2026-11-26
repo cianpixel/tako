@@ -359,6 +359,8 @@ function saveProjectMetaMap(next: ProjectUIMetaMap) {
   localStorage.setItem(PROJECT_META_KEY, JSON.stringify(next));
 }
 
+export const WORKTREE_META_UPDATED_EVENT = 'tako:worktree-meta-updated';
+
 function loadWorktreeMetaMap(): WorktreeUIMetaMap {
   try {
     const raw = localStorage.getItem(WORKTREE_META_KEY);
@@ -368,8 +370,15 @@ function loadWorktreeMetaMap(): WorktreeUIMetaMap {
   }
 }
 
+export function getWorktreeCodexAccountId(wtPath?: string): string | undefined {
+  const key = normalizePathKey(wtPath);
+  if (!key) return undefined;
+  return loadWorktreeMetaMap()[key]?.accountId || undefined;
+}
+
 function saveWorktreeMetaMap(next: WorktreeUIMetaMap) {
   localStorage.setItem(WORKTREE_META_KEY, JSON.stringify(next));
+  window.dispatchEvent(new Event(WORKTREE_META_UPDATED_EVENT));
 }
 
 function formatShortTimeAgo(iso?: string): string {

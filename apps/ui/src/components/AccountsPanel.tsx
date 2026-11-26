@@ -6,6 +6,7 @@ import { FolderPickerModal } from './FolderPickerModal';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { formatResetCountdown, loadUsagePercentMode, QuotaMeterRow } from './UsagePanel';
 import { useTranslation } from '../i18n';
+import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
 import {
   AlertTriangle,
   Check,
@@ -304,6 +305,12 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                 'Each account keeps an isolated CODEX_HOME directory on this machine. Click an account to set it as default.',
               )}
             </p>
+            <div className="text-[10.5px] text-[#73737a]">
+              {t('accounts.codexSharedSessionsNote', 'Shared sessions (cross-account Native Resume):')}{' '}
+              <code className="font-mono text-[#a1a1aa] select-text">
+                %USERPROFILE%\.codex\sessions
+              </code>
+            </div>
           </div>
         </div>
 
@@ -676,7 +683,10 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       <button
                         type="button"
                         onClick={async () => {
-                          const trm = await api.createTerminal({ command: 'agy', title: 'agy' });
+                          const trm = await api.createTerminal({
+                            command: buildEffectiveAgentCommand('antigravity', loadSettings()),
+                            title: 'agy',
+                          });
                           onOpenTerminal(trm);
                         }}
                         className="px-2 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[#e5e5e5] text-[10.5px] font-medium flex items-center gap-1 transition-colors cursor-pointer"

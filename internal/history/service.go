@@ -204,6 +204,7 @@ func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
 	_, _ = s.db.Exec(`DELETE FROM session_previews WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
 	_, _ = s.db.Exec(`DELETE FROM session_fts WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
 
+	var seenInfos []os.FileInfo
 	for _, acc := range accs {
 		if acc.HomePath == "" {
 			continue
@@ -211,6 +212,17 @@ func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
 		for _, sub := range []string{"sessions", "archived_sessions"} {
 			dir := filepath.Join(acc.HomePath, sub)
 			if info, err := os.Stat(dir); err == nil && info.IsDir() {
+				alreadySeen := false
+				for _, prev := range seenInfos {
+					if os.SameFile(prev, info) {
+						alreadySeen = true
+						break
+					}
+				}
+				if alreadySeen {
+					continue
+				}
+				seenInfos = append(seenInfos, info)
 				s.addWatchRecursive(dir)
 				_ = s.scanCodexDir(ctx, acc, dir, sub == "archived_sessions")
 			}
@@ -937,10 +949,21 @@ func (s *Service) GetResumeOptions(sessionID string, workspaceProjectID string) 
 		return nil, err
 	}
 
+	var ownerHome string
+	if ownerAccID.Valid {
+		for _, a := range allAccounts {
+			if a.ID == ownerAccID.String {
+				ownerHome = a.HomePath
+				break
+			}
+		}
+	}
+
 	for _, acc := range allAccounts {
 		isLast := lastAccID.Valid && acc.ID == lastAccID.String
 		isWSDef := wsDefAccID != nil && acc.ID == *wsDefAccID
 		isOwner := ownerAccID.Valid && acc.ID == ownerAccID.String
+		sharesSessions := isOwner || (ownerHome != "" && accounts.SharesCodexSessions(ownerHome, acc.HomePath))
 
 		cand := ResumeCandidate{
 			Account: AccountBadge{
@@ -964,6 +987,14 @@ func (s *Service) GetResumeOptions(sessionID string, workspaceProjectID string) 
 			} else {
 				cand.Mode = "account_action_required"
 				cand.Reason = "The original account is expired or unavailable. Please sign in again before using Native Resume."
+			}
+		} else if sharesSessions {
+			if acc.Status == "ready" {
+				cand.Mode = "native_resume"
+				cand.Reason = "Shares the same Codex sessions directory — supports direct Native Resume with this account."
+			} else {
+				cand.Mode = "account_action_required"
+				cand.Reason = "Shares Codex sessions, but this account needs sign-in before resuming."
 			}
 		} else if acc.Status == "ready" {
 			cand.Mode = "handoff_only"

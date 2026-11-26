@@ -1025,14 +1025,17 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 	if body.AccountID == "" {
 		body.AccountID = ownerAccID
 	}
-	if body.AccountID != ownerAccID {
-		writeErr(w, http.StatusConflict, "RESUME_ACCOUNT_MISMATCH", "Selected account belongs to a different CODEX_HOME than the original session — native resume across homes is not supported.")
-		return
-	}
 	acc, err := s.Accounts.Get(body.AccountID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "ACCOUNT_NOT_FOUND", "Selected account not found")
 		return
+	}
+	if body.AccountID != ownerAccID {
+		ownerAcc, oErr := s.Accounts.Get(ownerAccID)
+		if oErr != nil || !accounts.SharesCodexSessions(ownerAcc.HomePath, acc.HomePath) {
+			writeErr(w, http.StatusConflict, "RESUME_ACCOUNT_MISMATCH", "Selected account belongs to a different CODEX_HOME than the original session — native resume across homes is not supported.")
+			return
+		}
 	}
 	cwd := body.CWD
 	if cwd == "" {

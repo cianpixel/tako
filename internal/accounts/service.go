@@ -34,8 +34,9 @@ type Account struct {
 }
 
 type Service struct {
-	db            *sql.DB
-	codexHomesDir string
+	db                     *sql.DB
+	codexHomesDir          string
+	sharedCodexSessionsDir string
 }
 
 func NewService(db *sql.DB, codexHomesDir string) *Service {
@@ -180,6 +181,7 @@ func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName str
 	if err := os.MkdirAll(homePath, 0o700); err != nil {
 		return nil, fmt.Errorf("create managed CODEX_HOME: %w", err)
 	}
+	_ = s.ensureSharedSessionsForHome(homePath)
 	now := time.Now().UTC().Format(time.RFC3339)
 	status, reason := providers.CheckCodexLoginStatus(ctx, homePath)
 
@@ -225,6 +227,7 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 	if err != nil {
 		return nil, err
 	}
+	_ = s.ensureSharedSessionsForHome(cleanPath)
 	return s.Get(id)
 }
 
