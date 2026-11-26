@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Account, api, SessionSummary, TerminalInfo } from '../api/client';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './ProviderIcons';
+import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
+import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
 import {
   Check,
   ChevronRight,
@@ -207,38 +209,12 @@ function saveLauncherPrefs(prefs: Record<LauncherAgentId, AgentLauncherPref>) {
   }
 }
 
-function quoteShellArg(arg: string): string {
-  const clean = arg.replace(/\r?\n/g, ' ').trim();
-  const escaped = clean.replace(/"/g, '\\"');
-  return `"${escaped}"`;
-}
-
 function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prompt: string): string {
-  if (agent === 'codex') {
-    const parts = ['codex'];
-    if (pref.model) {
-      parts.push('-m', pref.model);
-    }
-    if (pref.effort && pref.effort !== 'default') {
-      parts.push('-c', `model_reasoning_effort="${pref.effort}"`);
-    }
-    if (prompt.trim()) {
-      parts.push(quoteShellArg(prompt));
-    }
-    return parts.join(' ');
-  }
-
-  const parts = ['agy'];
-  if (pref.model) {
-    parts.push('--model', pref.model);
-  }
-  if (pref.effort && pref.effort !== 'default') {
-    parts.push('--effort', pref.effort);
-  }
-  if (prompt.trim()) {
-    parts.push(quoteShellArg(prompt));
-  }
-  return parts.join(' ');
+  return buildEffectiveAgentCommand(agent, loadSettings(), {
+    model: pref.model || undefined,
+    effort: pref.effort,
+    prompt,
+  });
 }
 
 function renderQuickActionIcon(id: QuickActionId, sizeClass = 'w-[15px] h-[15px]') {
@@ -377,6 +353,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (containerRef.current?.contains(target)) return;
+      if (target instanceof Element && target.closest('[data-tako-select-portal="true"]')) return;
       onClose();
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -450,7 +427,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     onClose();
     switch (id) {
       case 'powershell':
-        onLaunchTerminal({ shellOverride: 'pwsh', titleOverride: 'PowerShell' });
+        onLaunchTerminal({ shellOverride: 'powershell', titleOverride: 'PowerShell' });
         break;
       case 'cmd':
         onLaunchTerminal({ shellOverride: 'cmd', titleOverride: 'cmd' });
@@ -522,10 +499,12 @@ export const TabLauncherMenu: React.FC<Props> = ({
   }, [sessionsQ.data, trimmedQuery]);
 
   const visibleAgents: { id: LauncherAgentId; name: string }[] = useMemo(() => {
-    const all: { id: LauncherAgentId; name: string }[] = [
+    const cfg = loadSettings();
+    const base: { id: LauncherAgentId; name: string }[] = [
       { id: 'codex', name: 'Codex' },
       { id: 'antigravity', name: 'Antigravity' },
     ];
+    const all = base.filter((a) => cfg.agentConfigs?.[a.id]?.enabled !== false);
     if (!trimmedQuery) return all;
     return all.filter((a) => a.name.toLowerCase().includes(trimmedQuery));
   }, [trimmedQuery]);
@@ -1043,27 +1022,25 @@ export const TabLauncherMenu: React.FC<Props> = ({
               <span className="text-[11px] text-[#8a8a90] shrink-0">
                 {t('launcher.accountLabel', 'Account')}
               </span>
-              <select
+              <TakoSelect
+                size="sm"
                 value={activePref.accountId ?? ''}
-                onChange={(e) => updatePref('codex', { accountId: e.target.value || undefined })}
-                className="flex-1 min-w-0 bg-white/[0.04] border border-white/[0.09] rounded-md px-2 py-1 text-[11px] text-[#e4e4e7] focus:outline-none focus:border-white/25"
-              >
-                <option value="" className="bg-[#18181b]">
-                  {t('worktree.projectOrGlobalDefault', '(Project / Global Default)')}
-                </option>
-                {codexAccounts.map((acc) => {
-                  const label =
-                    acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
-                      ? acc.email
-                      : acc.display_name;
-                  return (
-                    <option key={acc.id} value={acc.id} className="bg-[#18181b]">
-                      {label}
-                      {acc.plan_label ? ` (${acc.plan_label})` : ''}
-                    </option>
-                  );
-                })}
-              </select>
+                onChange={(v) => updatePref('codex', { accountId: v || undefined })}
+                className="flex-1 min-w-0 bg-white/[0.04] border-white/[0.09]"
+                options={[
+                  { value: '', label: t('worktree.projectOrGlobalDefault', '(Project / Global Default)') },
+                  ...codexAccounts.map((acc) => {
+                    const label =
+                      acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
+                        ? acc.email
+                        : acc.display_name;
+                    return {
+                      value: acc.id,
+                      label: `${label}${acc.plan_label ? ` (${acc.plan_label})` : ''}`,
+                    };
+                  }),
+                ]}
+              />
             </div>
           )}
 

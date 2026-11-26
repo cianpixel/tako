@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { api, LogEntry, SessionSummary } from '../api/client';
+import { api, LogEntry, SessionSummary, TerminalInfo } from '../api/client';
 import { ProviderIcon } from './ProviderIcons';
+import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
 import {
@@ -12,21 +14,31 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  FileJson,
   FileText,
+  FolderGit2,
   FolderOpen,
   ListFilter,
+  LocateFixed,
+  MessageSquare,
+  MessageSquarePlus,
   MoreHorizontal,
   PanelsTopLeft,
   Play,
   RefreshCw,
   Search,
   Server,
+  TextCursorInput,
+  User,
   X,
 } from 'lucide-react';
 
 interface HistoryPanelProps {
   activeProjectId?: string;
   activeWorktreePath?: string;
+  workspaceTabs?: TerminalInfo[];
+  onSelectTab?: (tabId: string) => void;
+  onJumpToWorkspace?: (projectId?: string, cwd?: string) => void;
   onRequestResume: (sessionId: string) => void;
 }
 
@@ -148,9 +160,276 @@ function basenameOf(p?: string): string {
   return parts[parts.length - 1] || p;
 }
 
+function normalizePath(p?: string): string {
+  return (p ?? '').replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+}
+
+function buildResumeCommand(sess: SessionSummary): string {
+  if (sess.provider === 'antigravity') {
+    return `agy --resume ${sess.native_session_id}`;
+  }
+  return `codex resume ${sess.native_session_id}`;
+}
+
+function compactPathOf(p?: string): string {
+  if (!p) return '';
+  const parts = p.replace(/\\/g, '/').split('/').filter(Boolean);
+  if (parts.length >= 2) return parts.slice(-2).join('/');
+  return parts[0] || p;
+}
+
+const SessionInlineDetailsCard: React.FC<{
+  sess: SessionSummary;
+  scope: 'workspace' | 'project' | 'all';
+  activeWorktreePath?: string;
+  copiedKey: string | null;
+  onCopy: (key: string, value: string) => void;
+  onResume: () => void;
+  onHandoff: () => void;
+  onOpenLog: () => void;
+}> = ({ sess, scope, activeWorktreePath, copiedKey, onCopy, onResume, onHandoff, onOpenLog }) => {
+  const { t } = useTranslation();
+  const logQ = useQuery({
+    queryKey: ['session-log', sess.id],
+    queryFn: () => api.getSessionLog(sess.id),
+    staleTime: 30000,
+  });
+  const usageQ = useQuery({
+    queryKey: ['usage', '30d'],
+    queryFn: () => api.getUsage('30d', false),
+    staleTime: 60000,
+  });
+
+  const resolvedAccountLabel = useMemo(() => {
+    if (sess.last_account?.display_name) return sess.last_account.display_name;
+    if (sess.provider === 'antigravity') {
+      const agy = usageQ.data?.antigravity;
+      if (agy?.email) return agy.email;
+      if (agy?.display_name) return agy.display_name;
+    }
+    return null;
+  }, [sess.last_account, sess.provider, usageQ.data]);
+
+  const latestTurns = useMemo(() => {
+    const items = logQ.data?.items ?? [];
+    const conv = items.filter(
+      (entry) => (entry.kind === 'user' || entry.kind === 'assistant') && entry.text.trim().length > 0,
+    );
+    return conv.slice(-3);
+  }, [logQ.data]);
+
+  const firstPromptText = (sess.first_prompt || sess.title || '').trim();
+  const resumeDisabled = sess.availability === 'source_missing';
+  const worktreeLabel = sess.project_name || basenameOf(sess.raw_cwd) || t('history.ungroupedProject', 'Worktree');
+  const isCurrentWorktree =
+    Boolean(sess.raw_cwd && activeWorktreePath) &&
+    normalizePath(sess.raw_cwd) === normalizePath(activeWorktreePath);
+  // Workspace scope already identifies the current worktree; omit its redundant section.
+  const showWorktreeSection = Boolean(sess.raw_cwd) && !(scope === 'workspace' && isCurrentWorktree);
+  const compactWorktreePath = compactPathOf(sess.raw_cwd);
+  const showCompactPathLine = Boolean(compactWorktreePath) && compactWorktreePath !== worktreeLabel;
+
+  return (
+    <div
+      className="mt-2 overflow-hidden rounded-lg border border-white/[0.09] bg-[#0e0e11] shadow-sm"
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      {/* Top Action Bar */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-white/[0.08] bg-white/[0.025] px-2.5 py-2">
+        <button
+          type="button"
+          disabled={resumeDisabled}
+          onClick={onResume}
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-[#f4f4f5] hover:bg-white disabled:opacity-40 px-2.5 text-[11px] font-semibold text-[#09090b] transition-colors cursor-pointer"
+        >
+          <Play className="size-3" />
+          <span>{t('history.resumeInNewTab', 'Resume in New Tab')}</span>
+        </button>
+        <button
+          type="button"
+          disabled={resumeDisabled}
+          onClick={onHandoff}
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-white/[0.09] bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+        >
+          <MessageSquarePlus className="size-3" />
+          <span>{t('history.handOffToAgent', 'Hand off to agent')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={onOpenLog}
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.06] transition-colors cursor-pointer"
+        >
+          <FileJson className="size-3" />
+          <span>{t('history.viewLog', 'View Log')}</span>
+        </button>
+      </div>
+
+      {/* Receipt Sections */}
+      <div className="space-y-3 p-2.5">
+        {/* First Prompt Card */}
+        {firstPromptText && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+              <TextCursorInput className="size-3" />
+              <span>{t('history.firstPrompt', 'First prompt')}</span>
+            </div>
+            <div className="rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+                  {t('history.roleYou', 'You')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onCopy(`prompt-${sess.id}`, firstPromptText)}
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                >
+                  {copiedKey === `prompt-${sess.id}` ? (
+                    <>
+                      <Check className="size-3 text-emerald-400" />
+                      <span className="text-emerald-400">{t('common.copied', 'Copied')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-3" />
+                      <span>{t('common.copy', 'Copy')}</span>
+                    </>
+                  )}
+                </button>
+              </div>
+              <p className="max-h-48 overflow-y-auto select-text whitespace-pre-wrap text-[12px] leading-[1.45] text-[#e4e4e7] [overflow-wrap:anywhere]">
+                {firstPromptText}
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Latest Turns Section */}
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+            <MessageSquare className="size-3" />
+            <span>{t('history.latestTurns', 'Latest turns')}</span>
+          </div>
+          {logQ.isLoading ? (
+            <div className="rounded-md border border-dashed border-white/[0.08] px-2.5 py-2 text-[11px] text-[#73737a]">
+              {t('history.loadingPreview', 'Loading conversation preview...')}
+            </div>
+          ) : latestTurns.length > 0 ? (
+            <div className="space-y-1.5">
+              {latestTurns.map((turn, idx) => {
+                const isUser = turn.kind === 'user';
+                return (
+                  <div
+                    key={`${turn.kind}-${idx}`}
+                    className={`rounded-md border px-2.5 py-2 ${
+                      isUser
+                        ? 'border-white/[0.09] bg-white/[0.04]'
+                        : 'border-white/[0.06] bg-[#141418]'
+                    }`}
+                  >
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+                      {isUser ? t('history.roleYou', 'You') : t('history.roleAgent', 'Agent')}
+                    </div>
+                    <p className="line-clamp-4 select-text text-[11.5px] leading-[1.35] text-[#e4e4e7]/90 [overflow-wrap:anywhere]">
+                      {turn.text}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          ) : sess.latest_preview ? (
+            <div className="rounded-md border border-white/[0.06] bg-[#141418] px-2.5 py-2">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+                {t('history.roleAgent', 'Agent')}
+              </div>
+              <p className="line-clamp-4 select-text text-[11.5px] leading-[1.35] text-[#e4e4e7]/90 [overflow-wrap:anywhere]">
+                {sess.latest_preview}
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-md border border-dashed border-white/[0.08] px-2.5 py-2 text-[11px] text-[#73737a]">
+              {t('history.noPreviewAvailable', 'No conversation preview available')}
+            </div>
+          )}
+        </div>
+
+        {/* Worktree Section (hidden in Workspace scope when matching current worktree) */}
+        {showWorktreeSection && sess.raw_cwd && (
+          <div className="space-y-1">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+              <FolderGit2 className="size-3" />
+              <span>{t('history.worktreeHeading', 'Worktree')}</span>
+            </div>
+            <div className="grid min-w-0 gap-1 text-[11px] leading-4">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                {isCurrentWorktree && scope !== 'workspace' && (
+                  <>
+                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.04em] text-[#8a8a90]">
+                      {t('history.currentWorktree', 'Current worktree')}
+                    </span>
+                    <span className="shrink-0 text-[#52525b]">·</span>
+                  </>
+                )}
+                <span className="min-w-0 text-[12px] font-medium leading-4 text-[#f4f4f5] truncate">
+                  {worktreeLabel}
+                </span>
+              </div>
+              {showCompactPathLine && (
+                <TakoTooltip content={sess.raw_cwd} side="top">
+                  <div className="min-w-0 truncate font-mono text-[11px] leading-4 text-[#8a8a90]">
+                    {compactWorktreePath}
+                  </div>
+                </TakoTooltip>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Account Section */}
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+            <User className="size-3" />
+            <span>{t('history.accountHeading', 'Account')}</span>
+          </div>
+          <div
+            className={`select-text text-[12px] leading-4 [overflow-wrap:anywhere] ${
+              resolvedAccountLabel ? 'font-medium text-[#f4f4f5]' : 'text-[#73737a]'
+            }`}
+          >
+            {resolvedAccountLabel ?? t('history.accountUnknown', 'Unknown')}
+          </div>
+        </div>
+
+        {/* Session ID footer */}
+        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/[0.06]">
+          <button
+            type="button"
+            onClick={() => onCopy(`id-${sess.id}`, sess.native_session_id)}
+            className="font-mono text-[10.5px] text-[#73737a] hover:text-[#d4d4d8] truncate inline-flex items-center gap-1 cursor-pointer"
+            title={t('history.copySessionId', 'Copy session ID')}
+          >
+            <span>
+              {sess.model ? `${sess.model} · ` : ''}
+              {sess.native_session_id.slice(0, 12)}
+            </span>
+            {copiedKey === `id-${sess.id}` ? (
+              <Check className="size-2.5 text-emerald-400" />
+            ) : (
+              <Copy className="size-2.5 opacity-60" />
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   activeProjectId,
   activeWorktreePath,
+  workspaceTabs = [],
+  onSelectTab,
+  onJumpToWorkspace,
   onRequestResume,
 }) => {
   const qc = useQueryClient();
@@ -174,14 +453,16 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const [lastRefreshedAt, setLastRefreshedAt] = useState<number | null>(null);
   const [refreshDetailsOpen, setRefreshDetailsOpen] = useState(false);
   const [rowMenuSessionId, setRowMenuSessionId] = useState<string | null>(null);
+  const [ctxMenu, setCtxMenu] = useState<{ sess: SessionSummary; x: number; y: number } | null>(null);
 
   const hostMenuRef = useRef<HTMLDivElement>(null);
   const viewMenuRef = useRef<HTMLDivElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const rowMenuRef = useRef<HTMLDivElement>(null);
+  const ctxMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!hostMenuOpen && !viewMenuOpen && !sortMenuOpen && !rowMenuSessionId) return;
+    if (!hostMenuOpen && !viewMenuOpen && !sortMenuOpen && !rowMenuSessionId && !ctxMenu) return;
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (hostMenuOpen && hostMenuRef.current && !hostMenuRef.current.contains(target)) {
@@ -196,6 +477,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       if (rowMenuSessionId && rowMenuRef.current && !rowMenuRef.current.contains(target)) {
         setRowMenuSessionId(null);
       }
+      if (ctxMenu && ctxMenuRef.current && !ctxMenuRef.current.contains(target)) {
+        setCtxMenu(null);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -203,6 +487,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         setViewMenuOpen(false);
         setSortMenuOpen(false);
         setRowMenuSessionId(null);
+        setCtxMenu(null);
       }
     };
     window.addEventListener('mousedown', onMouseDown);
@@ -211,7 +496,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [hostMenuOpen, viewMenuOpen, sortMenuOpen, rowMenuSessionId]);
+  }, [hostMenuOpen, viewMenuOpen, sortMenuOpen, rowMenuSessionId, ctxMenu]);
 
   const [search, setSearch] = useState('');
   const [logSessionId, setLogSessionId] = useState<string | null>(null);
@@ -371,25 +656,165 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         ? t('history.sessionCountOne', '1 session')
         : t('history.sessionCount', '{{count}} sessions', { count: filteredAndSortedSessions.length });
 
+  const findMatchingLiveTab = (sess: SessionSummary): TerminalInfo | undefined => {
+    const running = workspaceTabs.filter((tab) => tab.status === 'running');
+    if (running.length === 0) return undefined;
+    const sessCwd = normalizePath(sess.raw_cwd);
+    return running.find((tab) => {
+      const cmd = (tab.command ?? '').toLowerCase();
+      const title = tab.title.toLowerCase();
+      const providerMatch =
+        sess.provider === 'antigravity'
+          ? cmd.includes('agy') || title.includes('agy') || title.includes('antigravity')
+          : cmd.includes('codex') || title.includes('codex');
+      if (!providerMatch) return false;
+      if (!sessCwd) return true;
+      return normalizePath(tab.cwd) === sessCwd;
+    });
+  };
+
+  const renderSessionMenuItems = (sess: SessionSummary, closeMenu: () => void) => {
+    const matchedTab = findMatchingLiveTab(sess);
+    const resumeDisabled = sess.availability === 'source_missing';
+    return (
+      <>
+        {matchedTab && onSelectTab && (
+          <button
+            type="button"
+            onClick={() => {
+              closeMenu();
+              onSelectTab(matchedTab.id);
+            }}
+            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+          >
+            <LocateFixed className="size-3.5 text-[#a1a1aa]" />
+            <span>{t('history.jumpToOriginalPane', 'Jump to Original Pane')}</span>
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={resumeDisabled}
+          onClick={() => {
+            closeMenu();
+            onRequestResume(sess.id);
+          }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
+        >
+          <Play className="size-3.5 text-[#a1a1aa]" />
+          <span>{t('history.resumeInNewTab', 'Resume in New Tab')}</span>
+        </button>
+        <button
+          type="button"
+          disabled={resumeDisabled}
+          onClick={() => {
+            copyText(`cmd-${sess.id}`, buildResumeCommand(sess));
+            closeMenu();
+          }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
+        >
+          <Copy className="size-3.5 text-[#a1a1aa]" />
+          <span>{t('history.copyResumeCommand', 'Copy Resume Command')}</span>
+        </button>
+        <div className="-mx-[5px] my-1 h-px bg-white/10" />
+        <button
+          type="button"
+          disabled={resumeDisabled}
+          onClick={() => {
+            closeMenu();
+            onRequestResume(sess.id);
+          }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
+        >
+          <MessageSquarePlus className="size-3.5 text-[#a1a1aa]" />
+          <span>{t('history.handOffToAgent', 'Hand off to agent')}</span>
+        </button>
+        <div className="-mx-[5px] my-1 h-px bg-white/10" />
+        <button
+          type="button"
+          onClick={() => {
+            closeMenu();
+            setLogSessionId(sess.id);
+          }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+        >
+          <FileJson className="size-3.5 text-[#a1a1aa]" />
+          <span>{t('history.viewLog', 'View Log')}</span>
+        </button>
+        {sess.raw_cwd && (
+          <button
+            type="button"
+            onClick={() => {
+              closeMenu();
+              void api.openExternalTerminal(sess.raw_cwd, undefined, 'explorer').catch(() => {});
+            }}
+            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+          >
+            <FolderOpen className="size-3.5 text-[#a1a1aa]" />
+            <span>{t('history.openWorkingDirectory', 'Open Working Directory')}</span>
+          </button>
+        )}
+        <div className="-mx-[5px] my-1 h-px bg-white/10" />
+        <button
+          type="button"
+          onClick={() => {
+            copyText(`id-${sess.id}`, sess.native_session_id);
+            closeMenu();
+          }}
+          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+        >
+          <Copy className="size-3.5 text-[#a1a1aa]" />
+          <span>{t('history.copySessionId', 'Copy Session ID')}</span>
+        </button>
+        {sess.raw_cwd && (
+          <button
+            type="button"
+            onClick={() => {
+              copyText(`cwd-${sess.id}`, sess.raw_cwd!);
+              closeMenu();
+            }}
+            className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+          >
+            <Copy className="size-3.5 text-[#a1a1aa]" />
+            <span>{t('inspector.copyPath', 'Copy path')}</span>
+          </button>
+        )}
+      </>
+    );
+  };
+
   const renderSessionRow = (sess: SessionSummary) => {
     const mismatch = sess.account_matches_workspace_default === false;
     const isExpanded = expandedSessionId === sess.id;
     const isRowMenuOpen = rowMenuSessionId === sess.id;
+    const matchedTab = findMatchingLiveTab(sess);
+    const resumeDisabled = sess.availability === 'source_missing';
     const previewBody = (sess.latest_preview || sess.first_prompt || '').trim();
     const previewPrefix = sess.latest_preview
       ? t('history.previewAgentPrefix', 'Agent:')
       : t('history.previewUserPrefix', 'You:');
-    const showPreview =
-      previewBody.length > 0 && previewBody.toLowerCase() !== (sess.title || '').trim().toLowerCase();
+    const cleanTitlePrefix = (sess.title || '').trim().replace(/(?:\.\.\.|…)+$/, '').trim().toLowerCase();
+    const previewDuplicatesTitle =
+      cleanTitlePrefix.length > 0 && previewBody.toLowerCase().startsWith(cleanTitlePrefix);
+    const showPreview = !isExpanded && previewBody.length > 0 && !previewDuplicatesTitle;
     const providerLabel = sess.provider === 'antigravity' ? 'Antigravity' : 'Codex';
 
     return (
       <div
         key={sess.id}
         onClick={() => setExpandedSessionId((prev) => (prev === sess.id ? null : sess.id))}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          setRowMenuSessionId(null);
+          setCtxMenu({
+            sess,
+            x: Math.min(e.clientX, window.innerWidth - 210),
+            y: Math.min(e.clientY, window.innerHeight - 280),
+          });
+        }}
         className="group/session-row flex w-full min-w-0 cursor-pointer flex-col border-b border-white/[0.07] px-3 py-2 text-left transition-colors hover:bg-white/[0.04]"
       >
-        {/* Row 1: Title + Trailing Controls (ChevronDown + MoreHorizontal "...") */}
+        {/* Row 1: Title + Trailing Controls (Hover: Jump + Play + Hand off | Always: ChevronDown + MoreHorizontal) */}
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
           <div
             className={`min-w-0 text-[13px] font-medium leading-5 text-[#f4f4f5] ${
@@ -399,77 +824,78 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             {sess.title}
           </div>
           <div className="flex shrink-0 items-center gap-0.5 relative" onClick={(e) => e.stopPropagation()}>
+            {/* Hover-revealed quick actions so title keeps full width at rest */}
+            <div className="flex items-center gap-0.5 max-w-0 overflow-hidden opacity-0 transition-[max-width,opacity] group-hover/session-row:max-w-none group-hover/session-row:overflow-visible group-hover/session-row:opacity-100 group-focus-within/session-row:max-w-none group-focus-within/session-row:overflow-visible group-focus-within/session-row:opacity-100">
+              <TakoTooltip
+                content={
+                  matchedTab
+                    ? t('history.jumpToOriginalPane', 'Jump to Original Pane')
+                    : t('history.jumpToWorkspace', 'Jump to Workspace')
+                }
+                side="top"
+              >
+                <button
+                  type="button"
+                  disabled={!matchedTab && !sess.raw_cwd && !sess.project_id}
+                  onClick={() => {
+                    if (matchedTab && onSelectTab) {
+                      onSelectTab(matchedTab.id);
+                    } else if (onJumpToWorkspace && (sess.project_id || sess.raw_cwd)) {
+                      onJumpToWorkspace(sess.project_id ?? undefined, sess.raw_cwd ?? undefined);
+                    }
+                  }}
+                  className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
+                >
+                  <LocateFixed className="size-3.5" />
+                </button>
+              </TakoTooltip>
+              <TakoTooltip content={t('history.resumeInNewTab', 'Resume in New Tab')} side="top">
+                <button
+                  type="button"
+                  disabled={resumeDisabled}
+                  onClick={() => onRequestResume(sess.id)}
+                  className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
+                >
+                  <Play className="size-3.5" />
+                </button>
+              </TakoTooltip>
+              <TakoTooltip content={t('history.handOffToAgent', 'Hand off to agent')} side="top">
+                <button
+                  type="button"
+                  disabled={resumeDisabled}
+                  onClick={() => onRequestResume(sess.id)}
+                  className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
+                >
+                  <MessageSquarePlus className="size-3.5" />
+                </button>
+              </TakoTooltip>
+            </div>
             <TakoTooltip content={isExpanded ? t('history.hideDetails', 'Hide details') : t('history.showDetails', 'Show details')} side="top">
               <button
                 type="button"
                 onClick={() => setExpandedSessionId((prev) => (prev === sess.id ? null : sess.id))}
-                className="flex size-6 items-center justify-center rounded-md text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] cursor-pointer"
+                className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] cursor-pointer transition-colors"
               >
                 <ChevronDown className={`size-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
               </button>
             </TakoTooltip>
             <div ref={isRowMenuOpen ? rowMenuRef : undefined} className="relative">
-              <button
-                type="button"
-                onClick={() => setRowMenuSessionId((prev) => (prev === sess.id ? null : sess.id))}
-                className={`flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
-                  isRowMenuOpen
-                    ? 'bg-white/[0.12] text-[#f4f4f5]'
-                    : 'text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08]'
-                }`}
-              >
-                <MoreHorizontal className="size-3.5" />
-              </button>
+              <TakoTooltip content={t('history.moreActions', 'More Actions')} side="top">
+                <button
+                  type="button"
+                  onClick={() => setRowMenuSessionId((prev) => (prev === sess.id ? null : sess.id))}
+                  className={`flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                    isRowMenuOpen
+                      ? 'bg-white/[0.14] text-white'
+                      : 'text-[#e4e4e7] hover:text-white hover:bg-white/[0.1]'
+                  }`}
+                >
+                  <MoreHorizontal className="size-3.5" />
+                </button>
+              </TakoTooltip>
               {isRowMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5">
-                  <button
-                    type="button"
-                    disabled={sess.availability === 'source_missing'}
-                    onClick={() => {
-                      setRowMenuSessionId(null);
-                      onRequestResume(sess.id);
-                    }}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
-                  >
-                    <Play className="size-3.5 text-[#a1a1aa]" />
-                    <span>{t('history.resumeBtn', 'Resume')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRowMenuSessionId(null);
-                      setLogSessionId(sess.id);
-                    }}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
-                  >
-                    <FileText className="size-3.5 text-[#a1a1aa]" />
-                    <span>{t('history.viewLog', 'View log')}</span>
-                  </button>
-                  <div className="-mx-[5px] my-1 h-px bg-white/10" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      copyText(`id-${sess.id}`, sess.native_session_id);
-                      setRowMenuSessionId(null);
-                    }}
-                    className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
-                  >
-                    <Copy className="size-3.5 text-[#a1a1aa]" />
-                    <span>{t('history.copySessionId', 'Copy session ID')}</span>
-                  </button>
-                  {sess.raw_cwd && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        copyText(`cwd-${sess.id}`, sess.raw_cwd!);
-                        setRowMenuSessionId(null);
-                      }}
-                      className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
-                    >
-                      <FolderOpen className="size-3.5 text-[#a1a1aa]" />
-                      <span>{t('inspector.copyPath', 'Copy path')}</span>
-                    </button>
-                  )}
+                <div className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5">
+                  {renderSessionMenuItems(sess, () => setRowMenuSessionId(null))}
                 </div>
               )}
             </div>
@@ -517,69 +943,18 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           )}
         </div>
 
-        {/* Expanded Inline Details */}
+        {/* Expanded Inline Details Card (Action Bar + First Prompt + Latest Turns + Worktree + Account) */}
         {isExpanded && (
-          <div
-            className="mt-2 pt-2 border-t border-white/[0.06] space-y-1.5 text-[11px] text-[#8a8a90]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {sess.raw_cwd && (
-              <div className="flex items-center justify-between gap-1.5">
-                <span className="font-mono text-[10.5px] text-[#a1a1aa] truncate" title={sess.raw_cwd}>
-                  {sess.raw_cwd}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => copyText(`cwd-${sess.id}`, sess.raw_cwd!)}
-                  className="p-0.5 rounded text-[#73737a] hover:text-[#f4f4f5] cursor-pointer shrink-0"
-                  title={t('inspector.copyPath', 'Copy path')}
-                >
-                  {copiedKey === `cwd-${sess.id}` ? (
-                    <Check className="w-3 h-3 text-emerald-400" />
-                  ) : (
-                    <Copy className="w-3 h-3" />
-                  )}
-                </button>
-              </div>
-            )}
-            <div className="flex items-center justify-between gap-2 pt-0.5">
-              <button
-                type="button"
-                onClick={() => copyText(`id-${sess.id}`, sess.native_session_id)}
-                className="font-mono text-[10px] text-[#73737a] hover:text-[#d4d4d8] truncate inline-flex items-center gap-1 cursor-pointer"
-                title={t('history.copySessionId', 'Copy session ID')}
-              >
-                <span>
-                  {sess.model ? `${sess.model} · ` : ''}
-                  {sess.native_session_id.slice(0, 12)}
-                </span>
-                {copiedKey === `id-${sess.id}` ? (
-                  <Check className="w-2.5 h-2.5 text-emerald-400" />
-                ) : (
-                  <Copy className="w-2.5 h-2.5 opacity-60" />
-                )}
-              </button>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setLogSessionId(sess.id)}
-                  className="px-2 py-0.5 rounded-md bg-white/[0.06] hover:bg-white/[0.12] text-[#e4e4e7] text-[11px] flex items-center gap-1 cursor-pointer"
-                >
-                  <FileText className="w-3 h-3" />
-                  <span>{t('history.logBtn', 'Log')}</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={sess.availability === 'source_missing'}
-                  onClick={() => onRequestResume(sess.id)}
-                  className="px-2 py-0.5 rounded-md bg-[#f4f4f5] hover:bg-white disabled:opacity-40 text-[#09090b] font-medium text-[11px] flex items-center gap-1 cursor-pointer"
-                >
-                  <Play className="w-3 h-3" />
-                  <span>{t('history.resumeBtn', 'Resume')}</span>
-                </button>
-              </div>
-            </div>
-          </div>
+          <SessionInlineDetailsCard
+            sess={sess}
+            scope={scope}
+            activeWorktreePath={activeWorktreePath}
+            copiedKey={copiedKey}
+            onCopy={copyText}
+            onResume={() => onRequestResume(sess.id)}
+            onHandoff={() => onRequestResume(sess.id)}
+            onOpenLog={() => setLogSessionId(sess.id)}
+          />
         )}
       </div>
     );
@@ -841,29 +1216,21 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
 
         {/* Account Filter Dropdown (All accounts) */}
-        <div className="relative">
-          <select
-            value={accountFilter}
-            onChange={(e) => setAccountFilter(e.target.value)}
-            className="w-full h-8 appearance-none rounded-md bg-[#161618] border border-white/[0.09] pl-2.5 pr-8 text-xs text-[#e4e4e7] focus:outline-none focus:border-white/25 cursor-pointer"
-          >
-            <option value="" className="bg-[#18181b]">
-              {t('history.allAccounts', 'All accounts')}
-            </option>
-            {accounts.map((acc) => {
+        <TakoSelect
+          value={accountFilter}
+          onChange={setAccountFilter}
+          className="w-full"
+          options={[
+            { value: '', label: t('history.allAccounts', 'All accounts') },
+            ...accounts.map((acc) => {
               const label =
                 acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
                   ? acc.email
                   : acc.display_name;
-              return (
-                <option key={acc.id} value={acc.id} className="bg-[#18181b]">
-                  {label} ({acc.provider})
-                </option>
-              );
-            })}
-          </select>
-          <ChevronDown className="w-3.5 h-3.5 text-[#8a8a90] pointer-events-none absolute right-2.5 top-2.5" />
-        </div>
+              return { value: acc.id, label: `${label} (${acc.provider})` };
+            }),
+          ]}
+        />
       </div>
 
       {/* History Refreshed Status Banner (✓ History refreshed | Just now v) */}
@@ -1017,7 +1384,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     }`}
                   />
                   <span className="min-w-0 flex-1 truncate">{grp.label}</span>
-                  <span className="rounded-md border border-white/[0.09] bg-[#141416] px-2 py-0.5 text-[11px] font-semibold tabular-nums leading-none text-[#e4e4e7]">
+                  <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium tabular-nums leading-none text-[#d4d4d8]">
                     {grp.sessions.length}
                   </span>
                 </button>
@@ -1026,6 +1393,18 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             );
           })}
       </div>
+
+      {ctxMenu &&
+        createPortal(
+          <div
+            ref={ctxMenuRef}
+            style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
+            className="z-[96] w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5"
+          >
+            {renderSessionMenuItems(ctxMenu.sess, () => setCtxMenu(null))}
+          </div>,
+          document.body,
+        )}
 
       {logSessionId && <VirtualLogViewerModal sessionId={logSessionId} onClose={() => setLogSessionId(null)} />}
     </div>

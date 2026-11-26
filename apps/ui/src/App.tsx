@@ -4,7 +4,7 @@ import { api, TerminalInfo } from './api/client';
 import { TerminalView } from './components/TerminalView';
 import { HistoryPanel } from './components/HistoryPanel';
 import { AccountsPanel } from './components/AccountsPanel';
-import { AppDialogHost, showConfirm, showPrompt } from './components/AppDialog';
+import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
 import { RemotePanel } from './components/RemotePanel';
 import { ResumeAccountModal } from './components/ResumeAccountModal';
 import { CommandPalette } from './components/CommandPalette';
@@ -14,14 +14,15 @@ import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
 import { TabLauncherMenu } from './components/TabLauncherMenu';
+import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
 import { TakoTooltip } from './components/TakoTooltip';
-import { AntigravityIcon, OpenAIIcon } from './components/ProviderIcons';
+import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
-import { loadSettings, saveSettings } from './utils/settings';
+import { buildEffectiveAgentCommand, loadSettings, saveSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   Columns2,
@@ -91,7 +92,22 @@ export default function App() {
   );
   const [createWTProjectId, setCreateWTProjectId] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<TerminalInfo[]>([]);
+  const [tabCtxMenu, setTabCtxMenu] = useState<{ tab: TerminalInfo; x: number; y: number } | null>(null);
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
+
+  useEffect(() => {
+    if (!tabCtxMenu) return;
+    const onDown = () => setTabCtxMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTabCtxMenu(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [tabCtxMenu]);
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [dontAskCloseAgain, setDontAskCloseAgain] = useState(false);
@@ -381,18 +397,26 @@ export default function App() {
               ? 'codex'
               : command.trim().split(/\s+/)[0]
           : undefined);
-      const term = await api.createTerminal({
-        project_id: targetProjectId,
-        account_id: accountId,
-        command,
-        shell: shellOverride ?? cfg.defaultShell,
-        cwd: targetCwd,
-        title: inferredTitle,
-      });
-      attachTab(term, inNewSplit);
-      setMobileDrawerOpen(false);
+      try {
+        const term = await api.createTerminal({
+          project_id: targetProjectId,
+          account_id: accountId,
+          command,
+          shell: shellOverride ?? cfg.defaultShell,
+          cwd: targetCwd,
+          title: inferredTitle,
+        });
+        attachTab(term, inNewSplit);
+        setMobileDrawerOpen(false);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        void showAlert({
+          title: t('app.createTerminalFailedTitle', 'Failed to open terminal'),
+          description: msg,
+        });
+      }
     },
-    [activeProjectId, effectiveWorktreePath, attachTab],
+    [activeProjectId, effectiveWorktreePath, attachTab, t],
   );
 
   // 1-Click Quick Create Workspace (Tako Shift+Click / Instant Worktree + Codex)
@@ -782,13 +806,43 @@ export default function App() {
             {workspaceTabs.map((tab) => {
               const inSplit = visiblePanes.includes(tab.id);
               const isFocused = tab.id === activeTabId;
-              const isCodex = tab.command?.includes('codex') || tab.title.toLowerCase().includes('codex');
-              const isAgy = tab.command?.includes('agy') || tab.title.toLowerCase().includes('agy');
+              const cmdLower = (tab.command ?? '').toLowerCase();
+              const titleLower = tab.title.toLowerCase();
+              const isCodex = cmdLower.includes('codex') || titleLower.includes('codex');
+              const isAgy = cmdLower.includes('agy') || titleLower.includes('agy') || titleLower.includes('antigravity');
+              const isPowerShell =
+                !isCodex &&
+                !isAgy &&
+                (cmdLower.includes('powershell') ||
+                  cmdLower.includes('pwsh') ||
+                  titleLower.includes('powershell') ||
+                  titleLower.includes('pwsh'));
+              const isCmd =
+                !isCodex &&
+                !isAgy &&
+                !isPowerShell &&
+                (cmdLower.includes('cmd.exe') || cmdLower === 'cmd' || titleLower.includes('cmd'));
+              const isGitBash =
+                !isCodex &&
+                !isAgy &&
+                !isPowerShell &&
+                !isCmd &&
+                (cmdLower.includes('bash') || titleLower.includes('bash'));
               return (
                 <div
                   key={tab.id}
                   onClick={() => handleSelectTab(tab.id)}
                   onDoubleClick={() => handleRenameTab(tab)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleSelectTab(tab.id);
+                    setTabCtxMenu({
+                      tab,
+                      x: Math.min(e.clientX, window.innerWidth - 190),
+                      y: Math.min(e.clientY, window.innerHeight - 200),
+                    });
+                  }}
                   title={t('app.renameTabTooltip', '{{title}} ({{cwd}})\nDouble-click to rename tab', {
                     title: tab.title,
                     cwd: tab.cwd,
@@ -801,7 +855,7 @@ export default function App() {
                         : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
                   }`}
                 >
-                  {tab.status === 'running' && tab.activity_state === 'working' ? (
+                  {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
                     <AgentStateDot state="working" size="md" />
                   ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
                     <AgentStateDot state="done" size="md" />
@@ -812,6 +866,12 @@ export default function App() {
                     <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                   ) : isAgy ? (
                     <AntigravityIcon className="w-3.5 h-3.5" />
+                  ) : isPowerShell ? (
+                    <PowerShellIcon className="w-3.5 h-3.5" />
+                  ) : isCmd ? (
+                    <CmdIcon className="w-3.5 h-3.5" />
+                  ) : isGitBash ? (
+                    <GitBashIcon className="w-3.5 h-3.5" />
                   ) : (
                     <TerminalIcon className="w-3.5 h-3.5 text-[#8a8a90]" />
                   )}
@@ -882,21 +942,17 @@ export default function App() {
                 />
               )}
             </div>
-
-            {/* Tako-Style "▷ Command" Quick Launcher Pill */}
-            <TakoTooltip content="Command Palette & Quick Actions (Ctrl+Shift+P)">
-              <button
-                onClick={() => setPaletteOpen(true)}
-                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
-              >
-                <Play className="w-3 h-3" />
-                <span>Command</span>
-              </button>
-            </TakoTooltip>
           </div>
 
-          {/* Right side of Center Tab Bar: Pane Split Controls & Right Inspector Toggle */}
+          {/* Right side of Center Tab Bar: Quick Commands, Pane Split Controls & External Terminal */}
           <div className="flex items-center gap-0.5 shrink-0">
+            <QuickCommandsMenu
+              activeProjectId={activeProjectId}
+              activeProjectName={activeProject?.name}
+              onRunCommand={(cmd, label) => {
+                void handleNewTerminal(cmd, undefined, false, undefined, undefined, undefined, undefined, label);
+              }}
+            />
             {visiblePanes.length > 1 && (
               <button
                 onClick={() =>
@@ -936,6 +992,44 @@ export default function App() {
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
             </TakoTooltip>
+            {!rightSidebarOpen && (
+              <>
+                <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
+                  <button
+                    onClick={() => openSettings('general')}
+                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                  </button>
+                </TakoTooltip>
+
+                <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}>
+                  <button
+                    onClick={() => setRightSidebarOpen(true)}
+                    className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                  >
+                    <PanelRight className="w-3.5 h-3.5" />
+                  </button>
+                </TakoTooltip>
+              </>
+            )}
+            <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
+              <button
+                onClick={() => openSettings('general')}
+                className="md:hidden p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
+          </div>
+        </div>
+
+        {/* Right Header Section matching Right Inspector Sidebar width so the vertical divider extends cleanly to the top */}
+        {rightSidebarOpen && (
+          <div
+            style={{ width: rightSidebarWidth }}
+            className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#141416]"
+          >
             <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
               <button
                 onClick={() => openSettings('general')}
@@ -944,27 +1038,16 @@ export default function App() {
                 <Settings className="w-3.5 h-3.5" />
               </button>
             </TakoTooltip>
-
-            <TakoTooltip
-              content={
-                rightSidebarOpen
-                  ? t('app.hideRightInspector', 'Hide Right Inspector')
-                  : t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')
-              }
-            >
+            <TakoTooltip content={t('app.hideRightInspector', 'Hide Right Inspector')}>
               <button
-                onClick={() => setRightSidebarOpen((v) => !v)}
-                className={`hidden md:inline-flex p-1.5 rounded-md transition-colors cursor-pointer ${
-                  rightSidebarOpen
-                    ? 'text-[#c4c4c4] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
-                    : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
-                }`}
+                onClick={() => setRightSidebarOpen(false)}
+                className="inline-flex p-1.5 rounded-md text-[#c4c4c4] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
               >
                 <PanelRight className="w-3.5 h-3.5" />
               </button>
             </TakoTooltip>
           </div>
-        </div>
+        )}
       </header>
 
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
@@ -993,9 +1076,12 @@ export default function App() {
               onSelectWorktree={selectWorkspace}
               onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
               onQuickCreateWorkspace={handleQuickCreateWorkspace}
-              onQuickStartCodex={(pid, cwd, branch, accId) => handleNewTerminal('codex', accId, false, cwd, pid, branch)}
+              onQuickStartCodex={(pid, cwd, branch, accId) =>
+                handleNewTerminal(buildEffectiveAgentCommand('codex', loadSettings()), accId, false, cwd, pid, branch, undefined, 'codex')
+              }
               onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
               onAttachTerminal={(t) => attachTab(t)}
+              onRequestResume={(sid) => setResumeSessionId(sid)}
               onKillTerminal={killAndCloseTab}
               onAddProject={handleAddProject}
               onNativePickFolder={handleNativeFolderPick}
@@ -1017,7 +1103,12 @@ export default function App() {
                     codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name
                   }
                   onNewShell={() => handleNewTerminal()}
-                  onStartCodex={() => handleNewTerminal('codex')}
+                  onStartCodex={() =>
+                    handleNewTerminal(buildEffectiveAgentCommand('codex', loadSettings()), undefined, false, undefined, undefined, undefined, undefined, 'codex')
+                  }
+                  onStartAntigravity={() =>
+                    handleNewTerminal(buildEffectiveAgentCommand('antigravity', loadSettings()), undefined, false, undefined, undefined, undefined, undefined, 'agy')
+                  }
                   onCreateWorktree={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
                   onResumeSession={(sid) => setResumeSessionId(sid)}
                 />
@@ -1080,6 +1171,10 @@ export default function App() {
               activeWorktreePath={effectiveWorktreePath}
               workspaceTabs={workspaceTabs}
               onSelectTab={handleSelectTab}
+              onJumpToWorkspace={(projectId, cwd) => {
+                if (projectId) setActiveProjectId(projectId);
+                if (cwd) setActiveWorktreePath(cwd);
+              }}
               onRequestResume={(sid) => setResumeSessionId(sid)}
             />
           </aside>
@@ -1148,6 +1243,10 @@ export default function App() {
                   onAttachTerminal={(t) => {
                     attachTab(t);
                     setMobileDrawerOpen(false);
+                  }}
+                  onRequestResume={(sid) => {
+                    setMobileDrawerOpen(false);
+                    setResumeSessionId(sid);
                   }}
                   onKillTerminal={killAndCloseTab}
                   onAddProject={handleAddProject}
@@ -1335,6 +1434,74 @@ export default function App() {
         onOpenTerminal={(t) => attachTab(t)}
         onStopDaemon={handleStopDaemon}
       />
+
+      {/* Terminal Tab Right-Click Context Menu */}
+      {tabCtxMenu && (
+        <div
+          style={{ position: 'fixed', left: tabCtxMenu.x, top: tabCtxMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="z-[96] w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const tItem = tabCtxMenu.tab;
+              setTabCtxMenu(null);
+              void handleRenameTab(tItem);
+            }}
+            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+          >
+            {t('common.rename', 'Rename')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTabCtxMenu(null);
+              handleSplit('vertical');
+            }}
+            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+          >
+            {t('app.splitVerticalShort', 'Split Right')}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setTabCtxMenu(null);
+              handleSplit('horizontal');
+            }}
+            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+          >
+            {t('app.splitHorizontalShort', 'Split Down')}
+          </button>
+          <div className="-mx-[5px] my-1 h-px bg-white/10" />
+          <button
+            type="button"
+            onClick={() => {
+              const tItem = tabCtxMenu.tab;
+              setTabCtxMenu(null);
+              void requestCloseTab(tItem);
+            }}
+            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+          >
+            {t('common.close', 'Close')}
+          </button>
+          {workspaceTabs.length > 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                const keepId = tabCtxMenu.tab.id;
+                setTabCtxMenu(null);
+                workspaceTabs.forEach((other) => {
+                  if (other.id !== keepId) void requestCloseTab(other);
+                });
+              }}
+              className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-rose-400 cursor-pointer"
+            >
+              {t('app.closeOtherTabs', 'Close Others')}
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Tako-Style New Workspace (Git Worktree) Composer Modal */}
       <CreateWorktreeModal

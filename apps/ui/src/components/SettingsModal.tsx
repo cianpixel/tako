@@ -4,9 +4,14 @@ import { api, Project, TerminalInfo } from '../api/client';
 import { AccountsPanel } from './AccountsPanel';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { RemotePanel } from './RemotePanel';
+import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
 import {
+  AgentId,
+  AgentLaunchConfig,
+  AgentPermissionMode,
+  buildEffectiveAgentCommand,
   CursorStyleType,
   DEFAULT_SETTINGS,
   DefaultLaunchAgent,
@@ -16,12 +21,16 @@ import {
   TakoSettings,
 } from '../utils/settings';
 import {
+  AlertTriangle,
   BarChart3,
+  Bot,
   Check,
+  ChevronRight,
   Globe,
   Keyboard,
   Layers,
   Power,
+  RefreshCw,
   RotateCcw,
   Server,
   Settings,
@@ -31,7 +40,15 @@ import {
   X,
 } from 'lucide-react';
 
-export type SettingsTabId = 'general' | 'terminal' | 'accounts' | 'usage' | 'remote' | 'shortcuts' | 'daemon';
+export type SettingsTabId =
+  | 'general'
+  | 'agents'
+  | 'terminal'
+  | 'accounts'
+  | 'usage'
+  | 'remote'
+  | 'shortcuts'
+  | 'daemon';
 
 interface SettingsModalProps {
   open: boolean;
@@ -137,6 +154,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
   const [settings, setSettings] = useState<TakoSettings>(() => loadSettings());
   const [savedToast, setSavedToast] = useState(false);
+  const [expandedAgentId, setExpandedAgentId] = useState<AgentId | null>(null);
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, enabled: open });
   const capQ = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities, enabled: open });
@@ -188,8 +206,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
 
+  const updateAgentConfig = (agentId: AgentId, patch: Partial<AgentLaunchConfig>) => {
+    const nextConfigs: Record<AgentId, AgentLaunchConfig> = {
+      ...settings.agentConfigs,
+      [agentId]: {
+        ...settings.agentConfigs[agentId],
+        ...patch,
+      },
+    };
+    updateField('agentConfigs', nextConfigs);
+  };
+
   const navItems: { id: SettingsTabId; label: string; icon: React.ReactNode }[] = [
     { id: 'general', label: t('settings.navGeneral', 'General & Workspace'), icon: <Layers className="w-3.5 h-3.5" /> },
+    { id: 'agents', label: t('settings.navAgents', 'Agents'), icon: <Bot className="w-3.5 h-3.5" /> },
     { id: 'terminal', label: t('settings.navTerminal', 'Terminal & Appearance'), icon: <TerminalIcon className="w-3.5 h-3.5" /> },
     { id: 'accounts', label: t('settings.navAccounts', 'Accounts & Providers'), icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'usage', label: t('settings.navUsage', 'Usage & Rate Limits'), icon: <BarChart3 className="w-3.5 h-3.5" /> },
@@ -285,17 +315,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {t('settings.languageDesc', 'Display language used across all Tako menus, panels, and dialogs')}
                       </div>
                     </div>
-                    <select
+                    <TakoSelect
                       value={settings.language}
-                      onChange={(e) => updateField('language', e.target.value as UILanguage)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5]"
-                    >
-                      {SUPPORTED_LANGUAGES.map((l) => (
-                        <option key={l.id} value={l.id}>
-                          {l.nativeLabel}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => updateField('language', v as UILanguage)}
+                      align="right"
+                      className="min-w-[150px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      options={SUPPORTED_LANGUAGES.map((l) => ({ value: l.id, label: l.nativeLabel }))}
+                    />
                   </div>
 
                   {/* Default Agent when creating new Workspace */}
@@ -308,15 +334,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {t('settings.defaultAgentDesc', 'Pre-selected terminal option in the New Workspace dialog')}
                       </div>
                     </div>
-                    <select
+                    <TakoSelect
                       value={settings.defaultLaunchAgent}
-                      onChange={(e) => updateField('defaultLaunchAgent', e.target.value as DefaultLaunchAgent)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5]"
-                    >
-                      <option value="codex">{t('settings.agentOptCodex', 'Codex CLI (AI Agent)')}</option>
-                      <option value="shell">{t('settings.agentOptShell', 'Blank Shell (PowerShell)')}</option>
-                      <option value="none">{t('settings.agentOptNone', 'Worktree only (Open Launchpad)')}</option>
-                    </select>
+                      onChange={(v) => updateField('defaultLaunchAgent', v as DefaultLaunchAgent)}
+                      align="right"
+                      className="min-w-[220px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      options={[
+                        { value: 'codex', label: t('settings.agentOptCodex', 'Codex CLI (AI Agent)') },
+                        { value: 'shell', label: t('settings.agentOptShell', 'Blank Shell (PowerShell)') },
+                        { value: 'none', label: t('settings.agentOptNone', 'Worktree only (Open Launchpad)') },
+                      ]}
+                    />
                   </div>
 
                   {/* Default Shell */}
@@ -329,15 +357,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {t('settings.defaultShellDesc', 'Shell executable used when opening Blank Terminals on ConPTY')}
                       </div>
                     </div>
-                    <select
+                    <TakoSelect
                       value={settings.defaultShell}
-                      onChange={(e) => updateField('defaultShell', e.target.value as DefaultShellType)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] font-mono"
-                    >
-                      <option value="powershell">Windows PowerShell (powershell.exe)</option>
-                      <option value="pwsh">PowerShell 7 (pwsh.exe)</option>
-                      <option value="cmd">Command Prompt (cmd.exe)</option>
-                    </select>
+                      onChange={(v) => updateField('defaultShell', v as DefaultShellType)}
+                      align="right"
+                      mono
+                      className="min-w-[240px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      options={[
+                        { value: 'powershell', label: 'Windows PowerShell (powershell.exe)' },
+                        { value: 'pwsh', label: 'PowerShell 7 (pwsh.exe)' },
+                        { value: 'cmd', label: 'Command Prompt (cmd.exe)' },
+                      ]}
+                    />
                   </div>
 
                   {/* Active Project Default Codex Account */}
@@ -359,18 +390,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           )}
                         </div>
                       </div>
-                      <select
+                      <TakoSelect
                         value={activeProject.default_codex_account_id ?? ''}
-                        onChange={(e) => handleProjectDefaultAccount(e.target.value)}
-                        className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.1] text-[#f0f0f0]"
-                      >
-                        <option value="">{t('app.useGlobalDefault', '(Use Global Default)')}</option>
-                        {codexAccounts.map((acc) => (
-                          <option key={acc.id} value={acc.id}>
-                            {acc.display_name} ({acc.status})
-                          </option>
-                        ))}
-                      </select>
+                        onChange={handleProjectDefaultAccount}
+                        align="right"
+                        className="min-w-[210px] rounded-lg bg-[#0e0e10] border-white/[0.1]"
+                        options={[
+                          { value: '', label: t('app.useGlobalDefault', '(Use Global Default)') },
+                          ...codexAccounts.map((acc) => ({
+                            value: acc.id,
+                            label: `${acc.display_name} (${acc.status})`,
+                          })),
+                        ]}
+                      />
                     </div>
                   )}
 
@@ -419,7 +451,237 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
 
-            {/* TAB 2: TERMINAL & APPEARANCE */}
+            {/* TAB 2: AGENTS & PERMISSIONS */}
+            {tab === 'agents' && (() => {
+              const agentEntries: {
+                id: AgentId;
+                name: string;
+                installed: boolean;
+                version?: string;
+                icon: React.ReactNode;
+              }[] = [
+                {
+                  id: 'codex',
+                  name: 'Codex',
+                  installed: Boolean(capQ.data?.codex.installed),
+                  version: capQ.data?.codex.version,
+                  icon: <OpenAIIcon className="w-4 h-4 text-[#e4e4e7]" />,
+                },
+                {
+                  id: 'antigravity',
+                  name: 'Antigravity',
+                  installed: Boolean(capQ.data?.antigravity.installed),
+                  version: capQ.data?.antigravity.version,
+                  icon: <AntigravityIcon className="w-4 h-4" />,
+                },
+              ];
+              const detectedCount = agentEntries.filter((a) => a.installed).length;
+              return (
+                <div className="space-y-6 max-w-2xl">
+                  {/* New agents: Permissions preset */}
+                  <div className="space-y-3">
+                    <div>
+                      <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                        {t('settings.agentsNewTitle', 'New agents')}
+                      </h3>
+                      <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                        {t('settings.agentsNewSubtitle', 'Defaults for new agents launched on this machine.')}
+                      </p>
+                    </div>
+
+                    <div className="rounded-xl border border-white/[0.08] bg-[#141417] p-3.5 space-y-2">
+                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                        <div className="flex items-center gap-2.5">
+                          <span className="text-xs font-medium text-[#f0f0f0]">
+                            {t('settings.agentsPermissions', 'Permissions')}
+                          </span>
+                          {settings.agentPermissionMode === 'full-access' && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 border border-amber-500/25 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                              <AlertTriangle className="size-3" />
+                              <span>{t('settings.agentsFullAccessWarn', 'No prompts')}</span>
+                            </span>
+                          )}
+                        </div>
+                        <TakoSelect
+                          value={settings.agentPermissionMode}
+                          onChange={(v) => updateField('agentPermissionMode', v as AgentPermissionMode)}
+                          className="min-w-[230px]"
+                          options={[
+                            { value: 'default', label: t('settings.permDefault', 'Default (Ask before actions)') },
+                            { value: 'auto-edit', label: t('settings.permAutoEdit', 'Auto-edit (Accept file edits)') },
+                            { value: 'full-access', label: t('settings.permFullAccess', 'Full access (Skip approvals)') },
+                          ]}
+                        />
+                      </div>
+                      <p className="text-[11px] text-[#8a8a90]">
+                        {t(
+                          'settings.agentsPermissionsDesc',
+                          'What every agent may do without asking. You can set one agent differently below.',
+                        )}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Installed agents list */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                          {t('settings.agentsInstalled', 'Installed')}
+                        </h3>
+                        <span className="rounded-full bg-white/[0.07] border border-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-[#a1a1aa] tabular-nums">
+                          {detectedCount} {t('settings.agentsDetected', 'detected')}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => capQ.refetch()}
+                        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      >
+                        <RefreshCw className={`size-3 ${capQ.isFetching ? 'animate-spin' : ''}`} />
+                        <span>{t('common.refresh', 'Refresh')}</span>
+                      </button>
+                    </div>
+
+                    <div className="rounded-xl border border-white/[0.08] bg-[#141417] divide-y divide-white/[0.06] overflow-hidden">
+                      {agentEntries.map((agent) => {
+                        const cfg = settings.agentConfigs[agent.id];
+                        const isDefault = settings.defaultAgentId === agent.id;
+                        const isExpanded = expandedAgentId === agent.id;
+                        const previewCmd = buildEffectiveAgentCommand(agent.id, settings);
+                        return (
+                          <div key={agent.id} className="transition-colors">
+                            <div className="flex items-center justify-between gap-3 px-3.5 py-3 hover:bg-white/[0.02]">
+                              <div className="flex items-center gap-3 min-w-0 flex-1">
+                                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/[0.05] border border-white/[0.07]">
+                                  {agent.icon}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-xs font-semibold text-[#f0f0f0]">{agent.name}</span>
+                                    {isDefault && (
+                                      <span className="rounded-md bg-white/[0.09] border border-white/[0.1] px-1.5 py-0 text-[10px] font-medium text-[#e4e4e7]">
+                                        {t('accounts.default', 'Default')}
+                                      </span>
+                                    )}
+                                    {agent.installed ? (
+                                      agent.version && (
+                                        <span className="text-[10px] font-mono text-[#73737a]">{agent.version}</span>
+                                      )
+                                    ) : (
+                                      <span className="rounded-md bg-white/[0.04] px-1.5 py-0 text-[10px] text-[#73737a]">
+                                        {t('accounts.notFound', 'Not found')}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div
+                                    className="mt-0.5 truncate font-mono text-[11px] text-[#8a8a90]"
+                                    title={previewCmd}
+                                  >
+                                    {previewCmd}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-2 shrink-0">
+                                {!isDefault && (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateField('defaultAgentId', agent.id)}
+                                    className="rounded-md px-2 py-1 text-[10.5px] text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                                  >
+                                    {t('accounts.setDefault', 'Set default')}
+                                  </button>
+                                )}
+
+                                {/* Pill Enable/Disable Toggle */}
+                                <button
+                                  type="button"
+                                  role="switch"
+                                  aria-checked={cfg.enabled}
+                                  title={
+                                    cfg.enabled
+                                      ? t('settings.agentEnabledTooltip', 'Enabled in launcher menu')
+                                      : t('settings.agentDisabledTooltip', 'Hidden from launcher menu')
+                                  }
+                                  onClick={() => updateAgentConfig(agent.id, { enabled: !cfg.enabled })}
+                                  className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                                    cfg.enabled ? 'bg-[#f4f4f5]' : 'bg-white/[0.12]'
+                                  }`}
+                                >
+                                  <span
+                                    className={`inline-block size-3.5 rounded-full transition-transform ${
+                                      cfg.enabled
+                                        ? 'translate-x-[19px] bg-[#09090b]'
+                                        : 'translate-x-[3px] bg-[#a1a1aa]'
+                                    }`}
+                                  />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedAgentId((prev) => (prev === agent.id ? null : agent.id))}
+                                  title={t('settings.agentConfigure', 'Configure agent overrides')}
+                                  className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                                >
+                                  <ChevronRight
+                                    className={`size-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
+                                  />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isExpanded && (
+                              <div className="border-t border-white/[0.06] bg-[#101013] px-4 py-3 space-y-3">
+                                <div className="flex items-center justify-between gap-4">
+                                  <div>
+                                    <div className="text-[11.5px] font-medium text-[#e4e4e7]">
+                                      {t('settings.agentPermOverride', 'Permission override')}
+                                    </div>
+                                    <div className="text-[10.5px] text-[#73737a]">
+                                      {t('settings.agentPermOverrideDesc', 'Override global permissions for this agent only')}
+                                    </div>
+                                  </div>
+                                  <TakoSelect
+                                    value={cfg.permissionOverride}
+                                    onChange={(v) =>
+                                      updateAgentConfig(agent.id, {
+                                        permissionOverride: v as AgentPermissionMode | 'inherit',
+                                      })
+                                    }
+                                    className="min-w-[200px]"
+                                    options={[
+                                      { value: 'inherit', label: t('settings.permInherit', 'Inherit global default') },
+                                      { value: 'default', label: t('settings.permDefault', 'Default (Ask before actions)') },
+                                      { value: 'auto-edit', label: t('settings.permAutoEdit', 'Auto-edit (Accept file edits)') },
+                                      { value: 'full-access', label: t('settings.permFullAccess', 'Full access (Skip approvals)') },
+                                    ]}
+                                  />
+                                </div>
+
+                                <div className="space-y-1">
+                                  <label className="block text-[11.5px] font-medium text-[#e4e4e7]">
+                                    {t('settings.agentExtraArgs', 'Extra CLI flags')}
+                                  </label>
+                                  <input
+                                    value={cfg.extraArgs}
+                                    onChange={(e) => updateAgentConfig(agent.id, { extraArgs: e.target.value })}
+                                    placeholder={agent.id === 'codex' ? 'e.g. --search' : 'e.g. --effort high'}
+                                    className="w-full h-8 rounded-md bg-[#16161a] border border-white/[0.09] px-2.5 font-mono text-[11.5px] text-[#f0f0f0] placeholder:text-[#52525b] focus:outline-none focus:border-white/25"
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* TAB 3: TERMINAL & APPEARANCE */}
             {tab === 'terminal' && (
               <div className="space-y-6 max-w-2xl">
                 <div className="flex items-center justify-between">
@@ -482,17 +744,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {t('settings.fontFamilyDesc', 'Monospace typeface rendered in the xterm.js WebGL canvas')}
                       </div>
                     </div>
-                    <select
+                    <TakoSelect
                       value={settings.fontFamily}
-                      onChange={(e) => updateField('fontFamily', e.target.value)}
-                      className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] max-w-xs"
-                    >
-                      {FONT_FAMILIES.map((f) => (
-                        <option key={f.label} value={f.value}>
-                          {f.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => updateField('fontFamily', v)}
+                      align="right"
+                      className="min-w-[220px] max-w-xs rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      options={FONT_FAMILIES.map((f) => ({ value: f.value, label: f.label }))}
+                    />
                   </div>
 
                   {/* Cursor Style */}
@@ -550,16 +808,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {t('settings.scrollbackDesc', 'Maximum lines retained per desktop terminal tab')}
                       </div>
                     </div>
-                    <select
-                      value={settings.scrollbackDesktop}
-                      onChange={(e) => updateField('scrollbackDesktop', Number(e.target.value))}
-                      className="px-3 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] font-mono"
-                    >
-                      <option value={2500}>{t('settings.linesCount', '2,500 lines', { count: '2,500' })}</option>
-                      <option value={5000}>{t('settings.linesDefault', '5,000 lines (Default)', { count: '5,000' })}</option>
-                      <option value={10000}>{t('settings.linesCount', '10,000 lines', { count: '10,000' })}</option>
-                      <option value={20000}>{t('settings.linesCount', '20,000 lines', { count: '20,000' })}</option>
-                    </select>
+                    <TakoSelect
+                      value={String(settings.scrollbackDesktop)}
+                      onChange={(v) => updateField('scrollbackDesktop', Number(v))}
+                      align="right"
+                      mono
+                      className="min-w-[180px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      options={[
+                        { value: '2500', label: t('settings.linesCount', '2,500 lines', { count: '2,500' }) },
+                        { value: '5000', label: t('settings.linesDefault', '5,000 lines (Default)', { count: '5,000' }) },
+                        { value: '10000', label: t('settings.linesCount', '10,000 lines', { count: '10,000' }) },
+                        { value: '20000', label: t('settings.linesCount', '20,000 lines', { count: '20,000' }) },
+                      ]}
+                    />
                   </div>
                 </div>
               </div>

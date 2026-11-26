@@ -416,7 +416,14 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   capData?.antigravity.installed ? 'bg-emerald-400' : 'bg-[#52525b]'
                 }`}
               />
-              <span className="text-xs font-medium text-[#f0f0f0]">Host Default (agy CLI)</span>
+              <span className="text-xs font-medium text-[#f0f0f0]">
+                {usageData?.antigravity?.email || 'Host Default (agy CLI)'}
+              </span>
+              {usageData?.antigravity?.email && (
+                <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
+                  agy CLI
+                </span>
+              )}
               <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
                 {capData?.antigravity.installed
                   ? t('accounts.installed', 'Installed')
@@ -428,7 +435,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <span className="text-[#c4c4c4]">--conversation</span>
             </div>
             {usageData?.antigravity?.status === 'ok' && (usageData.antigravity.buckets?.length ?? 0) > 0 && (
-              <div className="pl-3.5 pt-2 space-y-1.5 max-w-xs">
+              <div className="pl-3.5 pt-2 space-y-1.5 max-w-sm">
                 {usageData.antigravity.buckets!.map((b) => (
                   <QuotaMeterRow
                     key={b.id}

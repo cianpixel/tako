@@ -2032,6 +2032,7 @@ interface RightInspectorSidebarProps {
   activeWorktreePath?: string;
   workspaceTabs: TerminalInfo[];
   onSelectTab: (tabId: string) => void;
+  onJumpToWorkspace?: (projectId?: string, cwd?: string) => void;
   onRequestResume: (sessionId: string) => void;
 }
 
@@ -2040,6 +2041,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   activeWorktreePath,
   workspaceTabs,
   onSelectTab,
+  onJumpToWorkspace,
   onRequestResume,
 }) => {
   const { t } = useTranslation();
@@ -2140,6 +2142,9 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
           <HistoryPanel
             activeProjectId={activeProjectId}
             activeWorktreePath={activeWorktreePath}
+            workspaceTabs={workspaceTabs}
+            onSelectTab={onSelectTab}
+            onJumpToWorkspace={onJumpToWorkspace}
             onRequestResume={onRequestResume}
           />
         )}

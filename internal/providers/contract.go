@@ -256,6 +256,58 @@ func ReadCodexIdentity(codexHome string) CodexIdentityMetadata {
 	return meta
 }
 
+// AntigravityIdentityMetadata holds public non-secret identity claims extracted from
+// ~/.gemini/jetski-standalone-oauth-token id_token JWT. Never exposes tokens or secrets.
+type AntigravityIdentityMetadata struct {
+	Email         string `json:"email,omitempty"`
+	Name          string `json:"name,omitempty"`
+	IdentityLabel string `json:"identity_label,omitempty"`
+}
+
+// ReadAntigravityIdentity reads public identity claims (email, name) from
+// ~/.gemini/jetski-standalone-oauth-token. Never exposes or returns tokens or secret keys.
+func ReadAntigravityIdentity() AntigravityIdentityMetadata {
+	var meta AntigravityIdentityMetadata
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return meta
+	}
+	b, err := os.ReadFile(filepath.Join(home, ".gemini", "jetski-standalone-oauth-token"))
+	if err != nil {
+		return meta
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return meta
+	}
+	idToken, _ := raw["id_token"].(string)
+	if idToken == "" {
+		idToken, _ = raw["idToken"].(string)
+	}
+	parts := strings.Split(idToken, ".")
+	if len(parts) < 2 {
+		return meta
+	}
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return meta
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
+		return meta
+	}
+	meta.Email = readStrClaim(payload, "email")
+	meta.Name = readStrClaim(payload, "name")
+	if meta.Email != "" && meta.Name != "" {
+		meta.IdentityLabel = meta.Email + " · " + meta.Name
+	} else if meta.Email != "" {
+		meta.IdentityLabel = meta.Email
+	} else {
+		meta.IdentityLabel = meta.Name
+	}
+	return meta
+}
+
 func readStrClaim(m map[string]any, k string) string {
 	if m == nil {
 		return ""

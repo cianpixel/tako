@@ -45,10 +45,14 @@ func resolveShellCommand(shell string, command string) string {
 		return `cmd.exe /K "chcp 65001>nul"`
 	case "pwsh", "pwsh.exe":
 		utf8Init := `[Console]::InputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
-		if command != "" {
-			return fmt.Sprintf(`pwsh.exe -NoLogo -NoExit -Command "%s; %s"`, utf8Init, escapePSDoubleQuoted(command))
+		exe := "pwsh.exe"
+		if _, err := exec.LookPath("pwsh.exe"); err != nil {
+			exe = "powershell.exe"
 		}
-		return fmt.Sprintf(`pwsh.exe -NoLogo -NoExit -Command "%s"`, utf8Init)
+		if command != "" {
+			return fmt.Sprintf(`%s -NoLogo -NoExit -Command "%s; %s"`, exe, utf8Init, escapePSDoubleQuoted(command))
+		}
+		return fmt.Sprintf(`%s -NoLogo -NoExit -Command "%s"`, exe, utf8Init)
 	default:
 		utf8Init := `[Console]::InputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)`
 		if command != "" {

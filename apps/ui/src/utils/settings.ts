@@ -2,6 +2,14 @@ export type UILanguage = 'en' | 'vi';
 export type DefaultLaunchAgent = 'codex' | 'shell' | 'none';
 export type DefaultShellType = 'powershell' | 'pwsh' | 'cmd';
 export type CursorStyleType = 'block' | 'bar' | 'underline';
+export type AgentPermissionMode = 'default' | 'auto-edit' | 'full-access';
+export type AgentId = 'codex' | 'antigravity';
+
+export interface AgentLaunchConfig {
+  enabled: boolean;
+  permissionOverride: AgentPermissionMode | 'inherit';
+  extraArgs: string;
+}
 
 export interface TakoSettings {
   // General & Workspace
@@ -12,6 +20,11 @@ export interface TakoSettings {
   restoreRunningTerminalsOnLoad: boolean;
   defaultLeftSidebarOpen: boolean;
   defaultRightSidebarOpen: boolean;
+
+  // Agents & Permissions
+  agentPermissionMode: AgentPermissionMode;
+  defaultAgentId: AgentId;
+  agentConfigs: Record<AgentId, AgentLaunchConfig>;
 
   // Terminal Appearance & Behavior
   fontSize: number;
@@ -24,6 +37,11 @@ export interface TakoSettings {
 
 const SETTINGS_STORAGE_KEY = 'tako_settings_v1';
 
+export const DEFAULT_AGENT_CONFIGS: Record<AgentId, AgentLaunchConfig> = {
+  codex: { enabled: true, permissionOverride: 'inherit', extraArgs: '' },
+  antigravity: { enabled: true, permissionOverride: 'inherit', extraArgs: '' },
+};
+
 export const DEFAULT_SETTINGS: TakoSettings = {
   language: 'en',
   defaultLaunchAgent: 'codex',
@@ -32,6 +50,12 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   restoreRunningTerminalsOnLoad: true,
   defaultLeftSidebarOpen: true,
   defaultRightSidebarOpen: true,
+  agentPermissionMode: 'default',
+  defaultAgentId: 'codex',
+  agentConfigs: {
+    codex: { ...DEFAULT_AGENT_CONFIGS.codex },
+    antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity },
+  },
   fontSize: 13.5,
   fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
   cursorStyle: 'block',
@@ -46,10 +70,22 @@ export function loadSettings(): TakoSettings {
     const legacyFont = Number(localStorage.getItem('tako_term_font_size'));
     const parsed = raw ? JSON.parse(raw) : {};
     const lang: UILanguage = parsed.language === 'vi' ? 'vi' : 'en';
+    const permMode: AgentPermissionMode =
+      parsed.agentPermissionMode === 'auto-edit' || parsed.agentPermissionMode === 'full-access'
+        ? parsed.agentPermissionMode
+        : 'default';
+    const defAgent: AgentId = parsed.defaultAgentId === 'antigravity' ? 'antigravity' : 'codex';
+    const parsedAgents = parsed.agentConfigs ?? {};
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
       language: lang,
+      agentPermissionMode: permMode,
+      defaultAgentId: defAgent,
+      agentConfigs: {
+        codex: { ...DEFAULT_AGENT_CONFIGS.codex, ...(parsedAgents.codex ?? {}) },
+        antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity, ...(parsedAgents.antigravity ?? {}) },
+      },
       fontSize:
         typeof parsed.fontSize === 'number'
           ? parsed.fontSize
@@ -60,6 +96,70 @@ export function loadSettings(): TakoSettings {
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
+}
+
+export function resolveEffectiveAgentPermission(
+  agent: AgentId,
+  settings: TakoSettings,
+): AgentPermissionMode {
+  const override = settings.agentConfigs?.[agent]?.permissionOverride;
+  if (override && override !== 'inherit') return override;
+  return settings.agentPermissionMode;
+}
+
+export function buildEffectiveAgentCommand(
+  agent: AgentId,
+  settings: TakoSettings,
+  opts?: { model?: string; effort?: string; prompt?: string },
+): string {
+  const perm = resolveEffectiveAgentPermission(agent, settings);
+  const extra = (settings.agentConfigs?.[agent]?.extraArgs ?? '').trim();
+  const quoteArg = (arg: string) => {
+    const clean = arg.replace(/\r?\n/g, ' ').trim().replace(/"/g, '\\"');
+    return `"${clean}"`;
+  };
+
+  if (agent === 'codex') {
+    const parts = ['codex'];
+    if (perm === 'full-access') {
+      parts.push('--dangerously-bypass-approvals-and-sandbox');
+    } else if (perm === 'auto-edit') {
+      parts.push('--full-auto');
+    }
+    if (opts?.model) {
+      parts.push('-m', opts.model);
+    }
+    if (opts?.effort && opts.effort !== 'default') {
+      parts.push('-c', `model_reasoning_effort="${opts.effort}"`);
+    }
+    if (extra) {
+      parts.push(extra);
+    }
+    if (opts?.prompt?.trim()) {
+      parts.push(quoteArg(opts.prompt));
+    }
+    return parts.join(' ');
+  }
+
+  const parts = ['agy'];
+  if (perm === 'full-access') {
+    parts.push('--dangerously-skip-permissions');
+  } else if (perm === 'auto-edit') {
+    parts.push('--mode', 'accept-edits');
+  }
+  if (opts?.model) {
+    parts.push('--model', opts.model);
+  }
+  if (opts?.effort && opts.effort !== 'default') {
+    parts.push('--effort', opts.effort);
+  }
+  if (extra) {
+    parts.push(extra);
+  }
+  if (opts?.prompt?.trim()) {
+    parts.push(quoteArg(opts.prompt));
+  }
+  return parts.join(' ');
 }
 
 export function saveSettings(next: Partial<TakoSettings>): TakoSettings {

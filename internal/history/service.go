@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/tako-dev/tako/internal/accounts"
 	"github.com/tako-dev/tako/internal/projects"
+	"github.com/tako-dev/tako/internal/providers"
 )
 
 type AccountBadge struct {
@@ -830,6 +831,15 @@ func (s *Service) List(projectID, provider, accountID, queryStr string, limit in
 		}
 		if laID.Valid {
 			item.LastAccount = &AccountBadge{ID: laID.String, DisplayName: laName, IdentityLabel: laLabel, Status: laStatus}
+		} else if item.Provider == "antigravity" {
+			if agyMeta := providers.ReadAntigravityIdentity(); agyMeta.Email != "" {
+				item.LastAccount = &AccountBadge{
+					ID:            "agy_global",
+					DisplayName:   agyMeta.Email,
+					IdentityLabel: agyMeta.IdentityLabel,
+					Status:        "active",
+				}
+			}
 		}
 		if wsDefID.Valid {
 			v := wsDefID.String
@@ -902,11 +912,17 @@ func (s *Service) GetResumeOptions(sessionID string, workspaceProjectID string) 
 	}
 
 	if provider == "antigravity" {
+		agyMeta := providers.ReadAntigravityIdentity()
+		disp := "Antigravity Active Runtime (Global)"
+		if agyMeta.Email != "" {
+			disp = agyMeta.Email
+		}
 		opts.Candidates = append(opts.Candidates, ResumeCandidate{
 			Account: AccountBadge{
-				ID:          "agy_global",
-				DisplayName: "Antigravity Active Runtime (Global)",
-				Status:      "active",
+				ID:            "agy_global",
+				DisplayName:   disp,
+				IdentityLabel: agyMeta.IdentityLabel,
+				Status:        "active",
 			},
 			IsLastUsed:  true,
 			Mode:        "native_resume",
@@ -1035,9 +1051,12 @@ func (s *Service) GetLog(sessionID string, offset, limit int) ([]LogEntry, error
 	if limit <= 0 || limit > 300 {
 		limit = 100
 	}
-	var sourcePath string
-	if err := s.db.QueryRow(`SELECT source_path FROM native_sessions WHERE id=?`, sessionID).Scan(&sourcePath); err != nil {
+	var provider, nativeSessionID, sourcePath string
+	if err := s.db.QueryRow(`SELECT provider, native_session_id, source_path FROM native_sessions WHERE id=?`, sessionID).Scan(&provider, &nativeSessionID, &sourcePath); err != nil {
 		return nil, err
+	}
+	if provider == "antigravity" {
+		return s.getAntigravityLog(nativeSessionID, sourcePath, offset, limit)
 	}
 	f, err := openWithRetry(sourcePath)
 	if err != nil {
@@ -1103,4 +1122,124 @@ func (s *Service) GetLog(sessionID string, offset, limit int) ([]LogEntry, error
 		}
 	}
 	return entries, nil
+}
+
+func extractAntigravityUserText(raw string) string {
+	s := strings.TrimSpace(raw)
+	if start := strings.Index(s, "<USER_REQUEST>"); start >= 0 {
+		s = s[start+len("<USER_REQUEST>"):]
+		if end := strings.Index(s, "</USER_REQUEST>"); end >= 0 {
+			s = s[:end]
+		}
+		return strings.TrimSpace(s)
+	}
+	return s
+}
+
+func (s *Service) getAntigravityLog(convID, historyPath string, offset, limit int) ([]LogEntry, error) {
+	home, _ := os.UserHomeDir()
+	transcriptPath := filepath.Join(home, ".gemini", "antigravity-cli", "brain", convID, ".system_generated", "logs", "transcript.jsonl")
+	if f, err := openWithRetry(transcriptPath); err == nil {
+		defer f.Close()
+		all := []LogEntry{}
+		reader := bufio.NewReaderSize(f, 128*1024)
+		idx := 0
+		for {
+			line, rErr := reader.ReadBytes('\n')
+			if len(line) > 0 {
+				trimmed := strings.TrimSpace(string(line))
+				if trimmed != "" {
+					var row struct {
+						Type      string `json:"type"`
+						CreatedAt string `json:"created_at"`
+						Content   string `json:"content"`
+					}
+					if json.Unmarshal([]byte(trimmed), &row) == nil {
+						var kind, text string
+						switch row.Type {
+						case "USER_INPUT":
+							kind = "user"
+							text = extractAntigravityUserText(row.Content)
+						case "PLANNER_RESPONSE":
+							kind = "assistant"
+							text = strings.TrimSpace(row.Content)
+						}
+						if kind != "" && text != "" {
+							all = append(all, LogEntry{
+								Index:     idx,
+								Timestamp: row.CreatedAt,
+								Kind:      kind,
+								Text:      text,
+							})
+							idx++
+						}
+					}
+				}
+			}
+			if rErr == io.EOF {
+				break
+			}
+			if rErr != nil {
+				break
+			}
+		}
+		if len(all) > 0 {
+			if offset > 0 {
+				if offset >= len(all) {
+					return []LogEntry{}, nil
+				}
+				all = all[offset:]
+			}
+			if len(all) > limit {
+				// Return the most recent entries so Latest Turns always reflects recent conversation.
+				all = all[len(all)-limit:]
+			}
+			return all, nil
+		}
+	}
+
+	// Fallback: read user prompts for this conversation from history.jsonl.
+	f, err := openWithRetry(historyPath)
+	if err != nil {
+		return []LogEntry{}, nil
+	}
+	defer f.Close()
+	all := []LogEntry{}
+	reader := bufio.NewReaderSize(f, 64*1024)
+	idx := 0
+	for {
+		line, rErr := reader.ReadBytes('\n')
+		if len(line) > 0 {
+			trimmed := strings.TrimSpace(string(line))
+			if trimmed != "" {
+				var row struct {
+					ConversationID string `json:"conversation_id"`
+					Prompt         string `json:"prompt"`
+					Text           string `json:"text"`
+					Timestamp      int64  `json:"timestamp"`
+				}
+				if json.Unmarshal([]byte(trimmed), &row) == nil && row.ConversationID == convID {
+					txt := strings.TrimSpace(row.Prompt)
+					if txt == "" {
+						txt = strings.TrimSpace(row.Text)
+					}
+					if txt != "" {
+						ts := ""
+						if row.Timestamp > 0 {
+							ts = time.UnixMilli(row.Timestamp).UTC().Format(time.RFC3339)
+						}
+						all = append(all, LogEntry{Index: idx, Timestamp: ts, Kind: "user", Text: txt})
+						idx++
+					}
+				}
+			}
+		}
+		if rErr == io.EOF || rErr != nil {
+			break
+		}
+	}
+	if len(all) > limit {
+		all = all[len(all)-limit:]
+	}
+	return all, nil
 }

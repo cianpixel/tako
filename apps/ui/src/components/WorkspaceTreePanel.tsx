@@ -627,6 +627,7 @@ interface WorkspaceTreePanelProps {
   onQuickStartCodex: (projectId: string, cwd: string, branch?: string, accountId?: string) => void;
   onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
+  onRequestResume?: (sessionId: string) => void;
   onKillTerminal: (id: string) => void;
   onAddProject: (path: string) => Promise<void>;
   onNativePickFolder: () => Promise<void>;
@@ -654,6 +655,8 @@ const ProjectWorkspacesGroup: React.FC<{
   onQuickCreateWorkspace: (projectId: string) => Promise<void>;
   onQuickStartCodex: (projectId: string, cwd: string, branch?: string, accountId?: string) => void;
   onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
+  onAttachTerminal: (term: TerminalInfo) => void;
+  onRequestResume?: (sessionId: string) => void;
   onKillTerminal: (id: string) => void;
   onOpenProjectSettings: (projectId: string) => void;
   onRemoveProject: (project: Project) => Promise<void>;
@@ -676,6 +679,8 @@ const ProjectWorkspacesGroup: React.FC<{
   onQuickCreateWorkspace,
   onQuickStartCodex,
   onQuickStartShell,
+  onAttachTerminal,
+  onRequestResume,
   onKillTerminal,
   onOpenProjectSettings,
   onRemoveProject,
@@ -1153,6 +1158,8 @@ const ProjectWorkspacesGroup: React.FC<{
               title: string;
               model: string;
               time: string;
+              terminal?: TerminalInfo;
+              sessionId?: string;
             };
             const agentRows: AgentRowItem[] = [];
             const usedSessionIds = new Set<string>();
@@ -1198,12 +1205,14 @@ const ProjectWorkspacesGroup: React.FC<{
                 time: formatShortTimeAgo(
                   term.last_active_at || term.created_at || matchedSession?.last_active_at,
                 ),
+                terminal: term,
+                sessionId: matchedSession?.id,
               });
             }
 
-            // Include recent indexed sessions for this workspace (up to 4 total rows)
+            // Include all recent indexed sessions for this workspace (no arbitrary cap)
             for (const sess of wtSessions) {
-              if (usedSessionIds.has(sess.id) || agentRows.length >= 4) continue;
+              if (usedSessionIds.has(sess.id)) continue;
               const provider: 'codex' | 'antigravity' =
                 sess.provider === 'antigravity' ? 'antigravity' : 'codex';
               agentRows.push({
@@ -1213,6 +1222,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 title: sess.title,
                 model: sess.model || '',
                 time: formatShortTimeAgo(sess.last_active_at),
+                sessionId: sess.id,
               });
             }
 
@@ -1264,7 +1274,29 @@ const ProjectWorkspacesGroup: React.FC<{
             const renderSingleAgentRow = (row: AgentRowItem) => (
               <div
                 key={row.id}
-                className="flex h-6 items-center justify-between gap-1 px-1 rounded-sm hover:bg-white/[0.04] text-[11px] leading-none"
+                role="button"
+                tabIndex={0}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
+                  if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
+                  onSelectWorktree(project.id, wt.path, wt.branch);
+                  if (row.terminal) {
+                    onAttachTerminal(row.terminal);
+                  } else if (row.sessionId && onRequestResume) {
+                    onRequestResume(row.sessionId);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    onSelectWorktree(project.id, wt.path, wt.branch);
+                    if (row.terminal) onAttachTerminal(row.terminal);
+                    else if (row.sessionId && onRequestResume) onRequestResume(row.sessionId);
+                  }
+                }}
+                className="flex h-6 items-center justify-between gap-1 px-1 rounded-sm hover:bg-white/[0.06] text-[11px] leading-none cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-1 min-w-0 flex-1">
                   <AgentStateDot state={row.state} size="sm" />
@@ -1974,6 +2006,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   onQuickStartCodex,
   onQuickStartShell,
   onAttachTerminal,
+  onRequestResume,
   onKillTerminal,
   onAddProject,
   onNativePickFolder,
@@ -2969,6 +3002,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     onQuickCreateWorkspace={onQuickCreateWorkspace}
                     onQuickStartCodex={onQuickStartCodex}
                     onQuickStartShell={onQuickStartShell}
+                    onAttachTerminal={onAttachTerminal}
+                    onRequestResume={onRequestResume}
                     onKillTerminal={onKillTerminal}
                     onOpenProjectSettings={(pid) => {
                       onSelectWorktree(pid, p.display_path, p.git_branch);
@@ -3001,6 +3036,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 onQuickCreateWorkspace={onQuickCreateWorkspace}
                 onQuickStartCodex={onQuickStartCodex}
                 onQuickStartShell={onQuickStartShell}
+                onAttachTerminal={onAttachTerminal}
+                onRequestResume={onRequestResume}
                 onKillTerminal={onKillTerminal}
                 onOpenProjectSettings={(pid) => {
                   onSelectWorktree(pid, p.display_path, p.git_branch);

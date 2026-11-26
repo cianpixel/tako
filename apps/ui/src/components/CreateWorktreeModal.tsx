@@ -5,6 +5,7 @@ import { loadSettings } from '../utils/settings';
 import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
 import { Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, X } from 'lucide-react';
 import { OpenAIIcon } from './ProviderIcons';
+import { TakoSelect } from './TakoSelect';
 import { useTranslation } from '../i18n';
 
 export type WorkspaceLaunchMode = 'codex' | 'shell' | 'none';
@@ -166,41 +167,33 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               <label className="block text-[#9e9e9e] font-medium mb-1">
                 {t('worktree.projectLabel', 'Project')}
               </label>
-              <select
+              <TakoSelect
                 value={selectedProjectId}
-                onChange={(e) => {
-                  const pid = e.target.value;
+                onChange={(pid) => {
                   setSelectedProjectId(pid);
                   const prj = projects.find((p) => p.id === pid);
                   setSelectedAccountId(prj?.default_codex_account_id ?? '');
                 }}
-                className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#f0f0f0] font-medium focus:outline-none focus:border-white/[0.22]"
-              >
-                {projects.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </select>
+                className="w-full h-9 rounded-lg bg-[#0e0e10] border-white/[0.08] font-medium"
+                options={projects.map((p) => ({ value: p.id, label: p.name }))}
+              />
             </div>
 
             <div>
               <label className="block text-[#9e9e9e] font-medium mb-1">
                 {t('worktree.createFromLabel', 'Create From (Base ref)')}
               </label>
-              <select
+              <TakoSelect
                 value={baseBranch}
-                onChange={(e) => setBaseBranch(e.target.value)}
+                onChange={setBaseBranch}
                 disabled={isExistingBranch}
-                className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] font-mono disabled:opacity-40 focus:outline-none focus:border-white/[0.22]"
-              >
-                <option value="">HEAD ({activeProject?.git_branch || 'main'})</option>
-                {existingBranches.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
-                  </option>
-                ))}
-              </select>
+                mono
+                className="w-full h-9 rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                options={[
+                  { value: '', label: `HEAD (${activeProject?.git_branch || 'main'})` },
+                  ...existingBranches.map((b) => ({ value: b, label: b })),
+                ]}
+              />
             </div>
           </div>
 
@@ -325,24 +318,25 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 <span className="text-[#8a8a90] text-[11px]">
                   {t('worktree.codexAccountLabel', 'Codex Account (CODEX_HOME):')}
                 </span>
-                <select
+                <TakoSelect
                   value={selectedAccountId}
-                  onChange={(e) => setSelectedAccountId(e.target.value)}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] text-xs"
-                >
-                  <option value="">{t('worktree.projectOrGlobalDefault', '(Project / Global Default)')}</option>
-                  {codexAccounts.map((acc) => {
-                    const label =
-                      acc.email && acc.email !== acc.display_name
-                        ? `${acc.display_name} (${acc.email})`
-                        : acc.email || acc.display_name;
-                    return (
-                      <option key={acc.id} value={acc.id}>
-                        {label} {acc.plan_label ? `· ${acc.plan_label}` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
+                  onChange={setSelectedAccountId}
+                  align="right"
+                  className="min-w-[220px] max-w-[300px] bg-[#0e0e10] border-white/[0.08] rounded-lg"
+                  options={[
+                    { value: '', label: t('worktree.projectOrGlobalDefault', '(Project / Global Default)') },
+                    ...codexAccounts.map((acc) => {
+                      const label =
+                        acc.email && acc.email !== acc.display_name
+                          ? `${acc.display_name} (${acc.email})`
+                          : acc.email || acc.display_name;
+                      return {
+                        value: acc.id,
+                        label: `${label}${acc.plan_label ? ` · ${acc.plan_label}` : ''}`,
+                      };
+                    }),
+                  ]}
+                />
               </div>
             )}
           </div>

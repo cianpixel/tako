@@ -20,6 +20,7 @@ import (
 	"github.com/tako-dev/tako/internal/accounts"
 	"github.com/tako-dev/tako/internal/config"
 	"github.com/tako-dev/tako/internal/projects"
+	"github.com/tako-dev/tako/internal/providers"
 )
 
 const (
@@ -455,10 +456,16 @@ func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 	if err != nil {
 		return nil
 	}
+	agyMeta := providers.ReadAntigravityIdentity()
+	displayName := "Antigravity (AGY)"
+	if agyMeta.Email != "" {
+		displayName = agyMeta.Email
+	}
 	q := &AccountQuota{
 		AccountID:   "antigravity",
 		Provider:    "antigravity",
-		DisplayName: "Antigravity (AGY)",
+		DisplayName: displayName,
+		Email:       agyMeta.Email,
 		IsDefault:   true,
 		UpdatedAt:   time.Now().UnixMilli(),
 	}
