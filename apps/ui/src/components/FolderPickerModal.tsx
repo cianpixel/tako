@@ -97,15 +97,15 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/75 backdrop-blur-xs p-3"
+      className="fixed inset-0 z-[70] flex items-center justify-center orca-backdrop p-3"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-white/[0.1] bg-[#141416] shadow-2xl flex flex-col overflow-hidden text-xs select-none"
+        className="w-full max-w-lg rounded-[10px] orca-dialog flex flex-col overflow-hidden text-xs select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-4 py-3 border-b border-white/[0.07] bg-[#101012] flex items-center justify-between">
+        <div className="px-4 py-3 border-b border-white/[0.07] flex items-center justify-between">
           <div className="flex items-center gap-2">
             <FolderOpen className="w-4 h-4 text-[#e4e4e7]" />
             <span className="font-semibold text-[#f4f4f5] text-[13px]">{title}</span>

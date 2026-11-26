@@ -149,15 +149,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-3 md:p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl h-[82vh] max-h-[680px] rounded-2xl border border-white/[0.08] bg-[#141416] shadow-2xl flex flex-col overflow-hidden"
+        className="w-full max-w-4xl h-[82vh] max-h-[680px] rounded-[12px] orca-dialog flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header */}
-        <div className="h-12 shrink-0 flex items-center justify-between px-5 border-b border-white/[0.07] bg-[#101012]">
+        <div className="h-12 shrink-0 flex items-center justify-between px-5 border-b border-white/[0.07]">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-white/[0.06] text-[#e5e5e5] border border-white/[0.08]">
               <Settings className="w-4 h-4" />

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -112,6 +113,12 @@ func (s *Service) Get(id string) (*Account, error) {
 	return &a, nil
 }
 
+var hexFolderNameRe = regexp.MustCompile(`^[0-9a-fA-F]{12,64}$`)
+
+func isRawHexFolderName(s string) bool {
+	return hexFolderNameRe.MatchString(strings.TrimSpace(s))
+}
+
 func (s *Service) enrichCodexIdentity(a *Account) {
 	if a == nil || a.Provider != "codex" || a.HomePath == "" {
 		return
@@ -123,6 +130,12 @@ func (s *Service) enrichCodexIdentity(a *Account) {
 	if meta.IdentityLabel != "" && a.IdentityLabel != meta.IdentityLabel {
 		a.IdentityLabel = meta.IdentityLabel
 		_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)
+	}
+	// If display_name is just a raw hex hash folder name (e.g. "3c5950cf099504fe" from Orca codex-homes)
+	// or "Codex Default", upgrade display_name to the real account email so it shows clearly everywhere!
+	if meta.Email != "" && (isRawHexFolderName(a.DisplayName) || a.DisplayName == "Codex Default") {
+		a.DisplayName = meta.Email
+		_, _ = s.db.Exec(`UPDATE accounts SET display_name=? WHERE id=?`, meta.Email, a.ID)
 	}
 }
 
@@ -159,9 +172,6 @@ func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName str
 
 func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath string) (*Account, error) {
 	displayName = strings.TrimSpace(displayName)
-	if displayName == "" {
-		displayName = filepath.Base(homePath)
-	}
 	cleanPath := config.CleanDisplayPath(homePath)
 	info, err := os.Stat(cleanPath)
 	if err != nil || !info.IsDir() {
@@ -179,6 +189,13 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 	now := time.Now().UTC().Format(time.RFC3339)
 	status, reason := providers.CheckCodexLoginStatus(ctx, cleanPath)
 	meta := providers.ReadCodexIdentity(cleanPath)
+	if displayName == "" || isRawHexFolderName(displayName) {
+		if meta.Email != "" {
+			displayName = meta.Email
+		} else if displayName == "" {
+			displayName = filepath.Base(homePath)
+		}
+	}
 
 	_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
 		VALUES (?, 'codex', ?, ?, 'imported', ?, ?, ?, 0, ?, ?, ?)`,

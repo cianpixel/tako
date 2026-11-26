@@ -74,14 +74,14 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl border border-white/[0.08] bg-[#141416] shadow-2xl overflow-hidden"
+        className="w-full max-w-xl rounded-[10px] orca-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07] bg-[#101012]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
           <div>
             <h2 className="text-sm font-semibold text-[#f0f0f0]">Resume Session — Chọn Account</h2>
             {data && (

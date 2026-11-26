@@ -197,3 +197,449 @@ func detectGitInfo(ctx context.Context, dir string) (branch string, dirty bool) 
 	}
 	return branch, dirty
 }
+
+type NestedRepoCandidate struct {
+	Path        string `json:"path"`
+	DisplayName string `json:"display_name"`
+	Depth       int    `json:"depth"`
+}
+
+type InspectFolderResult struct {
+	SelectedPath     string                `json:"selected_path"`
+	SelectedPathKind string                `json:"selected_path_kind"` // "git_repo" | "non_git_folder"
+	Repos            []NestedRepoCandidate `json:"repos"`
+}
+
+type CloneTargetCheckResult struct {
+	Status              string `json:"status"` // "free" | "taken"
+	FolderName          string `json:"folder_name"`
+	Reason              string `json:"reason,omitempty"` // "other-repository" | "not-empty"
+	SuggestedFolderName string `json:"suggested_folder_name,omitempty"`
+}
+
+func isGitRepoDir(ctx context.Context, dir string) bool {
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		return true
+	}
+	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	return exec.CommandContext(cctx, "git", "-C", dir, "rev-parse", "--git-dir").Run() == nil
+}
+
+var ignoredNestedDirs = map[string]bool{
+	".git":         true,
+	"node_modules": true,
+	"vendor":       true,
+	"dist":         true,
+	"build":        true,
+	".next":        true,
+	".nuxt":        true,
+	".svelte-kit":  true,
+	".turbo":       true,
+	"target":       true,
+	"out":          true,
+	"bin":          true,
+	"obj":          true,
+	".venv":        true,
+	"venv":         true,
+	"__pycache__":  true,
+	".tako-worktrees": true,
+}
+
+// InspectFolder checks if rawPath is a Git repository or a non-git folder (and scans up to 3 levels deep for nested Git repositories).
+func (s *Service) InspectFolder(ctx context.Context, rawPath string) (*InspectFolderResult, error) {
+	cleanPath := config.CleanDisplayPath(rawPath)
+	info, err := os.Stat(cleanPath)
+	if err != nil || !info.IsDir() {
+		return nil, fmt.Errorf("folder does not exist: %s", cleanPath)
+	}
+	if isGitRepoDir(ctx, cleanPath) {
+		return &InspectFolderResult{
+			SelectedPath:     cleanPath,
+			SelectedPathKind: "git_repo",
+			Repos:            []NestedRepoCandidate{},
+		}, nil
+	}
+
+	type queueItem struct {
+		path  string
+		depth int
+	}
+	queue := []queueItem{{path: cleanPath, depth: 0}}
+	var repos []NestedRepoCandidate
+	const maxDepth = 3
+	const maxRepos = 64
+
+	for len(queue) > 0 && len(repos) < maxRepos {
+		cur := queue[0]
+		queue = queue[1:]
+		if cur.depth >= maxDepth {
+			continue
+		}
+		entries, err := os.ReadDir(cur.path)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			name := e.Name()
+			if strings.HasPrefix(name, ".") || ignoredNestedDirs[strings.ToLower(name)] {
+				continue
+			}
+			childPath := filepath.Join(cur.path, name)
+			if _, err := os.Stat(filepath.Join(childPath, ".git")); err == nil {
+				repos = append(repos, NestedRepoCandidate{
+					Path:        childPath,
+					DisplayName: name,
+					Depth:       cur.depth + 1,
+				})
+				if len(repos) >= maxRepos {
+					break
+				}
+				continue
+			}
+			queue = append(queue, queueItem{path: childPath, depth: cur.depth + 1})
+		}
+	}
+
+	if repos == nil {
+		repos = []NestedRepoCandidate{}
+	}
+	return &InspectFolderResult{
+		SelectedPath:     cleanPath,
+		SelectedPathKind: "non_git_folder",
+		Repos:            repos,
+	}, nil
+}
+
+// ResolveDroppedFolder resolves a folder dropped onto the sidebar into its full host path and inspects it.
+// If rawPath is already an absolute path, it inspects it directly. Otherwise, it locates the directory
+// matching folderName (and childNames fingerprint) under common workspace roots (Desktop, Home, known project parents).
+func (s *Service) ResolveDroppedFolder(ctx context.Context, rawPath, folderName string, childNames []string) (*InspectFolderResult, error) {
+	p := strings.TrimSpace(rawPath)
+	if p != "" && filepath.IsAbs(p) {
+		if info, err := os.Stat(p); err == nil && info.IsDir() {
+			return s.InspectFolder(ctx, p)
+		}
+	}
+
+	name := strings.TrimSpace(folderName)
+	if name == "" && p != "" {
+		name = filepath.Base(p)
+	}
+	if name == "" || name == "." || name == ".." {
+		return nil, fmt.Errorf("could not resolve dropped folder path")
+	}
+
+	// Build candidate parent directories to search
+	var searchRoots []string
+	seenRoot := map[string]bool{}
+	addRoot := func(dir string) {
+		clean := config.CleanDisplayPath(dir)
+		if clean == "" {
+			return
+		}
+		key := strings.ToLower(clean)
+		if seenRoot[key] {
+			return
+		}
+		if info, err := os.Stat(clean); err == nil && info.IsDir() {
+			seenRoot[key] = true
+			searchRoots = append(searchRoots, clean)
+		}
+	}
+
+	// 1. Parents of already registered projects
+	if prjs, err := s.List(); err == nil {
+		for _, prj := range prjs {
+			if prj.DisplayPath != "" {
+				addRoot(filepath.Dir(prj.DisplayPath))
+			}
+		}
+	}
+
+	// 2. User Home, Desktop, Documents, Downloads, tako/projects, orca/projects
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		addRoot(filepath.Join(home, "Desktop"))
+		addRoot(home)
+		addRoot(filepath.Join(home, "tako", "projects"))
+		addRoot(filepath.Join(home, "orca", "projects"))
+		addRoot(filepath.Join(home, "Projects"))
+		addRoot(filepath.Join(home, "Repos"))
+		addRoot(filepath.Join(home, "source", "repos"))
+		addRoot(filepath.Join(home, "Documents"))
+		addRoot(filepath.Join(home, "Downloads"))
+	}
+
+	// 3. Root of active drives
+	for _, drv := range []string{`C:\`, `D:\`, `E:\`} {
+		addRoot(drv)
+		addRoot(filepath.Join(drv, "Projects"))
+		addRoot(filepath.Join(drv, "Repos"))
+	}
+
+	var candidates []string
+	seenCand := map[string]bool{}
+	addCand := func(cand string) {
+		key := strings.ToLower(cand)
+		if !seenCand[key] {
+			seenCand[key] = true
+			candidates = append(candidates, cand)
+		}
+	}
+
+	for _, root := range searchRoots {
+		direct := filepath.Join(root, name)
+		if info, err := os.Stat(direct); err == nil && info.IsDir() {
+			addCand(direct)
+		}
+		// Also check 1 level deeper inside Desktop / Home
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			sub := filepath.Join(root, e.Name(), name)
+			if info, err := os.Stat(sub); err == nil && info.IsDir() {
+				addCand(sub)
+			}
+		}
+	}
+
+	if len(candidates) == 0 {
+		return nil, fmt.Errorf("không tìm thấy đường dẫn đầy đủ cho thư mục %q", name)
+	}
+
+	bestPath := candidates[0]
+	if len(candidates) > 1 && len(childNames) > 0 {
+		bestScore := -1
+		for _, cand := range candidates {
+			score := 0
+			for _, cn := range childNames {
+				if _, err := os.Stat(filepath.Join(cand, cn)); err == nil {
+					score++
+				}
+			}
+			if score > bestScore {
+				bestScore = score
+				bestPath = cand
+			}
+		}
+	}
+
+	return s.InspectFolder(ctx, bestPath)
+}
+
+func deriveRepoNameFromURL(rawURL string) (name string, owner string) {
+	u := strings.TrimSpace(rawURL)
+	u = strings.TrimSuffix(u, "/")
+	u = strings.TrimSuffix(u, ".git")
+	u = strings.TrimSuffix(u, "/")
+	if idx := strings.Index(u, ":"); idx > 0 && !strings.Contains(u, "://") {
+		u = u[idx+1:]
+	}
+	u = strings.ReplaceAll(u, `\`, "/")
+	parts := strings.Split(u, "/")
+	var cleanParts []string
+	for _, p := range parts {
+		if t := strings.TrimSpace(p); t != "" {
+			cleanParts = append(cleanParts, t)
+		}
+	}
+	if len(cleanParts) == 0 {
+		return "repository", ""
+	}
+	name = cleanParts[len(cleanParts)-1]
+	if len(cleanParts) >= 2 {
+		candOwner := cleanParts[len(cleanParts)-2]
+		if !strings.Contains(candOwner, ":") && !strings.Contains(candOwner, ".") {
+			owner = candOwner
+		}
+	}
+	return name, owner
+}
+
+func isDirNonEmpty(p string) (exists bool, nonEmpty bool) {
+	info, err := os.Stat(p)
+	if err != nil {
+		return false, false
+	}
+	if !info.IsDir() {
+		return true, true
+	}
+	entries, err := os.ReadDir(p)
+	if err != nil {
+		return true, true
+	}
+	return true, len(entries) > 0
+}
+
+// CheckCloneTarget checks whether destination/folderName is available or taken, and suggests an alternative name if taken.
+func (s *Service) CheckCloneTarget(rawURL, destination, customFolderName string) (*CloneTargetCheckResult, error) {
+	dest := config.CleanDisplayPath(destination)
+	if dest == "" {
+		return nil, fmt.Errorf("destination folder is required")
+	}
+	derivedName, owner := deriveRepoNameFromURL(rawURL)
+	folderName := strings.TrimSpace(customFolderName)
+	if folderName == "" {
+		folderName = derivedName
+	}
+	if folderName == "" || folderName == "." || folderName == ".." || strings.ContainsAny(folderName, `/\`) {
+		return nil, fmt.Errorf("invalid repository folder name")
+	}
+
+	targetPath := filepath.Join(dest, folderName)
+	exists, nonEmpty := isDirNonEmpty(targetPath)
+	if !exists || !nonEmpty {
+		return &CloneTargetCheckResult{
+			Status:     "free",
+			FolderName: folderName,
+		}, nil
+	}
+
+	reason := "not-empty"
+	if _, err := os.Stat(filepath.Join(targetPath, ".git")); err == nil {
+		reason = "other-repository"
+	}
+
+	var candidates []string
+	if owner != "" {
+		candidates = append(candidates, fmt.Sprintf("%s-%s", folderName, owner))
+	}
+	for i := 2; i <= 21; i++ {
+		candidates = append(candidates, fmt.Sprintf("%s-%d", folderName, i))
+	}
+	suggested := ""
+	for _, cand := range candidates {
+		_, candNonEmpty := isDirNonEmpty(filepath.Join(dest, cand))
+		if !candNonEmpty {
+			suggested = cand
+			break
+		}
+	}
+
+	return &CloneTargetCheckResult{
+		Status:              "taken",
+		FolderName:          folderName,
+		Reason:              reason,
+		SuggestedFolderName: suggested,
+	}, nil
+}
+
+// CloneFromURL clones a Git repository into destination/folderName and registers it as a Tako Project.
+func (s *Service) CloneFromURL(ctx context.Context, rawURL, destination, customFolderName string) (*Project, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return nil, fmt.Errorf("Git URL is required")
+	}
+	dest := config.CleanDisplayPath(destination)
+	if dest == "" {
+		return nil, fmt.Errorf("parent folder is required")
+	}
+	derivedName, _ := deriveRepoNameFromURL(rawURL)
+	folderName := strings.TrimSpace(customFolderName)
+	if folderName == "" {
+		folderName = derivedName
+	}
+	if folderName == "" || folderName == "." || folderName == ".." || strings.ContainsAny(folderName, `/\`) {
+		return nil, fmt.Errorf("invalid folder name: %q", folderName)
+	}
+
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		return nil, fmt.Errorf("failed to create parent folder: %w", err)
+	}
+	targetPath := filepath.Join(dest, folderName)
+	if _, nonEmpty := isDirNonEmpty(targetPath); nonEmpty {
+		return nil, fmt.Errorf("folder %q already exists and is not empty", targetPath)
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(cctx, "git", "clone", "--", rawURL, targetPath)
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("git clone failed: %s", strings.TrimSpace(string(out)))
+	}
+
+	return s.EnsureByPath(ctx, targetPath, folderName, nil)
+}
+
+// CreateNewRepo creates a new project folder at parentPath/name, initializes Git with an empty initial commit, and registers it.
+func (s *Service) CreateNewRepo(ctx context.Context, parentPath, name string) (*Project, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("project name is required")
+	}
+	if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+		return nil, fmt.Errorf("invalid project name: %q", name)
+	}
+	parent := config.CleanDisplayPath(parentPath)
+	if parent == "" {
+		return nil, fmt.Errorf("parent location is required")
+	}
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return nil, fmt.Errorf("failed to create parent directory: %w", err)
+	}
+
+	targetPath := filepath.Join(parent, name)
+	canon := config.CanonicalizePath(targetPath)
+	var existingID string
+	if err := s.db.QueryRow(`SELECT id FROM projects WHERE canonical_path=?`, canon).Scan(&existingID); err == nil {
+		return s.Get(existingID)
+	}
+
+	exists, nonEmpty := isDirNonEmpty(targetPath)
+	if exists && nonEmpty {
+		return nil, fmt.Errorf("folder %q already exists and is not empty", name)
+	}
+	createdDir := false
+	if !exists {
+		if err := os.MkdirAll(targetPath, 0o755); err != nil {
+			return nil, fmt.Errorf("failed to create directory: %w", err)
+		}
+		createdDir = true
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(cctx, "git", "-C", targetPath, "init").CombinedOutput(); err != nil {
+		if createdDir {
+			_ = os.RemoveAll(targetPath)
+		}
+		return nil, fmt.Errorf("git init failed: %s", strings.TrimSpace(string(out)))
+	}
+
+	commitCmd := exec.CommandContext(cctx, "git", "-C", targetPath, "commit", "--allow-empty", "-m", "Initial commit")
+	if out, err := commitCmd.CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if strings.Contains(strings.ToLower(msg), "please tell me who you are") || strings.Contains(strings.ToLower(msg), "user.email") {
+			fallbackCmd := exec.CommandContext(
+				cctx,
+				"git",
+				"-C", targetPath,
+				"-c", "user.name=Tako",
+				"-c", "user.email=tako@localhost",
+				"commit", "--allow-empty", "-m", "Initial commit",
+			)
+			if out2, err2 := fallbackCmd.CombinedOutput(); err2 != nil {
+				if createdDir {
+					_ = os.RemoveAll(targetPath)
+				}
+				return nil, fmt.Errorf("git initial commit failed: %s", strings.TrimSpace(string(out2)))
+			}
+		} else {
+			if createdDir {
+				_ = os.RemoveAll(targetPath)
+			}
+			return nil, fmt.Errorf("git initial commit failed: %s", msg)
+		}
+	}
+
+	return s.EnsureByPath(ctx, targetPath, name, nil)
+}

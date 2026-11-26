@@ -455,15 +455,15 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
       {/* MODAL: ADD OR IMPORT CODEX ACCOUNT */}
       {mode !== 'idle' && (
         <div
-          className="fixed inset-0 z-[65] flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none"
+          className="fixed inset-0 z-[65] flex items-center justify-center orca-backdrop p-4 select-none"
           onClick={() => setMode('idle')}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#141416] shadow-2xl overflow-hidden text-xs"
+            className="w-full max-w-md rounded-[10px] orca-dialog overflow-hidden text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header with Tab Switcher between Add Account & Import from Home */}
-            <div className="px-4 py-3 border-b border-white/[0.07] bg-[#101012] flex items-center justify-between gap-2">
+            <div className="px-4 py-3 border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0a0a0c] border border-white/[0.08]">
                 <button
                   type="button"

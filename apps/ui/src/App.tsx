@@ -17,7 +17,7 @@ import { AntigravityIcon, OpenAIIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
-import { loadSettings } from './utils/settings';
+import { loadSettings, saveSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   BarChart3,
@@ -95,6 +95,7 @@ export default function App() {
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
+  const [dontAskCloseAgain, setDontAskCloseAgain] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -526,17 +527,6 @@ export default function App() {
     [workspaceKey, updateWorkspaceLayout],
   );
 
-  const requestCloseTab = useCallback(
-    (tab: TerminalInfo) => {
-      if (tab.status === 'running' && loadSettings().confirmOnCloseRunningTab) {
-        setClosePromptTab(tab);
-        return;
-      }
-      detachTabFromUI(tab.id);
-    },
-    [detachTabFromUI],
-  );
-
   const killAndCloseTab = useCallback(
     async (id: string) => {
       setClosePromptTab(null);
@@ -549,6 +539,18 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ['terminals'] });
     },
     [detachTabFromUI, qc],
+  );
+
+  const requestCloseTab = useCallback(
+    (tab: TerminalInfo) => {
+      if (tab.status === 'running' && loadSettings().confirmOnCloseRunningTab) {
+        setDontAskCloseAgain(false);
+        setClosePromptTab(tab);
+        return;
+      }
+      void killAndCloseTab(tab.id);
+    },
+    [killAndCloseTab],
   );
 
   // Global keyboard shortcuts with strict pass-through
@@ -826,7 +828,7 @@ export default function App() {
 
               {plusMenuOpen && (
                 <div
-                  className="fixed mt-1 top-9 z-50 w-56 rounded-xl border border-white/[0.09] bg-[#161619] shadow-2xl p-1.5 text-xs"
+                  className="fixed mt-1 top-9 z-50 w-64 rounded-[12px] orca-menu p-1.5 text-xs"
                   onMouseLeave={() => setPlusMenuOpen(false)}
                 >
                   <button
@@ -860,24 +862,52 @@ export default function App() {
                     <>
                       <div className="my-1 border-t border-white/[0.07]" />
                       <div className="px-2.5 py-1 text-[10px] text-[#737373] uppercase">Codex với Account</div>
-                      {codexAccounts.map((acc) => (
-                        <button
-                          key={acc.id}
-                          onClick={() => {
-                            setPlusMenuOpen(false);
-                            handleNewTerminal('codex', acc.id);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#c4c4c4] cursor-pointer"
-                        >
-                          <span className="flex items-center gap-1.5 truncate">
-                            <OpenAIIcon className="w-3 h-3 text-[#a1a1aa]" />
-                            <span className="truncate">{acc.display_name}</span>
-                          </span>
-                          {activeProject?.default_codex_account_id === acc.id && (
-                            <span className="text-[9px] px-1 rounded bg-white/[0.07] text-[#c4c4c4]">Default</span>
-                          )}
-                        </button>
-                      ))}
+                      {codexAccounts.map((acc) => {
+                        const primaryLabel =
+                          acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
+                            ? acc.email
+                            : acc.display_name;
+                        const secondaryLabel =
+                          acc.email && acc.email !== primaryLabel
+                            ? acc.email
+                            : acc.plan_label || acc.workspace_label || '';
+                        return (
+                          <button
+                            key={acc.id}
+                            onClick={() => {
+                              setPlusMenuOpen(false);
+                              handleNewTerminal('codex', acc.id);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between gap-2 text-[#c4c4c4] cursor-pointer"
+                          >
+                            <div className="flex items-center gap-2 min-w-0">
+                              <OpenAIIcon className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
+                              <div className="min-w-0">
+                                <div className="truncate font-medium text-[#e4e4e7]">{primaryLabel}</div>
+                                {secondaryLabel && (
+                                  <div className="truncate text-[10px] text-[#8a8a90]">
+                                    {secondaryLabel}
+                                    {acc.plan_label && secondaryLabel !== acc.plan_label ? ` · ${acc.plan_label}` : ''}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {acc.plan_label && (
+                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-white/[0.06] text-[#a1a1aa]">
+                                  {acc.plan_label}
+                                </span>
+                              )}
+                              {(activeProject?.default_codex_account_id === acc.id ||
+                                (!activeProject?.default_codex_account_id && acc.is_global_default)) && (
+                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400">
+                                  Default
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
                     </>
                   )}
                 </div>
@@ -1452,33 +1482,49 @@ export default function App() {
       {/* Global In-App Confirm / Prompt / Alert Dialog Host */}
       <AppDialogHost />
 
-      {/* Close Running Terminal Prompt (Detach vs Kill) */}
+      {/* Orca-Style Stop Running Command Prompt */}
       {closePromptTab && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/[0.08] bg-[#141416] p-5 space-y-4 shadow-2xl">
-            <h3 className="text-sm font-semibold text-[#f0f0f0]">Đóng tab "{closePromptTab.title}"?</h3>
-            <p className="text-xs text-[#8a8a90] leading-relaxed">
-              Tiến trình terminal vẫn đang chạy trên Go daemon. Bạn muốn chỉ ẩn tab hay dừng hẳn tiến trình?
-            </p>
-            <div className="flex flex-col gap-2">
-              <button
-                onClick={() => detachTabFromUI(closePromptTab.id)}
-                className="w-full py-2 rounded-lg text-xs bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.08] text-[#f0f0f0] font-medium cursor-pointer"
-              >
-                Đóng tab (Giữ tiến trình chạy nền)
-              </button>
-              <button
-                onClick={() => killAndCloseTab(closePromptTab.id)}
-                className="w-full py-2 rounded-lg text-xs bg-red-600/90 hover:bg-red-500 text-white font-medium cursor-pointer"
-              >
-                Dừng hẳn tiến trình (Kill Job Object)
-              </button>
-              <button
-                onClick={() => setClosePromptTab(null)}
-                className="w-full py-1.5 rounded-lg text-xs text-[#8a8a90] hover:text-[#e5e5e5] cursor-pointer"
-              >
-                Cancel
-              </button>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
+          onClick={() => setClosePromptTab(null)}
+        >
+          <div
+            className="w-full max-w-[380px] rounded-[10px] orca-dialog p-5 space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-[13.5px] font-semibold text-[#f4f4f5]">Stop the running command?</h3>
+            <div className="flex items-center justify-between gap-3 pt-0.5">
+              <label className="flex items-center gap-2 text-xs text-[#9e9ea6] hover:text-[#d4d4d8] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={dontAskCloseAgain}
+                  onChange={(e) => setDontAskCloseAgain(e.target.checked)}
+                  className="w-3.5 h-3.5 rounded border-white/20 bg-transparent accent-[#a34848] cursor-pointer"
+                />
+                <span>Don&apos;t ask again</span>
+              </label>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setClosePromptTab(null)}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#141416] hover:bg-white/[0.06] border border-white/[0.12] text-[#e4e4e7] transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (dontAskCloseAgain) {
+                      saveSettings({ confirmOnCloseRunningTab: false });
+                    }
+                    void killAndCloseTab(closePromptTab.id);
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#9e4b4b] hover:bg-[#b25555] text-white transition-colors cursor-pointer"
+                >
+                  Stop and close
+                </button>
+              </div>
             </div>
           </div>
         </div>

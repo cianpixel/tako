@@ -27,6 +27,32 @@ export interface Project {
   session_count: number;
 }
 
+export interface ProjectDefaults {
+  home_path: string;
+  default_create_parent: string;
+  default_clone_dest: string;
+  git_available: boolean;
+}
+
+export interface NestedRepoCandidate {
+  path: string;
+  display_name: string;
+  depth: number;
+}
+
+export interface InspectFolderResult {
+  selected_path: string;
+  selected_path_kind: 'git_repo' | 'non_git_folder';
+  repos: NestedRepoCandidate[];
+}
+
+export interface CloneTargetCheckResult {
+  status: 'free' | 'taken';
+  folder_name: string;
+  reason?: 'other-repository' | 'not-empty';
+  suggested_folder_name?: string;
+}
+
 export interface Worktree {
   path: string;
   canonical_path: string;
@@ -331,6 +357,32 @@ export const api = {
   deleteAccount: (id: string) => request<{ deleted: string }>(`/api/v1/accounts/${id}`, { method: 'DELETE' }),
 
   listProjects: () => request<{ items: Project[] }>('/api/v1/projects'),
+  getProjectDefaults: () => request<ProjectDefaults>('/api/v1/projects/defaults'),
+  inspectProjectFolder: (path: string) =>
+    request<InspectFolderResult>('/api/v1/projects/inspect', {
+      method: 'POST',
+      body: JSON.stringify({ path }),
+    }),
+  resolveDroppedFolder: (body: { path?: string; name?: string; child_names?: string[] }) =>
+    request<InspectFolderResult>('/api/v1/projects/resolve-drop', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  checkCloneTarget: (body: { url: string; destination: string; folder_name?: string }) =>
+    request<CloneTargetCheckResult>('/api/v1/projects/clone/check', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  cloneProject: (body: { url: string; destination: string; folder_name?: string }) =>
+    request<Project>('/api/v1/projects/clone', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  createNewProject: (body: { parent_path: string; name: string }) =>
+    request<Project>('/api/v1/projects/create-new', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   createProject: (path: string, name?: string) =>
     request<Project>('/api/v1/projects', { method: 'POST', body: JSON.stringify({ path, name }) }),
   updateProject: (id: string, patch: { name?: string; default_codex_account_id?: string | null }) =>

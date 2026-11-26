@@ -12,10 +12,49 @@
   --bg-hover: #242424;
   --bg-active: #2a2a2a;
   --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.13);
+  --border-strong: rgba(255, 255, 255, 0.14);
   --fg-primary: #f0f0f0;
   --fg-secondary: #a3a3a3;
   --fg-muted: #737373;
+  --dialog-surface: rgba(23, 23, 23, 0.96);
+  --floating-surface: rgba(23, 23, 23, 0.96);
+}
+
+/* Exact Orca modal scrim, dialog surface, and floating menu/popover elevation */
+.orca-backdrop {
+  background-color: rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+.orca-dialog {
+  background-color: rgba(23, 23, 23, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 24px 72px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+.orca-menu {
+  background-color: #171717;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+}
+
+.orca-popover {
+  background-color: rgba(15, 15, 16, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(32px);
+  -webkit-backdrop-filter: blur(32px);
 }
 
 html, body, #root {

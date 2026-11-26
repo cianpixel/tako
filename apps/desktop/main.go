@@ -205,6 +205,10 @@ func main() {
 		},
 		OnStartup:  app.startup,
 		OnDomReady: app.domReady,
+		DragAndDrop: &options.DragAndDrop{
+			EnableFileDrop:     true,
+			DisableWebViewDrop: false,
+		},
 		Debug: options.Debug{
 			OpenInspectorOnStartup: false,
 		},

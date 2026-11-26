@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
+import { AddProjectEntryRequest, AddProjectEntryRequestInput, AddProjectModal } from './AddProjectModal';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
+import { FolderPickerModal } from './FolderPickerModal';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { TakoLogo } from './TakoLogo';
 import {
@@ -44,6 +46,7 @@ import {
   Users,
   X,
   GitFork,
+  Loader2,
 } from 'lucide-react';
 
 export type ProjectIconKey = 'monogram' | 'folder' | 'git' | 'terminal' | 'code' | 'cpu' | 'globe' | 'circle';
@@ -958,7 +961,7 @@ const ProjectWorkspacesGroup: React.FC<{
         <div
           ref={menuRef}
           onClick={(e) => e.stopPropagation()}
-          className="absolute left-2 right-2 top-8 z-40 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 text-xs text-[#e5e5e5] space-y-0.5"
+          className="absolute left-2 right-2 top-8 z-40 rounded-[12px] orca-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5"
         >
           <button
             onClick={() => {
@@ -1493,7 +1496,7 @@ const ProjectWorkspacesGroup: React.FC<{
           ref={wtMenuRef}
           style={{ top: wtMenu.y, left: wtMenu.x }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-56 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 text-xs text-[#e5e5e5] space-y-0.5 select-none"
+          className="fixed z-50 w-56 rounded-[12px] orca-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5 select-none"
         >
           {(() => {
             const targetWt = wtMenu.wt;
@@ -1595,7 +1598,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'status' && (
-                    <div className="absolute left-full top-0 ml-1 w-44 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-44 rounded-[12px] orca-menu p-1.5 space-y-0.5">
                       {WORKSPACE_STATUS_OPTIONS.map((st) => (
                         <button
                           key={st.label}
@@ -1647,7 +1650,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'open-in' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] orca-menu p-1.5 space-y-0.5">
                       {(
                         [
                           { app: 'explorer', label: 'File Explorer' },
@@ -1689,7 +1692,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'accounts' && (
-                    <div className="absolute left-full top-0 ml-1 w-60 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-60 rounded-[12px] orca-menu p-1.5 space-y-0.5">
                       <div className="px-2 py-1 text-[10px] uppercase text-[#73737a]">Codex Account for Workspace</div>
                       <button
                         onClick={() => {
@@ -1738,7 +1741,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'copy' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] orca-menu p-1.5 space-y-0.5">
                       <button
                         onClick={() => {
                           navigator.clipboard?.writeText(targetWt.path);
@@ -1785,7 +1788,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'parent' && (
-                    <div className="absolute left-full top-0 ml-1 w-52 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-52 rounded-[12px] orca-menu p-1.5 space-y-0.5">
                       <button
                         onClick={() => {
                           setWtMenu(null);
@@ -1825,7 +1828,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'group' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] orca-menu p-1.5 space-y-0.5">
                       <button
                         onClick={async () => {
                           setWtMenu(null);
@@ -1866,11 +1869,11 @@ const ProjectWorkspacesGroup: React.FC<{
       {/* Edit Workspace Details Modal (Orca "Edit Details...") */}
       {editModalWt && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
           onClick={() => setEditModalWt(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl border border-white/[0.09] bg-[#141416] shadow-2xl p-5 space-y-4 text-xs"
+            className="w-full max-w-md rounded-[10px] orca-dialog p-5 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -1961,12 +1964,217 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [agentsViewActive, setAgentsViewActive] = useState(false);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const [addProjectMenuOpen, setAddProjectMenuOpen] = useState(false);
+  const [addProjectHostSubOpen, setAddProjectHostSubOpen] = useState(false);
+  const [addRemoteHostSubOpen, setAddRemoteHostSubOpen] = useState(false);
+  const [addProjectFocusIdx, setAddProjectFocusIdx] = useState<number>(0);
+  const [addProjectRequest, setAddProjectRequest] = useState<AddProjectEntryRequest | null>(null);
+  const [browsingProjectFolder, setBrowsingProjectFolder] = useState(false);
+  const [isSidebarDragOver, setIsSidebarDragOver] = useState(false);
+  const [isHandlingDrop, setIsHandlingDrop] = useState(false);
+  const dragDepthRef = useRef(0);
+  const lastDropTimestampRef = useRef(0);
+  const nextAddReqIdRef = useRef(1);
   const [projectOrderBy, setProjectOrderBy] = useState<'default' | 'alphabetical'>('default');
   const [agentDisplayMode, setAgentDisplayMode] = useState<'compact' | 'expanded' | 'hidden'>('compact');
   const [showAgentModels, setShowAgentModels] = useState(true);
   const [hideSleepingWorkspaces, setHideSleepingWorkspaces] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const addProjectMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const openAddProjectRequest = (req: AddProjectEntryRequestInput) => {
+    const id = nextAddReqIdRef.current++;
+    setAddProjectRequest({ ...req, id });
+  };
+
+  const handleBrowseFolderMenuAction = async () => {
+    setAddProjectMenuOpen(false);
+    setAddProjectHostSubOpen(false);
+    setAddRemoteHostSubOpen(false);
+    if (window.go?.main?.App?.PickFolder) {
+      try {
+        const picked = await window.go.main.App.PickFolder();
+        if (picked) {
+          openAddProjectRequest({ kind: 'picked-path', path: picked });
+        }
+        return;
+      } catch {
+        // Fallback to in-app folder picker below
+      }
+    }
+    setBrowsingProjectFolder(true);
+  };
+
+  useEffect(() => {
+    const clearDrag = () => {
+      dragDepthRef.current = 0;
+      setIsSidebarDragOver(false);
+    };
+    document.addEventListener('drop', clearDrag, true);
+    document.addEventListener('dragend', clearDrag, true);
+    const runtime = (window as any).runtime;
+    let offFileDrop: (() => void) | undefined;
+    if (runtime?.EventsOn) {
+      offFileDrop = runtime.EventsOn('wails:file-drop', (_x: number, _y: number, paths: string[]) => {
+        clearDrag();
+        const now = Date.now();
+        if (now - lastDropTimestampRef.current < 800) {
+          return;
+        }
+        if (Array.isArray(paths) && paths.length > 0 && paths[0]) {
+          lastDropTimestampRef.current = now;
+          openAddProjectRequest({ kind: 'picked-path', path: paths[0] });
+        }
+      });
+    }
+    return () => {
+      document.removeEventListener('drop', clearDrag, true);
+      document.removeEventListener('dragend', clearDrag, true);
+      if (typeof offFileDrop === 'function') offFileDrop();
+    };
+  }, []);
+
+  const hasFileDragType = (dt: DataTransfer | null): boolean => {
+    if (!dt) return false;
+    const types = Array.from(dt.types || []);
+    return types.includes('Files') || types.includes('application/x-moz-file');
+  };
+
+  const handleSidebarDragEnter = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileDragType(e.dataTransfer)) return;
+    e.preventDefault();
+    dragDepthRef.current += 1;
+    setIsSidebarDragOver(true);
+  };
+
+  const handleSidebarDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileDragType(e.dataTransfer)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+
+  const handleSidebarDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileDragType(e.dataTransfer)) return;
+    dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+    if (dragDepthRef.current === 0) {
+      setIsSidebarDragOver(false);
+    }
+  };
+
+  const handleSidebarDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    if (!hasFileDragType(e.dataTransfer)) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    const now = Date.now();
+    if (now - lastDropTimestampRef.current < 800) {
+      dragDepthRef.current = 0;
+      setIsSidebarDragOver(false);
+      return;
+    }
+
+    const files = Array.from(e.dataTransfer.files || []);
+    const items = Array.from(e.dataTransfer.items || []);
+    if (files.length > 1) {
+      dragDepthRef.current = 0;
+      setIsSidebarDragOver(false);
+      await showAlert({
+        title: 'Drop one folder at a time',
+        description: 'Vui lòng kéo thả từng thư mục một vào thanh Sidebar.',
+      });
+      return;
+    }
+
+    // 1. Check if native file path is directly exposed on File or text/uri-list
+    const firstFile = files[0] as (File & { path?: string }) | undefined;
+    let rawPath = firstFile?.path || '';
+    if (!rawPath) {
+      const uriList = e.dataTransfer.getData('text/uri-list') || '';
+      if (uriList.startsWith('file:///')) {
+        rawPath = decodeURIComponent(uriList.replace(/^file:\/\/\//, '')).replace(/\//g, '\\');
+      }
+    }
+    if (rawPath && (/^[A-Za-z]:[\\/]/.test(rawPath) || rawPath.startsWith('\\\\') || rawPath.startsWith('/'))) {
+      lastDropTimestampRef.current = now;
+      dragDepthRef.current = 0;
+      setIsSidebarDragOver(false);
+      openAddProjectRequest({ kind: 'picked-path', path: rawPath });
+      return;
+    }
+
+    // 2. WebView2 / Browser fallback: inspect webkitGetAsEntry() directory name + child entries
+    // IMPORTANT: Set isHandlingDrop(true) BEFORE clearing isSidebarDragOver(false) so the overlay
+    // transitions seamlessly from "Drop folder to add project" -> "Checking folder" without unmounting!
+    const firstItem = items[0] as (DataTransferItem & { webkitGetAsEntry?: () => any }) | undefined;
+    const entry: any = firstItem?.webkitGetAsEntry ? firstItem.webkitGetAsEntry() : null;
+    if (entry && !entry.isDirectory) {
+      dragDepthRef.current = 0;
+      setIsSidebarDragOver(false);
+      await showAlert({
+        title: 'Drop a folder to add it as a project',
+        description: 'Chỉ hỗ trợ kéo thả thư mục (Folder / Git repository) vào Sidebar.',
+      });
+      return;
+    }
+
+    let folderName = entry?.name || firstFile?.name || '';
+    if (!folderName) {
+      dragDepthRef.current = 0;
+      setIsSidebarDragOver(false);
+      return;
+    }
+
+    lastDropTimestampRef.current = now;
+    setIsHandlingDrop(true);
+    dragDepthRef.current = 0;
+    setIsSidebarDragOver(false);
+
+    const childNames: string[] = [];
+    if (entry?.createReader) {
+      try {
+        const reader = entry.createReader();
+        const entries: any[] = await new Promise((resolve) => {
+          reader.readEntries(
+            (res: any[]) => resolve(res || []),
+            () => resolve([]),
+          );
+        });
+        for (const child of entries.slice(0, 25)) {
+          if (child?.name) childNames.push(child.name);
+        }
+      } catch {
+        // Ignore reader error
+      }
+    }
+
+    try {
+      const resolved = await api.resolveDroppedFolder({
+        path: rawPath || undefined,
+        name: folderName,
+        child_names: childNames,
+      });
+      if (resolved?.selected_path) {
+        // Pass preloadedInspect directly so AddProjectModal opens the final dialog step immediately
+        // in 1 single render without flashing or making a duplicate /api/v1/projects/inspect request!
+        openAddProjectRequest({
+          kind: 'picked-path',
+          path: resolved.selected_path,
+          preloadedInspect: resolved,
+        });
+      }
+    } catch {
+      setBrowsingProjectFolder(true);
+    } finally {
+      setIsHandlingDrop(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!addProjectMenuOpen) {
+      setAddProjectHostSubOpen(false);
+      setAddRemoteHostSubOpen(false);
+      setAddProjectFocusIdx(0);
+    }
+  }, [addProjectMenuOpen]);
 
   useEffect(() => {
     if (!optionsMenuOpen && !addProjectMenuOpen) return;
@@ -1979,9 +2187,37 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         setAddProjectMenuOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (!addProjectMenuOpen) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setAddProjectMenuOpen(false);
+      } else if (e.key === 'ArrowDown' && !addProjectHostSubOpen) {
+        e.preventDefault();
+        setAddProjectFocusIdx((i) => (i + 1) % 3);
+      } else if (e.key === 'ArrowUp' && !addProjectHostSubOpen) {
+        e.preventDefault();
+        setAddProjectFocusIdx((i) => (i + 2) % 3);
+      } else if (e.key === 'Enter' && !addProjectHostSubOpen) {
+        e.preventDefault();
+        if (addProjectFocusIdx === 0) {
+          void handleBrowseFolderMenuAction();
+        } else if (addProjectFocusIdx === 1) {
+          setAddProjectMenuOpen(false);
+          openAddProjectRequest({ kind: 'clone' });
+        } else if (addProjectFocusIdx === 2) {
+          setAddProjectMenuOpen(false);
+          openAddProjectRequest({ kind: 'create' });
+        }
+      }
+    };
     window.addEventListener('mousedown', onDown);
-    return () => window.removeEventListener('mousedown', onDown);
-  }, [optionsMenuOpen, addProjectMenuOpen]);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [optionsMenuOpen, addProjectMenuOpen, addProjectHostSubOpen, addProjectFocusIdx]);
 
   const updateProjectMeta = (projectId: string, patch: Partial<ProjectUIMeta>) => {
     setMetaMap((prev) => {
@@ -2080,14 +2316,37 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     return { groups: Array.from(groups.entries()), ungrouped };
   }, [visibleProjects, metaMap]);
 
-  const detachedRunningTerminals = terminals.filter(
-    (t) => t.status === 'running' && !openTabIds.has(t.id),
-  );
+  void openTabIds;
+  void onAttachTerminal;
 
   const accounts = accountsQ.data?.items ?? [];
 
   return (
-    <div className="flex flex-col h-full text-xs select-none bg-[#141416]">
+    <div
+      onDragEnter={handleSidebarDragEnter}
+      onDragOver={handleSidebarDragOver}
+      onDragLeave={handleSidebarDragLeave}
+      onDrop={(e) => void handleSidebarDrop(e)}
+      className="relative flex flex-col h-full text-xs select-none bg-[#141416]"
+    >
+      {/* Exact Orca Sidebar Project Drop Affordance Overlay (src/renderer/src/components/sidebar/index.tsx) */}
+      {(isSidebarDragOver || isHandlingDrop) && (
+        <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center gap-1.5 rounded-md border border-white/[0.18] bg-[#1e1e22]/95 px-4 text-center text-[#f4f4f5] shadow-xs">
+          {isHandlingDrop ? (
+            <Loader2 className="w-5 h-5 animate-spin text-[#9e9ea6]" />
+          ) : (
+            <FolderPlus className="w-5 h-5 text-[#9e9ea6]" />
+          )}
+          <div className="text-sm font-medium">
+            {isHandlingDrop ? 'Checking folder' : 'Drop folder to add project'}
+          </div>
+          <div className="text-xs text-[#9e9ea6]">
+            {isHandlingDrop
+              ? 'Preparing the project add flow'
+              : 'Local folders and Git repositories'}
+          </div>
+        </div>
+      )}
       {/* Orca-Style Search Input + Projects Header */}
       <div className="shrink-0 p-2.5 space-y-2.5 border-b border-white/[0.06]">
         <div className="relative">
@@ -2180,7 +2439,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               </button>
 
               {optionsMenuOpen && (
-                <div className="absolute left-0 top-7 z-50 w-64 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-2 text-xs text-[#e5e5e5] space-y-2">
+                <div className="absolute left-0 top-7 z-50 w-64 rounded-[12px] orca-popover p-2 text-xs text-[#e5e5e5] space-y-2">
                   <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#7c7c85]">
                     Workspace Options
                   </div>
@@ -2292,34 +2551,198 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               </button>
 
               {addProjectMenuOpen && (
-                <div className="absolute right-0 top-7 z-50 w-56 rounded-xl border border-white/[0.09] bg-[#18181b] shadow-2xl p-1.5 text-xs text-[#e5e5e5] space-y-0.5">
-                  <div className="px-2.5 py-1 text-[10px] font-semibold text-[#8a8a90]">
-                    Add project
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAddProjectMenuOpen(false);
-                      void onNativePickFolder();
-                    }}
-                    className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <FolderOpen className="w-3.5 h-3.5 text-[#a3a3a3]" />
-                      <span>Browse folder…</span>
+                <div className="absolute left-0 top-7 z-50 w-60 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
+                  {/* Header row: "Add project" on left + "Local Windows >" host chip on right (AddProjectMenu.tsx) */}
+                  <div className="relative flex min-h-[26px] items-center justify-between gap-2 py-0.5 pr-1 pl-2.5">
+                    <span className="shrink-0 text-[11px] font-semibold text-[#8a8a90] select-none">
+                      Add project
                     </span>
-                    <kbd className="text-[10px] text-[#73737a] font-mono">↵</kbd>
-                  </button>
+
+                    <div
+                      className="relative"
+                      onMouseEnter={() => setAddProjectHostSubOpen(true)}
+                      onMouseLeave={() => {
+                        setAddProjectHostSubOpen(false);
+                        setAddRemoteHostSubOpen(false);
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setAddProjectHostSubOpen((v) => !v)}
+                        aria-label="Project host: Local Windows"
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                          addProjectHostSubOpen
+                            ? 'bg-white/[0.1] text-[#f0f0f2]'
+                            : 'text-[#9e9ea6] hover:bg-white/[0.08] hover:text-[#f0f0f2]'
+                        }`}
+                      >
+                        <span className="truncate">Local Windows</span>
+                        <ChevronRight className="w-3 h-3 shrink-0 opacity-75" />
+                      </button>
+
+                      {/* Host Submenu (AddProjectHostSubmenu.tsx) */}
+                      {addProjectHostSubOpen && (
+                        <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5]">
+                          <div className="px-2.5 py-1 text-[11px] font-semibold text-[#8a8a90]">
+                            Project host
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setAddProjectHostSubOpen(false)}
+                            className="w-full flex items-start gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
+                          >
+                            <span className="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                              <Circle className="w-2 h-2 fill-current text-[#f0f0f2]" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-[13px] leading-4 text-[#f0f0f2]">
+                                Local Windows
+                              </span>
+                              <span className="mt-0.5 block truncate text-[11px] leading-4 text-[#8a8a90]">
+                                This computer
+                              </span>
+                            </span>
+                          </button>
+
+                          <div className="my-1 border-t border-white/[0.07]" />
+
+                          <div
+                            className="relative"
+                            onMouseEnter={() => setAddRemoteHostSubOpen(true)}
+                            onMouseLeave={() => setAddRemoteHostSubOpen(false)}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setAddRemoteHostSubOpen((v) => !v)}
+                              className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
+                                addRemoteHostSubOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.08]'
+                              }`}
+                            >
+                              <span className="flex items-center gap-2 min-w-0">
+                                <Plus className="w-[15px] h-[15px] text-[#9e9ea6] shrink-0" />
+                                <span className="truncate text-[13px] text-[#f0f0f2]">
+                                  Add remote host…
+                                </span>
+                              </span>
+                              <ChevronRight className="w-3.5 h-3.5 text-[#8a8a90] shrink-0" />
+                            </button>
+
+                            {addRemoteHostSubOpen && (
+                              <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddProjectMenuOpen(false);
+                                    openAddProjectRequest({ kind: 'remote-host', mode: 'ssh' });
+                                  }}
+                                  className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
+                                >
+                                  <span className="text-xs font-medium text-[#f0f0f2]">
+                                    Add SSH host
+                                  </span>
+                                  <span className="text-[11px] text-[#8a8a90]">
+                                    Use an existing machine over SSH.
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddProjectMenuOpen(false);
+                                    openAddProjectRequest({ kind: 'remote-host', mode: 'server' });
+                                  }}
+                                  className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
+                                >
+                                  <span className="text-xs font-medium text-[#f0f0f2]">
+                                    Add remote server
+                                  </span>
+                                  <span className="text-[11px] text-[#8a8a90]">
+                                    Pair with Tako running on another computer.
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAddProjectMenuOpen(false);
+                                    openAddProjectRequest({ kind: 'remote-host', mode: 'wsl' });
+                                  }}
+                                  className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
+                                >
+                                  <span className="text-xs font-medium text-[#f0f0f2]">
+                                    Add WSL distro
+                                  </span>
+                                  <span className="text-[11px] text-[#8a8a90]">
+                                    Run workspaces inside a WSL 2 distro.
+                                  </span>
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 1. Browse folder… (focused by default with ↵ shortcut) */}
                   <button
                     type="button"
+                    onMouseEnter={() => {
+                      setAddProjectHostSubOpen(false);
+                      setAddProjectFocusIdx(0);
+                    }}
+                    onClick={() => void handleBrowseFolderMenuAction()}
+                    className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                      addProjectFocusIdx === 0
+                        ? 'bg-white/[0.08] text-[#f4f4f5]'
+                        : 'text-[#e5e5e5] hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <FolderOpen className="w-4 h-4 text-[#a3a3a3] shrink-0" />
+                      <span className="truncate text-[13px] font-medium">Browse folder…</span>
+                    </span>
+                    <kbd className="text-xs text-[#8a8a90] font-mono">↵</kbd>
+                  </button>
+
+                  {/* 2. Clone from URL… */}
+                  <button
+                    type="button"
+                    onMouseEnter={() => {
+                      setAddProjectHostSubOpen(false);
+                      setAddProjectFocusIdx(1);
+                    }}
                     onClick={() => {
                       setAddProjectMenuOpen(false);
-                      setAdding(true);
+                      openAddProjectRequest({ kind: 'clone' });
                     }}
-                    className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                      addProjectFocusIdx === 1
+                        ? 'bg-white/[0.08] text-[#f4f4f5]'
+                        : 'text-[#e5e5e5] hover:bg-white/[0.08]'
+                    }`}
                   >
-                    <Plus className="w-3.5 h-3.5 text-[#a3a3a3]" />
-                    <span>Enter folder path…</span>
+                    <Globe className="w-4 h-4 text-[#a3a3a3] shrink-0" />
+                    <span className="truncate text-[13px] font-medium">Clone from URL…</span>
+                  </button>
+
+                  {/* 3. Create new project… */}
+                  <button
+                    type="button"
+                    onMouseEnter={() => {
+                      setAddProjectHostSubOpen(false);
+                      setAddProjectFocusIdx(2);
+                    }}
+                    onClick={() => {
+                      setAddProjectMenuOpen(false);
+                      openAddProjectRequest({ kind: 'create' });
+                    }}
+                    className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
+                      addProjectFocusIdx === 2
+                        ? 'bg-white/[0.08] text-[#f4f4f5]'
+                        : 'text-[#e5e5e5] hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <Plus className="w-4 h-4 text-[#a3a3a3] shrink-0" />
+                    <span className="truncate text-[13px] font-medium">Create new project…</span>
                   </button>
                 </div>
               )}
@@ -2515,48 +2938,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         ) : null}
       </div>
 
-      {/* Detached Background Terminals */}
-      {detachedRunningTerminals.length > 0 && (
-        <div className="shrink-0 border-t border-white/[0.07] bg-[#101012] p-2.5 space-y-1.5 max-h-40 overflow-y-auto">
-          <div className="flex items-center justify-between px-1">
-            <span className="text-[10px] font-medium uppercase tracking-wider text-[#a3a3a3] flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-              Đang chạy ẩn ({detachedRunningTerminals.length})
-            </span>
-          </div>
-          {detachedRunningTerminals.map((t) => (
-            <div
-              key={t.id}
-              onClick={() => onAttachTerminal(t)}
-              className="group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md bg-white/[0.03] hover:bg-white/[0.07] border border-white/[0.06] cursor-pointer"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <span className="truncate font-medium text-[#e5e5e5]">{t.title}</span>
-                </div>
-                <div className="text-[10px] font-mono text-[#737373] truncate">{t.cwd}</div>
-              </div>
-              <button
-                onClick={async (e) => {
-                  e.stopPropagation();
-                  const ok = await showConfirm({
-                    title: `Dừng tiến trình "${t.title}"?`,
-                    description: `Tiến trình chạy nền tại ${t.cwd} sẽ bị kết thúc (Kill Job Object).`,
-                    confirmLabel: 'Kill Process',
-                    danger: true,
-                  });
-                  if (ok) onKillTerminal(t.id);
-                }}
-                title="Kill terminal"
-                className="opacity-0 group-hover:opacity-100 p-1 text-[#737373] hover:text-red-400 cursor-pointer"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* Orca-Style Bottom Sidebar Toolbar: Settings, Accounts, Mobile Remote */}
       <div className="shrink-0 h-9 px-2 border-t border-white/[0.06] bg-[#111113] flex items-center justify-between text-[#8a8a90]">
         <button
@@ -2585,6 +2966,46 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Orca AddProjectModal (Clone from URL, Create new project, Nested Repo Import, Open as Folder) */}
+      <AddProjectModal
+        request={addProjectRequest}
+        onClose={() => setAddProjectRequest(null)}
+        onProjectAdded={(prj, grp) => {
+          if (grp) {
+            updateProjectMeta(prj.id, { group: grp });
+          }
+          onSelectWorktree(prj.id, prj.display_path, prj.git_branch);
+        }}
+        onProjectsBatchAdded={(prjs, grp) => {
+          if (grp) {
+            setMetaMap((prev) => {
+              const next: ProjectUIMetaMap = { ...prev };
+              for (const p of prjs) {
+                next[p.id] = { ...(next[p.id] ?? {}), group: grp };
+              }
+              saveProjectMetaMap(next);
+              return next;
+            });
+          }
+          if (prjs[0]) {
+            onSelectWorktree(prjs[0].id, prjs[0].display_path, prjs[0].git_branch);
+          }
+        }}
+      />
+
+      {/* Instant In-App Folder Picker for "Browse folder…" */}
+      <FolderPickerModal
+        open={browsingProjectFolder}
+        title="Select Project Folder"
+        onClose={() => setBrowsingProjectFolder(false)}
+        onSelect={(picked) => {
+          setBrowsingProjectFolder(false);
+          if (picked) {
+            openAddProjectRequest({ kind: 'picked-path', path: picked });
+          }
+        }}
+      />
     </div>
   );
 };

@@ -31,11 +31,11 @@ const VirtualLogViewerModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-3 md:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-3 md:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl h-[84vh] flex flex-col rounded-xl border border-white/[0.08] bg-[#141416] shadow-2xl"
+        className="w-full max-w-3xl h-[84vh] flex flex-col rounded-[10px] orca-dialog"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07] shrink-0">

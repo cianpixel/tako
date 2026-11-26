@@ -131,7 +131,7 @@ export const AppDialogHost: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none"
+      className="fixed inset-0 z-[90] flex items-center justify-center orca-backdrop p-4 select-none"
       onClick={() => {
         if (req.kind === 'confirm') finish(false);
         else if (req.kind === 'prompt') finish(null);
@@ -139,10 +139,10 @@ export const AppDialogHost: React.FC = () => {
       }}
     >
       <div
-        className="w-full max-w-sm rounded-2xl border border-white/[0.1] bg-[#141416] shadow-2xl overflow-hidden text-xs"
+        className="w-full max-w-[400px] rounded-[10px] orca-dialog overflow-hidden text-xs"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-4 py-3.5 border-b border-white/[0.07] bg-[#101012] flex items-center justify-between gap-2">
+        <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             {isDanger && <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />}
             <h3 className="text-[13px] font-semibold text-[#f4f4f5] truncate">{req.opts.title}</h3>

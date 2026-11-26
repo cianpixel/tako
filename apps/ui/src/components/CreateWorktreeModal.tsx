@@ -124,15 +124,15 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-2xl border border-white/[0.08] bg-[#141416] shadow-2xl overflow-hidden"
+        className="w-full max-w-lg rounded-[10px] orca-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07] bg-[#101012]">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
           <div className="flex items-center gap-2.5">
             <div className="p-1.5 rounded-lg bg-white/[0.06] text-[#e5e5e5] border border-white/[0.08]">
               <GitBranch className="w-4 h-4" />
@@ -305,11 +305,17 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   className="px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] text-xs"
                 >
                   <option value="">(Mặc định của Project / Global)</option>
-                  {codexAccounts.map((acc) => (
-                    <option key={acc.id} value={acc.id}>
-                      {acc.display_name} ({acc.status})
-                    </option>
-                  ))}
+                  {codexAccounts.map((acc) => {
+                    const label =
+                      acc.email && acc.email !== acc.display_name
+                        ? `${acc.display_name} (${acc.email})`
+                        : acc.email || acc.display_name;
+                    return (
+                      <option key={acc.id} value={acc.id}>
+                        {label} {acc.plan_label ? `· ${acc.plan_label}` : ''}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}
