@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Copy,
+  FolderPlus,
   Play,
   Search,
   Terminal as TerminalIcon,
@@ -36,9 +37,11 @@ function GitBranchIcon({ className }: { className?: string }) {
 
 interface WorkspaceLaunchpadProps {
   project?: Project;
+  projectCount?: number;
   worktreePath?: string;
   worktreeBranch?: string;
   workspaceAccountName?: string;
+  onAddProject?: () => void;
   onNewShell: () => void;
   onStartCodex: () => void;
   onStartAntigravity: () => void;
@@ -62,9 +65,11 @@ function formatRelativeShort(iso?: string): string {
 
 export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   project,
+  projectCount = 0,
   worktreePath,
   worktreeBranch,
   workspaceAccountName,
+  onAddProject,
   onNewShell,
   onStartCodex,
   onStartAntigravity,
@@ -91,6 +96,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   const recentQ = useQuery({
     queryKey: ['sessions', 'launchpad', project?.id],
     queryFn: () => api.listSessions({ project_id: project?.id }),
+    enabled: Boolean(project),
     staleTime: 0,
     refetchOnMount: 'always',
   });
@@ -108,6 +114,83 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
       : allRecent;
     return list.slice(0, 5);
   }, [allRecent, sessionFilter]);
+
+  // Clean Empty State when no project / workspace is selected
+  if (!project) {
+    const hasProjects = projectCount > 0;
+    const shortcutRows: { label: string; keys: string[] }[] = [
+      { label: t('launchpad.hintCommandPalette', 'Command palette'), keys: ['Ctrl', '⇧', 'P'] },
+      { label: t('launchpad.hintCreateWorkspace', 'Create workspace'), keys: ['Ctrl', '⇧', 'N'] },
+      { label: t('launchpad.hintToggleSidebar', 'Toggle sidebar'), keys: ['Ctrl', '⇧', 'B'] },
+      { label: t('launchpad.hintOpenSettings', 'Open settings'), keys: ['Ctrl', ','] },
+    ];
+    return (
+      <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0c] select-none">
+        <div className="w-full max-w-[420px] flex flex-col items-center text-center space-y-6">
+          {/* Large App Mark + Bold Wordmark */}
+          <div className="flex flex-col items-center space-y-3">
+            <div className="flex size-16 items-center justify-center rounded-2xl border border-white/[0.1] bg-[#15151a] shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
+              <TakoLogo className="w-10 h-10" />
+            </div>
+            <h2 className="text-[26px] font-bold tracking-[0.06em] text-[#f4f4f5] leading-none">
+              TAKO
+            </h2>
+          </div>
+
+          <p className="text-[13px] text-[#a1a1aa]">
+            {hasProjects
+              ? t('launchpad.selectWorkspaceBegin', 'Select a workspace from the sidebar to begin.')
+              : t('launchpad.addProjectBegin', 'Add a project or drop a folder onto the sidebar to begin.')}
+          </p>
+
+          {/* Action Buttons Row */}
+          <div className="flex items-center justify-center gap-2.5 flex-wrap">
+            {onAddProject && (
+              <button
+                type="button"
+                onClick={onAddProject}
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#18181d] hover:bg-[#222228] hover:border-white/[0.18] px-4 text-[13px] font-medium text-[#f4f4f5] transition-colors cursor-pointer"
+              >
+                <FolderPlus className="w-4 h-4 text-[#d4d4d8]" />
+                <span>{t('sidebar.addProject', 'Add project')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!hasProjects}
+              onClick={onCreateWorktree}
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#18181d] hover:bg-[#222228] hover:border-white/[0.18] disabled:opacity-40 disabled:cursor-not-allowed px-4 text-[13px] font-medium text-[#f4f4f5] transition-colors cursor-pointer"
+            >
+              <GitBranchIcon className="w-4 h-4 text-[#d4d4d8]" />
+              <span>{t('launchpad.createWorkspaceBtn', 'Create workspace')}</span>
+            </button>
+          </div>
+
+          {/* 2-Column Keyboard Shortcuts Table */}
+          <div className="w-full max-w-[300px] pt-2 space-y-2.5">
+            {shortcutRows.map((row) => (
+              <div
+                key={row.label}
+                className="flex items-center justify-between gap-4 text-[12.5px]"
+              >
+                <span className="text-[#a1a1aa]">{row.label}</span>
+                <span className="inline-flex items-center gap-1 shrink-0">
+                  {row.keys.map((k, idx) => (
+                    <React.Fragment key={`${row.label}-${idx}`}>
+                      {idx > 0 && <span className="text-[11px] text-[#52525b]">+</span>}
+                      <kbd className="inline-flex min-w-[22px] h-[22px] items-center justify-center rounded-md border border-white/[0.1] bg-[#16161b] px-1.5 font-sans text-[11px] font-medium text-[#d4d4d8]">
+                        {k}
+                      </kbd>
+                    </React.Fragment>
+                  ))}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0c] select-none">

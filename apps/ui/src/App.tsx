@@ -155,21 +155,26 @@ export default function App() {
     enabled: !!activeProjectId,
   });
 
-  // Resolve current workspace path & branch (defaults to activeProject's main worktree)
-  const effectiveWorktreePath = activeWorktreePath || activeProject?.display_path;
+  // Resolve current workspace path & branch (strictly undefined when no active project is selected)
+  const effectiveWorktreePath = activeProject
+    ? activeWorktreePath || activeProject.display_path
+    : undefined;
   const activeWorktreeObj = useMemo(() => {
     const items = activeWorktreesQ.data?.items ?? [];
     if (!effectiveWorktreePath) return items.find((w) => w.is_main);
     return items.find((w) => pathsMatch(w.path, effectiveWorktreePath)) ?? items.find((w) => w.is_main);
   }, [activeWorktreesQ.data, effectiveWorktreePath]);
 
-  const effectiveWorktreeBranch =
-    activeWorktreeObj?.branch || activeWorktreeBranch || activeProject?.git_branch;
+  const effectiveWorktreeBranch = activeProject
+    ? activeWorktreeObj?.branch || activeWorktreeBranch || activeProject.git_branch
+    : undefined;
   const workspaceKey = normalizePathKey(effectiveWorktreePath) || '__global__';
 
   useEffect(() => {
     if (activeProjectId) {
       localStorage.setItem('tako_active_project', activeProjectId);
+    } else {
+      localStorage.removeItem('tako_active_project');
     }
   }, [activeProjectId]);
 
@@ -224,21 +229,35 @@ export default function App() {
   useEffect(() => {
     if (effectiveWorktreePath) {
       localStorage.setItem('tako_active_worktree_path', effectiveWorktreePath);
+    } else {
+      localStorage.removeItem('tako_active_worktree_path');
     }
     if (effectiveWorktreeBranch) {
       localStorage.setItem('tako_active_worktree_branch', effectiveWorktreeBranch);
+    } else {
+      localStorage.removeItem('tako_active_worktree_branch');
     }
   }, [effectiveWorktreePath, effectiveWorktreeBranch]);
 
+  // If the currently selected project was deleted (or no longer exists), clear selection back to the empty state.
+  // Never auto-select another project when nothing is selected.
   useEffect(() => {
+    if (!projectsQ.isSuccess) return;
     const items = projectsQ.data?.items ?? [];
-    if (!activeProjectId && items.length > 0) {
-      const first = items[0];
-      setActiveProjectId(first.id);
-      setActiveWorktreePath(first.display_path);
-      setActiveWorktreeBranch(first.git_branch);
+    if (activeProjectId && !items.some((p) => p.id === activeProjectId)) {
+      setActiveProjectId(undefined);
+      setActiveWorktreePath(undefined);
+      setActiveWorktreeBranch(undefined);
+      localStorage.removeItem('tako_active_project');
+      localStorage.removeItem('tako_active_worktree_path');
+      localStorage.removeItem('tako_active_worktree_branch');
+    } else if (!activeProjectId && (activeWorktreePath || activeWorktreeBranch)) {
+      setActiveWorktreePath(undefined);
+      setActiveWorktreeBranch(undefined);
+      localStorage.removeItem('tako_active_worktree_path');
+      localStorage.removeItem('tako_active_worktree_branch');
     }
-  }, [projectsQ.data, activeProjectId]);
+  }, [projectsQ.isSuccess, projectsQ.data, activeProjectId, activeWorktreePath, activeWorktreeBranch]);
 
   // Restore running daemon terminals once on initial load
   useEffect(() => {
@@ -1097,11 +1116,13 @@ export default function App() {
               <div className="absolute inset-0 z-10">
                 <WorkspaceLaunchpad
                   project={activeProject}
+                  projectCount={projectsQ.data?.items.length ?? 0}
                   worktreePath={effectiveWorktreePath}
                   worktreeBranch={effectiveWorktreeBranch}
                   workspaceAccountName={
                     codexAccounts.find((a) => a.id === activeProject?.default_codex_account_id)?.display_name
                   }
+                  onAddProject={handleNativeFolderPick}
                   onNewShell={() => handleNewTerminal()}
                   onStartCodex={() =>
                     handleNewTerminal(buildEffectiveAgentCommand('codex', loadSettings()), undefined, false, undefined, undefined, undefined, undefined, 'codex')

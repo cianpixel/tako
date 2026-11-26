@@ -525,7 +525,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     return { codex, antigravity };
   }, [allIndexedQ.data]);
 
-  const projectFilter = scope === 'all' ? undefined : activeProjectId;
+  const workspaceAvailable = Boolean(activeWorktreePath);
+  const projectAvailable = Boolean(activeProjectId);
+  const effectiveScope: 'workspace' | 'project' | 'all' =
+    (scope === 'workspace' && !workspaceAvailable) || (scope === 'project' && !projectAvailable)
+      ? 'all'
+      : scope;
+
+  const projectFilter = effectiveScope === 'all' ? undefined : activeProjectId;
   const { data, isLoading, refetch, isFetching } = useQuery({
     queryKey: ['sessions', projectFilter, accountFilter, search],
     queryFn: () =>
@@ -539,14 +546,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const rawSessions: SessionSummary[] = data?.items ?? [];
 
   const scopedSessions = useMemo(() => {
-    if (scope === 'workspace' && activeWorktreePath) {
+    if (effectiveScope === 'workspace' && activeWorktreePath) {
       const target = activeWorktreePath.replace(/[\\/]+$/, '').toLowerCase();
       return rawSessions.filter(
         (s) => !s.raw_cwd || s.raw_cwd.replace(/[\\/]+$/, '').toLowerCase() === target,
       );
     }
     return rawSessions;
-  }, [rawSessions, scope, activeWorktreePath]);
+  }, [rawSessions, effectiveScope, activeWorktreePath]);
 
   const filteredAndSortedSessions = useMemo(() => {
     const enabledSet = new Set<string>(enabledAgents);
@@ -947,7 +954,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         {isExpanded && (
           <SessionInlineDetailsCard
             sess={sess}
-            scope={scope}
+            scope={effectiveScope}
             activeWorktreePath={activeWorktreePath}
             copiedKey={copiedKey}
             onCopy={copyText}
@@ -1173,26 +1180,35 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
 
         {/* 3-tab Scope Segmented Control: Workspace | Project | All */}
-        <div className="grid grid-cols-3 h-7 rounded-md bg-[#0e0e10] border border-white/[0.09] overflow-hidden text-[11px]">
+        <div className="grid grid-cols-3 h-7 rounded-md bg-[#121215] border border-white/[0.09] overflow-hidden text-[11px]">
           {(
             [
-              { id: 'workspace', label: t('history.scopeWorkspace', 'Workspace') },
-              { id: 'project', label: t('history.scopeProject', 'Project') },
-              { id: 'all', label: t('history.scopeAll', 'All') },
+              { id: 'workspace', label: t('history.scopeWorkspace', 'Workspace'), disabled: !workspaceAvailable },
+              { id: 'project', label: t('history.scopeProject', 'Project'), disabled: !projectAvailable },
+              { id: 'all', label: t('history.scopeAll', 'All'), disabled: false },
             ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setScope(tab.id)}
-              className={`h-full font-medium transition-colors cursor-pointer border ${
-                scope === tab.id
-                  ? 'bg-white/[0.1] border-white/20 text-[#f4f4f5] rounded-md'
-                  : 'border-transparent text-[#8a8a90] hover:text-[#e4e4e7] hover:bg-white/[0.04]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          ).map((tab, idx) => {
+            const isSelected = effectiveScope === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                disabled={tab.disabled}
+                onClick={() => setScope(tab.id)}
+                className={`h-full font-medium leading-none transition-colors ${
+                  idx > 0 ? 'border-l' : ''
+                } ${
+                  isSelected
+                    ? 'bg-white/[0.11] border-white/[0.2] text-[#f4f4f5] cursor-pointer'
+                    : tab.disabled
+                      ? 'border-white/[0.06] text-[#f4f4f5] opacity-50 cursor-not-allowed'
+                      : 'border-white/[0.06] text-[#f4f4f5]/85 hover:text-[#f4f4f5] hover:bg-white/[0.05] cursor-pointer'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
         </div>
 
         {/* Search Input */}
