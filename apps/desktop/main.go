@@ -16,6 +16,7 @@ import (
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
+	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -37,6 +38,11 @@ type App struct {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+}
+
+func (a *App) domReady(ctx context.Context) {
+	wailsRuntime.WindowShow(ctx)
+	wailsRuntime.WindowUnminimise(ctx)
 }
 
 // PickFolder opens a native Windows directory dialog.
@@ -65,6 +71,14 @@ func (a *App) EnsureDaemonAndBootstrapURL() (string, error) {
 	}
 	if info == nil || !isDaemonHealthy(info) {
 		return "", fmt.Errorf("Tako daemon did not become ready in time")
+	}
+
+	// If Vite Dev Server (http://127.0.0.1:5173) is running (or starting up within 5s),
+	// connect the native desktop window directly to Vite HMR unless TAKO_NO_DEV=1 is set!
+	if os.Getenv("TAKO_NO_DEV") != "1" {
+		if isViteDevServerRunning(800 * time.Millisecond) {
+			return "http://127.0.0.1:5173/", nil
+		}
 	}
 
 	req, _ := http.NewRequest("POST", "http://"+info.Addr+"/api/v1/auth/bootstrap-code", nil)
@@ -118,6 +132,23 @@ func isDaemonHealthy(info *daemonInfo) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+func isViteDevServerRunning(wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
+	for {
+		resp, err := (&http.Client{Timeout: 350 * time.Millisecond}).Get("http://127.0.0.1:5173/")
+		if err == nil {
+			resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				return true
+			}
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+}
+
 func startDetachedDaemon() error {
 	exePath, _ := os.Executable()
 	dir := filepath.Dir(exePath)
@@ -151,15 +182,32 @@ func main() {
 	app := &App{}
 	err := wails.Run(&options.App{
 		Title:            "Tako — Terminal-first AI Workspace",
-		Width:            1320,
-		Height:           840,
-		MinWidth:         800,
-		MinHeight:        520,
-		BackgroundColour: &options.RGBA{R: 9, G: 9, B: 11, A: 255},
+		Width:            1440,
+		Height:           900,
+		MinWidth:         880,
+		MinHeight:        540,
+		BackgroundColour: &options.RGBA{R: 20, G: 20, B: 22, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
-		OnStartup: app.startup,
+		Windows: &windows.Options{
+			WebviewIsTransparent: false,
+			WindowIsTranslucent:  false,
+			Theme:                windows.Dark,
+			CustomTheme: &windows.ThemeSettings{
+				DarkModeTitleBar:   windows.RGB(20, 20, 22),
+				DarkModeTitleText:  windows.RGB(240, 240, 242),
+				DarkModeBorder:     windows.RGB(38, 38, 42),
+				LightModeTitleBar:  windows.RGB(20, 20, 22),
+				LightModeTitleText: windows.RGB(240, 240, 242),
+				LightModeBorder:    windows.RGB(38, 38, 42),
+			},
+		},
+		OnStartup:  app.startup,
+		OnDomReady: app.domReady,
+		Debug: options.Debug{
+			OpenInspectorOnStartup: false,
+		},
 		Bind: []any{
 			app,
 		},

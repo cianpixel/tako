@@ -1,0 +1,13 @@
+{
+  "name": "tako",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1",
+    "wails:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1",
+    "desktop:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1",
+    "ui:dev": "pnpm --filter @tako/ui dev --host 127.0.0.1",
+    "build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1",
+    "ui:build": "pnpm --filter @tako/ui build"
+  }
+}

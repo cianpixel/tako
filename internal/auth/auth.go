@@ -207,7 +207,7 @@ func (m *Manager) IsHostAllowed(host string) bool {
 	if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h[idx:], "]") {
 		hostname = h[:idx]
 	}
-	if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "[::1]" {
+	if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "[::1]" || hostname == "wails.localhost" {
 		return true
 	}
 	for _, allowed := range m.trustedOrigins {

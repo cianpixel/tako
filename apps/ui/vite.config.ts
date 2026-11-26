@@ -23,9 +23,11 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    allowedHosts: true,
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:47821',
+        changeOrigin: true,
         ws: true,
         configure: (proxy) => {
           const injectAuth = ( proxyReq: { setHeader: (name: string, value: string) => void } ) => {
@@ -40,6 +42,7 @@ export default defineConfig({
       },
       '/auth': {
         target: 'http://127.0.0.1:47821',
+        changeOrigin: true,
       },
     },
   },
