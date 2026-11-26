@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
+import { pushSyncedPref } from '../utils/syncedPrefs';
 
 export interface QuickCommandItem {
   id: string;
@@ -43,6 +44,7 @@ function saveQuickCommands(items: QuickCommandItem[]) {
   } catch {
     // ignore storage errors
   }
+  pushSyncedPref('quick_commands', items);
 }
 
 interface QuickCommandsMenuProps {
@@ -58,6 +60,12 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
 }) => {
   const { t } = useTranslation();
   const [commands, setCommands] = useState<QuickCommandItem[]>(() => loadQuickCommands());
+
+  useEffect(() => {
+    const onUpdated = () => setCommands(loadQuickCommands());
+    window.addEventListener('tako:quick-commands-updated', onUpdated);
+    return () => window.removeEventListener('tako:quick-commands-updated', onUpdated);
+  }, []);
   const [menuOpen, setMenuOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);

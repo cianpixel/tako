@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { pullSyncedPrefs } from '../utils/syncedPrefs';
 
 // Subscribes to /api/v1/events so history, accounts, projects, and terminal lists refresh in real time.
 export function useGlobalEvents(enabled: boolean) {
@@ -35,6 +36,9 @@ export function useGlobalEvents(enabled: boolean) {
                 break;
               case 'project.updated':
                 qc.invalidateQueries({ queryKey: ['projects'] });
+                break;
+              case 'settings.updated':
+                void pullSyncedPrefs();
                 break;
               case 'terminal.created':
               case 'terminal.exited':

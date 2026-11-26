@@ -39,7 +39,7 @@ func setupTestServer(t *testing.T) (*httptest.Server, *auth.Manager, string, fun
 	trmMgr := terminal.NewManager(db.SQL, nil)
 	remSvc := remote.NewService(db.SQL)
 
-	srv := api.NewServer(authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, nil)
+	srv := api.NewServer(db, authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, nil)
 	ts := httptest.NewServer(srv.Handler())
 	cleanup := func() {
 		trmMgr.KillAll()
@@ -386,6 +386,75 @@ func TestGitWorktreeLifecycle(t *testing.T) {
 	code, _ = doReq("DELETE", "/api/v1/projects/"+prjID+"/worktrees", map[string]any{"path": wtPath, "force": true})
 	if code != 200 {
 		t.Fatalf("expected 200 on forced worktree delete, got %d", code)
+	}
+}
+
+func TestSettingsPersistenceAndBatchMigration(t *testing.T) {
+	ts, authMgr, _, cleanup := setupTestServer(t)
+	defer cleanup()
+
+	doReq := func(method, path string, body any) (int, map[string]any) {
+		var r *bytes.Reader
+		if body != nil {
+			b, _ := json.Marshal(body)
+			r = bytes.NewReader(b)
+		} else {
+			r = bytes.NewReader(nil)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, r)
+		req.Header.Set("Authorization", "Bearer "+authMgr.LocalToken())
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+
+	// 1. PUT a single setting
+	code, _ := doReq("PUT", "/api/v1/settings/app_settings", map[string]any{
+		"language":            "vi",
+		"agentPermissionMode": "full-access",
+	})
+	if code != 200 {
+		t.Fatalf("PUT app_settings expected 200, got %d", code)
+	}
+
+	// 2. Batch with only_if_missing=true must NOT overwrite existing app_settings,
+	//    but MUST insert missing worktree_meta.
+	code, batchResp := doReq("POST", "/api/v1/settings/batch", map[string]any{
+		"only_if_missing": true,
+		"items": map[string]any{
+			"app_settings": map[string]any{"language": "en"},
+			"worktree_meta": map[string]any{
+				"c:/users/demo/repo": map[string]any{"accountId": "acc_123"},
+			},
+		},
+	})
+	if code != 200 {
+		t.Fatalf("POST batch expected 200, got %d", code)
+	}
+	if int(batchResp["written"].(float64)) != 1 {
+		t.Fatalf("expected written=1, got %v", batchResp["written"])
+	}
+
+	// 3. GET /api/v1/settings must return preserved app_settings + migrated worktree_meta
+	code, listResp := doReq("GET", "/api/v1/settings", nil)
+	if code != 200 {
+		t.Fatalf("GET settings expected 200, got %d", code)
+	}
+	items := listResp["items"].(map[string]any)
+	appCfg := items["app_settings"].(map[string]any)
+	if appCfg["language"] != "vi" || appCfg["agentPermissionMode"] != "full-access" {
+		t.Fatalf("app_settings was overwritten unexpectedly: %+v", appCfg)
+	}
+	wtMeta := items["worktree_meta"].(map[string]any)
+	entry := wtMeta["c:/users/demo/repo"].(map[string]any)
+	if entry["accountId"] != "acc_123" {
+		t.Fatalf("worktree_meta not persisted: %+v", wtMeta)
 	}
 }
 

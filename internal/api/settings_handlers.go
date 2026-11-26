@@ -1,0 +1,104 @@
+package api
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+)
+
+const maxSettingPayloadBytes = 2 << 20 // 2 MiB safety cap per setting payload
+
+func isValidSettingKey(key string) bool {
+	if key == "" || len(key) > 64 {
+		return false
+	}
+	for _, r := range key {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (s *Server) handleListSettings(w http.ResponseWriter, r *http.Request) {
+	items, err := s.DB.ListSettings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "SETTINGS_READ_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items": items,
+	})
+}
+
+func (s *Server) handlePutSetting(w http.ResponseWriter, r *http.Request) {
+	key := strings.TrimSpace(r.PathValue("key"))
+	if !isValidSettingKey(key) {
+		writeErr(w, http.StatusBadRequest, "INVALID_KEY", "Invalid setting key")
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxSettingPayloadBytes+1))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "READ_FAILED", err.Error())
+		return
+	}
+	if len(raw) > maxSettingPayloadBytes {
+		writeErr(w, http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Setting payload exceeds 2 MiB limit")
+		return
+	}
+	raw = []byte(strings.TrimSpace(string(raw)))
+	if len(raw) == 0 || !json.Valid(raw) {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "Setting value must be valid JSON")
+		return
+	}
+	if err := s.DB.SetSetting(key, json.RawMessage(raw)); err != nil {
+		writeErr(w, http.StatusInternalServerError, "SETTINGS_WRITE_FAILED", err.Error())
+		return
+	}
+	if s.Events != nil {
+		s.Events.Publish("settings.updated", map[string]string{"key": key})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key":   key,
+		"value": json.RawMessage(raw),
+	})
+}
+
+func (s *Server) handleBatchSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Items         map[string]json.RawMessage `json:"items"`
+		OnlyIfMissing bool                       `json:"only_if_missing"`
+	}
+	dec := json.NewDecoder(io.LimitReader(r.Body, maxSettingPayloadBytes*2))
+	if err := dec.Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "Invalid batch settings payload")
+		return
+	}
+	filtered := make(map[string]json.RawMessage, len(body.Items))
+	for k, v := range body.Items {
+		k = strings.TrimSpace(k)
+		if !isValidSettingKey(k) || !json.Valid(v) {
+			continue
+		}
+		filtered[k] = v
+	}
+	written, err := s.DB.SetSettingsBatch(filtered, body.OnlyIfMissing)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "SETTINGS_WRITE_FAILED", err.Error())
+		return
+	}
+	if written > 0 && s.Events != nil {
+		s.Events.Publish("settings.updated", map[string]any{"batch": true, "written": written})
+	}
+	all, err := s.DB.ListSettings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "SETTINGS_READ_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"written": written,
+		"items":   all,
+	})
+}

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
+import { pushSyncedPref } from '../utils/syncedPrefs';
 import { AddProjectEntryRequest, AddProjectEntryRequestInput, AddProjectModal } from './AddProjectModal';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
 import { FolderPickerModal } from './FolderPickerModal';
@@ -357,6 +358,8 @@ function loadProjectMetaMap(): ProjectUIMetaMap {
 
 function saveProjectMetaMap(next: ProjectUIMetaMap) {
   localStorage.setItem(PROJECT_META_KEY, JSON.stringify(next));
+  pushSyncedPref('project_meta', next);
+  window.dispatchEvent(new Event('tako:project-meta-updated'));
 }
 
 export const WORKTREE_META_UPDATED_EVENT = 'tako:worktree-meta-updated';
@@ -378,6 +381,7 @@ export function getWorktreeCodexAccountId(wtPath?: string): string | undefined {
 
 function saveWorktreeMetaMap(next: WorktreeUIMetaMap) {
   localStorage.setItem(WORKTREE_META_KEY, JSON.stringify(next));
+  pushSyncedPref('worktree_meta', next);
   window.dispatchEvent(new Event(WORKTREE_META_UPDATED_EVENT));
 }
 
@@ -2034,6 +2038,28 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [metaMap, setMetaMap] = useState<ProjectUIMetaMap>(() => loadProjectMetaMap());
   const [wtMetaMap, setWtMetaMap] = useState<WorktreeUIMetaMap>(() => loadWorktreeMetaMap());
+
+  useEffect(() => {
+    const onProjectMeta = () => setMetaMap(loadProjectMetaMap());
+    const onWtMeta = () => setWtMetaMap(loadWorktreeMetaMap());
+    const onOrder = () => {
+      try {
+        const raw = localStorage.getItem('tako_project_order_v1');
+        const parsed = raw ? JSON.parse(raw) : [];
+        setCustomProjectOrder(Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('tako:project-meta-updated', onProjectMeta);
+    window.addEventListener(WORKTREE_META_UPDATED_EVENT, onWtMeta);
+    window.addEventListener('tako:project-order-updated', onOrder);
+    return () => {
+      window.removeEventListener('tako:project-meta-updated', onProjectMeta);
+      window.removeEventListener(WORKTREE_META_UPDATED_EVENT, onWtMeta);
+      window.removeEventListener('tako:project-order-updated', onOrder);
+    };
+  }, []);
   const [showHiddenProjects, setShowHiddenProjects] = useState(false);
   const [projectsSectionCollapsed, setProjectsSectionCollapsed] = useState(false);
   const [agentsViewActive, setAgentsViewActive] = useState(false);
@@ -2428,6 +2454,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     } catch {
       // ignore storage errors
     }
+    pushSyncedPref('project_order', filtered);
     if (projectOrderBy !== 'default') {
       setProjectOrderBy('default');
     }

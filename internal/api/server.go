@@ -24,6 +24,7 @@ import (
 	"github.com/tako-dev/tako/internal/projects"
 	"github.com/tako-dev/tako/internal/providers"
 	"github.com/tako-dev/tako/internal/remote"
+	"github.com/tako-dev/tako/internal/storage"
 	"github.com/tako-dev/tako/internal/terminal"
 	"github.com/tako-dev/tako/internal/uiembed"
 	"github.com/tako-dev/tako/internal/usage"
@@ -31,6 +32,7 @@ import (
 
 type Server struct {
 	StartedAt time.Time
+	DB        *storage.DB
 	Auth      *auth.Manager
 	Accounts  *accounts.Service
 	Projects  *projects.Service
@@ -46,6 +48,7 @@ type Server struct {
 }
 
 func NewServer(
+	db *storage.DB,
 	authMgr *auth.Manager,
 	accSvc *accounts.Service,
 	prjSvc *projects.Service,
@@ -61,6 +64,7 @@ func NewServer(
 	ctx := context.Background()
 	return &Server{
 		StartedAt:  time.Now(),
+		DB:         db,
 		Auth:       authMgr,
 		Accounts:   accSvc,
 		Projects:   prjSvc,
@@ -86,6 +90,9 @@ func (s *Server) Handler() http.Handler {
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	apiMux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	apiMux.HandleFunc("GET /api/v1/settings", s.handleListSettings)
+	apiMux.HandleFunc("PUT /api/v1/settings/{key}", s.handlePutSetting)
+	apiMux.HandleFunc("POST /api/v1/settings/batch", s.handleBatchSettings)
 	apiMux.HandleFunc("GET /api/v1/fs/dirs", s.handleListDirectories)
 	apiMux.HandleFunc("POST /api/v1/fs/pick-folder", s.handlePickFolder)
 	apiMux.HandleFunc("POST /api/v1/auth/bootstrap-code", s.handleCreateBootstrapCode)
@@ -1181,7 +1188,9 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	selectedAccID := body.AccountID
 	explicitAccount := selectedAccID != nil && *selectedAccID != ""
 	if !explicitAccount {
-		if prjDefaultAccID != nil && *prjDefaultAccID != "" {
+		if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
+			selectedAccID = &wtAccID
+		} else if prjDefaultAccID != nil && *prjDefaultAccID != "" {
 			selectedAccID = prjDefaultAccID
 		} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil {
 			selectedAccID = &defAcc.ID
@@ -1265,6 +1274,10 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 	var env []string
 	if body.AccountID != nil && *body.AccountID != "" {
 		if acc, err := s.Accounts.Get(*body.AccountID); err == nil && acc.HomePath != "" {
+			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
+		}
+	} else if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
+		if acc, err := s.Accounts.Get(wtAccID); err == nil && acc.HomePath != "" {
 			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
 		}
 	} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil && defAcc.HomePath != "" {

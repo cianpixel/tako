@@ -376,6 +376,17 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   health: () => request<{ status: string; version: string; uptime_sec: number; active_terminals: number }>('/api/v1/health'),
   capabilities: () => request<{ codex: ProviderProbe; antigravity: ProviderProbe }>('/api/v1/capabilities'),
+  listSettings: () => request<{ items: Record<string, unknown> }>('/api/v1/settings'),
+  putSetting: (key: string, value: unknown) =>
+    request<{ key: string; value: unknown }>(`/api/v1/settings/${encodeURIComponent(key)}`, {
+      method: 'PUT',
+      body: JSON.stringify(value),
+    }),
+  batchSettings: (items: Record<string, unknown>, only_if_missing = false) =>
+    request<{ written: number; items: Record<string, unknown> }>('/api/v1/settings/batch', {
+      method: 'POST',
+      body: JSON.stringify({ items, only_if_missing }),
+    }),
   listDirs: (path?: string) =>
     request<DirectoryListing>(`/api/v1/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ''}`),
   pickFolder: (title?: string, initial_path?: string) =>

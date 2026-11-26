@@ -28,6 +28,7 @@ import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildEffectiveAgentCommand, loadSettings, saveSettings } from './utils/settings';
+import { hydrateSyncedPrefs } from './utils/syncedPrefs';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   Columns2,
@@ -397,6 +398,12 @@ export default function App() {
     window.addEventListener(WORKTREE_META_UPDATED_EVENT, onWtMetaUpdated);
     return () => window.removeEventListener(WORKTREE_META_UPDATED_EVENT, onWtMetaUpdated);
   }, []);
+
+  useEffect(() => {
+    if (healthQ.isSuccess) {
+      void hydrateSyncedPrefs();
+    }
+  }, [healthQ.isSuccess]);
 
   const effectiveWorkspaceCodexAccountId = useMemo(() => {
     void wtMetaVersion;
