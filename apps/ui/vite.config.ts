@@ -23,7 +23,7 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          xterm: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-webgl', '@xterm/addon-web-links'],
+          xterm: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-webgl'],
           tanstack: ['@tanstack/react-query', '@tanstack/react-virtual'],
           icons: ['lucide-react'],
         },
