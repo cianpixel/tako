@@ -11,6 +11,7 @@ import { TakoTooltip } from './TakoTooltip';
 import { showConfirm } from './AppDialog';
 import { useTranslation } from '../i18n';
 import {
+  AlertCircle,
   ArrowDownUp,
   ArrowUp,
   Check,
@@ -30,21 +31,22 @@ import {
   FolderOpen,
   GitCommitHorizontal,
   GitGraph,
+  GitMerge,
   GitPullRequestArrow,
-  Globe,
   List,
   ListChecks,
   ListCollapse,
   ListTree,
+  Loader2,
   Minus,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
-  Terminal as TerminalIcon,
   Trash2,
   Undo2,
   X,
+  XCircle,
 } from 'lucide-react';
 
 export type RightInspectorTabId = 'explorer' | 'sessions' | 'source-control' | 'checks';
@@ -1888,136 +1890,474 @@ const SourceControlPanel: React.FC<{
 };
 
 /* ============================================================================
- * 3. CHECKS & WORKSPACE PORTS TAB PANEL
+ * 3. PULL REQUESTS & CI CHECKS PANEL (TAB 4)
  * ============================================================================ */
 
 const ChecksPanel: React.FC<{
   cwd?: string;
   workspaceTabs: TerminalInfo[];
   onSelectTab: (tabId: string) => void;
-}> = ({ cwd, workspaceTabs, onSelectTab }) => {
+}> = ({ cwd }) => {
   const { t } = useTranslation();
-  const checksQ = useQuery({
-    queryKey: ['workspace-checks', cwd],
-    queryFn: () => api.workspaceChecks(cwd),
-    refetchInterval: 10000,
+  const qc = useQueryClient();
+  const prQ = useQuery({
+    queryKey: ['workspace-pr', cwd],
+    queryFn: () => api.workspacePR(cwd),
+    enabled: !!cwd,
+    refetchInterval: 15000,
   });
 
-  const data = checksQ.data;
-  const runningTabs = workspaceTabs.filter((tab) => tab.status === 'running');
+  const data = prQ.data;
+  const [prTitle, setPrTitle] = useState('');
+  const [prBody, setPrBody] = useState('');
+  const [prDraft, setPrDraft] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+
+  const defaultPrTitle = useMemo(() => {
+    if (data?.recent_commits?.[0]?.subject) return data.recent_commits[0].subject;
+    if (data?.branch) {
+      return data.branch
+        .replace(/^(feat|fix|chore|refactor|docs|test)[/-]/i, '')
+        .replace(/[-_/]+/g, ' ')
+        .trim();
+    }
+    return '';
+  }, [data?.recent_commits, data?.branch]);
+
+  const effectiveTitle = prTitle || defaultPrTitle;
+
+  const handleCreatePR = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!cwd || !effectiveTitle.trim()) return;
+    setSubmitting(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      const res = await api.workspacePRCreate({
+        cwd,
+        title: effectiveTitle.trim(),
+        body: prBody.trim(),
+        base: data?.default_branch,
+        draft: prDraft,
+      });
+      setPrTitle('');
+      setPrBody('');
+      setActionSuccess(res.url ? 'Pull request created' : 'Pull request created');
+      await prQ.refetch();
+      qc.invalidateQueries({ queryKey: ['workspace-git-status', cwd] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleMergePR = async () => {
+    if (!cwd || !data?.pr) return;
+    const ok = await showConfirm({
+      title: t('inspector.mergePrConfirmTitle', 'Squash & Merge Pull Request #{{num}}?', { num: data.pr.number }),
+      description: data.pr.title,
+      confirmLabel: t('inspector.mergePrBtn', 'Squash & Merge'),
+    });
+    if (!ok) return;
+    setSubmitting(true);
+    setActionError(null);
+    setActionSuccess(null);
+    try {
+      await api.workspacePRMerge(cwd, 'squash');
+      setActionSuccess(t('inspector.prMergedSuccess', 'Pull request merged.'));
+      await prQ.refetch();
+      qc.invalidateQueries({ queryKey: ['workspace-git-status', cwd] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handlePublishBranch = async () => {
+    if (!cwd) return;
+    setSubmitting(true);
+    setActionError(null);
+    try {
+      await api.workspaceGitSync(cwd, 'publish');
+      await prQ.refetch();
+      qc.invalidateQueries({ queryKey: ['workspace-git-status', cwd] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!cwd) {
+    return (
+      <div className="flex flex-col h-full bg-[#141416] select-none px-4 pt-6">
+        <div className="text-[13px] font-semibold text-[#f4f4f5]">
+          {t('inspector.prNoWorkspaceTitle', 'No workspace selected')}
+        </div>
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#8a8a90]">
+          {t('inspector.prNoWorkspaceDesc', 'Select a Git workspace to view pull requests and CI checks.')}
+        </div>
+      </div>
+    );
+  }
+
+  if (prQ.isLoading && !data) {
+    return (
+      <div className="flex flex-col h-full bg-[#141416] select-none items-center justify-center gap-2 text-[#8a8a90] text-xs">
+        <Loader2 className="w-4 h-4 animate-spin" />
+        <span>{t('inspector.loadingChecks', 'Checking pull request status...')}</span>
+      </div>
+    );
+  }
+
+  if (data && !data.is_git) {
+    return (
+      <div className="flex flex-col h-full bg-[#141416] select-none px-4 pt-6">
+        <div className="text-[13px] font-semibold text-[#f4f4f5]">
+          {t('inspector.prNotGitTitle', 'Not a Git repository')}
+        </div>
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#8a8a90]">
+          {t('inspector.prNotGitDesc', 'Initialize a Git repository to create pull requests and track CI checks.')}
+        </div>
+      </div>
+    );
+  }
+
+  if (data?.is_default_branch) {
+    return (
+      <div className="flex flex-col h-full bg-[#141416] select-none px-4 pt-6">
+        <div className="text-[13px] font-semibold text-[#f4f4f5]">
+          {t('inspector.onDefaultBranchTitle', 'On the default branch')}
+        </div>
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#8a8a90]">
+          {t(
+            'inspector.onDefaultBranchDesc',
+            'Switch to a feature branch before creating a pull request.',
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const pr = data?.pr;
+  const checks = pr?.checks ?? [];
+  const passedChecks = checks.filter((c) => c.conclusion === 'SUCCESS').length;
+  const failedChecks = checks.filter(
+    (c) => c.conclusion === 'FAILURE' || c.conclusion === 'TIMED_OUT' || c.conclusion === 'CANCELLED',
+  ).length;
+  const pendingChecks = checks.length - passedChecks - failedChecks;
+
+  const prStateBadge = (state: string, isDraft: boolean) => {
+    if (isDraft) return 'bg-white/[0.08] text-[#a1a1aa] border-white/[0.1]';
+    if (state === 'MERGED') return 'bg-purple-500/15 text-purple-300 border-purple-500/25';
+    if (state === 'CLOSED') return 'bg-rose-500/15 text-rose-300 border-rose-500/25';
+    return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25';
+  };
 
   return (
     <div className="flex flex-col h-full bg-[#141416] select-none">
-      <div className="p-2.5 border-b border-white/[0.06] flex items-center justify-between shrink-0">
-        <div>
-          <div className="text-xs font-semibold text-[#f4f4f5]">
-            {t('inspector.checksTitle', 'Checks & Activity')}
+      {/* Header */}
+      <div className="px-3 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f4f4f5]">
+            <GitPullRequestArrow className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
+            <span className="truncate">{pr ? `PR #${pr.number}` : t('inspector.pullRequest', 'Pull Request')}</span>
           </div>
-          <div className="text-[10.5px] text-[#73737a]">
-            {t('inspector.checksSubtitle', 'Workspace status, commits & local ports')}
-          </div>
-        </div>
-        <TakoTooltip content={t('common.refresh', 'Refresh')}>
-          <button
-            type="button"
-            onClick={() => checksQ.refetch()}
-            className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${checksQ.isFetching ? 'animate-spin text-[#f0f0f0]' : ''}`} />
-          </button>
-        </TakoTooltip>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto p-2.5 space-y-4">
-        {/* Active Terminals in Workspace */}
-        <div className="space-y-1.5">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
-            {t('inspector.activeTerminals', 'Active Terminals')} ({runningTabs.length})
-          </div>
-          {runningTabs.length === 0 ? (
-            <div className="text-[11.5px] text-[#73737a] px-2 py-2 rounded-lg bg-[#101012] border border-white/[0.06]">
-              {t('inspector.noActiveTerminals', 'No running terminals in this workspace.')}
-            </div>
-          ) : (
-            <div className="space-y-1">
-              {runningTabs.map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => onSelectTab(tab.id)}
-                  className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#18181b] hover:bg-white/[0.08] border border-white/[0.06] text-left cursor-pointer transition-colors"
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <TerminalIcon className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
-                    <span className="truncate text-xs text-[#f4f4f5] font-medium">{tab.title}</span>
-                  </div>
-                  <span className="text-[10px] font-mono text-emerald-400 shrink-0">
-                    PID {tab.pid}
-                  </span>
-                </button>
-              ))}
+          {data?.branch && (
+            <div className="text-[10.5px] text-[#73737a] truncate font-mono mt-0.5">
+              {data.branch} → {data.default_branch}
             </div>
           )}
         </div>
+        <div className="flex items-center gap-0.5 shrink-0">
+          {(pr?.url || data?.compare_url) && (
+            <TakoTooltip content={t('inspector.openOnGitHub', 'Open on GitHub')}>
+              <a
+                href={pr?.url || data?.compare_url}
+                target="_blank"
+                rel="noreferrer"
+                className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+            </TakoTooltip>
+          )}
+          <TakoTooltip content={t('common.refresh', 'Refresh')}>
+            <button
+              type="button"
+              onClick={() => prQ.refetch()}
+              className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${prQ.isFetching ? 'animate-spin text-[#f0f0f0]' : ''}`} />
+            </button>
+          </TakoTooltip>
+        </div>
+      </div>
 
-        {/* Recent Git Commits */}
-        {data?.is_git && (
-          <div className="space-y-1.5">
-            <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
-              {t('inspector.recentCommits', 'Recent Commits')}
-            </div>
-            <div className="space-y-1">
-              {data.recent_commits.map((c) => (
-                <div
-                  key={c.hash}
-                  className="px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.06] space-y-0.5"
-                >
-                  <div className="flex items-center gap-1.5 text-xs text-[#e4e4e7]">
-                    <GitCommitHorizontal className="w-3.5 h-3.5 text-[#73737a] shrink-0" />
-                    <span className="truncate font-medium">{c.subject}</span>
-                  </div>
-                  <div className="flex items-center justify-between text-[10px] text-[#73737a] pl-5 font-mono">
-                    <span>{c.hash}</span>
-                    <span>{c.rel_time}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3.5">
+        {actionError && (
+          <div className="px-2.5 py-2 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11.5px] text-rose-300 flex items-start gap-2">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span className="break-words">{actionError}</span>
+          </div>
+        )}
+        {actionSuccess && (
+          <div className="px-2.5 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-[11.5px] text-emerald-300 flex items-center gap-2">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{actionSuccess}</span>
           </div>
         )}
 
-        {/* Local Listening Ports */}
-        <div className="space-y-1.5">
-          <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
-            {t('inspector.localPorts', 'Listening Ports')} ({data?.ports.length ?? 0})
-          </div>
-          {(data?.ports.length ?? 0) === 0 ? (
-            <div className="text-[11.5px] text-[#73737a] px-2 py-2 rounded-lg bg-[#101012] border border-white/[0.06]">
-              {t('inspector.noPorts', 'No local dev ports detected.')}
-            </div>
-          ) : (
-            <div className="space-y-1">
-              {data!.ports.map((p) => (
-                <a
-                  key={p.port}
-                  href={`http://127.0.0.1:${p.port}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-[#101012] hover:bg-white/[0.07] border border-white/[0.06] text-xs transition-colors"
+        {pr ? (
+          <>
+            {/* Active PR Summary Card */}
+            <div className="p-2.5 rounded-lg bg-[#101012] border border-white/[0.07] space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide border ${prStateBadge(
+                    pr.state,
+                    pr.is_draft,
+                  )}`}
                 >
-                  <span className="flex items-center gap-2 font-mono text-[#e4e4e7]">
-                    <Globe className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>:{p.port}</span>
+                  {pr.is_draft ? 'Draft' : pr.state}
+                </span>
+                <span className="text-[11px] font-mono text-[#8a8a90]">
+                  <span className="text-emerald-400">+{pr.additions}</span>{' '}
+                  <span className="text-rose-400">-{pr.deletions}</span>
+                  {pr.changed_files > 0 && ` · ${pr.changed_files}f`}
+                </span>
+              </div>
+              <a
+                href={pr.url}
+                target="_blank"
+                rel="noreferrer"
+                className="block text-[12.5px] font-semibold text-[#f4f4f5] hover:underline leading-snug"
+              >
+                {pr.title}
+              </a>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                {pr.review_decision === 'APPROVED' && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                    Approved
                   </span>
-                  <span className="flex items-center gap-1.5 text-[10px] text-[#73737a] font-mono">
-                    <span>PID {p.pid}</span>
-                    <ExternalLink className="w-3 h-3" />
+                )}
+                {pr.review_decision === 'CHANGES_REQUESTED' && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                    Changes requested
                   </span>
-                </a>
-              ))}
+                )}
+                {pr.review_decision === 'REVIEW_REQUIRED' && (
+                  <span className="px-1.5 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20">
+                    Review required
+                  </span>
+                )}
+                {pr.mergeable === 'CONFLICTING' && (
+                  <span className="px-1.5 py-0.5 rounded bg-rose-500/10 text-rose-300 border border-rose-500/20">
+                    Merge conflicts
+                  </span>
+                )}
+              </div>
             </div>
-          )}
-        </div>
+
+            {/* CI Checks List */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
+                <span>{t('inspector.ciChecks', 'Checks')} ({checks.length})</span>
+                {checks.length > 0 && (
+                  <span className="font-mono text-[10px] normal-case">
+                    {failedChecks > 0
+                      ? `${failedChecks} failed`
+                      : pendingChecks > 0
+                        ? `${pendingChecks} running`
+                        : `${passedChecks} passed`}
+                  </span>
+                )}
+              </div>
+              {checks.length === 0 ? (
+                <div className="text-[11.5px] text-[#73737a] px-2.5 py-2 rounded-lg bg-[#101012] border border-white/[0.06]">
+                  {t('inspector.noCiChecks', 'No CI checks reported for this pull request.')}
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {checks.map((chk, idx) => {
+                    const isPass = chk.conclusion === 'SUCCESS';
+                    const isFail =
+                      chk.conclusion === 'FAILURE' ||
+                      chk.conclusion === 'TIMED_OUT' ||
+                      chk.conclusion === 'CANCELLED';
+                    const rowContent = (
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#101012] hover:bg-white/[0.06] border border-white/[0.06] transition-colors">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {isPass ? (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                          ) : isFail ? (
+                            <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                          ) : (
+                            <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
+                          )}
+                          <div className="min-w-0">
+                            <div className="text-xs text-[#e4e4e7] truncate">{chk.name}</div>
+                            {chk.workflow && (
+                              <div className="text-[10px] text-[#73737a] truncate">{chk.workflow}</div>
+                            )}
+                          </div>
+                        </div>
+                        {chk.details_url && <ExternalLink className="w-3 h-3 text-[#73737a] shrink-0" />}
+                      </div>
+                    );
+                    return chk.details_url ? (
+                      <a key={`${chk.name}-${idx}`} href={chk.details_url} target="_blank" rel="noreferrer" className="block">
+                        {rowContent}
+                      </a>
+                    ) : (
+                      <div key={`${chk.name}-${idx}`}>{rowContent}</div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* PR Actions */}
+            {pr.state === 'OPEN' && !pr.is_draft && (
+              <div className="pt-1 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  disabled={submitting || pr.mergeable === 'CONFLICTING'}
+                  onClick={handleMergePR}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f4f5] hover:bg-white text-[#111113] disabled:opacity-45 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <GitMerge className="w-3.5 h-3.5" />
+                  <span>{submitting ? 'Merging...' : t('inspector.mergePrBtn', 'Squash & Merge')}</span>
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          /* Feature branch with NO Pull Request yet */
+          <div className="space-y-3">
+            <div className="p-2.5 rounded-lg bg-[#101012] border border-white/[0.06] space-y-1">
+              <div className="text-xs font-medium text-[#e4e4e7]">
+                {t('inspector.noPrYet', 'No pull request for this branch yet')}
+              </div>
+              <div className="text-[11px] text-[#8a8a90]">
+                {data && data.ahead_of_default > 0
+                  ? `${data.ahead_of_default} commit${data.ahead_of_default === 1 ? '' : 's'} ahead of ${data.default_branch}`
+                  : `Up to date with ${data?.default_branch ?? 'main'}`}
+                {data && data.dirty_count > 0 ? ` · ${data.dirty_count} uncommitted` : ''}
+              </div>
+            </div>
+
+            {data?.gh_installed && data.gh_authenticated ? (
+              <form onSubmit={handleCreatePR} className="space-y-2">
+                <div>
+                  <label className="block text-[10.5px] font-medium text-[#8a8a90] mb-1">
+                    {t('inspector.prTitleLabel', 'Title')}
+                  </label>
+                  <input
+                    type="text"
+                    value={effectiveTitle}
+                    onChange={(e) => setPrTitle(e.target.value)}
+                    placeholder="Pull request title..."
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.1] focus:border-white/[0.25] outline-none text-xs text-[#f4f4f5] placeholder:text-[#63636a]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10.5px] font-medium text-[#8a8a90] mb-1">
+                    {t('inspector.prBodyLabel', 'Description')}
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={prBody}
+                    onChange={(e) => setPrBody(e.target.value)}
+                    placeholder="Summary of changes..."
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.1] focus:border-white/[0.25] outline-none text-xs text-[#f4f4f5] placeholder:text-[#63636a] resize-y"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs text-[#a1a1aa] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={prDraft}
+                    onChange={(e) => setPrDraft(e.target.checked)}
+                    className="rounded border-white/20 bg-[#101012]"
+                  />
+                  <span>{t('inspector.prDraftLabel', 'Create as draft pull request')}</span>
+                </label>
+                <button
+                  type="submit"
+                  disabled={submitting || !effectiveTitle.trim()}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f4f5] hover:bg-white text-[#111113] disabled:opacity-45 text-xs font-semibold cursor-pointer transition-colors"
+                >
+                  <GitPullRequestArrow className="w-3.5 h-3.5" />
+                  <span>{submitting ? 'Creating...' : t('inspector.createPrBtn', 'Create Pull Request')}</span>
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-2">
+                {!data?.upstream && (
+                  <button
+                    type="button"
+                    disabled={submitting}
+                    onClick={handlePublishBranch}
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.1] text-[#f4f4f5] disabled:opacity-45 text-xs font-medium cursor-pointer transition-colors"
+                  >
+                    <CloudUpload className="w-3.5 h-3.5" />
+                    <span>{submitting ? 'Publishing...' : t('inspector.publishBranch', 'Publish Branch')}</span>
+                  </button>
+                )}
+                {data?.compare_url && (
+                  <a
+                    href={data.compare_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f4f5] hover:bg-white text-[#111113] text-xs font-semibold cursor-pointer transition-colors"
+                  >
+                    <GitPullRequestArrow className="w-3.5 h-3.5" />
+                    <span>{t('inspector.createPrOnGitHub', 'Create Pull Request on GitHub')}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
+                <div className="text-[11px] leading-relaxed text-[#73737a] px-0.5">
+                  {data?.gh_error
+                    ? data.gh_error
+                    : t(
+                        'inspector.ghCliHint',
+                        'Install GitHub CLI (gh) and run "gh auth login" to view live CI checks and merge pull requests inside Tako.',
+                      )}
+                </div>
+              </div>
+            )}
+
+            {/* Branch Commits Preview */}
+            {data && data.recent_commits.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
+                  {t('inspector.branchCommits', 'Commits on branch')} ({data.recent_commits.length})
+                </div>
+                <div className="space-y-1">
+                  {data.recent_commits.map((c) => (
+                    <div
+                      key={c.hash}
+                      className="px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.06] space-y-0.5"
+                    >
+                      <div className="flex items-center gap-1.5 text-xs text-[#e4e4e7]">
+                        <GitCommitHorizontal className="w-3.5 h-3.5 text-[#73737a] shrink-0" />
+                        <span className="truncate font-medium">{c.subject}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] text-[#73737a] pl-5 font-mono">
+                        <span>{c.hash}</span>
+                        <span>{c.rel_time}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

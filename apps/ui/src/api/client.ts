@@ -328,6 +328,50 @@ export interface WorkspaceChecksResponse {
   ports: ListeningPortInfo[];
 }
 
+export interface PRCheckItem {
+  name: string;
+  status: string;
+  conclusion: string;
+  details_url?: string;
+  workflow?: string;
+}
+
+export interface WorkspacePRInfo {
+  number: number;
+  title: string;
+  body?: string;
+  url: string;
+  state: 'OPEN' | 'CLOSED' | 'MERGED' | string;
+  is_draft: boolean;
+  base_branch: string;
+  head_branch: string;
+  mergeable?: string;
+  review_decision?: string;
+  additions: number;
+  deletions: number;
+  changed_files: number;
+  updated_at?: string;
+  checks: PRCheckItem[];
+}
+
+export interface WorkspacePRResponse {
+  is_git: boolean;
+  branch: string;
+  default_branch: string;
+  is_default_branch: boolean;
+  upstream?: string;
+  ahead_of_default: number;
+  behind_default: number;
+  dirty_count: number;
+  remote_web_url?: string;
+  compare_url?: string;
+  gh_installed: boolean;
+  gh_authenticated: boolean;
+  gh_error?: string;
+  pr?: WorkspacePRInfo;
+  recent_commits: GitCommitSummary[];
+}
+
 export interface UsageSnapshot {
   codex_accounts: AccountQuota[];
   antigravity?: AccountQuota;
@@ -595,4 +639,19 @@ export const api = {
     if (cwd) sp.set('cwd', cwd);
     return request<WorkspaceChecksResponse>(`/api/v1/workspace/checks?${sp.toString()}`);
   },
+  workspacePR: (cwd?: string) => {
+    const sp = new URLSearchParams();
+    if (cwd) sp.set('cwd', cwd);
+    return request<WorkspacePRResponse>(`/api/v1/workspace/pr?${sp.toString()}`);
+  },
+  workspacePRCreate: (payload: { cwd: string; title: string; body?: string; base?: string; draft?: boolean }) =>
+    request<{ url: string }>('/api/v1/workspace/pr/create', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  workspacePRMerge: (cwd: string, method: 'squash' | 'merge' | 'rebase' = 'squash') =>
+    request<{ status: string; output: string }>('/api/v1/workspace/pr/merge', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, method }),
+    }),
 };

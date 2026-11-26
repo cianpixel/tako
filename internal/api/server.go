@@ -141,6 +141,9 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/workspace/git/branches", s.handleWorkspaceGitBranches)
 	apiMux.HandleFunc("POST /api/v1/workspace/git/checkout", s.handleWorkspaceGitCheckout)
 	apiMux.HandleFunc("GET /api/v1/workspace/checks", s.handleWorkspaceChecks)
+	apiMux.HandleFunc("GET /api/v1/workspace/pr", s.handleWorkspacePR)
+	apiMux.HandleFunc("POST /api/v1/workspace/pr/create", s.handleWorkspacePRCreate)
+	apiMux.HandleFunc("POST /api/v1/workspace/pr/merge", s.handleWorkspacePRMerge)
 
 	apiMux.HandleFunc("GET /api/v1/sessions", s.handleListSessions)
 	apiMux.HandleFunc("GET /api/v1/sessions/{id}/log", s.handleSessionLog)
