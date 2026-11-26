@@ -5,7 +5,7 @@ interface IconProps {
 }
 
 /**
- * Official OpenAI Blossom SVG Icon (used for OpenAI Codex CLI across Orca & Tako).
+ * Official OpenAI Blossom SVG Icon (used for OpenAI Codex CLI across Tako & Tako).
  */
 export const OpenAIIcon: React.FC<IconProps> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg
@@ -208,4 +208,69 @@ export const ProviderIcon: React.FC<{ provider: string; className?: string }> = 
     return <ClaudeIcon className={className} />;
   }
   return <OpenAIIcon className={className} />;
+};
+
+/**
+ * PowerShell Terminal SVG Icon (Tako style — Bootstrap terminal-fill geometry, blue badge with crisp white ">_").
+ */
+export const PowerShellIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    className={`shrink-0 ${className}`}
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <rect x="0.5" y="1.5" width="15" height="13" rx="2" fill="#2A6FB8" />
+    <path
+      d="M3.146 8.146a.5.5 0 1 0 .708.708l2-2a.5.5 0 0 0 0-.708l-2-2a.5.5 0 1 0-.708.708L4.793 6.5L3.146 8.146ZM6.5 8.5a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3Z"
+      fill="#F4F4F5"
+    />
+  </svg>
+);
+
+/**
+ * Windows Command Prompt (cmd.exe) SVG Icon (Tako style — Bootstrap terminal-fill geometry, dark badge with crisp white ">_").
+ */
+export const CmdIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => (
+  <svg
+    className={`shrink-0 ${className}`}
+    viewBox="0 0 16 16"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    aria-hidden="true"
+  >
+    <rect x="0.5" y="1.5" width="15" height="13" rx="2" fill="#18181B" stroke="rgba(255,255,255,0.12)" strokeWidth="0.6" />
+    <path
+      d="M3.146 8.146a.5.5 0 1 0 .708.708l2-2a.5.5 0 0 0 0-.708l-2-2a.5.5 0 1 0-.708.708L4.793 6.5L3.146 8.146ZM6.5 8.5a.5.5 0 0 0 0 1h3a.5.5 0 0 0 0-1h-3Z"
+      fill="#F4F4F5"
+    />
+  </svg>
+);
+
+/**
+ * Official Git for Windows (Git Bash) SVG Icon: official Git vector path clipped with 4-color Windows quadrants.
+ */
+export const GitBashIcon: React.FC<IconProps> = ({ className = 'w-4 h-4' }) => {
+  const uid = React.useId().replace(/:/g, '');
+  return (
+    <svg
+      className={`shrink-0 ${className}`}
+      viewBox="0 0 128 128"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <defs>
+        <clipPath id={`gitwin-clip-${uid}`}>
+          <path d="M124.737 58.378L69.621 3.264c-3.172-3.174-8.32-3.174-11.497 0L46.68 14.71l14.518 14.518c3.375-1.139 7.243-.375 9.932 2.314c2.703 2.706 3.461 6.607 2.294 9.993l13.992 13.993c3.385-1.167 7.292-.413 9.994 2.295c3.78 3.777 3.78 9.9 0 13.679a9.673 9.673 0 0 1-13.683 0a9.68 9.68 0 0 1-2.105-10.521L68.574 47.933l-.002 34.341a9.7 9.7 0 0 1 2.559 1.828c3.778 3.777 3.778 9.898 0 13.683c-3.779 3.777-9.904 3.777-13.679 0c-3.778-3.784-3.778-9.905 0-13.683a9.7 9.7 0 0 1 3.167-2.11V47.333a9.6 9.6 0 0 1-3.167-2.111c-2.862-2.86-3.551-7.06-2.083-10.576L41.056 20.333L3.264 58.123a8.133 8.133 0 0 0 0 11.5l55.117 55.114c3.174 3.174 8.32 3.174 11.499 0l54.858-54.858a8.135 8.135 0 0 0-.001-11.501" />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#gitwin-clip-${uid})`}>
+        <rect x="0" y="0" width="64" height="64" fill="#F25022" />
+        <rect x="64" y="0" width="64" height="64" fill="#7FBA00" />
+        <rect x="0" y="64" width="64" height="64" fill="#00A4EF" />
+        <rect x="64" y="64" width="64" height="64" fill="#FFB900" />
+      </g>
+    </svg>
+  );
 };

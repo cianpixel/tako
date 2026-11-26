@@ -64,7 +64,7 @@ function formatCreateProjectParentSummary(parent: string, defaultParent: string)
   if (
     defaultParent &&
     trimmed.toLowerCase() === defaultParent.toLowerCase() &&
-    /[\\/](?:tako|orca)[\\/]projects$/i.test(trimmed)
+    /[\\/]tako[\\/]projects$/i.test(trimmed)
   ) {
     return '~/tako/projects';
   }
@@ -430,16 +430,16 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   return (
     <>
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4 select-none"
+        className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4 select-none"
         onClick={() => {
           if (!isCloning && !isCreating && !isImporting) onClose();
         }}
       >
         <div
-          className="relative w-full max-w-lg rounded-[10px] orca-dialog p-6 text-xs text-[#f0f0f0] space-y-4 overflow-hidden"
+          className="relative w-full max-w-lg rounded-[10px] tako-dialog p-6 text-xs text-[#f0f0f0] space-y-4 overflow-hidden"
           onClick={(e) => e.stopPropagation()}
         >
-          {/* Close 'X' button (hidden on Orca's 'Open as Folder' non-git dialog to match showCloseButton={false}) */}
+          {/* Close 'X' button (hidden on Tako's 'Open as Folder' non-git dialog to match showCloseButton={false}) */}
           {step !== 'non-git' && (
             <button
               type="button"
@@ -547,7 +547,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </>
           )}
 
-          {/* STEP 2: EXACT ORCA 'Clone from URL' (AddRepoCloneStep.tsx) */}
+          {/* STEP 2: EXACT TAKO 'Clone from URL' (AddRepoCloneStep.tsx) */}
           {step === 'clone' && (
             <>
               <div className="space-y-1.5">
@@ -623,7 +623,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   </div>
                 </div>
 
-                {/* Orca CloneFolderNameField: shown only when target folder is already taken */}
+                {/* Tako CloneFolderNameField: shown only when target folder is already taken */}
                 {cloneFolder && (
                   <div className="space-y-1">
                     <label className="block text-[11px] font-medium text-[#9e9ea6]">
@@ -677,7 +677,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </>
           )}
 
-          {/* STEP 3: EXACT ORCA 'Create a new project' (AddRepoCreateStep.tsx) */}
+          {/* STEP 3: EXACT TAKO 'Create a new project' (AddRepoCreateStep.tsx) */}
           {step === 'create' && (
             <>
               <div className="space-y-1.5">
@@ -719,7 +719,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   />
                 </div>
 
-                {/* Orca Collapsible Location Accordion Card */}
+                {/* Tako Collapsible Location Accordion Card */}
                 <div className="min-w-0 rounded-md border border-white/[0.1] bg-white/[0.03]">
                   <button
                     type="button"
@@ -833,7 +833,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </>
           )}
 
-          {/* STEP 4: EXACT ORCA 'Import repositories from folder' (AddRepoNestedImportStep.tsx) */}
+          {/* STEP 4: EXACT TAKO 'Import repositories from folder' (AddRepoNestedImportStep.tsx) */}
           {step === 'nested' && inspectResult && (
             <>
               <div className="space-y-1.5">
@@ -854,7 +854,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               </div>
 
               <div className="flex flex-col gap-3 pt-1 min-w-0">
-                {/* Orca NestedRepoChecklist */}
+                {/* Tako NestedRepoChecklist */}
                 <div className="flex max-h-60 flex-col overflow-hidden rounded-md border border-white/[0.1] bg-[#101012]/70">
                   <label className="flex items-center gap-2.5 bg-white/[0.03] hover:bg-white/[0.06] px-3 py-2 cursor-pointer">
                     <input
@@ -1003,7 +1003,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </>
           )}
 
-          {/* STEP 5: EXACT ORCA 'Open as Folder' (NonGitFolderDialog.tsx) */}
+          {/* STEP 5: EXACT TAKO 'Open as Folder' (NonGitFolderDialog.tsx) */}
           {step === 'non-git' && inspectResult && (
             <div className="space-y-4">
               <div className="space-y-1.5">
@@ -1051,7 +1051,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </div>
           )}
 
-          {/* STEP 6: ORCA 'Add Remote Host' Dialog (SSH / Remote Server / WSL distro) */}
+          {/* STEP 6: TAKO 'Add Remote Host' Dialog (SSH / Remote Server / WSL distro) */}
           {step === 'remote-host' && (
             <div className="space-y-4">
               <div className="space-y-1.5">

@@ -853,7 +853,7 @@ export const TerminalView: React.FC<TerminalViewProps> = ({
         )}
       </div>
 
-      {/* Orca-style Mobile Bottom Dock: Quick Keys on top + Always-visible Live Input at bottom */}
+      {/* Tako-style Mobile Bottom Dock: Quick Keys on top + Always-visible Live Input at bottom */}
       <div
         className={`md:hidden shrink-0 flex flex-col gap-2.5 px-3 pt-2.5 border-t border-zinc-800/80 bg-[#121215] ${
           mobileKbOpen ? 'pb-2' : 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'

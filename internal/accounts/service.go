@@ -131,7 +131,7 @@ func (s *Service) enrichCodexIdentity(a *Account) {
 		a.IdentityLabel = meta.IdentityLabel
 		_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)
 	}
-	// If display_name is just a raw hex hash folder name (e.g. "3c5950cf099504fe" from Orca codex-homes)
+	// If display_name is just a raw hex hash folder name (e.g. "3c5950cf099504fe" from Tako codex-homes)
 	// or "Codex Default", upgrade display_name to the real account email so it shows clearly everywhere!
 	if meta.Email != "" && (isRawHexFolderName(a.DisplayName) || a.DisplayName == "Codex Default") {
 		a.DisplayName = meta.Email

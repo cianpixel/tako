@@ -360,13 +360,12 @@ func (s *Service) ResolveDroppedFolder(ctx context.Context, rawPath, folderName 
 		}
 	}
 
-	// 2. User Home, Desktop, Documents, Downloads, tako/projects, orca/projects
+	// 2. User Home, Desktop, Documents, Downloads, tako/projects
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		addRoot(filepath.Join(home, "Desktop"))
 		addRoot(home)
 		addRoot(filepath.Join(home, "tako", "projects"))
-		addRoot(filepath.Join(home, "orca", "projects"))
-		addRoot(filepath.Join(home, "Projects"))
+				addRoot(filepath.Join(home, "Projects"))
 		addRoot(filepath.Join(home, "Repos"))
 		addRoot(filepath.Join(home, "source", "repos"))
 		addRoot(filepath.Join(home, "Documents"))

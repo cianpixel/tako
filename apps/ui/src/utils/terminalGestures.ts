@@ -52,7 +52,7 @@ export interface RafWriter {
 
 /**
  * Installs DEC Private Mode 2026 (?2026h / ?2026l) Synchronized Output & Resize Frame Freeze
- * directly on xterm.js v5's internal RenderService and Viewport (matching Orca's patched xterm v6).
+ * directly on xterm.js v5's internal RenderService and Viewport (matching Tako's patched xterm v6).
  * While frozen, WebGL never paints half-wiped ESC[3J slices and the DOM scrollbar never clamps to 0.
  */
 export function createTerminalFrameFreezer(term: Terminal, onBeforeUnfreeze?: () => void) {

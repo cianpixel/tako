@@ -33,11 +33,11 @@ const VirtualLogViewerModal: React.FC<{
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-3 md:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl h-[84vh] flex flex-col rounded-[10px] orca-dialog"
+        className="w-full max-w-3xl h-[84vh] flex flex-col rounded-[10px] tako-dialog"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07] shrink-0">
@@ -150,7 +150,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
   return (
     <div className="flex flex-col h-full bg-[#141416] select-none">
-      {/* Header Controls (Orca Agent Session History style) */}
+      {/* Header Controls (Tako Agent Session History style) */}
       <div className="p-2.5 border-b border-white/[0.06] space-y-2 shrink-0">
         <div className="flex items-center justify-between px-0.5">
           <div>
@@ -170,7 +170,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           </button>
         </div>
 
-        {/* Orca-style 3-tab Scope Segmented Control: Workspace | Project | All */}
+        {/* Tako-style 3-tab Scope Segmented Control: Workspace | Project | All */}
         <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0e0e10] border border-white/[0.07] text-[11px]">
           {(
             [

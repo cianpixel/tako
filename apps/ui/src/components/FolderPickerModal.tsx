@@ -100,11 +100,11 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center orca-backdrop p-3"
+      className="fixed inset-0 z-[70] flex items-center justify-center tako-backdrop p-3"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-[10px] orca-dialog flex flex-col overflow-hidden text-xs select-none"
+        className="w-full max-w-lg rounded-[10px] tako-dialog flex flex-col overflow-hidden text-xs select-none"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

@@ -346,7 +346,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
             )}
           </>
         ) : (
-          /* SUBTAB 2: TOKEN ANALYTICS & COST BREAKDOWN (Orca UsageOverviewPane / CodexUsagePane style) */
+          /* SUBTAB 2: TOKEN ANALYTICS & COST BREAKDOWN (Tako UsageOverviewPane / CodexUsagePane style) */
           <div className="space-y-4">
             {/* 4 Key Metric Cards */}
             <div className={`grid ${compact ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'} gap-2.5`}>

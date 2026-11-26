@@ -133,7 +133,7 @@ export const AppDialogHost: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center orca-backdrop p-4 select-none"
+      className="fixed inset-0 z-[90] flex items-center justify-center tako-backdrop p-4 select-none"
       onClick={() => {
         if (req.kind === 'confirm') finish(false);
         else if (req.kind === 'prompt') finish(null);
@@ -141,7 +141,7 @@ export const AppDialogHost: React.FC = () => {
       }}
     >
       <div
-        className="w-full max-w-[400px] rounded-[10px] orca-dialog overflow-hidden text-xs"
+        className="w-full max-w-[400px] rounded-[10px] tako-dialog overflow-hidden text-xs"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">

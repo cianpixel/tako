@@ -5,6 +5,7 @@ import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { AddProjectEntryRequest, AddProjectEntryRequestInput, AddProjectModal } from './AddProjectModal';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
 import { FolderPickerModal } from './FolderPickerModal';
+import { TakoTooltip } from './TakoTooltip';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { TakoLogo } from './TakoLogo';
 import { useTranslation } from '../i18n';
@@ -54,7 +55,7 @@ export type ProjectIconKey = 'monogram' | 'folder' | 'git' | 'terminal' | 'code'
 export type WorkspaceStatusKey = '' | 'todo' | 'in-progress' | 'review' | 'done';
 
 /**
- * Exact Orca FilledBellIcon from src/renderer/src/components/sidebar/workspace-card/identity/worktree-card-glyphs.tsx
+ * Exact Tako FilledBellIcon from src/renderer/src/components/sidebar/workspace-card/identity/worktree-card-glyphs.tsx
  */
 export function FilledBellIcon({ className }: { className?: string }): React.JSX.Element {
   return (
@@ -70,7 +71,7 @@ export function FilledBellIcon({ className }: { className?: string }): React.JSX
 }
 
 /**
- * Exact Orca Conductor board status SVGs from src/renderer/src/components/sidebar/workspace-status/presentation/workspace-status-icons.tsx
+ * Exact Tako Conductor board status SVGs from src/renderer/src/components/sidebar/workspace-status/presentation/workspace-status-icons.tsx
  */
 export function ConductorDoneIcon({ className }: { className?: string }): React.JSX.Element {
   return (
@@ -133,7 +134,7 @@ export type AgentDotState =
   | 'idle';
 
 /**
- * Exact Orca AgentWorkingSpinner (CSS compositor rotation ring).
+ * Exact Tako AgentWorkingSpinner (CSS compositor rotation ring).
  */
 export function AgentWorkingSpinner({ className = 'w-2 h-2' }: { className?: string }): React.JSX.Element {
   return (
@@ -144,8 +145,8 @@ export function AgentWorkingSpinner({ className = 'w-2 h-2' }: { className?: str
 }
 
 /**
- * Exact Orca StatusIndicator (used ONLY in the Workspace Card Status Lane in front of the workspace name).
- * Note from Orca: "Keep the agent identity icon separate; completion uses a check while sidebar StatusIndicator uses an emerald dot."
+ * Exact Tako StatusIndicator (used ONLY in the Workspace Card Status Lane in front of the workspace name).
+ * Note from Tako: "Keep the agent identity icon separate; completion uses a check while sidebar StatusIndicator uses an emerald dot."
  */
 export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus }> = ({ status }) => {
   if (status === 'working') {
@@ -205,7 +206,7 @@ export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus
 };
 
 /**
- * Exact Orca AgentStateDot (used inside Agent Rows, Multi-Agent Summary Pill, and Terminal Tabs).
+ * Exact Tako AgentStateDot (used inside Agent Rows, Multi-Agent Summary Pill, and Terminal Tabs).
  * Completion uses CircleCheck (✓) while idle/interrupted uses a neutral dot.
  */
 export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' }> = ({
@@ -267,14 +268,14 @@ export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' 
 };
 
 const PROJECT_ICON_ORDER: { key: ProjectIconKey; label: string }[] = [
-  { key: 'monogram', label: 'Monogram (Orca)' },
+  { key: 'monogram', label: 'Monogram (Tako)' },
   { key: 'folder', label: 'Folder' },
   { key: 'git', label: 'Git Repo' },
   { key: 'code', label: 'Code' },
   { key: 'terminal', label: 'Terminal' },
   { key: 'cpu', label: 'System / AI' },
   { key: 'globe', label: 'Web App' },
-  { key: 'circle', label: 'Orca Ring' },
+  { key: 'circle', label: 'Tako Ring' },
 ];
 
 const WORKSPACE_STATUS_OPTIONS: {
@@ -384,7 +385,7 @@ function formatShortTimeAgo(iso?: string): string {
   return `${days}d`;
 }
 
-const ORCA_REPO_BADGE_PALETTE: { bg: string; fg: string }[] = [
+const TAKO_REPO_BADGE_PALETTE: { bg: string; fg: string }[] = [
   { bg: 'rgba(20, 184, 166, 0.22)', fg: '#72dcd0' }, // teal (like QU quytrinh, HY HelloYo)
   { bg: 'rgba(139, 92, 246, 0.22)', fg: '#ba9bf9' }, // purple (like EH evil-hunter-tycoon)
   { bg: 'rgba(34, 197, 94, 0.22)', fg: '#7ae09f' },  // green
@@ -411,7 +412,7 @@ function getRepoBadgeStyle(name: string): { bg: string; fg: string } {
   for (let i = 0; i < name.length; i++) {
     hash = (hash * 31 + name.charCodeAt(i)) | 0;
   }
-  return ORCA_REPO_BADGE_PALETTE[Math.abs(hash) % ORCA_REPO_BADGE_PALETTE.length];
+  return TAKO_REPO_BADGE_PALETTE[Math.abs(hash) % TAKO_REPO_BADGE_PALETTE.length];
 }
 
 function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '') {
@@ -467,7 +468,7 @@ function isTakoManagedWorktree(wt: Worktree, wm?: WorktreeUIMeta, terminals: Ter
 }
 
 /**
- * Exact Orca ImportedWorktreesVisibilityLine from src/renderer/src/components/sidebar/worktree-list/listing/ImportedWorktreesVisibilityLine.tsx
+ * Exact Tako ImportedWorktreesVisibilityLine from src/renderer/src/components/sidebar/worktree-list/listing/ImportedWorktreesVisibilityLine.tsx
  */
 const ImportedWorktreesVisibilityLine: React.FC<{
   repoDisplayName: string;
@@ -750,7 +751,7 @@ const ProjectWorkspacesGroup: React.FC<{
   const rawWorktrees = wtQ.data?.items ?? [];
   const hiddenWTPaths = meta.hiddenWorktreePaths ?? [];
 
-  // Orca External / Discovered Worktree Visibility:
+  // Tako External / Discovered Worktree Visibility:
   // Secondary worktrees (!wt.is_main) that were not created inside Tako (/.tako-worktrees/)
   // and do not have an active running terminal in Tako are treated as discovered external worktrees
   // and hidden by default unless externalWorktreeVisibility === 'show' or meta.showHiddenWorktrees is true.
@@ -895,7 +896,7 @@ const ProjectWorkspacesGroup: React.FC<{
 
   return (
     <div className="space-y-1 relative">
-      {/* Orca-Style Project Section Header */}
+      {/* Tako-Style Project Section Header */}
       <div
         onClick={() => setExpanded((v) => !v)}
         onContextMenu={(e) => {
@@ -983,7 +984,7 @@ const ProjectWorkspacesGroup: React.FC<{
         <div
           ref={menuRef}
           onClick={(e) => e.stopPropagation()}
-          className="absolute left-2 right-2 top-8 z-40 rounded-[12px] orca-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5"
+          className="absolute left-2 right-2 top-8 z-40 rounded-[12px] tako-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5"
         >
           <button
             onClick={() => {
@@ -1109,7 +1110,7 @@ const ProjectWorkspacesGroup: React.FC<{
         </div>
       )}
 
-      {/* Orca-Style Workspace Cards (Right-click opens full Orca Worktree Context Menu!) */}
+      {/* Tako-Style Workspace Cards (Right-click opens full Tako Worktree Context Menu!) */}
       {expanded && (
         <div className="space-y-1 pl-2.5 pr-0.5">
           {hiddenExternalWorktrees.length > 0 && !meta.externalWorktreePromptDismissed && (
@@ -1214,8 +1215,8 @@ const ProjectWorkspacesGroup: React.FC<{
               });
             }
 
-            // Compute Orca rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
-            // NOTE: In Orca, StatusIndicator in front of the workspace name NEVER renders CircleCheck (✓) —
+            // Compute Tako rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
+            // NOTE: In Tako, StatusIndicator in front of the workspace name NEVER renders CircleCheck (✓) —
             // 'done' and 'active' both render an emerald solid dot (bg-emerald-500).
             const hasWorking = agentRows.some((r) => r.state === 'working');
             const hasFailed = wtTerminals.some(
@@ -1235,7 +1236,7 @@ const ProjectWorkspacesGroup: React.FC<{
             const isPinned = wt.is_main || wm.pinned;
             const summaryExpanded = Boolean(expandedAgentSummaryWTs[wtKey]);
 
-            // Group agentRows by state for Orca's CompactAgentSummaryButton pill when agentRows.length > 1
+            // Group agentRows by state for Tako's CompactAgentSummaryButton pill when agentRows.length > 1
             const stateOrder: AgentDotState[] = [
               'working',
               'permission',
@@ -1314,10 +1315,10 @@ const ProjectWorkspacesGroup: React.FC<{
                     : 'bg-transparent border-transparent text-[#9e9ea6] hover:bg-white/[0.035] hover:text-[#d4d4d8]'
                 } ${isHiddenWT || wm.sleeping ? 'opacity-60' : ''}`}
               >
-                {/* Line 1: Exact Orca WorktreeCardStatusSlot + Workspace Name + Badges + Hover Actions */}
+                {/* Line 1: Exact Tako WorktreeCardStatusSlot + Workspace Name + Badges + Hover Actions */}
                 <div className="flex items-center justify-between gap-1.5">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {/* 16x16 Orca Status Lane Button: FilledBell when unread, outline Bell on hover to toggle unread, StatusIndicator otherwise */}
+                    {/* 16x16 Tako Status Lane Button: FilledBell when unread, outline Bell on hover to toggle unread, StatusIndicator otherwise */}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1432,7 +1433,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   </span>
                 </div>
 
-                {/* Line 3: Orca CompactAgentRow (1 agent) or CompactAgentSummaryButton Pill (2+ agents) */}
+                {/* Line 3: Tako CompactAgentRow (1 agent) or CompactAgentSummaryButton Pill (2+ agents) */}
                 {agentDisplayMode !== 'hidden' && agentRows.length === 1 && (
                   <div className="pl-3.5 pt-0.5">{renderSingleAgentRow(agentRows[0])}</div>
                 )}
@@ -1512,13 +1513,13 @@ const ProjectWorkspacesGroup: React.FC<{
         </div>
       )}
 
-      {/* Orca-Style Worktree Right-Click Context Menu (14 items matching screenshot) */}
+      {/* Tako-Style Worktree Right-Click Context Menu (14 items matching screenshot) */}
       {wtMenu && (
         <div
           ref={wtMenuRef}
           style={{ top: wtMenu.y, left: wtMenu.x }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-56 rounded-[12px] orca-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5 select-none"
+          className="fixed z-50 w-56 rounded-[12px] tako-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5 select-none"
         >
           {(() => {
             const targetWt = wtMenu.wt;
@@ -1620,7 +1621,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'status' && (
-                    <div className="absolute left-full top-0 ml-1 w-44 rounded-[12px] orca-menu p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-44 rounded-[12px] tako-menu p-1.5 space-y-0.5">
                       {WORKSPACE_STATUS_OPTIONS.map((st) => (
                         <button
                           key={st.label}
@@ -1672,7 +1673,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'open-in' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] orca-menu p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] tako-menu p-1.5 space-y-0.5">
                       {(
                         [
                           { app: 'explorer', label: 'File Explorer' },
@@ -1714,7 +1715,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'accounts' && (
-                    <div className="absolute left-full top-0 ml-1 w-60 rounded-[12px] orca-menu p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-60 rounded-[12px] tako-menu p-1.5 space-y-0.5">
                       <div className="px-2 py-1 text-[10px] uppercase text-[#73737a]">Codex Account for Workspace</div>
                       <button
                         onClick={() => {
@@ -1763,7 +1764,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'copy' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] orca-menu p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] tako-menu p-1.5 space-y-0.5">
                       <button
                         onClick={() => {
                           navigator.clipboard?.writeText(targetWt.path);
@@ -1810,7 +1811,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'parent' && (
-                    <div className="absolute left-full top-0 ml-1 w-52 rounded-[12px] orca-menu p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-52 rounded-[12px] tako-menu p-1.5 space-y-0.5">
                       <button
                         onClick={() => {
                           setWtMenu(null);
@@ -1850,7 +1851,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'group' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] orca-menu p-1.5 space-y-0.5">
+                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] tako-menu p-1.5 space-y-0.5">
                       <button
                         onClick={async () => {
                           setWtMenu(null);
@@ -1888,14 +1889,14 @@ const ProjectWorkspacesGroup: React.FC<{
         </div>
       )}
 
-      {/* Edit Workspace Details Modal (Orca "Edit Details...") */}
+      {/* Edit Workspace Details Modal (Tako "Edit Details...") */}
       {editModalWt && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
           onClick={() => setEditModalWt(null)}
         >
           <div
-            className="w-full max-w-md rounded-[10px] orca-dialog p-5 space-y-4 text-xs"
+            className="w-full max-w-md rounded-[10px] tako-dialog p-5 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
@@ -2320,7 +2321,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     return base;
   }, [projects, metaMap, showHiddenProjects, projectOrderBy]);
 
-  // Compute Orca SidebarActivityBadge counts (working + unread)
+  // Compute Tako SidebarActivityBadge counts (working + unread)
   const workingAgentCount = terminals.filter(
     (t) => t.status === 'running' && t.activity_state === 'working',
   ).length;
@@ -2362,7 +2363,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       onDrop={(e) => void handleSidebarDrop(e)}
       className="relative flex flex-col h-full text-xs select-none bg-[#141416]"
     >
-      {/* Exact Orca Sidebar Project Drop Affordance Overlay (src/renderer/src/components/sidebar/index.tsx) */}
+      {/* Exact Tako Sidebar Project Drop Affordance Overlay (src/renderer/src/components/sidebar/index.tsx) */}
       {(isSidebarDragOver || isHandlingDrop) && (
         <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center gap-1.5 rounded-md border border-white/[0.18] bg-[#1e1e22]/95 px-4 text-center text-[#f4f4f5] shadow-xs">
           {isHandlingDrop ? (
@@ -2382,7 +2383,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           </div>
         </div>
       )}
-      {/* Orca-Style Search Input + Projects Header */}
+      {/* Tako-Style Search Input + Projects Header */}
       <div className="shrink-0 p-2.5 space-y-2.5 border-b border-white/[0.06]">
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[#737373] absolute left-2.5 top-2" />
@@ -2394,7 +2395,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           />
         </div>
 
-        {/* Exact Orca SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
+        {/* Exact Tako SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
         <div className="flex h-7 items-center justify-between gap-1.5 px-1 pt-0.5">
           <button
             type="button"
@@ -2417,7 +2418,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           </button>
 
           <div className="flex shrink-0 items-center gap-1">
-            {/* 1. Orca Activity Bell Button with Status Dot & Superscript Count */}
+            {/* 1. Tako Activity Bell Button with Status Dot & Superscript Count */}
             <button
               type="button"
               onClick={() => setAgentsViewActive((v) => !v)}
@@ -2456,35 +2457,38 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               </span>
             </button>
 
-            {/* 2. Orca Workspace Options Button (SlidersHorizontal) */}
+            {/* 2. Tako Workspace Options Button (SlidersHorizontal) */}
             <div ref={optionsMenuRef} className="relative flex items-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setAddProjectMenuOpen(false);
-                  setOptionsMenuOpen((v) => !v);
-                }}
-                title={
+              <TakoTooltip
+                content={
                   activeFilterCount > 0
                     ? `Workspace options (${activeFilterCount} active)`
                     : 'Workspace options'
                 }
-                className={`relative flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
-                  optionsMenuOpen
-                    ? 'bg-white/[0.1] text-[#f0f0f2]'
-                    : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
-                }`}
               >
-                <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2.25} />
-                {activeFilterCount > 0 && (
-                  <span className="absolute -right-0.5 -top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[8.5px] font-bold text-[#141416]">
-                    {activeFilterCount}
-                  </span>
-                )}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAddProjectMenuOpen(false);
+                    setOptionsMenuOpen((v) => !v);
+                  }}
+                  className={`relative flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                    optionsMenuOpen
+                      ? 'bg-white/[0.1] text-[#f0f0f2]'
+                      : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2.25} />
+                  {activeFilterCount > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[8.5px] font-bold text-[#141416]">
+                      {activeFilterCount}
+                    </span>
+                  )}
+                </button>
+              </TakoTooltip>
 
               {optionsMenuOpen && (
-                <div className="absolute left-0 top-7 z-50 w-64 rounded-[12px] orca-popover p-2 text-xs text-[#e5e5e5] space-y-2">
+                <div className="absolute left-0 top-7 z-50 w-64 rounded-[12px] tako-popover p-2 text-xs text-[#e5e5e5] space-y-2">
                   <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#7c7c85]">
                     Workspace Options
                   </div>
@@ -2577,26 +2581,27 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               )}
             </div>
 
-            {/* 3. Orca Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
+            {/* 3. Tako Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
             <div ref={addProjectMenuRef} className="relative flex items-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setOptionsMenuOpen(false);
-                  setAddProjectMenuOpen((v) => !v);
-                }}
-                title="Add project"
-                className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
-                  addProjectMenuOpen
-                    ? 'bg-white/[0.1] text-[#f0f0f2]'
-                    : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
-                }`}
-              >
-                <FolderPlus className="w-3.5 h-3.5" strokeWidth={2.25} />
-              </button>
+              <TakoTooltip content={t('addProject.menuHeader', 'Add project')}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOptionsMenuOpen(false);
+                    setAddProjectMenuOpen((v) => !v);
+                  }}
+                  className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                    addProjectMenuOpen
+                      ? 'bg-white/[0.1] text-[#f0f0f2]'
+                      : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                  }`}
+                >
+                  <FolderPlus className="w-3.5 h-3.5" strokeWidth={2.25} />
+                </button>
+              </TakoTooltip>
 
               {addProjectMenuOpen && (
-                <div className="absolute left-0 top-7 z-50 w-60 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
+                <div className="absolute left-0 top-7 z-50 w-60 rounded-[12px] tako-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
                   {/* Header row: "Add project" on left + "Local Windows >" host chip on right (AddProjectMenu.tsx) */}
                   <div className="relative flex min-h-[26px] items-center justify-between gap-2 py-0.5 pr-1 pl-2.5">
                     <span className="shrink-0 text-[11px] font-semibold text-[#8a8a90] select-none">
@@ -2627,7 +2632,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
                       {/* Host Submenu (AddProjectHostSubmenu.tsx) */}
                       {addProjectHostSubOpen && (
-                        <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5]">
+                        <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5]">
                           <div className="px-2.5 py-1 text-[11px] font-semibold text-[#8a8a90]">
                             {t('addProject.projectHostHeader', 'Project host')}
                           </div>
@@ -2673,7 +2678,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                             </button>
 
                             {addRemoteHostSubOpen && (
-                              <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] orca-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
+                              <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5] space-y-0.5">
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2799,7 +2804,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               )}
             </div>
 
-            {/* 4. Orca New Workspace Button (Plus) */}
+            {/* 4. Tako New Workspace Button (Plus) */}
             <button
               type="button"
               onClick={() => {
@@ -2842,7 +2847,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         )}
       </div>
 
-      {/* Project -> Worktree Workspace List OR Orca Activity View */}
+      {/* Project -> Worktree Workspace List OR Tako Activity View */}
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2.5">
         {agentsViewActive ? (
           <div className="space-y-1.5">
@@ -2989,7 +2994,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         ) : null}
       </div>
 
-      {/* Orca-Style Bottom Sidebar Toolbar: Settings, Accounts, Mobile Remote */}
+      {/* Tako-Style Bottom Sidebar Toolbar: Settings, Accounts, Mobile Remote */}
       <div className="shrink-0 h-9 px-2 border-t border-white/[0.06] bg-[#111113] flex items-center justify-between text-[#8a8a90]">
         <button
           onClick={() => onOpenSettings('general')}
@@ -3018,7 +3023,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         </div>
       </div>
 
-      {/* Orca AddProjectModal (Clone from URL, Create new project, Nested Repo Import, Open as Folder) */}
+      {/* Tako AddProjectModal (Clone from URL, Create new project, Nested Repo Import, Open as Folder) */}
       <AddProjectModal
         request={addProjectRequest}
         onClose={() => setAddProjectRequest(null)}

@@ -200,11 +200,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-3 md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl h-[82vh] max-h-[680px] rounded-[12px] orca-dialog flex flex-col overflow-hidden"
+        className="w-full max-w-4xl h-[82vh] max-h-[680px] rounded-[12px] tako-dialog flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header */}

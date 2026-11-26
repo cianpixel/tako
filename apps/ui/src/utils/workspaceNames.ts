@@ -1,7 +1,7 @@
 import { Worktree } from '../api/client';
 
 /**
- * Pool of ocean/cephalopod-themed workspace names (Orca-inspired, tailored for Tako).
+ * Pool of ocean/cephalopod-themed workspace names (Tako, tailored for Tako).
  * When the user creates a new workspace without typing a branch/workspace name,
  * we automatically suggest an unused name from this pool so creating an isolated
  * Git worktree + agent session takes a single click or Enter key.

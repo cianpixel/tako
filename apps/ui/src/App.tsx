@@ -13,6 +13,8 @@ import { CreateWorktreeModal, WorkspaceCreatedAction } from './components/Create
 import { FolderPickerModal } from './components/FolderPickerModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import { SettingsModal, SettingsTabId } from './components/SettingsModal';
+import { TabLauncherMenu } from './components/TabLauncherMenu';
+import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, OpenAIIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
@@ -22,7 +24,6 @@ import { loadSettings, saveSettings } from './utils/settings';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   BarChart3,
-  ChevronDown,
   Columns2,
   ExternalLink,
   GitBranch,
@@ -100,7 +101,20 @@ export default function App() {
   const [dontAskCloseAgain, setDontAskCloseAgain] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [plusMenuPos, setPlusMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const plusBtnRef = React.useRef<HTMLButtonElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const togglePlusMenu = useCallback(() => {
+    setPlusMenuOpen((prev) => {
+      if (prev) return false;
+      const rect = plusBtnRef.current?.getBoundingClientRect();
+      if (rect) {
+        setPlusMenuPos({ top: rect.bottom + 6, left: rect.left });
+      }
+      return true;
+    });
+  }, []);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const didInitialRestoreRef = React.useRef(false);
@@ -246,7 +260,7 @@ export default function App() {
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
 
-  // Orca-model Workspace-scoped tabs: only tabs belonging to the currently active worktree are shown in the tab strip!
+  // Workspace-scoped Workspace-scoped tabs: only tabs belonging to the currently active worktree are shown in the tab strip!
   // Also merge live status/activity_state from terminalsQ so spinners and checkmarks update in real time.
   const liveTerminalMap = useMemo(() => {
     const m = new Map<string, TerminalInfo>();
@@ -348,6 +362,8 @@ export default function App() {
       cwdOverride?: string,
       projectOverride?: string,
       branchOverride?: string,
+      shellOverride?: string,
+      titleOverride?: string,
     ) => {
       const targetProjectId = projectOverride ?? activeProjectId;
       const targetCwd = cwdOverride ?? effectiveWorktreePath;
@@ -360,13 +376,22 @@ export default function App() {
       }
 
       const cfg = loadSettings();
+      const inferredTitle =
+        titleOverride ??
+        (command
+          ? command.trim().startsWith('agy')
+            ? 'agy'
+            : command.trim().startsWith('codex')
+              ? 'codex'
+              : command.trim().split(/\s+/)[0]
+          : undefined);
       const term = await api.createTerminal({
         project_id: targetProjectId,
         account_id: accountId,
         command,
-        shell: cfg.defaultShell,
+        shell: shellOverride ?? cfg.defaultShell,
         cwd: targetCwd,
-        title: command ? 'codex' : undefined,
+        title: inferredTitle,
       });
       attachTab(term, inNewSplit);
       setMobileDrawerOpen(false);
@@ -374,7 +399,7 @@ export default function App() {
     [activeProjectId, effectiveWorktreePath, attachTab],
   );
 
-  // 1-Click Quick Create Workspace (Orca Shift+Click / Instant Worktree + Codex)
+  // 1-Click Quick Create Workspace (Tako Shift+Click / Instant Worktree + Codex)
   const handleQuickCreateWorkspace = useCallback(
     async (projectId: string) => {
       const [wtsRes, branchesRes] = await Promise.all([
@@ -695,7 +720,7 @@ export default function App() {
 
   return (
     <div className="h-full flex flex-col bg-[#0a0a0c] text-[#f0f0f0]">
-      {/* Orca-Style Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
+      {/* Tako-Style Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
       <header className="h-9 shrink-0 flex items-center border-b border-white/[0.07] bg-[#141416] select-none">
         {/* Left Chrome Zone (matches Left Sidebar width when open on Desktop) */}
         <div
@@ -719,26 +744,28 @@ export default function App() {
               <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs">tako</span>
             </div>
 
-            {/* Desktop Left Sidebar Collapse Toggle (Orca PanelLeft icon) */}
-            <button
-              onClick={() => setLeftSidebarOpen((v) => !v)}
-              title={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar (Ctrl+Shift+B)')}
-              className={`hidden md:inline-flex p-1 rounded-md transition-colors cursor-pointer ${
-                leftSidebarOpen ? 'text-[#c4c4c4] hover:bg-white/[0.06]' : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
-              }`}
-            >
-              <PanelLeft className="w-3.5 h-3.5" />
-            </button>
+            {/* Desktop Left Sidebar Collapse Toggle (Tako PanelLeft icon) */}
+            <TakoTooltip content={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar (Ctrl+Shift+B)')}>
+              <button
+                onClick={() => setLeftSidebarOpen((v) => !v)}
+                className={`hidden md:inline-flex p-1 rounded-md transition-colors cursor-pointer ${
+                  leftSidebarOpen ? 'text-[#c4c4c4] hover:bg-white/[0.06]' : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
+                }`}
+              >
+                <PanelLeft className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
           </div>
 
           {leftSidebarOpen && activeProject && (
-            <button
-              onClick={() => setCreateWTProjectId(activeProject.id)}
-              title={t('app.newWorkspaceTooltip', 'New Workspace (Git Worktree) — Ctrl+Shift+N')}
-              className="hidden md:inline-flex items-center gap-1 p-1 rounded text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
+            <TakoTooltip content={t('app.newWorkspaceTooltip', 'New Workspace (Git Worktree) — Ctrl+Shift+N')}>
+              <button
+                onClick={() => setCreateWTProjectId(activeProject.id)}
+                className="hidden md:inline-flex items-center gap-1 p-1 rounded text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
           )}
 
           {leftSidebarOpen && (
@@ -753,30 +780,9 @@ export default function App() {
           )}
         </div>
 
-        {/* Center Chrome Zone: Orca-Style Integrated Workspace Tab Strip + "+" + "▷ Command" */}
+        {/* Center Chrome Zone: Tako-Style Integrated Workspace Tab Strip + "+" + "▷ Command" */}
         <div className="flex-1 min-w-0 h-full flex items-center justify-between px-2 gap-2 overflow-hidden">
           <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
-            {/* Active Workspace Pill */}
-            {activeProject && (
-              <div
-                onClick={() => setCreateWTProjectId(activeProject.id)}
-                title={t('app.activeWorkspaceTooltip', 'Project: {{project}} · Branch: {{branch}}\nClick to create or switch Workspace', {
-                  project: activeProject.name,
-                  branch: effectiveWorktreeBranch || 'main',
-                })}
-                className="flex items-center gap-1.5 px-2 py-0.5 mr-1 rounded-md bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-[11px] text-[#c4c4c4] shrink-0 cursor-pointer transition-colors"
-              >
-                <GitBranch className="w-3 h-3 text-[#8a8a90] shrink-0" />
-                <span className="font-medium text-[#e5e5e5] truncate max-w-28">{activeProject.name}</span>
-                {effectiveWorktreeBranch && (
-                  <>
-                    <span className="text-[#52525b]">/</span>
-                    <span className="font-mono text-[#a3a3a3] truncate max-w-28">{effectiveWorktreeBranch}</span>
-                  </>
-                )}
-              </div>
-            )}
-
             {/* Workspace-Scoped Terminal Tabs */}
             {workspaceTabs.map((tab) => {
               const inSplit = visiblePanes.includes(tab.id);
@@ -831,122 +837,64 @@ export default function App() {
               );
             })}
 
-            {/* Orca-Style "+" Create Tab Menu right next to the last tab */}
+            {/* Tako-Style "+" Create Tab Menu right next to the last tab */}
             <div className="relative flex items-center shrink-0">
-              <button
-                onClick={() => handleNewTerminal('codex')}
-                title={t('app.startCodexNewTab', 'Start new Codex CLI tab (Ctrl+Shift+K)')}
-                className="p-1 rounded-l-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setPlusMenuOpen((v) => !v)}
-                title={t('app.newTabMenuTooltip', 'Choose new tab type (Codex / Shell / Account)')}
-                className="p-1 rounded-r-md text-[#737373] hover:text-[#e5e5e5] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <ChevronDown className="w-3 h-3" />
-              </button>
-
-              {plusMenuOpen && (
-                <div
-                  className="fixed mt-1 top-9 z-50 w-64 rounded-[12px] orca-menu p-1.5 text-xs"
-                  onMouseLeave={() => setPlusMenuOpen(false)}
+              <TakoTooltip content={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}>
+                <button
+                  ref={plusBtnRef}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={togglePlusMenu}
+                  className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                    plusMenuOpen
+                      ? 'bg-white/[0.1] text-[#f4f4f5]'
+                      : 'text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
+                  }`}
                 >
-                  <button
-                    onClick={() => {
-                      setPlusMenuOpen(false);
-                      handleNewTerminal('codex');
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#f0f0f0] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
-                      <span>{t('app.startCodexCli', 'Start Codex CLI')}</span>
-                    </span>
-                    <kbd className="text-[10px] text-[#737373] font-mono">^⇧K</kbd>
-                  </button>
-                  <button
-                    onClick={() => {
-                      setPlusMenuOpen(false);
-                      handleNewTerminal();
-                    }}
-                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between text-[#d4d4d4] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2">
-                      <TerminalIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />
-                      <span>{t('app.blankPowershell', 'Blank PowerShell')}</span>
-                    </span>
-                    <kbd className="text-[10px] text-[#737373] font-mono">^⇧T</kbd>
-                  </button>
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </TakoTooltip>
 
-                  {codexAccounts.length > 0 && (
-                    <>
-                      <div className="my-1 border-t border-white/[0.07]" />
-                      <div className="px-2.5 py-1 text-[10px] text-[#737373] uppercase">
-                        {t('app.codexWithAccount', 'Codex with Account')}
-                      </div>
-                      {codexAccounts.map((acc) => {
-                        const primaryLabel =
-                          acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
-                            ? acc.email
-                            : acc.display_name;
-                        const secondaryLabel =
-                          acc.email && acc.email !== primaryLabel
-                            ? acc.email
-                            : acc.plan_label || acc.workspace_label || '';
-                        return (
-                          <button
-                            key={acc.id}
-                            onClick={() => {
-                              setPlusMenuOpen(false);
-                              handleNewTerminal('codex', acc.id);
-                            }}
-                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.06] flex items-center justify-between gap-2 text-[#c4c4c4] cursor-pointer"
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <OpenAIIcon className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
-                              <div className="min-w-0">
-                                <div className="truncate font-medium text-[#e4e4e7]">{primaryLabel}</div>
-                                {secondaryLabel && (
-                                  <div className="truncate text-[10px] text-[#8a8a90]">
-                                    {secondaryLabel}
-                                    {acc.plan_label && secondaryLabel !== acc.plan_label ? ` · ${acc.plan_label}` : ''}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              {acc.plan_label && (
-                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-white/[0.06] text-[#a1a1aa]">
-                                  {acc.plan_label}
-                                </span>
-                              )}
-                              {(activeProject?.default_codex_account_id === acc.id ||
-                                (!activeProject?.default_codex_account_id && acc.is_global_default)) && (
-                                <span className="text-[9.5px] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400">
-                                  Default
-                                </span>
-                              )}
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </>
-                  )}
-                </div>
+              {plusMenuOpen && plusMenuPos && (
+                <TabLauncherMenu
+                  anchorPos={plusMenuPos}
+                  workspaceTabs={workspaceTabs}
+                  codexAccounts={codexAccounts}
+                  defaultCodexAccountId={activeProject?.default_codex_account_id}
+                  activeProjectId={activeProjectId}
+                  onClose={() => setPlusMenuOpen(false)}
+                  onSelectTab={handleSelectTab}
+                  onResumeSession={(sid) => setResumeSessionId(sid)}
+                  onLaunchTerminal={({ command, accountId, inNewSplit, shellOverride, titleOverride }) => {
+                    handleNewTerminal(
+                      command,
+                      accountId,
+                      inNewSplit ?? false,
+                      undefined,
+                      undefined,
+                      undefined,
+                      shellOverride,
+                      titleOverride,
+                    );
+                  }}
+                  onOpenRightPanel={(tab) => {
+                    setRightSidebarOpen(true);
+                    setRightTab(tab);
+                  }}
+                  onOpenSettings={(tab) => openSettings(tab ?? 'general')}
+                />
               )}
             </div>
 
-            {/* Orca-Style "▷ Command" Quick Launcher Pill */}
-            <button
-              onClick={() => setPaletteOpen(true)}
-              title="Command Palette & Quick Actions (Ctrl+Shift+P)"
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
-            >
-              <Play className="w-3 h-3" />
-              <span>Command</span>
-            </button>
+            {/* Tako-Style "▷ Command" Quick Launcher Pill */}
+            <TakoTooltip content="Command Palette & Quick Actions (Ctrl+Shift+P)">
+              <button
+                onClick={() => setPaletteOpen(true)}
+                className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors shrink-0 cursor-pointer"
+              >
+                <Play className="w-3 h-3" />
+                <span>Command</span>
+              </button>
+            </TakoTooltip>
           </div>
 
           {/* Right side of Center Tab Bar: Pane Split Controls & Right Inspector Toggle */}
@@ -966,43 +914,48 @@ export default function App() {
               </button>
             )}
 
-            <button
-              onClick={() => handleSplit('vertical')}
-              title={t('app.splitVertical', 'Split Pane Vertically (Ctrl+Shift+\\)')}
-              className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-            >
-              <Columns2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => handleSplit('horizontal')}
-              title={t('app.splitHorizontal', 'Split Pane Horizontally (Ctrl+Shift+-)')}
-              className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-            >
-              <Rows2 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={handleOpenExternal}
-              title={t('app.openExternalTerminal', 'Open workspace folder in external Windows Terminal')}
-              className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-            >
-              <ExternalLink className="w-3.5 h-3.5" />
-            </button>
-            <button
-              onClick={() => openSettings('general')}
-              title={t('app.settingsTooltip', 'Settings (Ctrl+,)')}
-              className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-            >
-              <Settings className="w-3.5 h-3.5" />
-            </button>
+            <TakoTooltip content={t('app.splitVertical', 'Split Pane Vertically (Ctrl+Shift+\\)')}>
+              <button
+                onClick={() => handleSplit('vertical')}
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <Columns2 className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
+            <TakoTooltip content={t('app.splitHorizontal', 'Split Pane Horizontally (Ctrl+Shift+-)')}>
+              <button
+                onClick={() => handleSplit('horizontal')}
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <Rows2 className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
+            <TakoTooltip content={t('app.openExternalTerminal', 'Open workspace folder in external Windows Terminal')}>
+              <button
+                onClick={handleOpenExternal}
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
+            <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
+              <button
+                onClick={() => openSettings('general')}
+                className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+              </button>
+            </TakoTooltip>
 
             {!rightSidebarOpen && (
-              <button
-                onClick={() => setRightSidebarOpen(true)}
-                title={t('app.openRightInspector', 'Open Right Inspector (History, Accounts, Usage, Remote)')}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
-              >
-                <PanelRight className="w-3.5 h-3.5" />
-              </button>
+              <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (History, Accounts, Usage, Remote)')}>
+                <button
+                  onClick={() => setRightSidebarOpen(true)}
+                  className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <PanelRight className="w-3.5 h-3.5" />
+                </button>
+              </TakoTooltip>
             )}
           </div>
         </div>
@@ -1074,7 +1027,7 @@ export default function App() {
         )}
       </header>
 
-      {/* Main 3-Column Workbench (Orca Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
+      {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">
         {/* Column 1: Left Workspaces & Projects Sidebar */}
         {leftSidebarOpen && (
@@ -1168,7 +1121,7 @@ export default function App() {
           </div>
         </main>
 
-        {/* Column 3: Orca-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
+        {/* Column 3: Tako-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
         {rightSidebarOpen && (
           <aside
             style={{ width: rightSidebarWidth }}
@@ -1322,7 +1275,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Orca-Style Compact Bottom Status Bar (Desktop) */}
+      {/* Tako-Style Compact Bottom Status Bar (Desktop) */}
       <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#141416] text-[11px] text-[#8a8a90] select-none">
         <div className="flex items-center gap-3 min-w-0">
           <span className="flex items-center gap-1.5 shrink-0">
@@ -1467,7 +1420,7 @@ export default function App() {
         onStopDaemon={handleStopDaemon}
       />
 
-      {/* Orca-Style Settings Modal (Ctrl+,) */}
+      {/* Tako-Style Settings Modal (Ctrl+,) */}
       <SettingsModal
         open={settingsOpen}
         initialTab={settingsTab}
@@ -1477,7 +1430,7 @@ export default function App() {
         onStopDaemon={handleStopDaemon}
       />
 
-      {/* Orca-Style New Workspace (Git Worktree) Composer Modal */}
+      {/* Tako-Style New Workspace (Git Worktree) Composer Modal */}
       <CreateWorktreeModal
         projectId={createWTProjectId}
         projects={projectsQ.data?.items ?? []}
@@ -1507,14 +1460,14 @@ export default function App() {
       {/* Global In-App Confirm / Prompt / Alert Dialog Host */}
       <AppDialogHost />
 
-      {/* Orca-Style Stop Running Command Prompt */}
+      {/* Tako-Style Stop Running Command Prompt */}
       {closePromptTab && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
           onClick={() => setClosePromptTab(null)}
         >
           <div
-            className="w-full max-w-[380px] rounded-[10px] orca-dialog p-5 space-y-4"
+            className="w-full max-w-[380px] rounded-[10px] tako-dialog p-5 space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
             <h3 className="text-[13.5px] font-semibold text-[#f4f4f5]">

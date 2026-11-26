@@ -186,7 +186,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         </div>
       )}
 
-      {/* SECTION 1: OPENAI CODEX (Orca AccountsPane style) */}
+      {/* SECTION 1: OPENAI CODEX (Tako AccountsPane style) */}
       <section className="space-y-3">
         {/* Section Header + Compact Action Toolbar */}
         <div className="flex items-start justify-between gap-2">
@@ -239,7 +239,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
           </div>
         </div>
 
-        {/* Account List (Orca Selectable Account Rows) */}
+        {/* Account List (Tako Selectable Account Rows) */}
         <div className="space-y-1.5">
           {accounts.map((acc) => {
             const isActive = acc.is_global_default;
@@ -295,7 +295,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     )}
                   </div>
 
-                  {/* Row 2: Subtitle with Email • Plan/Workspace • Home Path (Orca style) */}
+                  {/* Row 2: Subtitle with Email • Plan/Workspace • Home Path (Tako style) */}
                   <div className="flex items-center gap-1.5 text-[11px] text-[#8a8a90] min-w-0 pl-3.5 flex-wrap">
                     {acc.email ? (
                       <span className="text-[#c4c4c4] font-medium truncate">{acc.email}</span>
@@ -353,7 +353,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   )}
                 </div>
 
-                {/* Right Maintenance Actions (Orca lightweight ghost actions) */}
+                {/* Right Maintenance Actions (Tako lightweight ghost actions) */}
                 <div className="flex items-center gap-0.5 shrink-0 opacity-75 group-hover:opacity-100 transition-opacity">
                   <button
                     type="button"
@@ -388,7 +388,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
       <div className="border-t border-white/[0.07]" />
 
-      {/* SECTION 2: GOOGLE ANTIGRAVITY (Orca AntigravityAccountsSection style) */}
+      {/* SECTION 2: GOOGLE ANTIGRAVITY (Tako AntigravityAccountsSection style) */}
       <section className="space-y-2.5">
         <div className="flex items-start justify-between gap-2">
           <div className="space-y-0.5">
@@ -474,11 +474,11 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
       {/* MODAL: ADD OR IMPORT CODEX ACCOUNT */}
       {mode !== 'idle' && (
         <div
-          className="fixed inset-0 z-[65] flex items-center justify-center orca-backdrop p-4 select-none"
+          className="fixed inset-0 z-[65] flex items-center justify-center tako-backdrop p-4 select-none"
           onClick={() => setMode('idle')}
         >
           <div
-            className="w-full max-w-md rounded-[10px] orca-dialog overflow-hidden text-xs"
+            className="w-full max-w-md rounded-[10px] tako-dialog overflow-hidden text-xs"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header with Tab Switcher between Add Account & Import from Home */}

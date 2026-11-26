@@ -579,7 +579,7 @@ func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 	return q
 }
 
-// Model pricing table per 1M tokens (synced with Orca's codex-model-pricing.ts)
+// Model pricing table per 1M tokens (synced with Tako's codex-model-pricing.ts)
 type tokenRates struct {
 	input       float64
 	cachedInput float64

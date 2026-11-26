@@ -235,11 +235,11 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 orca-backdrop p-4"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-20 tako-backdrop p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-[10px] orca-dialog overflow-hidden"
+        className="w-full max-w-lg rounded-[10px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >

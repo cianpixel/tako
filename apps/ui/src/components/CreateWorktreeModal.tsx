@@ -126,11 +126,11 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center orca-backdrop p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-[10px] orca-dialog overflow-hidden"
+        className="w-full max-w-lg rounded-[10px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -204,7 +204,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
             </div>
           </div>
 
-          {/* 2. Workspace / Branch Name with Orca-style Auto-Suggestion */}
+          {/* 2. Workspace / Branch Name with Tako-style Auto-Suggestion */}
           <div>
             <div className="flex items-center justify-between mb-1">
               <label className="text-[#c4c4c4] font-medium">
@@ -349,7 +349,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
 
           {err && <div className="p-2.5 rounded-lg bg-red-950/60 border border-red-900 text-red-300">{err}</div>}
 
-          {/* Footer (Orca style high-contrast white primary button) */}
+          {/* Footer (Tako style high-contrast white primary button) */}
           <div className="flex items-center justify-between pt-2 border-t border-white/[0.07]">
             <span className="text-[11px] text-[#737373]">
               {t('worktree.pressEnterHint', 'Press Enter to create')}
