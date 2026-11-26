@@ -559,15 +559,6 @@ export default function App() {
     [workspaceKey, wsTabIdSet, updateWorkspaceLayout],
   );
 
-  const handleWorkspaceDefaultAccountChange = async (accountId: string) => {
-    if (!activeProjectId) return;
-    await api.updateProject(activeProjectId, {
-      default_codex_account_id: accountId === '' ? null : accountId,
-    });
-    qc.invalidateQueries({ queryKey: ['projects'] });
-    qc.invalidateQueries({ queryKey: ['sessions'] });
-  };
-
   const handleAddProject = async (pathStr: string) => {
     const p = pathStr.trim();
     if (!p) return;
@@ -1714,8 +1705,14 @@ export default function App() {
       {/* Tako-Style Stop Running Command Prompt */}
       {closePromptTab && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('app.stopRunningCommandTitle', 'Stop the running command?')}
           className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
           onClick={() => setClosePromptTab(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') setClosePromptTab(null);
+          }}
         >
           <div
             className="w-full max-w-[380px] rounded-[10px] tako-dialog p-5 space-y-4"

@@ -1,0 +1,426 @@
+﻿package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/tako-dev/tako/internal/accounts"
+	"github.com/tako-dev/tako/internal/providers"
+	"github.com/tako-dev/tako/internal/terminal"
+)
+
+func (s *Server) handleRenameTerminal(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		Title string `json:"title"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Title) == "" {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "title is required")
+		return
+	}
+	info, err := s.Terminals.Rename(id, strings.TrimSpace(body.Title))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+
+func (s *Server) handleListTerminals(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"items": s.Terminals.List()})
+}
+
+func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ProjectID *string `json:"project_id"`
+		AccountID *string `json:"account_id"`
+		Title     string  `json:"title"`
+		Shell     string  `json:"shell"`
+		Command   string  `json:"command"`
+		CWD       string  `json:"cwd"`
+		Cols      int     `json:"cols"`
+		Rows      int     `json:"rows"`
+		ClientID  string  `json:"client_id"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+
+	cwd := body.CWD
+	var prjDefaultAccID *string
+	if body.ProjectID != nil && *body.ProjectID != "" {
+		if prj, err := s.Projects.Get(*body.ProjectID); err == nil {
+			if cwd == "" {
+				cwd = prj.DisplayPath
+			}
+			prjDefaultAccID = prj.DefaultCodexAccountID
+			if body.Shell == "" && prj.DefaultShell != nil {
+				body.Shell = *prj.DefaultShell
+			}
+		}
+	}
+	if cwd == "" {
+		cwd, _ = os.UserHomeDir()
+	}
+
+	cmdTrimmed := strings.TrimSpace(body.Command)
+	cmdLower := strings.ToLower(cmdTrimmed)
+	isCodexCmd := cmdLower == "codex" || strings.HasPrefix(cmdLower, "codex ")
+
+	var acc *accounts.Account
+	selectedAccID := body.AccountID
+	explicitAccount := selectedAccID != nil && *selectedAccID != ""
+	if !explicitAccount {
+		if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
+			selectedAccID = &wtAccID
+		} else if prjDefaultAccID != nil && *prjDefaultAccID != "" {
+			selectedAccID = prjDefaultAccID
+		} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil {
+			selectedAccID = &defAcc.ID
+		}
+	}
+	var env []string
+	var accName string
+	if selectedAccID != nil && *selectedAccID != "" {
+		a, err := s.Accounts.Get(*selectedAccID)
+		if err != nil {
+			if explicitAccount {
+				writeErr(w, http.StatusBadRequest, "ACCOUNT_NOT_FOUND", "Selected account not found")
+				return
+			}
+		} else {
+			if a.Provider == "codex" && a.HomePath != "" {
+				env = providers.FilteredEnvWithCodexHome(a.HomePath)
+			}
+			// Only attach account badge/owner metadata to the tab when explicitly requested or running Codex.
+			if explicitAccount || isCodexCmd {
+				acc = a
+				accName = a.DisplayName
+			}
+		}
+	}
+	var accIDPtr *string
+	if acc != nil {
+		accIDPtr = &acc.ID
+	}
+
+	// Preserve native terminal scrollback (essential for smooth desktop & mobile scrolling)
+	if isCodexCmd && !strings.HasPrefix(cmdLower, "codex login") && !strings.Contains(cmdLower, "--no-alt-screen") {
+		if cmdLower == "codex" {
+			body.Command = "codex --no-alt-screen"
+		} else {
+			body.Command = "codex --no-alt-screen " + strings.TrimSpace(cmdTrimmed[len("codex"):])
+		}
+	}
+
+	info, err := s.Terminals.Create(terminal.CreateRequest{
+		ProjectID:   body.ProjectID,
+		AccountID:   accIDPtr,
+		AccountName: accName,
+		Title:       body.Title,
+		Shell:       body.Shell,
+		Command:     body.Command,
+		CWD:         cwd,
+		Env:         env,
+		Cols:        body.Cols,
+		Rows:        body.Rows,
+		ClientID:    body.ClientID,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "PTY_CREATE_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, info)
+}
+
+func (s *Server) handleDeleteTerminal(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if err := s.Terminals.Kill(id); err != nil {
+		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"killed": id})
+}
+
+// handleOpenExternalTerminal launches external apps (Explorer, VS Code, Cursor, Windows Terminal, PowerShell) at CWD.
+func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		CWD       string  `json:"cwd"`
+		AccountID *string `json:"account_id"`
+		App       string  `json:"app"` // "terminal" (default) | "explorer" | "vscode" | "cursor" | "powershell"
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	cwd := body.CWD
+	if cwd == "" {
+		cwd, _ = os.UserHomeDir()
+	}
+	var env []string
+	if body.AccountID != nil && *body.AccountID != "" {
+		if acc, err := s.Accounts.Get(*body.AccountID); err == nil && acc.HomePath != "" {
+			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
+		}
+	} else if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
+		if acc, err := s.Accounts.Get(wtAccID); err == nil && acc.HomePath != "" {
+			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
+		}
+	} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil && defAcc.HomePath != "" {
+		env = providers.FilteredEnvWithCodexHome(defAcc.HomePath)
+	}
+	var cmd *exec.Cmd
+	switch strings.ToLower(strings.TrimSpace(body.App)) {
+	case "explorer":
+		cmd = exec.Command("explorer.exe", cwd)
+	case "vscode", "code":
+		if bin, err := exec.LookPath("code"); err == nil {
+			cmd = exec.Command(bin, cwd)
+		} else {
+			cmd = exec.Command("cmd.exe", "/C", "code", ".")
+			cmd.Dir = cwd
+		}
+	case "cursor":
+		if bin, err := exec.LookPath("cursor"); err == nil {
+			cmd = exec.Command(bin, cwd)
+		} else {
+			cmd = exec.Command("cmd.exe", "/C", "cursor", ".")
+			cmd.Dir = cwd
+		}
+	case "powershell":
+		cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
+		cmd.Dir = cwd
+	default:
+		if wt, err := exec.LookPath("wt.exe"); err == nil {
+			cmd = exec.Command(wt, "-d", cwd)
+		} else {
+			cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
+			cmd.Dir = cwd
+		}
+	}
+	if len(env) > 0 {
+		cmd.Env = env
+	}
+	if err := cmd.Start(); err != nil {
+		writeErr(w, http.StatusInternalServerError, "EXTERNAL_OPEN_FAILED", err.Error())
+		return
+	}
+	go func() { _ = cmd.Wait() }()
+	writeJSON(w, http.StatusOK, map[string]string{"status": "opened", "cwd": cwd, "app": body.App})
+}
+
+func (s *Server) handleResizeTerminal(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		ClientID string `json:"client_id"`
+		Cols     int    `json:"cols"`
+		Rows     int    `json:"rows"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
+		return
+	}
+	if err := s.Terminals.Resize(id, body.ClientID, body.Cols, body.Rows); err != nil {
+		if errors.Is(err, terminal.ErrNotController) {
+			writeErr(w, http.StatusForbidden, "NOT_CONTROLLER", err.Error())
+			return
+		}
+		writeErr(w, http.StatusBadRequest, "RESIZE_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"cols": body.Cols, "rows": body.Rows})
+}
+
+func (s *Server) handleControlTerminal(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var body struct {
+		ClientID string `json:"client_id"`
+		Fit      *struct {
+			Cols int `json:"cols"`
+			Rows int `json:"rows"`
+		} `json:"fit"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ClientID == "" {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "client_id is required")
+		return
+	}
+	fitCols, fitRows := 0, 0
+	if body.Fit != nil {
+		fitCols, fitRows = body.Fit.Cols, body.Fit.Rows
+	}
+	info, err := s.Terminals.TakeControl(id, body.ClientID, fitCols, fitRows)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, info)
+}
+
+func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // Origin already verified by Auth.GuardMiddleware
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+
+	afterSeq, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
+	subID, replay, ch := s.Events.Subscribe(afterSeq)
+	defer s.Events.Unsubscribe(subID)
+
+	ctx := r.Context()
+	for _, ev := range replay {
+		b, _ := json.Marshal(ev)
+		if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+			return
+		}
+	}
+
+	// Reader goroutine to detect close
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		for {
+			if _, _, err := conn.Read(ctx); err != nil {
+				return
+			}
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-closed:
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			b, _ := json.Marshal(ev)
+			if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	clientID := r.URL.Query().Get("client_id")
+	if clientID == "" {
+		clientID = "cli_" + strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	afterSeq, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
+	redraw := r.URL.Query().Get("redraw") == "true"
+
+	sub, replay, curSeq, info, role, err := s.Terminals.Attach(id, clientID, afterSeq, redraw)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+		return
+	}
+	defer s.Terminals.Detach(id, clientID)
+
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // Origin already verified by GuardMiddleware
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	conn.SetReadLimit(1 << 20)
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	// Send hello frame
+	hello, _ := json.Marshal(map[string]any{
+		"type":                 "hello",
+		"terminal_id":          id,
+		"client_id":            clientID,
+		"role":                 role,
+		"controller_client_id": info.ControllerClientID,
+		"cols":                 info.Cols,
+		"rows":                 info.Rows,
+		"seq":                  curSeq,
+		"status":               info.Status,
+	})
+	if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {
+		return
+	}
+	if len(replay) > 0 {
+		if err := conn.Write(ctx, websocket.MessageBinary, replay); err != nil {
+			return
+		}
+	}
+	replayEnd, _ := json.Marshal(map[string]any{"type": "replay_end", "seq": curSeq})
+	_ = conn.Write(ctx, websocket.MessageText, replayEnd)
+
+	// Writer goroutine
+	go func() {
+		defer cancel()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case chunk := <-sub.Out:
+				if err := conn.Write(ctx, websocket.MessageBinary, chunk); err != nil {
+					return
+				}
+			case ctrl := <-sub.Ctrl:
+				b, _ := json.Marshal(ctrl)
+				if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
+					return
+				}
+			}
+		}
+	}()
+
+	// Reader loop (Binary = stdin, Text = JSON control frames)
+	for {
+		msgType, data, err := conn.Read(ctx)
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				return
+			}
+			return
+		}
+		if msgType == websocket.MessageBinary {
+			_ = s.Terminals.WriteInput(id, clientID, data)
+		} else if msgType == websocket.MessageText {
+			var ctrl struct {
+				Type string `json:"type"`
+				Cols int    `json:"cols"`
+				Rows int    `json:"rows"`
+			}
+			if json.Unmarshal(data, &ctrl) == nil {
+				switch ctrl.Type {
+				case "resize":
+					_ = s.Terminals.Resize(id, clientID, ctrl.Cols, ctrl.Rows)
+				case "ping":
+					_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"pong"}`))
+				}
+			}
+		}
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]any{
+		"error": map[string]string{
+			"code":    code,
+			"message": msg,
+		},
+	})
+}

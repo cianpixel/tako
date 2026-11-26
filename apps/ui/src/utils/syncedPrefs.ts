@@ -99,31 +99,6 @@ export async function hydrateSyncedPrefs(): Promise<void> {
   try {
     const { items: serverItems } = await api.listSettings();
     applyServerItemsToCache(serverItems ?? {});
-
-    // Disabled one-time localStorage -> SQLite auto-migration on request.
-    // const toMigrate: Record<string, unknown> = {};
-    // for (const spec of SYNCED_PREF_SPECS) {
-    //   if (serverItems && Object.prototype.hasOwnProperty.call(serverItems, spec.serverKey)) {
-    //     continue;
-    //   }
-    //   const raw = localStorage.getItem(spec.storageKey);
-    //   if (!raw) continue;
-    //   try {
-    //     const parsed = JSON.parse(raw);
-    //     if (parsed !== null && parsed !== undefined) {
-    //       toMigrate[spec.serverKey] = parsed;
-    //     }
-    //   } catch {
-    //     // ignore malformed localStorage values
-    //   }
-    // }
-    //
-    // if (Object.keys(toMigrate).length > 0) {
-    //   const res = await api.batchSettings(toMigrate, true);
-    //   if (res?.items) {
-    //     applyServerItemsToCache(res.items);
-    //   }
-    // }
   } catch {
     // Allow retry on next mount/event if initial request failed
     hydratedOnce = false;
