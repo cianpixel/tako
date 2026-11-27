@@ -490,7 +490,7 @@ func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 
 	cctx, cancel := context.WithTimeout(ctx, 18*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, path, "-p", "/usage", "--output-format", "json", "--print-timeout", "15s")
+	cmd := config.HideWindow(exec.CommandContext(cctx, path, "-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
 	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 	out, err := cmd.CombinedOutput()
 	if err != nil && len(out) == 0 {

@@ -364,7 +364,7 @@ if ($folder -ne $null) {
 
 	cctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "powershell.exe", "-NoProfile", "-STA", "-Command", psScript)
+	cmd := config.HideWindow(exec.CommandContext(cctx, "powershell.exe", "-NoProfile", "-STA", "-Command", psScript))
 	cmd.Env = append(os.Environ(), "TAKO_PICKER_TITLE="+title, "TAKO_PICKER_INIT="+initPath)
 	out, err := cmd.Output()
 	if err != nil {

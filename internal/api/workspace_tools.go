@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/tako-dev/tako/internal/config"
 )
 
 type workspaceTreeEntry struct {
@@ -126,7 +128,7 @@ func runGitCommand(ctx context.Context, cwd string, args ...string) (string, str
 func runGitCommandWithTimeout(ctx context.Context, timeout time.Duration, cwd string, args ...string) (string, string, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "git", args...)
+	cmd := config.HideWindow(exec.CommandContext(cctx, "git", args...))
 	cmd.Dir = cwd
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -731,7 +733,7 @@ func (s *Server) handleWorkspaceGitCheckout(w http.ResponseWriter, r *http.Reque
 func scanListeningDevPorts(ctx context.Context) []listeningPortInfo {
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "netstat", "-ano", "-p", "TCP")
+	cmd := config.HideWindow(exec.CommandContext(cctx, "netstat", "-ano", "-p", "TCP"))
 	out, err := cmd.Output()
 	if err != nil {
 		return []listeningPortInfo{}

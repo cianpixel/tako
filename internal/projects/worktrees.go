@@ -40,7 +40,7 @@ func (s *Service) ListWorktrees(ctx context.Context, projectID string) ([]Worktr
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 
-	out, err := exec.CommandContext(cctx, "git", "-C", prj.DisplayPath, "worktree", "list", "--porcelain").Output()
+	out, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", prj.DisplayPath, "worktree", "list", "--porcelain")).Output()
 	if err != nil {
 		// Non-git folder: return single default workspace entry
 		return []Worktree{
@@ -116,7 +116,7 @@ func (s *Service) ListBranches(ctx context.Context, projectID string) ([]string,
 	}
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "git", "-C", prj.DisplayPath, "for-each-ref", "--format=%(refname:short)", "refs/heads/").Output()
+	out, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", prj.DisplayPath, "for-each-ref", "--format=%(refname:short)", "refs/heads/")).Output()
 	if err != nil {
 		return []string{}, nil
 	}
@@ -146,7 +146,7 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 	// Verify repo is Git
 	chkCtx, chkCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer chkCancel()
-	if _, err := exec.CommandContext(chkCtx, "git", "-C", prj.DisplayPath, "rev-parse", "--git-dir").Output(); err != nil {
+	if _, err := config.HideWindow(exec.CommandContext(chkCtx, "git", "-C", prj.DisplayPath, "rev-parse", "--git-dir")).Output(); err != nil {
 		return nil, ErrNotGitRepo
 	}
 
@@ -164,7 +164,7 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 	// Check whether branch already exists locally
 	refCtx, refCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer refCancel()
-	branchExists := exec.CommandContext(refCtx, "git", "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run() == nil
+	branchExists := config.HideWindow(exec.CommandContext(refCtx, "git", "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)).Run() == nil
 
 	var args []string
 	if branchExists {
@@ -178,7 +178,7 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(cctx, "git", args...).CombinedOutput(); err != nil {
+	if out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("git worktree add failed: %s", strings.TrimSpace(string(out)))
 	}
 
@@ -224,7 +224,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, projectID, worktreePath st
 
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if out, err := exec.CommandContext(cctx, "git", args...).CombinedOutput(); err != nil {
+	if out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).CombinedOutput(); err != nil {
 		return fmt.Errorf("git worktree remove failed: %s", strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -233,7 +233,7 @@ func (s *Service) RemoveWorktree(ctx context.Context, projectID, worktreePath st
 func countGitDirty(ctx context.Context, dir string) int {
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, "git", "-C", dir, "status", "--porcelain").Output()
+	out, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", dir, "status", "--porcelain")).Output()
 	if err != nil {
 		return 0
 	}

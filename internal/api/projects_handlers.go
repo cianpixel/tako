@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/tako-dev/tako/internal/config"
 	"github.com/tako-dev/tako/internal/projects"
 )
 
@@ -55,7 +56,7 @@ func (s *Server) handleProjectDefaults(w http.ResponseWriter, r *http.Request) {
 			defaultCloneDest = parent
 		}
 	}
-	gitAvailable := exec.CommandContext(r.Context(), "git", "--version").Run() == nil
+	gitAvailable := config.HideWindow(exec.CommandContext(r.Context(), "git", "--version")).Run() == nil
 	writeJSON(w, http.StatusOK, map[string]any{
 		"home_path":             home,
 		"default_create_parent": defaultCreateParent,

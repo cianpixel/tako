@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/tako-dev/tako/internal/config"
 )
 
 type prCheckItem struct {
@@ -59,7 +61,7 @@ type workspacePRResponse struct {
 func runGHCommand(ctx context.Context, cwd string, args ...string) (string, string, error) {
 	cctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, "gh", args...)
+	cmd := config.HideWindow(exec.CommandContext(cctx, "gh", args...))
 	cmd.Dir = cwd
 	var outBuf, errBuf strings.Builder
 	cmd.Stdout = &outBuf

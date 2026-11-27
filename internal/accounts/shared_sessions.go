@@ -131,7 +131,7 @@ func isReparsePoint(p string) bool {
 func createDirJunctionOrSymlink(linkPath, targetDir string) error {
 	if runtime.GOOS == "windows" {
 		// mklink /J creates an NTFS Directory Junction without requiring Administrator privileges.
-		cmd := exec.Command("cmd.exe", "/C", "mklink", "/J", linkPath, targetDir)
+		cmd := config.HideWindow(exec.Command("cmd.exe", "/C", "mklink", "/J", linkPath, targetDir))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("mklink /J %s -> %s: %v (%s)", linkPath, targetDir, err, strings.TrimSpace(string(out)))
 		}

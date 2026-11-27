@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/tako-dev/tako/internal/config"
 )
 
 type CapabilityState string
@@ -68,7 +70,7 @@ func ProbeCodex(ctx context.Context) ProviderProbe {
 
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, path, "--version").CombinedOutput()
+	out, err := config.HideWindow(exec.CommandContext(cctx, path, "--version")).CombinedOutput()
 	if err == nil {
 		probe.Version = strings.TrimSpace(string(out))
 	}
@@ -116,7 +118,7 @@ func ProbeAntigravity(ctx context.Context) ProviderProbe {
 
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(cctx, path, "--version").CombinedOutput()
+	out, err := config.HideWindow(exec.CommandContext(cctx, path, "--version")).CombinedOutput()
 	if err == nil {
 		probe.Version = strings.TrimSpace(string(out))
 	}
@@ -144,7 +146,7 @@ func CheckCodexLoginStatus(ctx context.Context, codexHome string) (status string
 	}
 	cctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(cctx, path, "login", "status")
+	cmd := config.HideWindow(exec.CommandContext(cctx, path, "login", "status"))
 	cmd.Env = FilteredEnvWithCodexHome(codexHome)
 	out, err := cmd.CombinedOutput()
 	text := strings.TrimSpace(string(out))
