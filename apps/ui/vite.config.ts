@@ -15,10 +15,22 @@ function readDaemonInfo(): { addr: string; local_token: string } | null {
   }
 }
 
+const uiOutDir = path.resolve(__dirname, '../../internal/uiembed/dist');
+
+function preserveDistGitkeep() {
+  return {
+    name: 'preserve-dist-gitkeep',
+    closeBundle() {
+      fs.mkdirSync(uiOutDir, { recursive: true });
+      fs.writeFileSync(path.join(uiOutDir, '.gitkeep'), '');
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), preserveDistGitkeep()],
   build: {
-    outDir: path.resolve(__dirname, '../../internal/uiembed/dist'),
+    outDir: uiOutDir,
     emptyOutDir: true,
     rollupOptions: {
       output: {

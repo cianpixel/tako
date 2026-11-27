@@ -11,6 +11,8 @@ node_modules/
 apps/ui/node_modules/
 apps/ui/dist/
 !apps/ui/dist/.gitkeep
+internal/uiembed/dist/*
+!internal/uiembed/dist/.gitkeep
 apps/ui/package.json.md5
 apps/ui/wailsjs/
 apps/desktop/build/bin/
