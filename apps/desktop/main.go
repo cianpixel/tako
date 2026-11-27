@@ -293,6 +293,10 @@ func main() {
 		return
 	}
 
+	// DWMWA_COLOR_DEFAULT (0xFFFFFFFF) tells Windows 11 DWM to draw its exact native
+	// 1px translucent dark window border in both focused and unfocused states.
+	const dwmColorDefault int32 = -1
+
 	app := &App{}
 	err := wails.Run(&options.App{
 		Title:            "Tako — Terminal-first AI Workspace",
@@ -300,7 +304,7 @@ func main() {
 		Height:           900,
 		MinWidth:         880,
 		MinHeight:        540,
-		BackgroundColour: &options.RGBA{R: 20, G: 20, B: 22, A: 255},
+		BackgroundColour: &options.RGBA{R: 10, G: 10, B: 10, A: 255},
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},
@@ -309,12 +313,18 @@ func main() {
 			WindowIsTranslucent:  false,
 			Theme:                windows.Dark,
 			CustomTheme: &windows.ThemeSettings{
-				DarkModeTitleBar:   windows.RGB(20, 20, 22),
-				DarkModeTitleText:  windows.RGB(240, 240, 242),
-				DarkModeBorder:     windows.RGB(38, 38, 42),
-				LightModeTitleBar:  windows.RGB(20, 20, 22),
-				LightModeTitleText: windows.RGB(240, 240, 242),
-				LightModeBorder:    windows.RGB(38, 38, 42),
+				DarkModeTitleBar:           windows.RGB(23, 23, 23),
+				DarkModeTitleBarInactive:   windows.RGB(23, 23, 23),
+				DarkModeTitleText:          windows.RGB(240, 240, 240),
+				DarkModeTitleTextInactive:  windows.RGB(172, 172, 172),
+				DarkModeBorder:             dwmColorDefault,
+				DarkModeBorderInactive:     dwmColorDefault,
+				LightModeTitleBar:          windows.RGB(23, 23, 23),
+				LightModeTitleBarInactive:  windows.RGB(23, 23, 23),
+				LightModeTitleText:         windows.RGB(240, 240, 240),
+				LightModeTitleTextInactive: windows.RGB(172, 172, 172),
+				LightModeBorder:            dwmColorDefault,
+				LightModeBorderInactive:    dwmColorDefault,
 			},
 		},
 		OnStartup:     app.startup,

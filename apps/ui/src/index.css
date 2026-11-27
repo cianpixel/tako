@@ -247,7 +247,6 @@ html, body, #root {
   background: var(--bg-canvas);
   color: var(--fg-primary);
   font-family: var(--font-sans);
-  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;

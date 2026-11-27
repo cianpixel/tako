@@ -21,11 +21,12 @@ import (
 )
 
 type workspaceTreeEntry struct {
-	Name   string `json:"name"`
-	Path   string `json:"path"`
-	IsDir  bool   `json:"is_dir"`
-	Size   int64  `json:"size"`
-	Hidden bool   `json:"hidden"`
+	Name    string `json:"name"`
+	Path    string `json:"path"`
+	IsDir   bool   `json:"is_dir"`
+	Size    int64  `json:"size"`
+	Hidden  bool   `json:"hidden"`
+	Ignored bool   `json:"ignored,omitempty"`
 }
 
 type workspaceFileContent struct {
@@ -173,6 +174,17 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 			Hidden: strings.HasPrefix(name, "."),
 		})
 	}
+	// Batch-check .gitignore status for all entries in this directory with a single fast git call.
+	if len(out) > 0 {
+		if _, gitErr := os.Stat(filepath.Join(absRoot, ".git")); gitErr == nil {
+			ignoredSet := checkGitIgnoredBatch(r.Context(), absRoot, out)
+			for i := range out {
+				if ignoredSet[out[i].Path] {
+					out[i].Ignored = true
+				}
+			}
+		}
+	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].IsDir != out[j].IsDir {
 			return out[i].IsDir
@@ -184,6 +196,28 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 		"rel":   filepath.ToSlash(strings.TrimSpace(rel)),
 		"items": out,
 	})
+}
+
+func checkGitIgnoredBatch(ctx context.Context, absRoot string, entries []workspaceTreeEntry) map[string]bool {
+	res := make(map[string]bool)
+	var stdinBuf bytes.Buffer
+	for _, e := range entries {
+		stdinBuf.WriteString(e.Path)
+		stdinBuf.WriteByte('\n')
+	}
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	cmd := config.HideWindow(exec.CommandContext(cctx, "git", "check-ignore", "--stdin"))
+	cmd.Dir = absRoot
+	cmd.Stdin = &stdinBuf
+	out, _ := cmd.Output()
+	for _, line := range strings.Split(strings.ReplaceAll(string(out), "\r\n", "\n"), "\n") {
+		p := strings.TrimSpace(line)
+		if p != "" {
+			res[filepath.ToSlash(p)] = true
+		}
+	}
+	return res
 }
 
 func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {

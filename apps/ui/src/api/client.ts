@@ -274,6 +274,7 @@ export interface WorkspaceTreeEntry {
   is_dir: boolean;
   size: number;
   hidden: boolean;
+  ignored?: boolean;
 }
 
 export interface WorkspaceFileContent {
@@ -416,6 +417,33 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw err;
   }
   return data as T;
+}
+
+export interface WorkspaceFileMatch {
+  name: string;
+  path: string;
+  dir: string;
+  hidden: boolean;
+}
+
+export interface WorkspaceSearchMatch {
+  line: number;
+  column: number;
+  length: number;
+  line_content: string;
+}
+
+export interface WorkspaceSearchFileResult {
+  path: string;
+  matches: WorkspaceSearchMatch[];
+}
+
+export interface WorkspaceSearchResponse {
+  files: WorkspaceSearchFileResult[];
+  total_matches: number;
+  total_files: number;
+  truncated: boolean;
+  duration_ms: number;
 }
 
 export interface UploadedTerminalFile {
@@ -603,6 +631,38 @@ export const api = {
   workspaceFile: (cwd: string, filePath: string) => {
     const sp = new URLSearchParams({ cwd, path: filePath });
     return request<WorkspaceFileContent>(`/api/v1/workspace/file?${sp.toString()}`);
+  },
+  workspaceFindFiles: (cwd: string, q: string, opts?: { showDotfiles?: boolean; limit?: number; signal?: AbortSignal }) => {
+    const sp = new URLSearchParams({ cwd, q });
+    if (opts?.showDotfiles === false) sp.set('show_dotfiles', '0');
+    if (opts?.limit) sp.set('limit', String(opts.limit));
+    return request<{ items: WorkspaceFileMatch[]; total: number }>(`/api/v1/workspace/files?${sp.toString()}`, {
+      signal: opts?.signal,
+    });
+  },
+  workspaceSearch: (
+    cwd: string,
+    q: string,
+    opts?: {
+      caseSensitive?: boolean;
+      wholeWord?: boolean;
+      regex?: boolean;
+      include?: string;
+      exclude?: string;
+      maxResults?: number;
+      signal?: AbortSignal;
+    },
+  ) => {
+    const sp = new URLSearchParams({ cwd, q });
+    if (opts?.caseSensitive) sp.set('case_sensitive', '1');
+    if (opts?.wholeWord) sp.set('whole_word', '1');
+    if (opts?.regex) sp.set('regex', '1');
+    if (opts?.include?.trim()) sp.set('include', opts.include.trim());
+    if (opts?.exclude?.trim()) sp.set('exclude', opts.exclude.trim());
+    if (opts?.maxResults) sp.set('max_results', String(opts.maxResults));
+    return request<WorkspaceSearchResponse>(`/api/v1/workspace/search?${sp.toString()}`, {
+      signal: opts?.signal,
+    });
   },
   workspaceGitStatus: (cwd: string) =>
     request<GitStatusResponse>(`/api/v1/workspace/git/status?${new URLSearchParams({ cwd }).toString()}`),
