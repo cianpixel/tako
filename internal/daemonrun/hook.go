@@ -18,7 +18,10 @@ const maxHookStdinBytes = 1 << 20 // 1 MiB
 func RunHook() error {
 	hookURL := strings.TrimSpace(os.Getenv("TAKO_HOOK_URL"))
 	termID := strings.TrimSpace(os.Getenv("TAKO_TERMINAL_ID"))
-	token := strings.TrimSpace(os.Getenv("TAKO_HOOK_TOKEN"))
+	token := strings.TrimSpace(os.Getenv("TAKO_HOOK_AUTH"))
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("TAKO_HOOK_TOKEN"))
+	}
 	if hookURL == "" || termID == "" {
 		return nil
 	}

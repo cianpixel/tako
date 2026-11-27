@@ -143,6 +143,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 		}
 		if b == 'n' || b == 'N' || b == '3' {
 			a.state = "idle"
+			a.promptSubmitted = false
 			return a.state, true, ""
 		}
 	}
@@ -161,14 +162,16 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 	a.hookAuthoritative = true
 
 	var target string
-	switch ev {
-	case "SessionStart":
+	evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(ev))
+	switch evNorm {
+	case "sessionstart":
+		a.promptSubmitted = false
 		if a.state == "" || a.state == "idle" {
 			target = "idle"
 		} else {
 			target = "done"
 		}
-	case "UserPromptSubmit":
+	case "userpromptsubmit":
 		target = "working"
 		a.promptSubmitted = true
 		if p := strings.TrimSpace(prompt); p != "" && !strings.HasPrefix(p, "/") && !a.manualTitle && a.capturedTitle == "" {
@@ -184,19 +187,20 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 				newTitle = p
 			}
 		}
-	case "PreToolUse":
+	case "pretooluse":
 		tl := strings.ToLower(strings.TrimSpace(toolName))
 		if strings.Contains(tl, "request_user_input") || strings.Contains(tl, "askuserquestion") || strings.Contains(tl, "ask_user_question") {
 			target = "permission"
 		} else {
 			target = "working"
 		}
-	case "PermissionRequest":
+	case "permissionrequest":
 		target = "permission"
-	case "PostToolUse":
+	case "posttooluse":
 		target = "working"
-	case "Stop", "Interrupt":
+	case "stop", "interrupt", "agentturncomplete":
 		target = "done"
+		a.promptSubmitted = false
 	default:
 		return a.state, false, ""
 	}
@@ -250,6 +254,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	activeCue := hasActiveWorkCue(plain, plainLower)
 	if a.state == "working" && !activeCue && hasTurnCompleteCue(plainLower) {
 		a.state = "done"
+		a.promptSubmitted = false
 		return a.state, true, -1, newTitle
 	}
 
@@ -297,6 +302,7 @@ func (a *activityTracker) OnIdleTimeout() (nextState string, changed bool) {
 		return a.state, false
 	}
 	a.state = "done"
+	a.promptSubmitted = false
 	return a.state, true
 }
 

@@ -1,6 +1,7 @@
 ﻿package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -274,18 +275,24 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		HookEventName string `json:"hook_event_name"`
 		Event         string `json:"event"`
 		HookEventAlt  string `json:"hookEventName"`
+		Type          string `json:"type"`
 		ToolName      string `json:"tool_name"`
 		ToolNameAlt   string `json:"toolName"`
 		Prompt        string `json:"prompt"`
 		UserPrompt    string `json:"user_prompt"`
 	}
-	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
+	_ = json.Unmarshal(raw, &body)
 	evName := body.HookEventName
 	if evName == "" {
 		evName = body.HookEventAlt
 	}
 	if evName == "" {
 		evName = body.Event
+	}
+	if evName == "" {
+		evName = body.Type
 	}
 	toolName := body.ToolName
 	if toolName == "" {

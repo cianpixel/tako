@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api } from '../api/client';
+import { api, TerminalInfo } from '../api/client';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 
 // Subscribes to /api/v1/events so history, accounts, projects, and terminal lists refresh in real time.
@@ -65,11 +65,29 @@ export function useGlobalEvents(enabled: boolean) {
                 void pullSyncedPrefs();
                 break;
               case 'terminal.activity':
-                scheduleInvalidate('terminals', ['terminals'], 350);
+              case 'terminal.updated': {
+                const updated = msg.payload as TerminalInfo | undefined;
+                if (updated && updated.id) {
+                  let patched = false;
+                  qc.setQueryData<{ items: TerminalInfo[] }>(['terminals'], (prev) => {
+                    if (!prev || !Array.isArray(prev.items)) return prev;
+                    const idx = prev.items.findIndex((t) => t.id === updated.id);
+                    if (idx < 0) return prev;
+                    patched = true;
+                    const next = prev.items.slice();
+                    next[idx] = { ...next[idx], ...updated };
+                    return { ...prev, items: next };
+                  });
+                  if (!patched) {
+                    scheduleInvalidate('terminals', ['terminals'], 100);
+                  }
+                } else {
+                  scheduleInvalidate('terminals', ['terminals'], 150);
+                }
                 break;
+              }
               case 'terminal.created':
               case 'terminal.exited':
-              case 'terminal.updated':
               case 'terminal.control_changed':
                 scheduleInvalidate('terminals', ['terminals'], 100);
                 scheduleInvalidate('health', ['health'], 250);

@@ -54,20 +54,27 @@ func EnsureCodexHookScript(dataDir string) (string, error) {
 			"setlocal\r\n" +
 			"if \"%TAKO_HOOK_URL%\"==\"\" exit /b 0\r\n" +
 			"if \"%TAKO_TERMINAL_ID%\"==\"\" exit /b 0\r\n" +
-			"\"%SystemRoot%\\System32\\curl.exe\" -sS -X POST \"%TAKO_HOOK_URL%\" --connect-timeout 0.5 --max-time 1.5 -H \"Content-Type: application/json\" -H \"Authorization: Bearer %TAKO_HOOK_TOKEN%\" -H \"X-Tako-Terminal-Id: %TAKO_TERMINAL_ID%\" --data-binary @- >nul 2>&1\r\n" +
+			"set \"TAKO_AUTH=%TAKO_HOOK_AUTH%\"\r\n" +
+			"if \"%TAKO_AUTH%\"==\"\" set \"TAKO_AUTH=%TAKO_HOOK_TOKEN%\"\r\n" +
+			"\"%SystemRoot%\\System32\\curl.exe\" -sS -X POST \"%TAKO_HOOK_URL%\" --connect-timeout 0.5 --max-time 1.5 -H \"Content-Type: application/json\" -H \"Authorization: Bearer %TAKO_AUTH%\" -H \"X-Tako-Terminal-Id: %TAKO_TERMINAL_ID%\" --data-binary @- >nul 2>&1\r\n" +
 			"exit /b 0\r\n"
 		if existing, err := os.ReadFile(scriptPath); err != nil || string(existing) != content {
 			if err := writeFileAtomic(scriptPath, []byte(content), 0o700); err != nil {
 				return "", err
 			}
 		}
-		return filepath.ToSlash(scriptPath), nil
+		clean := filepath.Clean(scriptPath)
+		if strings.Contains(clean, " ") {
+			return `"` + clean + `"`, nil
+		}
+		return clean, nil
 	}
 
 	scriptPath := filepath.Join(hooksDir, "codex-hook.sh")
 	content := "#!/bin/sh\n" +
 		"[ -n \"$TAKO_HOOK_URL\" ] && [ -n \"$TAKO_TERMINAL_ID\" ] || exit 0\n" +
-		"curl -sS -X POST \"$TAKO_HOOK_URL\" --connect-timeout 0.5 --max-time 1.5 -H \"Content-Type: application/json\" -H \"Authorization: Bearer $TAKO_HOOK_TOKEN\" -H \"X-Tako-Terminal-Id: $TAKO_TERMINAL_ID\" --data-binary @- >/dev/null 2>&1\n" +
+		"TAKO_AUTH=\"${TAKO_HOOK_AUTH:-$TAKO_HOOK_TOKEN}\"\n" +
+		"curl -sS -X POST \"$TAKO_HOOK_URL\" --connect-timeout 0.5 --max-time 1.5 -H \"Content-Type: application/json\" -H \"Authorization: Bearer $TAKO_AUTH\" -H \"X-Tako-Terminal-Id: $TAKO_TERMINAL_ID\" --data-binary @- >/dev/null 2>&1\n" +
 		"exit 0\n"
 	if existing, err := os.ReadFile(scriptPath); err != nil || string(existing) != content {
 		if err := writeFileAtomic(scriptPath, []byte(content), 0o700); err != nil {

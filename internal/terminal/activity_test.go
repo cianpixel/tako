@@ -66,6 +66,12 @@ func TestActivityTrackerWorkingPermissionInstantDoneAndTitleCapture(t *testing.T
 	if !changed || st != "done" || timeout >= 0 {
 		t.Fatalf("expected instant done with stop timer (<0), got state=%q changed=%v timeout=%v", st, changed, timeout)
 	}
+
+	// 6. Trailing footer/status redraw after completion must NOT flip "done" back to "working"
+	st, changed, _, _ = tr.OnOutput([]byte("gpt-5.4 high · 98% left · C:\\Users\\Example\\Desktop\\tako"), t1.Add(3100*time.Millisecond))
+	if changed || st != "done" {
+		t.Fatalf("expected trailing footer redraw to stay done, got state=%q changed=%v", st, changed)
+	}
 }
 
 func TestActivityTrackerPlainShellNeverSpins(t *testing.T) {

@@ -179,7 +179,9 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 		spawnEnv = append(spawnEnv,
 			"TAKO_TERMINAL_ID="+id,
 			"TAKO_HOOK_URL="+hookURL,
-			"TAKO_HOOK_TOKEN="+hookToken,
+			// Named TAKO_HOOK_AUTH (not *TOKEN/*SECRET/*KEY) so Codex CLI's
+			// default shell_environment_policy does not strip it from hook subprocesses.
+			"TAKO_HOOK_AUTH="+hookToken,
 		)
 	}
 
