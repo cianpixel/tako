@@ -157,3 +157,36 @@ func TestActivityTrackerOSCTitleAndManualRenameLock(t *testing.T) {
 		t.Fatalf("expected hook prompt title ignored after manual rename, got %q", hookTitle)
 	}
 }
+
+func TestActivityTrackerInterruptedSurvivesStopHook(t *testing.T) {
+	tr := newActivityTracker("codex", "codex")
+	t1 := tr.startedAt.Add(3 * time.Second)
+
+	// 1. UserPromptSubmit -> working
+	st, changed, _ := tr.OnHookEvent("UserPromptSubmit", "", "refactor")
+	if !changed || st != "working" {
+		t.Fatalf("expected working, got state=%q changed=%v", st, changed)
+	}
+
+	// 2. Pressing Esc while working -> interrupted
+	st, changed, _ = tr.OnInput([]byte{0x1b}, t1)
+	if !changed || st != "interrupted" {
+		t.Fatalf("expected interrupted on Esc, got state=%q changed=%v", st, changed)
+	}
+
+	// 3. Trailing Stop hook from aborted turn must preserve interrupted (not overwrite with done)
+	st, changed, _ = tr.OnHookEvent("Stop", "", "")
+	if changed || st != "interrupted" {
+		t.Fatalf("expected interrupted preserved on Stop, got state=%q changed=%v", st, changed)
+	}
+
+	// 4. Starting a new prompt transitions back to working, and normal Stop transitions to done
+	st, changed, _ = tr.OnHookEvent("UserPromptSubmit", "", "next task")
+	if !changed || st != "working" {
+		t.Fatalf("expected working on next prompt, got state=%q changed=%v", st, changed)
+	}
+	st, changed, _ = tr.OnHookEvent("Stop", "", "")
+	if !changed || st != "done" {
+		t.Fatalf("expected done on normal Stop, got state=%q changed=%v", st, changed)
+	}
+}

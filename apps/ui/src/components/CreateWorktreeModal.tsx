@@ -131,7 +131,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-[10px] tako-dialog overflow-hidden"
+        className="w-full max-w-lg rounded-[12px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -144,7 +144,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               <h2 className="text-sm font-semibold text-[#f0f0f0]">
                 {t('worktree.modalTitle', 'New Workspace')}
               </h2>
-              <p className="text-[11px] text-[#8a8a90]">
+              <p className="text-[11px] text-[#acacac]">
                 {t(
                   'worktree.modalSubtitle',
                   'Each workspace is an isolated Git worktree with its own terminal tabs',
@@ -154,7 +154,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+            className="p-1.5 rounded-lg text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -174,7 +174,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   const prj = projects.find((p) => p.id === pid);
                   setSelectedAccountId(prj?.default_codex_account_id ?? '');
                 }}
-                className="w-full h-9 rounded-lg bg-[#0e0e10] border-white/[0.08] font-medium"
+                className="w-full h-9 rounded-lg bg-[#121212] border-white/[0.08] font-medium"
                 options={projects.map((p) => ({ value: p.id, label: p.name }))}
               />
             </div>
@@ -188,7 +188,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onChange={setBaseBranch}
                 disabled={isExistingBranch}
                 mono
-                className="w-full h-9 rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                className="w-full h-9 rounded-lg bg-[#121212] border-white/[0.08]"
                 options={[
                   { value: '', label: `HEAD (${activeProject?.git_branch || 'main'})` },
                   ...existingBranches.map((b) => ({ value: b, label: b })),
@@ -223,10 +223,10 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               value={branchInput}
               onChange={(e) => setBranchInput(e.target.value)}
               placeholder={suggestedName}
-              className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.08] font-mono text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.22]"
+              className="w-full px-3 py-2 rounded-lg bg-[#121212] border border-white/[0.08] font-mono text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.22]"
             />
 
-            <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#8a8a90]">
+            <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#acacac]">
               <span className="flex items-center gap-1.5">
                 <Folder className="w-3 h-3 text-[#737373]" />
                 Worktree: <code className="text-[#e5e5e5] font-mono">{effectiveBranch}</code>
@@ -263,12 +263,12 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onClick={() => setLaunchMode('codex')}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   launchMode === 'codex'
-                    ? 'border-white/[0.22] bg-[#232327] text-[#f0f0f0]'
-                    : 'border-white/[0.07] bg-[#0e0e10] text-[#8a8a90] hover:border-white/[0.14]'
+                    ? 'border-white/[0.22] bg-[#262626] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#121212] text-[#acacac] hover:border-white/[0.14]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
-                  <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
+                  <OpenAIIcon className="w-3.5 h-3.5 text-[#e5e5e5]" />
                   Codex CLI
                 </div>
                 <div className="text-[10px] text-[#737373] mt-0.5">
@@ -281,8 +281,8 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onClick={() => setLaunchMode('shell')}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   launchMode === 'shell'
-                    ? 'border-white/[0.22] bg-[#232327] text-[#f0f0f0]'
-                    : 'border-white/[0.07] bg-[#0e0e10] text-[#8a8a90] hover:border-white/[0.14]'
+                    ? 'border-white/[0.22] bg-[#262626] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#121212] text-[#acacac] hover:border-white/[0.14]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
@@ -299,8 +299,8 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 onClick={() => setLaunchMode('none')}
                 className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                   launchMode === 'none'
-                    ? 'border-white/[0.22] bg-[#232327] text-[#f0f0f0]'
-                    : 'border-white/[0.07] bg-[#0e0e10] text-[#8a8a90] hover:border-white/[0.14]'
+                    ? 'border-white/[0.22] bg-[#262626] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#121212] text-[#acacac] hover:border-white/[0.14]'
                 }`}
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
@@ -315,14 +315,14 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
 
             {launchMode === 'codex' && codexAccounts.length > 0 && (
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[#8a8a90] text-[11px]">
+                <span className="text-[#acacac] text-[11px]">
                   {t('worktree.codexAccountLabel', 'Codex Account (CODEX_HOME):')}
                 </span>
                 <TakoSelect
                   value={selectedAccountId}
                   onChange={setSelectedAccountId}
                   align="right"
-                  className="min-w-[220px] max-w-[300px] bg-[#0e0e10] border-white/[0.08] rounded-lg"
+                  className="min-w-[220px] max-w-[300px] bg-[#121212] border-white/[0.08] rounded-lg"
                   options={[
                     { value: '', label: t('worktree.projectOrGlobalDefault', '(Project / Global Default)') },
                     ...codexAccounts.map((acc) => {

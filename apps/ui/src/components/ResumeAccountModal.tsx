@@ -83,7 +83,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-[10px] tako-dialog overflow-hidden"
+        className="w-full max-w-xl rounded-[12px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/[0.07]">
@@ -92,7 +92,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
               {t('resume.modalTitle', 'Resume Session — Select Account')}
             </h2>
             {data && (
-              <p className="text-xs text-[#8a8a90] mt-0.5 truncate max-w-md">
+              <p className="text-xs text-[#acacac] mt-0.5 truncate max-w-md">
                 {data.session.title} ·{' '}
                 <span className="font-mono text-[#737373]">{data.session.native_session_id.slice(0, 12)}</span>
               </p>
@@ -100,7 +100,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] rounded-lg cursor-pointer"
+            className="p-1.5 text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -108,7 +108,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
 
         <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto">
           {isLoading && (
-            <div className="text-xs text-[#8a8a90] py-6 text-center">
+            <div className="text-xs text-[#acacac] py-6 text-center">
               {t('resume.checkingCompatibility', 'Checking account compatibility...')}
             </div>
           )}
@@ -146,20 +146,20 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                       onClick={() => setSelectedAccountId(cand.account.id)}
                       className={`w-full text-left p-3 rounded-xl border transition-all cursor-pointer ${
                         isSelected
-                          ? 'border-white/[0.22] bg-[#222226]'
-                          : 'border-white/[0.07] bg-[#0e0e10] hover:border-white/[0.14]'
+                          ? 'border-white/[0.22] bg-[#262626]'
+                          : 'border-white/[0.07] bg-[#121212] hover:border-white/[0.14]'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <div className="flex items-center gap-2">
                           <span
                             className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                              isSelected ? 'border-[#f0f0f0]' : 'border-[#636369]'
+                              isSelected ? 'border-[#f0f0f0]' : 'border-[#737373]'
                             }`}
                           >
                             {isSelected && <span className="w-2 h-2 rounded-full bg-[#f0f0f0]" />}
                           </span>
-                          <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#e5e5e5]" />
                           <span className="text-xs font-semibold text-[#f0f0f0]">{cand.account.display_name}</span>
                           {(() => {
                             const raw = (cand.account.identity_label || '').trim();
@@ -192,7 +192,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                               Context Handoff
                             </span>
                           ) : cand.mode !== 'native_resume' ? (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
+                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.04] text-[#acacac] border border-white/[0.06]">
                               {cand.mode === 'account_action_required'
                                 ? t('resume.reloginRequiredBadge', 'Sign-in required')
                                 : t('resume.differentHomeBadge', 'Different CODEX_HOME')}
@@ -220,7 +220,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                 <input
                   value={cwd}
                   onChange={(e) => setCwd(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-[#0e0e10] border border-white/[0.08] text-[#e5e5e5] focus:outline-none focus:border-white/[0.22]"
+                  className="w-full px-3 py-1.5 text-xs font-mono rounded-lg bg-[#121212] border border-white/[0.08] text-[#e5e5e5] focus:outline-none focus:border-white/[0.22]"
                 />
               </div>
 
@@ -233,7 +233,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
           )}
         </div>
 
-        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-white/[0.07] bg-[#101012]">
+        <div className="flex items-center justify-end gap-2 px-5 py-3 border-t border-white/[0.07] bg-[#141414]">
           <button
             onClick={onClose}
             className="px-3 py-1.5 text-xs rounded-lg border border-white/[0.08] text-[#c4c4c4] hover:bg-white/[0.05] cursor-pointer"

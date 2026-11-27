@@ -131,17 +131,17 @@ export const TakoTooltip: React.FC<TakoTooltipProps> = ({
             className="fixed z-[100] pointer-events-none select-none"
           >
             <div
-              className={`relative px-3 py-1.5 rounded-md bg-[#f4f4f5] text-[#09090b] text-xs font-normal leading-tight whitespace-nowrap shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${animClass}`}
+              className={`relative px-3 py-1.5 rounded-md bg-[#f0f0f0] text-[#0a0a0a] text-xs font-normal leading-tight whitespace-nowrap shadow-[0_8px_24px_rgba(0,0,0,0.45)] ${animClass}`}
             >
               {side === 'bottom' ? (
                 <span
                   aria-hidden="true"
-                  className="absolute -top-1 left-1/2 -translate-x-1/2 size-2.5 rotate-45 rounded-[2px] bg-[#f4f4f5]"
+                  className="absolute -top-1 left-1/2 -translate-x-1/2 size-2.5 rotate-45 rounded-[2px] bg-[#f0f0f0]"
                 />
               ) : (
                 <span
                   aria-hidden="true"
-                  className="absolute -bottom-1 left-1/2 -translate-x-1/2 size-2.5 rotate-45 rounded-[2px] bg-[#f4f4f5]"
+                  className="absolute -bottom-1 left-1/2 -translate-x-1/2 size-2.5 rotate-45 rounded-[2px] bg-[#f0f0f0]"
                 />
               )}
               <span className="relative z-10">{content}</span>

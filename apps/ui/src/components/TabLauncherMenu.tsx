@@ -226,11 +226,11 @@ function renderQuickActionIcon(id: QuickActionId, sizeClass = 'w-[15px] h-[15px]
     case 'gitbash':
       return <GitBashIcon className={sizeClass} />;
     case 'history':
-      return <History className={`${sizeClass} text-[#a1a1aa]`} />;
+      return <History className={`${sizeClass} text-[#acacac]`} />;
     case 'accounts':
-      return <Users className={`${sizeClass} text-[#a1a1aa]`} />;
+      return <Users className={`${sizeClass} text-[#acacac]`} />;
     case 'remote':
-      return <Smartphone className={`${sizeClass} text-[#a1a1aa]`} />;
+      return <Smartphone className={`${sizeClass} text-[#acacac]`} />;
   }
 }
 
@@ -243,7 +243,7 @@ function TooltipWithShortcut({ label, shortcut }: { label: string; shortcut?: st
         {shortcut.map((k, idx) => (
           <React.Fragment key={k}>
             {idx > 0 && <span className="text-[10px] text-[#71717a] px-0.5">+</span>}
-            <kbd className="px-1.5 py-0.5 rounded bg-[#71717a]/85 text-[#f4f4f5] text-[10.5px] font-medium leading-none">
+            <kbd className="px-1.5 py-0.5 rounded bg-[#71717a]/85 text-[#f0f0f0] text-[10.5px] font-medium leading-none">
               {k}
             </kbd>
           </React.Fragment>
@@ -532,7 +532,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
       className="fixed z-50 flex items-start"
     >
       {/* Main "+" Launcher Panel (248px width, 5px surface padding, full-bleed separators) */}
-      <div className="w-[248px] rounded-[11px] p-[5px] tako-menu tako-menu-enter text-[12px] text-[#e4e4e7]">
+      <div className="w-[248px] rounded-[11px] p-[5px] tako-menu tako-menu-enter text-[12px] text-[#e5e5e5]">
         {/* Top Omnibox Search Input */}
         <div className="relative -mx-0.5 -mt-0.5 flex items-center px-2.5 text-[11.5px]">
           <input
@@ -554,7 +554,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
               }
             }}
             placeholder={t('launcher.searchPlaceholder', 'Search open tabs, history, files, URLs, agents...')}
-            className="w-full h-7 bg-transparent text-[11px] font-normal text-[#f4f4f5] placeholder:text-[#8a8a90] focus:outline-none"
+            className="w-full h-7 bg-transparent text-[11px] font-normal text-[#f0f0f0] placeholder:text-[#acacac] focus:outline-none"
           />
         </div>
 
@@ -602,8 +602,8 @@ export const TabLauncherMenu: React.FC<Props> = ({
               aria-label={t('launcher.customizeMenuTooltip', 'Customize + menu')}
               className={`flex size-[26px] items-center justify-center rounded-[6px] transition-colors cursor-pointer ${
                 submenu?.kind === 'customize'
-                  ? 'bg-white/14 text-[#f4f4f5]'
-                  : 'text-[#8a8a90]/80 hover:text-[#f4f4f5] hover:bg-white/14'
+                  ? 'bg-white/14 text-[#f0f0f0]'
+                  : 'text-[#acacac]/80 hover:text-[#f0f0f0] hover:bg-white/14'
               }`}
             >
               <Settings className="size-3.5" />
@@ -618,7 +618,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
           <div className="p-1 border-b border-white/[0.08] space-y-1 max-h-44 overflow-y-auto">
             {matchedTabs.length > 0 && (
               <div>
-                <div className="px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#73737a]">
+                <div className="px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#737373]">
                   {t('launcher.openTabsSection', 'Open Tabs')}
                 </div>
                 {matchedTabs.map((tab) => (
@@ -631,15 +631,15 @@ export const TabLauncherMenu: React.FC<Props> = ({
                     }}
                     className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-white/[0.07] text-left cursor-pointer"
                   >
-                    <TerminalIcon className="w-3.5 h-3.5 text-[#8a8a90] shrink-0" />
-                    <span className="truncate text-[#e4e4e7]">{tab.title}</span>
+                    <TerminalIcon className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
+                    <span className="truncate text-[#e5e5e5]">{tab.title}</span>
                   </button>
                 ))}
               </div>
             )}
             {matchedSessions.length > 0 && (
               <div>
-                <div className="px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#73737a]">
+                <div className="px-2 py-0.5 text-[10px] uppercase tracking-wider text-[#737373]">
                   {t('launcher.recentHistorySection', 'History')}
                 </div>
                 {matchedSessions.map((s) => (
@@ -653,11 +653,11 @@ export const TabLauncherMenu: React.FC<Props> = ({
                     className="w-full flex items-center gap-2 px-2 py-1 rounded-md hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     {s.provider === 'codex' ? (
-                      <OpenAIIcon className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
+                      <OpenAIIcon className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
                     ) : (
                       <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
                     )}
-                    <span className="truncate text-[#d4d4d8]">
+                    <span className="truncate text-[#d4d4d4]">
                       {s.title || s.first_prompt || s.native_session_id}
                     </span>
                   </button>
@@ -675,7 +675,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
               <div
                 key={agent.id}
                 className={`flex items-center min-h-[30px] rounded-[6px] overflow-hidden transition-colors ${
-                  isSubOpen ? 'bg-white/14 text-white' : 'hover:bg-white/14 text-[#e4e4e7]'
+                  isSubOpen ? 'bg-white/14 text-white' : 'hover:bg-white/14 text-[#e5e5e5]'
                 }`}
               >
                 <button
@@ -690,7 +690,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   className="flex-1 min-h-[30px] flex items-center gap-2 px-2 py-1 text-left cursor-pointer min-w-0"
                 >
                   {agent.id === 'codex' ? (
-                    <OpenAIIcon className="size-[14px] text-[#e4e4e7] shrink-0" />
+                    <OpenAIIcon className="size-[14px] text-[#e5e5e5] shrink-0" />
                   ) : (
                     <AntigravityIcon className="size-[14px] shrink-0" />
                   )}
@@ -712,7 +712,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                     setModelQuery('');
                   }}
                   className={`self-stretch px-2 border-l border-white/10 flex items-center transition-colors cursor-pointer ${
-                    isSubOpen ? 'text-white bg-white/[0.06]' : 'text-[#8a8a90] hover:text-white'
+                    isSubOpen ? 'text-white bg-white/[0.06]' : 'text-[#acacac] hover:text-white'
                   }`}
                 >
                   <ChevronRight className="size-3 opacity-70" />
@@ -727,9 +727,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
               onClose();
               onOpenSettings('accounts');
             }}
-            className="w-full flex items-center gap-2 px-2 py-[5px] rounded-[6px] text-[12px] leading-4 font-normal text-[#e4e4e7] hover:bg-white/14 transition-colors text-left cursor-pointer"
+            className="w-full flex items-center gap-2 px-2 py-[5px] rounded-[6px] text-[12px] leading-4 font-normal text-[#e5e5e5] hover:bg-white/14 transition-colors text-left cursor-pointer"
           >
-            <Settings className="size-[14px] text-[#8a8a90]" />
+            <Settings className="size-[14px] text-[#acacac]" />
             <span>{t('launcher.agentSettings', 'Agent settings...')}</span>
           </button>
         </div>
@@ -744,20 +744,20 @@ export const TabLauncherMenu: React.FC<Props> = ({
             top: 38,
             ...(openSubOnLeft ? { right: mainWidth - 6 } : { left: mainWidth - 6 }),
           }}
-          className={`w-[264px] rounded-[11px] p-[5px] tako-menu text-[12px] text-[#e4e4e7] ${
+          className={`w-[264px] rounded-[11px] p-[5px] tako-menu text-[12px] text-[#e5e5e5] ${
             openSubOnLeft ? 'tako-submenu-enter-left' : 'tako-submenu-enter-right'
           }`}
         >
           {/* Header: In the + menu + overflow menu */}
           <div className="flex items-center justify-between pr-0.5 relative">
-            <div className="px-2 pt-[4px] pb-[2px] text-[10.5px] font-semibold text-[#8a8a90]">
+            <div className="px-2 pt-[4px] pb-[2px] text-[10.5px] font-semibold text-[#acacac]">
               {t('launcher.inPlusMenu', 'In the + menu')}
             </div>
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setCustomizeOverflowOpen((v) => !v)}
-                className="flex h-5 items-center justify-center rounded-md px-1 text-[#8a8a90] hover:bg-white/14 hover:text-[#f4f4f5] cursor-pointer"
+                className="flex h-5 items-center justify-center rounded-md px-1 text-[#acacac] hover:bg-white/14 hover:text-[#f0f0f0] cursor-pointer"
               >
                 <MoreVertical className="size-3" />
               </button>
@@ -769,7 +769,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                       updateQuickConfig(() => DEFAULT_QUICK_CONFIG);
                       setCustomizeOverflowOpen(false);
                     }}
-                    className="w-full text-left px-2 py-1 rounded-md hover:bg-white/14 text-[#e4e4e7] leading-4 cursor-pointer"
+                    className="w-full text-left px-2 py-1 rounded-md hover:bg-white/14 text-[#e5e5e5] leading-4 cursor-pointer"
                   >
                     {t('launcher.resetPlusMenu', 'Reset Order')}
                   </button>
@@ -780,7 +780,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                       onClose();
                       onOpenSettings('general');
                     }}
-                    className="w-full text-left px-2 py-1 rounded-md hover:bg-white/14 text-[#d4d4d8] leading-4 cursor-pointer"
+                    className="w-full text-left px-2 py-1 rounded-md hover:bg-white/14 text-[#d4d4d4] leading-4 cursor-pointer"
                   >
                     {t('launcher.openAllSettings', 'All Keyboard Shortcuts…')}
                   </button>
@@ -816,13 +816,13 @@ export const TabLauncherMenu: React.FC<Props> = ({
                     draggingActionId === id ? 'opacity-45' : ''
                   }`}
                 >
-                  <span className="flex h-4 w-3.5 cursor-grab items-center justify-center text-[#8a8a90]/60 hover:text-[#f4f4f5] active:cursor-grabbing shrink-0">
+                  <span className="flex h-4 w-3.5 cursor-grab items-center justify-center text-[#acacac]/60 hover:text-[#f0f0f0] active:cursor-grabbing shrink-0">
                     <GripVertical className="size-3" />
                   </span>
-                  <span className="flex shrink-0 text-[#8a8a90]">
+                  <span className="flex shrink-0 text-[#acacac]">
                     {renderQuickActionIcon(id, 'size-[14px]')}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[#f4f4f5]">
+                  <span className="min-w-0 flex-1 truncate text-[#f0f0f0]">
                     {t(def.labelKey, def.defaultLabel)}
                   </span>
                   <div className="flex items-center gap-1 shrink-0">
@@ -836,7 +836,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                         className={`flex h-[19px] shrink-0 items-center justify-center rounded-[5px] border px-1.5 text-[10px] font-medium transition-colors cursor-pointer ${
                           isRecording
                             ? 'border-white/40 bg-white/14 text-white'
-                            : 'border-white/15 text-[#a1a1aa] hover:border-white/30 hover:text-[#f4f4f5]'
+                            : 'border-white/15 text-[#acacac] hover:border-white/30 hover:text-[#f0f0f0]'
                         }`}
                       >
                         {isRecording ? t('launcher.pressKeys', 'Press keys…') : effectiveShortcut}
@@ -848,14 +848,14 @@ export const TabLauncherMenu: React.FC<Props> = ({
                           e.stopPropagation();
                           setRecordingShortcutId(id);
                         }}
-                        className="hidden group-hover/row:flex h-[19px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-white/15 px-1.5 text-[10px] text-[#8a8a90] hover:border-white/30 hover:text-[#f4f4f5] cursor-pointer"
+                        className="hidden group-hover/row:flex h-[19px] shrink-0 items-center justify-center rounded-[5px] border border-dashed border-white/15 px-1.5 text-[10px] text-[#acacac] hover:border-white/30 hover:text-[#f0f0f0] cursor-pointer"
                       >
                         {t('launcher.addShortcut', 'Add shortcut')}
                       </button>
                     )}
                     {def.locked ? (
                       <TakoTooltip content={t('launcher.pinnedDefault', 'Always shown')} side="top">
-                        <span className="flex h-[19px] min-w-[19px] items-center justify-center text-[#8a8a90]">
+                        <span className="flex h-[19px] min-w-[19px] items-center justify-center text-[#acacac]">
                           <Lock className="size-3" />
                         </span>
                       </TakoTooltip>
@@ -864,7 +864,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => toggleActionHidden(id)}
-                          className="flex h-[19px] min-w-[19px] items-center justify-center rounded text-[#8a8a90] hover:text-[#f4f4f5] cursor-pointer"
+                          className="flex h-[19px] min-w-[19px] items-center justify-center rounded text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                         >
                           <Eye className="size-3" />
                         </button>
@@ -878,14 +878,14 @@ export const TabLauncherMenu: React.FC<Props> = ({
 
           {/* Hidden Section Separator + Label + Dashed Empty Box */}
           <div className="-mx-[5px] my-[5px] h-px bg-white/10" />
-          <div className="px-2 pt-[3px] pb-[3px] text-[10.5px] font-semibold text-[#8a8a90]">
+          <div className="px-2 pt-[3px] pb-[3px] text-[10.5px] font-semibold text-[#acacac]">
             <span className="flex items-center gap-1">
               <span>{t('launcher.hiddenSection', 'Hidden')}</span>
               <TakoTooltip
                 content={t('launcher.hiddenHint', 'Hidden items still open from search and their shortcuts.')}
                 side="top"
               >
-                <span className="inline-flex size-3.5 items-center justify-center rounded-sm text-[#8a8a90]/70 hover:text-[#f4f4f5] cursor-help">
+                <span className="inline-flex size-3.5 items-center justify-center rounded-sm text-[#acacac]/70 hover:text-[#f0f0f0] cursor-help">
                   <Info className="size-3" />
                 </span>
               </TakoTooltip>
@@ -899,9 +899,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
                 return (
                   <div
                     key={id}
-                    className="flex items-center gap-1.5 py-[2.5px] pr-1 pl-0.5 rounded-md text-[12px] leading-4 hover:bg-white/14 text-[#8a8a90]"
+                    className="flex items-center gap-1.5 py-[2.5px] pr-1 pl-0.5 rounded-md text-[12px] leading-4 hover:bg-white/14 text-[#acacac]"
                   >
-                    <span className="flex h-4 w-3.5 items-center justify-center text-[#8a8a90]/40 shrink-0">
+                    <span className="flex h-4 w-3.5 items-center justify-center text-[#acacac]/40 shrink-0">
                       <GripVertical className="size-3" />
                     </span>
                     <span className="flex shrink-0 opacity-60">
@@ -912,7 +912,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => toggleActionHidden(id)}
-                        className="flex h-[19px] min-w-[19px] items-center justify-center rounded text-[#8a8a90] hover:text-[#f4f4f5] cursor-pointer"
+                        className="flex h-[19px] min-w-[19px] items-center justify-center rounded text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                       >
                         <EyeOff className="size-3" />
                       </button>
@@ -938,8 +938,8 @@ export const TabLauncherMenu: React.FC<Props> = ({
               }}
               className={`mx-0.5 mb-0.5 flex h-6 items-center justify-center rounded-md border border-dashed text-[10.5px] transition-colors ${
                 dragOverHidden
-                  ? 'border-white/30 bg-white/10 text-[#f4f4f5]'
-                  : 'border-white/15 text-[#8a8a90]'
+                  ? 'border-white/30 bg-white/10 text-[#f0f0f0]'
+                  : 'border-white/15 text-[#acacac]'
               }`}
             >
               {t('launcher.dragToHide', 'Drag items here to hide them')}
@@ -957,13 +957,13 @@ export const TabLauncherMenu: React.FC<Props> = ({
             top: 72,
             ...(openSubOnLeft ? { right: mainWidth - 6 } : { left: mainWidth - 6 }),
           }}
-          className={`w-[340px] rounded-[11px] tako-menu text-xs text-[#e4e4e7] overflow-hidden ${
+          className={`w-[340px] rounded-[11px] tako-menu text-xs text-[#e5e5e5] overflow-hidden ${
             openSubOnLeft ? 'tako-submenu-enter-left' : 'tako-submenu-enter-right'
           }`}
         >
           {/* Model Search Header */}
           <div className="px-3 py-2 border-b border-white/[0.08] flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-[#73737a] shrink-0" />
+            <Search className="w-3.5 h-3.5 text-[#737373] shrink-0" />
             <input
               ref={modelSearchRef}
               value={modelQuery}
@@ -973,7 +973,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   ? t('launcher.searchCodexModels', 'Search Codex models...')
                   : t('launcher.searchAntigravityModels', 'Search Antigravity models...')
               }
-              className="flex-1 bg-transparent text-[12px] text-[#f4f4f5] placeholder:text-[#73737a] focus:outline-none"
+              className="flex-1 bg-transparent text-[12px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
             />
             <TakoTooltip content={t('launcher.refreshModels', 'Refresh models')}>
               <button
@@ -982,7 +982,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   setRefreshing(true);
                   setTimeout(() => setRefreshing(false), 500);
                 }}
-                className="p-1 rounded hover:bg-white/[0.08] text-[#8a8a90] hover:text-[#f4f4f5] cursor-pointer"
+                className="p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               </button>
@@ -1001,16 +1001,16 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   className={`w-full flex items-center justify-between px-3 py-1.5 text-[12.5px] text-left transition-colors cursor-pointer ${
                     selected
                       ? 'bg-white/[0.08] text-white font-medium'
-                      : 'text-[#d4d4d8] hover:bg-white/[0.05] hover:text-white'
+                      : 'text-[#d4d4d4] hover:bg-white/[0.05] hover:text-white'
                   }`}
                 >
                   <span className="truncate">{m.label}</span>
-                  {selected && <Check className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />}
+                  {selected && <Check className="w-3.5 h-3.5 text-[#acacac] shrink-0" />}
                 </button>
               );
             })}
             {filteredModels.length === 0 && (
-              <div className="px-3 py-4 text-center text-[#73737a]">
+              <div className="px-3 py-4 text-center text-[#737373]">
                 {t('launcher.noMatchingModels', 'No matching models.')}
               </div>
             )}
@@ -1019,7 +1019,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
           {/* Codex Account Selector */}
           {activeAgent === 'codex' && codexAccounts.length > 0 && (
             <div className="px-3 py-1.5 border-t border-white/[0.08] flex items-center gap-2">
-              <span className="text-[11px] text-[#8a8a90] shrink-0">
+              <span className="text-[11px] text-[#acacac] shrink-0">
                 {t('launcher.accountLabel', 'Account')}
               </span>
               <TakoSelect
@@ -1056,7 +1056,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   className={`px-2 py-0.5 rounded-md text-[11px] transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-white/[0.16] text-white font-medium'
-                      : 'text-[#8a8a90] hover:text-[#e4e4e7] hover:bg-white/[0.05]'
+                      : 'text-[#acacac] hover:text-[#e5e5e5] hover:bg-white/[0.05]'
                   }`}
                 >
                   {t(opt.labelKey, opt.defaultLabel)}
@@ -1077,7 +1077,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                 }
               }}
               placeholder={t('launcher.promptPlaceholder', 'Add a prompt (optional): / for skills, @ for files')}
-              className="w-full rounded-[8px] bg-white/[0.03] border border-white/[0.1] px-2.5 py-1.5 text-[11.5px] text-[#f4f4f5] placeholder:text-[#73737a] focus:outline-none focus:border-white/25"
+              className="w-full rounded-[8px] bg-white/[0.03] border border-white/[0.1] px-2.5 py-1.5 text-[11.5px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/25"
             />
           </div>
 
@@ -1086,24 +1086,24 @@ export const TabLauncherMenu: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => launchAgent(activeAgent, true, true)}
-              className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-[#e4e4e7] font-medium text-[12px] transition-colors cursor-pointer"
+              className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-[#e5e5e5] font-medium text-[12px] transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-1.5 truncate">
-                <Columns2 className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
+                <Columns2 className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
                 <span className="truncate">{t('launcher.launchSplit', 'Launch split')}</span>
               </span>
-              <kbd className="text-[10px] text-[#8a8a90] font-mono shrink-0">Ctrl+↵</kbd>
+              <kbd className="text-[10px] text-[#acacac] font-mono shrink-0">Ctrl+↵</kbd>
             </button>
             <button
               type="button"
               onClick={() => launchAgent(activeAgent, false, true)}
-              className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-[#f4f4f5] hover:bg-white text-[#09090b] font-semibold text-[12px] transition-colors cursor-pointer shadow-sm"
+              className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-[#f0f0f0] hover:bg-white text-[#0a0a0a] font-semibold text-[12px] transition-colors cursor-pointer shadow-sm"
             >
               <span className="flex items-center gap-1.5 truncate">
-                <SquareTerminal className="w-3.5 h-3.5 text-[#18181b] shrink-0" />
+                <SquareTerminal className="w-3.5 h-3.5 text-[#1c1c1c] shrink-0" />
                 <span className="truncate">{t('launcher.launchTerminal', 'Launch terminal')}</span>
               </span>
-              <kbd className="text-[10.5px] text-[#52525b] font-mono shrink-0">↵</kbd>
+              <kbd className="text-[10.5px] text-[#525252] font-mono shrink-0">↵</kbd>
             </button>
           </div>
         </div>

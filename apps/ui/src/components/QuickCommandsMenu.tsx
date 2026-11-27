@@ -243,10 +243,10 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
       className="group flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-white/[0.08] cursor-pointer transition-colors"
     >
       <div className="flex items-center gap-2 min-w-0 flex-1">
-        <Play className="size-3 shrink-0 text-[#8a8a90] group-hover:text-[#f0f0f0]" fill="currentColor" strokeWidth={0} />
+        <Play className="size-3 shrink-0 text-[#acacac] group-hover:text-[#f0f0f0]" fill="currentColor" strokeWidth={0} />
         <div className="min-w-0 flex-1">
           <div className="text-xs font-medium text-[#f0f0f0] truncate">{item.label}</div>
-          <div className="text-[10.5px] font-mono text-[#73737a] truncate">{item.command}</div>
+          <div className="text-[10.5px] font-mono text-[#737373] truncate">{item.command}</div>
         </div>
       </div>
       <div
@@ -257,7 +257,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
           type="button"
           onClick={() => copyCommand(item)}
           title={copiedId === item.id ? t('common.copied', 'Copied') : t('quickCommands.copy', 'Copy command')}
-          className="p-1 rounded hover:bg-white/[0.12] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+          className="p-1 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
         >
           {copiedId === item.id ? <Check className="size-3 text-[#81b88b]" /> : <Copy className="size-3" />}
         </button>
@@ -265,7 +265,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
           type="button"
           onClick={() => openEditDialog(item)}
           title={t('common.edit', 'Edit')}
-          className="p-1 rounded hover:bg-white/[0.12] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+          className="p-1 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
         >
           <Pencil className="size-3" />
         </button>
@@ -273,7 +273,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
           type="button"
           onClick={() => deleteCommand(item.id)}
           title={t('common.delete', 'Delete')}
-          className="p-1 rounded hover:bg-white/[0.12] text-[#8a8a90] hover:text-rose-400 cursor-pointer"
+          className="p-1 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-rose-400 cursor-pointer"
         >
           <Trash2 className="size-3" />
         </button>
@@ -289,7 +289,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
             <button
               type="button"
               onClick={openAddDialog}
-              className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+              className="inline-flex h-6 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
             >
               <Play className="size-3 shrink-0" />
               <span>{t('quickCommands.buttonLabel', 'Command')}</span>
@@ -318,7 +318,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                     y: Math.min(e.clientY, window.innerHeight - 160),
                   });
                 }}
-                className="inline-flex h-6 items-center gap-1.5 rounded-l-md px-2 text-xs font-medium text-[#d4d4d8] hover:text-[#f0f0f0] hover:bg-white/[0.07] transition-colors cursor-pointer"
+                className="inline-flex h-6 items-center gap-1.5 rounded-l-md px-2 text-xs font-medium text-[#d4d4d4] hover:text-[#f0f0f0] hover:bg-white/[0.07] transition-colors cursor-pointer"
               >
                 <Play className="size-2.5 shrink-0" fill="currentColor" strokeWidth={0} />
                 <span className="max-w-[140px] truncate">{mostRecent?.label ?? 'Run'}</span>
@@ -340,7 +340,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                     return next;
                   });
                 }}
-                className={`inline-flex h-6 items-center justify-center rounded-r-md border-l border-white/[0.08] px-1.5 text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] transition-colors cursor-pointer ${
+                className={`inline-flex h-6 items-center justify-center rounded-r-md border-l border-white/[0.08] px-1.5 text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] transition-colors cursor-pointer ${
                   menuOpen ? 'bg-white/[0.1] text-[#f0f0f0]' : ''
                 }`}
               >
@@ -358,23 +358,23 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
           <div
             ref={popoverRef}
             style={{ position: 'fixed', top: menuPos.top, left: menuPos.left }}
-            className="z-[90] w-80 rounded-[10px] p-1.5 tako-menu tako-menu-enter text-xs text-[#e4e4e7]"
+            className="z-[90] w-80 rounded-[10px] p-1.5 tako-menu tako-menu-enter text-xs text-[#e5e5e5]"
           >
             {visibleCommands.length > 1 && (
-              <div className="flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#161618] px-2 mb-1.5">
-                <Search className="size-3 text-[#73737a] shrink-0" />
+              <div className="flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#171717] px-2 mb-1.5">
+                <Search className="size-3 text-[#737373] shrink-0" />
                 <input
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder={t('quickCommands.searchPlaceholder', 'Search quick commands…')}
-                  className="min-w-0 flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#73737a] outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => setQuery('')}
-                    className="text-[#73737a] hover:text-[#f0f0f0] cursor-pointer"
+                    className="text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
                   >
                     <X className="size-3" />
                   </button>
@@ -385,7 +385,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
             <div className="max-h-64 overflow-y-auto space-y-1">
               {filteredProject.length > 0 && (
                 <div>
-                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#73737a]">
+                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
                     {activeProjectName || t('quickCommands.projectScope', 'Project')}
                   </div>
                   <div className="space-y-0.5">{filteredProject.map(renderCommandRow)}</div>
@@ -393,14 +393,14 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               )}
               {filteredGlobal.length > 0 && (
                 <div className={filteredProject.length > 0 ? 'pt-1 border-t border-white/[0.07]' : ''}>
-                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#73737a]">
+                  <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
                     {t('quickCommands.globalScope', 'Global')}
                   </div>
                   <div className="space-y-0.5">{filteredGlobal.map(renderCommandRow)}</div>
                 </div>
               )}
               {filteredProject.length === 0 && filteredGlobal.length === 0 && (
-                <div className="py-3 text-center text-[11px] text-[#73737a]">
+                <div className="py-3 text-center text-[11px] text-[#737373]">
                   {t('quickCommands.empty', 'No matching commands.')}
                 </div>
               )}
@@ -410,9 +410,9 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               <button
                 type="button"
                 onClick={openAddDialog}
-                className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-[#d4d4d8] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
+                className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-[#d4d4d4] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
               >
-                <Plus className="size-3.5 text-[#8a8a90]" />
+                <Plus className="size-3.5 text-[#acacac]" />
                 <span>{t('quickCommands.addCommand', 'Add command')}</span>
               </button>
             </div>
@@ -426,7 +426,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
           <div
             ref={ctxMenuRef}
             style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
-            className="z-[96] w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5"
+            className="z-[96] w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5"
           >
             <button
               type="button"
@@ -437,7 +437,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               }}
               className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              <Play className="size-3 text-[#a1a1aa]" fill="currentColor" strokeWidth={0} />
+              <Play className="size-3 text-[#acacac]" fill="currentColor" strokeWidth={0} />
               <span>{t('quickCommands.run', 'Run')}</span>
             </button>
             <button
@@ -449,7 +449,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               }}
               className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              <Copy className="size-3 text-[#a1a1aa]" />
+              <Copy className="size-3 text-[#acacac]" />
               <span>{t('quickCommands.copy', 'Copy command')}</span>
             </button>
             <button
@@ -461,7 +461,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               }}
               className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              <Pencil className="size-3 text-[#a1a1aa]" />
+              <Pencil className="size-3 text-[#acacac]" />
               <span>{t('common.edit', 'Edit')}</span>
             </button>
             <div className="-mx-[5px] my-1 h-px bg-white/10" />
@@ -494,7 +494,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
             >
               <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08]">
                 <div className="flex items-center gap-2 text-xs font-semibold text-[#f0f0f0]">
-                  <TerminalIcon className="size-3.5 text-[#a1a1aa]" />
+                  <TerminalIcon className="size-3.5 text-[#acacac]" />
                   <span>
                     {editingId
                       ? t('quickCommands.editTitle', 'Edit Quick Command')
@@ -504,7 +504,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => setDialogOpen(false)}
-                  className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
+                  className="p-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
                 >
                   <X className="size-4" />
                 </button>
@@ -520,7 +520,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                     value={draftLabel}
                     onChange={(e) => setDraftLabel(e.target.value)}
                     placeholder="e.g. Dev Server, Build UI, Test"
-                    className="w-full h-8 rounded-md bg-[#111113] border border-white/[0.1] px-2.5 text-xs text-[#f0f0f0] placeholder:text-[#73737a] focus:outline-none focus:border-white/25"
+                    className="w-full h-8 rounded-md bg-[#141414] border border-white/[0.1] px-2.5 text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/25"
                   />
                 </div>
 
@@ -533,7 +533,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                     value={draftCmd}
                     onChange={(e) => setDraftCmd(e.target.value)}
                     placeholder="e.g. pnpm dev"
-                    className="w-full h-8 rounded-md bg-[#111113] border border-white/[0.1] px-2.5 font-mono text-xs text-[#f0f0f0] placeholder:text-[#73737a] focus:outline-none focus:border-white/25"
+                    className="w-full h-8 rounded-md bg-[#141414] border border-white/[0.1] px-2.5 font-mono text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/25"
                   />
                 </div>
 
@@ -542,14 +542,14 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                     <label className="block text-[11px] font-medium text-[#acacac] mb-1">
                       {t('quickCommands.scopeField', 'Scope')}
                     </label>
-                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#111113] p-1 border border-white/[0.08]">
+                    <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-[#141414] p-1 border border-white/[0.08]">
                       <button
                         type="button"
                         onClick={() => setDraftScope('project')}
                         className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                           draftScope === 'project'
                             ? 'bg-white/[0.12] text-[#f0f0f0]'
-                            : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                            : 'text-[#acacac] hover:text-[#d4d4d4]'
                         }`}
                       >
                         {activeProjectName || t('quickCommands.thisProject', 'This project')}
@@ -560,7 +560,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                         className={`h-7 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                           draftScope === 'global'
                             ? 'bg-white/[0.12] text-[#f0f0f0]'
-                            : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                            : 'text-[#acacac] hover:text-[#d4d4d4]'
                         }`}
                       >
                         {t('quickCommands.globalScope', 'Global')}
@@ -580,7 +580,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                   <button
                     type="submit"
                     disabled={!draftCmd.trim()}
-                    className="h-7 px-3 rounded-md bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] font-semibold text-xs cursor-pointer"
+                    className="h-7 px-3 rounded-md bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#0a0a0a] font-semibold text-xs cursor-pointer"
                   >
                     {editingId ? t('common.save', 'Save') : t('quickCommands.addCommand', 'Add command')}
                   </button>

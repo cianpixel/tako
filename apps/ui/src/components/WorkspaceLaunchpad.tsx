@@ -125,19 +125,19 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
       { label: t('launchpad.hintOpenSettings', 'Open settings'), keys: ['Ctrl', ','] },
     ];
     return (
-      <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0c] select-none">
+      <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0a] select-none">
         <div className="w-full max-w-[420px] flex flex-col items-center text-center space-y-6">
           {/* Large App Mark + Bold Wordmark */}
           <div className="flex flex-col items-center space-y-3">
             <div className="flex size-16 items-center justify-center rounded-2xl border border-white/[0.1] bg-[#15151a] shadow-[0_12px_32px_rgba(0,0,0,0.45)]">
               <TakoLogo className="w-10 h-10" />
             </div>
-            <h2 className="text-[26px] font-bold tracking-[0.06em] text-[#f4f4f5] leading-none">
+            <h2 className="text-[26px] font-bold tracking-[0.06em] text-[#f0f0f0] leading-none">
               TAKO
             </h2>
           </div>
 
-          <p className="text-[13px] text-[#a1a1aa]">
+          <p className="text-[13px] text-[#acacac]">
             {hasProjects
               ? t('launchpad.selectWorkspaceBegin', 'Select a workspace from the sidebar to begin.')
               : t('launchpad.addProjectBegin', 'Add a project or drop a folder onto the sidebar to begin.')}
@@ -149,9 +149,9 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               <button
                 type="button"
                 onClick={onAddProject}
-                className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#18181d] hover:bg-[#222228] hover:border-white/[0.18] px-4 text-[13px] font-medium text-[#f4f4f5] transition-colors cursor-pointer"
+                className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#18181d] hover:bg-[#222228] hover:border-white/[0.18] px-4 text-[13px] font-medium text-[#f0f0f0] transition-colors cursor-pointer"
               >
-                <FolderPlus className="w-4 h-4 text-[#d4d4d8]" />
+                <FolderPlus className="w-4 h-4 text-[#d4d4d4]" />
                 <span>{t('sidebar.addProject', 'Add project')}</span>
               </button>
             )}
@@ -159,9 +159,9 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               type="button"
               disabled={!hasProjects}
               onClick={onCreateWorktree}
-              className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#18181d] hover:bg-[#222228] hover:border-white/[0.18] disabled:opacity-40 disabled:cursor-not-allowed px-4 text-[13px] font-medium text-[#f4f4f5] transition-colors cursor-pointer"
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-white/[0.11] bg-[#18181d] hover:bg-[#222228] hover:border-white/[0.18] disabled:opacity-40 disabled:cursor-not-allowed px-4 text-[13px] font-medium text-[#f0f0f0] transition-colors cursor-pointer"
             >
-              <GitBranchIcon className="w-4 h-4 text-[#d4d4d8]" />
+              <GitBranchIcon className="w-4 h-4 text-[#d4d4d4]" />
               <span>{t('launchpad.createWorkspaceBtn', 'Create workspace')}</span>
             </button>
           </div>
@@ -173,12 +173,12 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                 key={row.label}
                 className="flex items-center justify-between gap-4 text-[12.5px]"
               >
-                <span className="text-[#a1a1aa]">{row.label}</span>
+                <span className="text-[#acacac]">{row.label}</span>
                 <span className="inline-flex items-center gap-1 shrink-0">
                   {row.keys.map((k, idx) => (
                     <React.Fragment key={`${row.label}-${idx}`}>
-                      {idx > 0 && <span className="text-[11px] text-[#52525b]">+</span>}
-                      <kbd className="inline-flex min-w-[22px] h-[22px] items-center justify-center rounded-md border border-white/[0.1] bg-[#16161b] px-1.5 font-sans text-[11px] font-medium text-[#d4d4d8]">
+                      {idx > 0 && <span className="text-[11px] text-[#525252]">+</span>}
+                      <kbd className="inline-flex min-w-[22px] h-[22px] items-center justify-center rounded-md border border-white/[0.1] bg-[#16161b] px-1.5 font-sans text-[11px] font-medium text-[#d4d4d4]">
                         {k}
                       </kbd>
                     </React.Fragment>
@@ -193,7 +193,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   }
 
   return (
-    <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0c] select-none">
+    <div className="h-full overflow-y-auto flex items-center justify-center p-6 md:p-10 bg-[#0a0a0a] select-none">
       <div className="w-full max-w-[700px] space-y-6">
         {/* Workspace Identity Header */}
         <div className="flex items-center gap-3.5">
@@ -204,7 +204,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                 {project ? project.name : 'Tako Workspace'}
               </h2>
               {effectiveBranch && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-white/[0.05] text-[#d4d4d8] border border-white/[0.08]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-white/[0.05] text-[#d4d4d4] border border-white/[0.08]">
                   <GitBranchIcon className="w-3 h-3 text-[#acacac]" />
                   <span>{effectiveBranch}</span>
                 </span>
@@ -224,7 +224,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                   setTimeout(() => setPathCopied(false), 1200);
                 }}
                 title={t('inspector.copyPath', 'Copy path')}
-                className="inline-flex items-center gap-1.5 max-w-full text-xs font-mono text-[#73737a] hover:text-[#acacac] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 max-w-full text-xs font-mono text-[#737373] hover:text-[#acacac] transition-colors cursor-pointer"
               >
                 <span className="truncate">{effectivePath}</span>
                 {pathCopied ? (
@@ -242,16 +242,16 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
           <button
             type="button"
             onClick={onStartCodex}
-            className="group text-left p-4 rounded-xl border border-white/[0.1] bg-[#161619] hover:bg-[#1e1e22] hover:border-white/[0.18] transition-all space-y-2 cursor-pointer"
+            className="group text-left p-4 rounded-xl border border-white/[0.1] bg-[#171717] hover:bg-[#222222] hover:border-white/[0.18] transition-all space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
               <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
-              <kbd className="text-[10px] font-mono text-[#73737a] group-hover:text-[#acacac]">⌃⇧K</kbd>
+              <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#acacac]">⌃⇧K</kbd>
             </div>
             <div className="text-xs font-semibold text-[#f0f0f0]">
               {t('app.startCodexCli', 'Start Codex CLI')}
             </div>
-            <div className="text-[11px] text-[#8a8a90] leading-relaxed">
+            <div className="text-[11px] text-[#acacac] leading-relaxed">
               {t('launchpad.startCodexDesc', 'Run native OpenAI Codex agent with an isolated CODEX_HOME.')}
             </div>
           </button>
@@ -259,16 +259,16 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
           <button
             type="button"
             onClick={onStartAntigravity}
-            className="group text-left p-4 rounded-xl border border-white/[0.1] bg-[#161619] hover:bg-[#1e1e22] hover:border-white/[0.18] transition-all space-y-2 cursor-pointer"
+            className="group text-left p-4 rounded-xl border border-white/[0.1] bg-[#171717] hover:bg-[#222222] hover:border-white/[0.18] transition-all space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
               <AntigravityIcon className="w-4 h-4" />
-              <kbd className="text-[10px] font-mono text-[#73737a] group-hover:text-[#acacac]">AGY</kbd>
+              <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#acacac]">AGY</kbd>
             </div>
             <div className="text-xs font-semibold text-[#f0f0f0]">
               {t('launchpad.startAntigravity', 'Start Antigravity CLI')}
             </div>
-            <div className="text-[11px] text-[#8a8a90] leading-relaxed">
+            <div className="text-[11px] text-[#acacac] leading-relaxed">
               {t('launchpad.startAntigravityDesc', 'Launch Antigravity AI coding agent directly in this workspace.')}
             </div>
           </button>
@@ -276,7 +276,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
           <button
             type="button"
             onClick={onNewShell}
-            className="group text-left p-4 rounded-xl border border-white/[0.07] bg-[#131316] hover:bg-[#1b1b1f] hover:border-white/[0.14] transition-all space-y-2 cursor-pointer"
+            className="group text-left p-4 rounded-xl border border-white/[0.07] bg-[#171717] hover:bg-[#1b1b1f] hover:border-white/[0.14] transition-all space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
               {defaultShell === 'cmd' ? (
@@ -286,12 +286,12 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               ) : (
                 <TerminalIcon className="w-4 h-4 text-[#b8b8b8]" />
               )}
-              <kbd className="text-[10px] font-mono text-[#73737a] group-hover:text-[#acacac]">⌃⇧T</kbd>
+              <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#acacac]">⌃⇧T</kbd>
             </div>
             <div className="text-xs font-semibold text-[#f0f0f0]">
               {t('launchpad.blankShell', 'Blank Shell')}
             </div>
-            <div className="text-[11px] text-[#8a8a90] leading-relaxed">
+            <div className="text-[11px] text-[#acacac] leading-relaxed">
               {t('launchpad.blankShellDesc', 'Open a native PowerShell or CMD terminal over Windows ConPTY.')}
             </div>
           </button>
@@ -300,16 +300,16 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
             type="button"
             onClick={onCreateWorktree}
             disabled={!project}
-            className="group text-left p-4 rounded-xl border border-white/[0.07] bg-[#131316] hover:bg-[#1b1b1f] hover:border-white/[0.14] disabled:opacity-40 transition-all space-y-2 cursor-pointer"
+            className="group text-left p-4 rounded-xl border border-white/[0.07] bg-[#171717] hover:bg-[#1b1b1f] hover:border-white/[0.14] disabled:opacity-40 transition-all space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
               <GitBranchIcon className="w-4 h-4 text-[#b8b8b8]" />
-              <kbd className="text-[10px] font-mono text-[#73737a] group-hover:text-[#acacac]">⌃⇧N</kbd>
+              <kbd className="text-[10px] font-mono text-[#737373] group-hover:text-[#acacac]">⌃⇧N</kbd>
             </div>
             <div className="text-xs font-semibold text-[#f0f0f0]">
               {t('launchpad.newWorkspace', 'New Workspace')}
             </div>
-            <div className="text-[11px] text-[#8a8a90] leading-relaxed">
+            <div className="text-[11px] text-[#acacac] leading-relaxed">
               {t('launchpad.newWorkspaceDesc', 'Branch off an isolated Git Worktree to work in parallel.')}
             </div>
           </button>
@@ -320,23 +320,23 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <div className="text-xs font-medium text-[#acacac] flex items-center gap-1.5">
-                <Clock className="w-3.5 h-3.5 text-[#73737a]" />
+                <Clock className="w-3.5 h-3.5 text-[#737373]" />
                 <span>{t('launchpad.recentSessions', 'Recent Sessions')}</span>
               </div>
               {allRecent.length > 2 && (
-                <div className="flex h-6 w-48 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#131316] px-2">
-                  <Search className="w-3 h-3 text-[#73737a] shrink-0" />
+                <div className="flex h-6 w-48 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#171717] px-2">
+                  <Search className="w-3 h-3 text-[#737373] shrink-0" />
                   <input
                     value={sessionFilter}
                     onChange={(e) => setSessionFilter(e.target.value)}
                     placeholder={t('history.searchPlaceholder', 'Search sessions')}
-                    className="min-w-0 flex-1 bg-transparent text-[11px] text-[#f0f0f0] placeholder:text-[#73737a] outline-none"
+                    className="min-w-0 flex-1 bg-transparent text-[11px] text-[#f0f0f0] placeholder:text-[#737373] outline-none"
                   />
                   {sessionFilter && (
                     <button
                       type="button"
                       onClick={() => setSessionFilter('')}
-                      className="text-[#73737a] hover:text-[#f0f0f0] cursor-pointer"
+                      className="text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -345,7 +345,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               )}
             </div>
 
-            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#131316] overflow-hidden">
+            <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#171717] overflow-hidden">
               {recent.map((s) => {
                 const providerLabel = s.provider === 'antigravity' ? 'Antigravity' : 'Codex';
                 return (
@@ -356,8 +356,8 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                   >
                     <div className="min-w-0">
                       <div className="text-xs font-normal text-[#f0f0f0] truncate">{s.title}</div>
-                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#8a8a90]">
-                        <ProviderIcon provider={s.provider} className="w-3 h-3 text-[#d4d4d8] shrink-0" />
+                      <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[#acacac]">
+                        <ProviderIcon provider={s.provider} className="w-3 h-3 text-[#d4d4d4] shrink-0" />
                         <span>{providerLabel}</span>
                         <span>·</span>
                         <span className="tabular-nums">{s.turn_count} msgs</span>
@@ -389,7 +389,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                 );
               })}
               {recent.length === 0 && (
-                <div className="px-3.5 py-4 text-center text-xs text-[#73737a]">
+                <div className="px-3.5 py-4 text-center text-xs text-[#737373]">
                   {t('launchpad.noResults', 'No matching sessions.')}
                 </div>
               )}

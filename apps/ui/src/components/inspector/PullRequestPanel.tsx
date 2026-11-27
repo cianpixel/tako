@@ -116,11 +116,11 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
   if (!cwd) {
     return (
-      <div className="flex flex-col h-full bg-[#141416] select-none px-4 pt-6">
-        <div className="text-[13px] font-semibold text-[#f4f4f5]">
+      <div className="flex flex-col h-full bg-[#171717] select-none px-4 pt-6">
+        <div className="text-[13px] font-semibold text-[#f0f0f0]">
           {t('inspector.prNoWorkspaceTitle', 'No workspace selected')}
         </div>
-        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#8a8a90]">
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#acacac]">
           {t('inspector.prNoWorkspaceDesc', 'Select a Git workspace to view pull requests and CI checks.')}
         </div>
       </div>
@@ -129,7 +129,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
   if (prQ.isLoading && !data) {
     return (
-      <div className="flex flex-col h-full bg-[#141416] select-none items-center justify-center gap-2 text-[#8a8a90] text-xs">
+      <div className="flex flex-col h-full bg-[#171717] select-none items-center justify-center gap-2 text-[#acacac] text-xs">
         <Loader2 className="w-4 h-4 animate-spin" />
         <span>{t('inspector.loadingChecks', 'Checking pull request status...')}</span>
       </div>
@@ -138,11 +138,11 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
   if (data && !data.is_git) {
     return (
-      <div className="flex flex-col h-full bg-[#141416] select-none px-4 pt-6">
-        <div className="text-[13px] font-semibold text-[#f4f4f5]">
+      <div className="flex flex-col h-full bg-[#171717] select-none px-4 pt-6">
+        <div className="text-[13px] font-semibold text-[#f0f0f0]">
           {t('inspector.prNotGitTitle', 'Not a Git repository')}
         </div>
-        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#8a8a90]">
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#acacac]">
           {t('inspector.prNotGitDesc', 'Initialize a Git repository to create pull requests and track CI checks.')}
         </div>
       </div>
@@ -151,11 +151,11 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
   if (data?.is_default_branch) {
     return (
-      <div className="flex flex-col h-full bg-[#141416] select-none px-4 pt-6">
-        <div className="text-[13px] font-semibold text-[#f4f4f5]">
+      <div className="flex flex-col h-full bg-[#171717] select-none px-4 pt-6">
+        <div className="text-[13px] font-semibold text-[#f0f0f0]">
           {t('inspector.onDefaultBranchTitle', 'On the default branch')}
         </div>
-        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#8a8a90]">
+        <div className="mt-1.5 text-[12px] leading-[1.45] text-[#acacac]">
           {t(
             'inspector.onDefaultBranchDesc',
             'Switch to a feature branch before creating a pull request.',
@@ -174,23 +174,23 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   const pendingChecks = checks.length - passedChecks - failedChecks;
 
   const prStateBadge = (state: string, isDraft: boolean) => {
-    if (isDraft) return 'bg-white/[0.08] text-[#a1a1aa] border-white/[0.1]';
+    if (isDraft) return 'bg-white/[0.08] text-[#acacac] border-white/[0.1]';
     if (state === 'MERGED') return 'bg-purple-500/15 text-purple-300 border-purple-500/25';
     if (state === 'CLOSED') return 'bg-rose-500/15 text-rose-300 border-rose-500/25';
     return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25';
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#141416] select-none">
+    <div className="flex flex-col h-full bg-[#171717] select-none">
       {/* Header */}
       <div className="px-3 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f4f4f5]">
-            <GitPullRequestArrow className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f0f0f0]">
+            <GitPullRequestArrow className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
             <span className="truncate">{pr ? `PR #${pr.number}` : t('inspector.pullRequest', 'Pull Request')}</span>
           </div>
           {data?.branch && (
-            <div className="text-[10.5px] text-[#73737a] truncate font-mono mt-0.5">
+            <div className="text-[10.5px] text-[#737373] truncate font-mono mt-0.5">
               {data.branch} → {data.default_branch}
             </div>
           )}
@@ -202,7 +202,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 href={pr?.url || data?.compare_url}
                 target="_blank"
                 rel="noreferrer"
-                className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </a>
@@ -212,7 +212,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             <button
               type="button"
               onClick={() => prQ.refetch()}
-              className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${prQ.isFetching ? 'animate-spin text-[#f0f0f0]' : ''}`} />
             </button>
@@ -237,7 +237,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
         {pr ? (
           <>
             {/* Active PR Summary Card */}
-            <div className="p-2.5 rounded-lg bg-[#101012] border border-white/[0.07] space-y-2">
+            <div className="p-2.5 rounded-lg bg-[#141414] border border-white/[0.07] space-y-2">
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide border ${prStateBadge(
@@ -247,7 +247,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 >
                   {pr.is_draft ? 'Draft' : pr.state}
                 </span>
-                <span className="text-[11px] font-mono text-[#8a8a90]">
+                <span className="text-[11px] font-mono text-[#acacac]">
                   <span className="text-emerald-400">+{pr.additions}</span>{' '}
                   <span className="text-rose-400">-{pr.deletions}</span>
                   {pr.changed_files > 0 && ` · ${pr.changed_files}f`}
@@ -257,7 +257,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 href={pr.url}
                 target="_blank"
                 rel="noreferrer"
-                className="block text-[12.5px] font-semibold text-[#f4f4f5] hover:underline leading-snug"
+                className="block text-[12.5px] font-semibold text-[#f0f0f0] hover:underline leading-snug"
               >
                 {pr.title}
               </a>
@@ -287,7 +287,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
             {/* CI Checks List */}
             <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
+              <div className="flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-[#acacac]">
                 <span>{t('inspector.ciChecks', 'Checks')} ({checks.length})</span>
                 {checks.length > 0 && (
                   <span className="font-mono text-[10px] normal-case">
@@ -300,7 +300,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 )}
               </div>
               {checks.length === 0 ? (
-                <div className="text-[11.5px] text-[#73737a] px-2.5 py-2 rounded-lg bg-[#101012] border border-white/[0.06]">
+                <div className="text-[11.5px] text-[#737373] px-2.5 py-2 rounded-lg bg-[#141414] border border-white/[0.06]">
                   {t('inspector.noCiChecks', 'No CI checks reported for this pull request.')}
                 </div>
               ) : (
@@ -312,7 +312,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                       chk.conclusion === 'TIMED_OUT' ||
                       chk.conclusion === 'CANCELLED';
                     const rowContent = (
-                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#101012] hover:bg-white/[0.06] border border-white/[0.06] transition-colors">
+                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-white/[0.06] border border-white/[0.06] transition-colors">
                         <div className="flex items-center gap-2 min-w-0">
                           {isPass ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
@@ -322,13 +322,13 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                             <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
                           )}
                           <div className="min-w-0">
-                            <div className="text-xs text-[#e4e4e7] truncate">{chk.name}</div>
+                            <div className="text-xs text-[#e5e5e5] truncate">{chk.name}</div>
                             {chk.workflow && (
-                              <div className="text-[10px] text-[#73737a] truncate">{chk.workflow}</div>
+                              <div className="text-[10px] text-[#737373] truncate">{chk.workflow}</div>
                             )}
                           </div>
                         </div>
-                        {chk.details_url && <ExternalLink className="w-3 h-3 text-[#73737a] shrink-0" />}
+                        {chk.details_url && <ExternalLink className="w-3 h-3 text-[#737373] shrink-0" />}
                       </div>
                     );
                     return chk.details_url ? (
@@ -350,7 +350,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                   type="button"
                   disabled={submitting || pr.mergeable === 'CONFLICTING'}
                   onClick={handleMergePR}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f4f5] hover:bg-white text-[#111113] disabled:opacity-45 text-xs font-semibold cursor-pointer transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white text-[#141414] disabled:opacity-45 text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <GitMerge className="w-3.5 h-3.5" />
                   <span>{submitting ? 'Merging...' : t('inspector.mergePrBtn', 'Squash & Merge')}</span>
@@ -361,11 +361,11 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
         ) : (
           /* Feature branch with NO Pull Request yet */
           <div className="space-y-3">
-            <div className="p-2.5 rounded-lg bg-[#101012] border border-white/[0.06] space-y-1">
-              <div className="text-xs font-medium text-[#e4e4e7]">
+            <div className="p-2.5 rounded-lg bg-[#141414] border border-white/[0.06] space-y-1">
+              <div className="text-xs font-medium text-[#e5e5e5]">
                 {t('inspector.noPrYet', 'No pull request for this branch yet')}
               </div>
-              <div className="text-[11px] text-[#8a8a90]">
+              <div className="text-[11px] text-[#acacac]">
                 {data && data.ahead_of_default > 0
                   ? `${data.ahead_of_default} commit${data.ahead_of_default === 1 ? '' : 's'} ahead of ${data.default_branch}`
                   : `Up to date with ${data?.default_branch ?? 'main'}`}
@@ -376,7 +376,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             {data?.gh_installed && data.gh_authenticated ? (
               <form onSubmit={handleCreatePR} className="space-y-2">
                 <div>
-                  <label className="block text-[10.5px] font-medium text-[#8a8a90] mb-1">
+                  <label className="block text-[10.5px] font-medium text-[#acacac] mb-1">
                     {t('inspector.prTitleLabel', 'Title')}
                   </label>
                   <input
@@ -384,11 +384,11 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                     value={effectiveTitle}
                     onChange={(e) => setPrTitle(e.target.value)}
                     placeholder="Pull request title..."
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.1] focus:border-white/[0.25] outline-none text-xs text-[#f4f4f5] placeholder:text-[#63636a]"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#141414] border border-white/[0.1] focus:border-white/[0.25] outline-none text-xs text-[#f0f0f0] placeholder:text-[#63636a]"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10.5px] font-medium text-[#8a8a90] mb-1">
+                  <label className="block text-[10.5px] font-medium text-[#acacac] mb-1">
                     {t('inspector.prBodyLabel', 'Description')}
                   </label>
                   <textarea
@@ -396,22 +396,22 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                     value={prBody}
                     onChange={(e) => setPrBody(e.target.value)}
                     placeholder="Summary of changes..."
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.1] focus:border-white/[0.25] outline-none text-xs text-[#f4f4f5] placeholder:text-[#63636a] resize-y"
+                    className="w-full px-2.5 py-1.5 rounded-lg bg-[#141414] border border-white/[0.1] focus:border-white/[0.25] outline-none text-xs text-[#f0f0f0] placeholder:text-[#63636a] resize-y"
                   />
                 </div>
-                <label className="flex items-center gap-2 text-xs text-[#a1a1aa] cursor-pointer">
+                <label className="flex items-center gap-2 text-xs text-[#acacac] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={prDraft}
                     onChange={(e) => setPrDraft(e.target.checked)}
-                    className="rounded border-white/20 bg-[#101012]"
+                    className="rounded border-white/20 bg-[#141414]"
                   />
                   <span>{t('inspector.prDraftLabel', 'Create as draft pull request')}</span>
                 </label>
                 <button
                   type="submit"
                   disabled={submitting || !effectiveTitle.trim()}
-                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f4f5] hover:bg-white text-[#111113] disabled:opacity-45 text-xs font-semibold cursor-pointer transition-colors"
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white text-[#141414] disabled:opacity-45 text-xs font-semibold cursor-pointer transition-colors"
                 >
                   <GitPullRequestArrow className="w-3.5 h-3.5" />
                   <span>{submitting ? 'Creating...' : t('inspector.createPrBtn', 'Create Pull Request')}</span>
@@ -424,7 +424,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                     type="button"
                     disabled={submitting}
                     onClick={handlePublishBranch}
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.1] text-[#f4f4f5] disabled:opacity-45 text-xs font-medium cursor-pointer transition-colors"
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.13] border border-white/[0.1] text-[#f0f0f0] disabled:opacity-45 text-xs font-medium cursor-pointer transition-colors"
                   >
                     <CloudUpload className="w-3.5 h-3.5" />
                     <span>{submitting ? 'Publishing...' : t('inspector.publishBranch', 'Publish Branch')}</span>
@@ -435,14 +435,14 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                     href={data.compare_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f4f4f5] hover:bg-white text-[#111113] text-xs font-semibold cursor-pointer transition-colors"
+                    className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white text-[#141414] text-xs font-semibold cursor-pointer transition-colors"
                   >
                     <GitPullRequestArrow className="w-3.5 h-3.5" />
                     <span>{t('inspector.createPrOnGitHub', 'Create Pull Request on GitHub')}</span>
                     <ExternalLink className="w-3 h-3" />
                   </a>
                 )}
-                <div className="text-[11px] leading-relaxed text-[#73737a] px-0.5">
+                <div className="text-[11px] leading-relaxed text-[#737373] px-0.5">
                   {data?.gh_error
                     ? data.gh_error
                     : t(
@@ -456,20 +456,20 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             {/* Branch Commits Preview */}
             {data && data.recent_commits.length > 0 && (
               <div className="space-y-1.5 pt-1">
-                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#8a8a90]">
+                <div className="text-[10.5px] font-semibold uppercase tracking-wider text-[#acacac]">
                   {t('inspector.branchCommits', 'Commits on branch')} ({data.recent_commits.length})
                 </div>
                 <div className="space-y-1">
                   {data.recent_commits.map((c) => (
                     <div
                       key={c.hash}
-                      className="px-2.5 py-1.5 rounded-lg bg-[#101012] border border-white/[0.06] space-y-0.5"
+                      className="px-2.5 py-1.5 rounded-lg bg-[#141414] border border-white/[0.06] space-y-0.5"
                     >
-                      <div className="flex items-center gap-1.5 text-xs text-[#e4e4e7]">
-                        <GitCommitHorizontal className="w-3.5 h-3.5 text-[#73737a] shrink-0" />
+                      <div className="flex items-center gap-1.5 text-xs text-[#e5e5e5]">
+                        <GitCommitHorizontal className="w-3.5 h-3.5 text-[#737373] shrink-0" />
                         <span className="truncate font-medium">{c.subject}</span>
                       </div>
-                      <div className="flex items-center justify-between text-[10px] text-[#73737a] pl-5 font-mono">
+                      <div className="flex items-center justify-between text-[10px] text-[#737373] pl-5 font-mono">
                         <span>{c.hash}</span>
                         <span>{c.rel_time}</span>
                       </div>

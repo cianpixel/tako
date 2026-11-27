@@ -137,7 +137,7 @@ export const TakoSelect: React.FC<TakoSelectProps> = ({
         onClick={() => {
           if (!disabled) setOpen((v) => !v);
         }}
-        className={`inline-flex items-center justify-between gap-2 rounded-md border border-white/[0.1] bg-[#161618] hover:bg-white/[0.06] text-[#f0f0f0] transition-colors focus:outline-none focus:border-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${heightCls} ${
+        className={`inline-flex items-center justify-between gap-2 rounded-md border border-white/[0.1] bg-[#171717] hover:bg-white/[0.06] text-[#f0f0f0] transition-colors focus:outline-none focus:border-white/25 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${heightCls} ${
           mono ? 'font-mono' : ''
         } ${className}`}
       >
@@ -145,7 +145,7 @@ export const TakoSelect: React.FC<TakoSelectProps> = ({
           {selectedOption?.label ?? placeholder ?? ''}
         </span>
         <ChevronDown
-          className={`size-3.5 shrink-0 text-[#8a8a90] transition-transform duration-150 ${
+          className={`size-3.5 shrink-0 text-[#acacac] transition-transform duration-150 ${
             open ? 'rotate-180 text-[#f0f0f0]' : ''
           }`}
         />
@@ -167,7 +167,7 @@ export const TakoSelect: React.FC<TakoSelectProps> = ({
               maxWidth: 'min(360px, calc(100vw - 16px))',
               transform: pos.openUp ? 'translateY(-100%)' : undefined,
             }}
-            className={`z-[90] rounded-[10px] p-[5px] tako-menu max-h-60 overflow-y-auto space-y-0.5 text-xs text-[#e4e4e7] ${
+            className={`z-[90] rounded-[10px] p-[5px] tako-menu max-h-60 overflow-y-auto space-y-0.5 text-xs text-[#e5e5e5] ${
               mono ? 'font-mono' : ''
             } ${menuClassName}`}
           >
@@ -189,14 +189,14 @@ export const TakoSelect: React.FC<TakoSelectProps> = ({
                   }}
                   className={`w-full flex items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     isHighlighted
-                      ? 'bg-white/[0.1] text-[#f4f4f5]'
+                      ? 'bg-white/[0.1] text-[#f0f0f0]'
                       : isSelected
-                        ? 'bg-white/[0.06] text-[#f4f4f5]'
-                        : 'text-[#d4d4d8] hover:bg-white/[0.08] hover:text-[#f4f4f5]'
+                        ? 'bg-white/[0.06] text-[#f0f0f0]'
+                        : 'text-[#d4d4d4] hover:bg-white/[0.08] hover:text-[#f0f0f0]'
                   }`}
                 >
                   <span className="truncate">{opt.label}</span>
-                  {isSelected && <Check className="size-3.5 shrink-0 text-[#f4f4f5]" />}
+                  {isSelected && <Check className="size-3.5 shrink-0 text-[#f0f0f0]" />}
                 </button>
               );
             })}

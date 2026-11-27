@@ -277,7 +277,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   };
 
   return (
-    <div className="p-3.5 space-y-6 overflow-y-auto h-full text-xs bg-[#141416] select-none">
+    <div className="p-3.5 space-y-6 overflow-y-auto h-full text-xs bg-[#171717] select-none">
       {err && (
         <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-red-950/50 border border-red-900/70 text-red-300">
           <span>{err}</span>
@@ -296,18 +296,18 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
               <span className="text-[13px] font-semibold text-[#f0f0f0]">Codex</span>
               {capData?.codex.version && (
-                <span className="text-[10px] font-mono text-[#73737a]">{capData.codex.version}</span>
+                <span className="text-[10px] font-mono text-[#737373]">{capData.codex.version}</span>
               )}
             </div>
-            <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+            <p className="text-[11px] text-[#acacac] leading-relaxed">
               {t(
                 'accounts.codexDesc',
                 'Each account keeps an isolated CODEX_HOME directory on this machine. Click an account to set it as default.',
               )}
             </p>
-            <div className="text-[10.5px] text-[#73737a]">
+            <div className="text-[10.5px] text-[#737373]">
               {t('accounts.codexSharedSessionsNote', 'Shared sessions (cross-account Native Resume):')}{' '}
-              <code className="font-mono text-[#a1a1aa] select-text">
+              <code className="font-mono text-[#acacac] select-text">
                 %USERPROFILE%\.codex\sessions
               </code>
             </div>
@@ -367,8 +367,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                 }
                 className={`group flex items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 transition-colors cursor-pointer ${
                   isActive
-                    ? 'border-white/[0.16] bg-[#202024]'
-                    : 'border-white/[0.07] bg-[#18181b]/60 hover:border-white/[0.12] hover:bg-[#1c1c20]'
+                    ? 'border-white/[0.16] bg-[#242424]'
+                    : 'border-white/[0.07] bg-[#1c1c1c]/60 hover:border-white/[0.12] hover:bg-[#1f1f1f]'
                 }`}
               >
                 <div className="min-w-0 flex-1 space-y-1">
@@ -392,7 +392,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                         {acc.workspace_label}
                       </span>
                     )}
-                    <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
+                    <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#acacac] border border-white/[0.06]">
                       {acc.source_type === 'imported'
                         ? t('accounts.sourceImported', 'System / Home')
                         : t('accounts.sourceManaged', 'Managed')}
@@ -405,7 +405,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   </div>
 
                   {/* Row 2: Subtitle with Email • Plan/Workspace • Home Path (Tako style) */}
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#8a8a90] min-w-0 pl-3.5 flex-wrap">
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#acacac] min-w-0 pl-3.5 flex-wrap">
                     {acc.email ? (
                       <span className="text-[#c4c4c4] font-medium truncate">{acc.email}</span>
                     ) : (
@@ -414,7 +414,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     {acc.home_path && (
                       <>
                         <span className="opacity-40 shrink-0">•</span>
-                        <span className="font-mono text-[10px] text-[#73737a] truncate" title={acc.home_path}>
+                        <span className="font-mono text-[10px] text-[#737373] truncate" title={acc.home_path}>
                           {acc.home_path}
                         </span>
                       </>
@@ -423,19 +423,19 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
                   {/* Row 3: Live Rate Limit Windows (5h & Weekly) directly inside account card */}
                   {quota?.status === 'ok' && (quota.session_window || quota.weekly_window) && (
-                    <div className="pl-3.5 pt-1.5 flex flex-wrap items-center gap-3 text-[10px] text-[#a1a1aa] font-mono">
+                    <div className="pl-3.5 pt-1.5 flex flex-wrap items-center gap-3 text-[10px] text-[#acacac] font-mono">
                       {quota.session_window && (
                         <div className="flex items-center gap-1.5" title={quota.session_window.resets_at ? `Resets in ${formatResetCountdown(quota.session_window.resets_at)}` : undefined}>
-                          <span className="text-[#73737a]">5h:</span>
+                          <span className="text-[#737373]">5h:</span>
                           <div className="w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-[#e4e4e7]"
+                              className="h-full rounded-full bg-[#e5e5e5]"
                               style={{
                                 width: `${usageMode === 'remaining' ? quota.session_window.remaining_percent : quota.session_window.used_percent}%`,
                               }}
                             />
                           </div>
-                          <span className="text-[#e4e4e7]">
+                          <span className="text-[#e5e5e5]">
                             {Math.round(usageMode === 'remaining' ? quota.session_window.remaining_percent : quota.session_window.used_percent)}%{' '}
                             {usageMode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
                           </span>
@@ -443,16 +443,16 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       )}
                       {quota.weekly_window && (
                         <div className="flex items-center gap-1.5" title={quota.weekly_window.resets_at ? `Resets in ${formatResetCountdown(quota.weekly_window.resets_at)}` : undefined}>
-                          <span className="text-[#73737a]">7d:</span>
+                          <span className="text-[#737373]">7d:</span>
                           <div className="w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
                             <div
-                              className="h-full rounded-full bg-[#e4e4e7]"
+                              className="h-full rounded-full bg-[#e5e5e5]"
                               style={{
                                 width: `${usageMode === 'remaining' ? quota.weekly_window.remaining_percent : quota.weekly_window.used_percent}%`,
                               }}
                             />
                           </div>
-                          <span className="text-[#e4e4e7]">
+                          <span className="text-[#e5e5e5]">
                             {Math.round(usageMode === 'remaining' ? quota.weekly_window.remaining_percent : quota.weekly_window.used_percent)}%{' '}
                             {usageMode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
                           </span>
@@ -493,7 +493,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     type="button"
                     onClick={(e) => handleRename(e, acc)}
                     title={t('accounts.renameTooltip', 'Rename display label')}
-                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
+                    className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
                   >
                     <Pencil className="w-3 h-3" />
                   </button>
@@ -501,7 +501,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     type="button"
                     onClick={(e) => handleCheck(e, acc.id)}
                     title={t('accounts.recheckTooltip', 'Recheck authentication status')}
-                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
+                    className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
                   >
                     <RefreshCw className={`w-3 h-3 ${isChecking ? 'animate-spin text-[#f0f0f0]' : ''}`} />
                   </button>
@@ -509,7 +509,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     type="button"
                     onClick={(e) => handleDelete(e, acc.id, acc.display_name)}
                     title={t('accounts.removeTooltip', 'Remove account from Tako')}
-                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
+                    className="p-1.5 rounded-md text-[#acacac] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                   >
                     <Trash2 className="w-3 h-3" />
                   </button>
@@ -530,7 +530,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <AntigravityIcon className="w-4 h-4" />
               <span className="text-[13px] font-semibold text-[#f0f0f0]">Antigravity</span>
               {capData?.antigravity.version && (
-                <span className="text-[10px] font-mono text-[#73737a]">{capData.antigravity.version}</span>
+                <span className="text-[10px] font-mono text-[#737373]">{capData.antigravity.version}</span>
               )}
               <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
                 {capData?.antigravity.installed
@@ -538,15 +538,15 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   : t('accounts.notFound', 'Not found')}
               </span>
             </div>
-            <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+            <p className="text-[11px] text-[#acacac] leading-relaxed">
               {t(
                 'accounts.agyMultiDesc',
                 'Switch between saved Google accounts for local agy CLI. Click an account to activate it for new sessions.',
               )}
             </p>
-            <div className="text-[10.5px] text-[#73737a]">
+            <div className="text-[10.5px] text-[#737373]">
               {t('accounts.storageLocationLabel', 'Stored locally at:')}{' '}
-              <code className="font-mono text-[#a1a1aa] select-text">
+              <code className="font-mono text-[#acacac] select-text">
                 %LOCALAPPDATA%\tako\homes\antigravity\
               </code>
             </div>
@@ -584,12 +584,12 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         </div>
 
         {agyNotice && (
-          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-[11px] text-[#d4d4d8]">
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-[11px] text-[#d4d4d4]">
             <span>{agyNotice}</span>
             <button
               type="button"
               onClick={() => setAgyNotice(null)}
-              className="p-0.5 text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer shrink-0"
+              className="p-0.5 text-[#acacac] hover:text-[#f0f0f0] cursor-pointer shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -599,8 +599,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         {/* Antigravity Account Cards */}
         <div className="space-y-1.5">
           {agyAccounts.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#18181b]/40 px-3 py-3 flex items-center justify-between gap-3">
-              <div className="text-[11px] text-[#8a8a90]">
+            <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#1c1c1c]/40 px-3 py-3 flex items-center justify-between gap-3">
+              <div className="text-[11px] text-[#acacac]">
                 {t(
                   'accounts.agyEmptyHint',
                   'No Antigravity accounts saved yet. Click "Sync current" to save your active agy CLI login, or "+ Add account" to sign in.',
@@ -622,15 +622,15 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   }
                   className={`group flex items-center justify-between gap-2.5 rounded-lg border px-3 py-2.5 transition-colors cursor-pointer ${
                     isActive
-                      ? 'border-white/[0.16] bg-[#202024]'
-                      : 'border-white/[0.07] bg-[#18181b]/60 hover:border-white/[0.12] hover:bg-[#1c1c20]'
+                      ? 'border-white/[0.16] bg-[#242424]'
+                      : 'border-white/[0.07] bg-[#1c1c1c]/60 hover:border-white/[0.12] hover:bg-[#1f1f1f]'
                   }`}
                 >
                   <div className="min-w-0 flex-1 space-y-1">
                     <div className="flex items-center gap-2 min-w-0 flex-wrap">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          isActive ? 'bg-emerald-400' : 'bg-[#73737a]'
+                          isActive ? 'bg-emerald-400' : 'bg-[#737373]'
                         }`}
                       />
                       <span className="font-medium text-xs text-[#f0f0f0] truncate">
@@ -647,7 +647,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                         </span>
                       )}
                       {isSwitching && (
-                        <span className="text-[10px] text-[#a1a1aa] inline-flex items-center gap-1">
+                        <span className="text-[10px] text-[#acacac] inline-flex items-center gap-1">
                           <RefreshCw className="w-2.5 h-2.5 animate-spin" />
                           <span>{t('accounts.switching', 'Switching...')}</span>
                         </span>
@@ -699,7 +699,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       type="button"
                       onClick={(e) => handleRename(e, acc)}
                       title={t('common.rename', 'Rename')}
-                      className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       <Pencil className="w-3 h-3" />
                     </button>
@@ -707,7 +707,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       type="button"
                       onClick={(e) => handleDelete(e, acc.id, acc.display_name)}
                       title={t('common.delete', 'Delete')}
-                      className="p-1.5 rounded-md text-[#8a8a90] hover:text-rose-400 hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
+                      className="p-1.5 rounded-md text-[#acacac] hover:text-rose-400 hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
                     </button>
@@ -740,7 +740,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
           >
             {/* Modal Header with Tab Switcher between Add Account & Import from Home */}
             <div className="px-4 py-3 border-b border-white/[0.08] bg-white/[0.02] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0a0a0c] border border-white/[0.08]">
+              <div className="flex items-center gap-1 p-0.5 rounded-lg bg-[#0a0a0a] border border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => {
@@ -748,7 +748,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     setMode('add');
                   }}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    mode === 'add' ? 'bg-[#232326] text-[#f4f4f5]' : 'text-[#8a8a90] hover:text-[#e4e4e7]'
+                    mode === 'add' ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#acacac] hover:text-[#e5e5e5]'
                   }`}
                 >
                   <Plus className="w-3 h-3" />
@@ -761,7 +761,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     setMode('import');
                   }}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer ${
-                    mode === 'import' ? 'bg-[#232326] text-[#f4f4f5]' : 'text-[#8a8a90] hover:text-[#e4e4e7]'
+                    mode === 'import' ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#acacac] hover:text-[#e5e5e5]'
                   }`}
                 >
                   <FolderOpen className="w-3 h-3" />
@@ -771,7 +771,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <button
                 type="button"
                 onClick={() => setMode('idle')}
-                className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="p-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -789,13 +789,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
             {mode === 'add' ? (
               <form onSubmit={handleAddCodex} className="p-4 space-y-4">
                 <div className="space-y-1.5">
-                  <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+                  <p className="text-[11px] text-[#acacac] leading-relaxed">
                     {t(
                       'accounts.addAccountDesc',
                       'Creates a new isolated CODEX_HOME directory and starts the sign-in flow directly in a Tako Terminal.',
                     )}
                   </p>
-                  <div className="rounded-md border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5 text-[10.5px] text-[#8a8a90]">
+                  <div className="rounded-md border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5 text-[10.5px] text-[#acacac]">
                     <span>{t('accounts.storageLocationLabel', 'Stored locally at:')}{' '}</span>
                     <code className="font-mono text-[#c4c4c4] select-text">
                       %LOCALAPPDATA%\tako\homes\codex\acc_&lt;id&gt;
@@ -806,14 +806,14 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-medium text-[#c4c4c4]">
                     {t('accounts.accountLabel', 'Account label')}{' '}
-                    <span className="text-[#73737a] font-normal">{t('common.optional', '[Optional]')}</span>
+                    <span className="text-[#737373] font-normal">{t('common.optional', '[Optional]')}</span>
                   </label>
                   <input
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
                     placeholder={`Codex Account ${accounts.length + 1}`}
                     autoFocus
-                    className="w-full px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+                    className="w-full px-3 py-2 rounded-lg bg-[#0a0a0a] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                   />
                 </div>
 
@@ -821,14 +821,14 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <label className="block text-[11px] font-medium text-[#c4c4c4]">
                     {t('accounts.signInMethod', 'Sign-in method')}
                   </label>
-                  <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#0a0a0c] border border-white/[0.08]">
+                  <div className="grid grid-cols-2 gap-1.5 p-0.5 rounded-lg bg-[#0a0a0a] border border-white/[0.08]">
                     <button
                       type="button"
                       onClick={() => setAuthMethod('browser')}
                       className={`py-1.5 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                         authMethod === 'browser'
-                          ? 'bg-[#252529] text-[#f0f0f0]'
-                          : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                          ? 'bg-[#262626] text-[#f0f0f0]'
+                          : 'text-[#acacac] hover:text-[#d4d4d4]'
                       }`}
                     >
                       {t('accounts.browserOAuth', 'Browser OAuth')}
@@ -838,8 +838,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       onClick={() => setAuthMethod('device')}
                       className={`py-1.5 px-2.5 rounded-md text-[11px] font-medium transition-colors cursor-pointer ${
                         authMethod === 'device'
-                          ? 'bg-[#252529] text-[#f0f0f0]'
-                          : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                          ? 'bg-[#262626] text-[#f0f0f0]'
+                          : 'text-[#acacac] hover:text-[#d4d4d4]'
                       }`}
                     >
                       {t('accounts.deviceCode', 'Device Code (--device-auth)')}
@@ -851,14 +851,14 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <button
                     type="button"
                     onClick={() => setMode('idle')}
-                    className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
                   >
                     {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={busyId === 'adding'}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] text-[11px] font-semibold cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#0a0a0a] text-[11px] font-semibold cursor-pointer"
                   >
                     {busyId === 'adding'
                       ? t('accounts.startingSignIn', 'Starting sign-in…')
@@ -868,7 +868,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               </form>
             ) : (
               <form onSubmit={handleImport} className="p-4 space-y-4">
-                <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+                <p className="text-[11px] text-[#acacac] leading-relaxed">
                   {t(
                     'accounts.importAccountDesc',
                     'Link an existing CODEX_HOME directory on this machine. Existing sign-in credentials and session history remain untouched.',
@@ -886,18 +886,18 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       placeholder="C:\Users\Me\.codex-work"
                       autoFocus
                       spellCheck={false}
-                      className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] font-mono text-[11px] text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+                      className="flex-1 min-w-0 px-3 py-2 rounded-lg bg-[#0a0a0a] border border-white/[0.1] font-mono text-[11px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                     />
                     <button
                       type="button"
                       onClick={handleBrowseHome}
                       className="px-3 py-2 rounded-lg bg-white/[0.07] hover:bg-white/[0.12] border border-white/[0.1] text-[#f0f0f0] text-[11px] font-medium shrink-0 flex items-center gap-1.5 cursor-pointer"
                     >
-                      <FolderOpen className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                      <FolderOpen className="w-3.5 h-3.5 text-[#acacac]" />
                       <span>{t('common.browse', 'Browse…')}</span>
                     </button>
                   </div>
-                  <p className="text-[10px] text-[#73737a]">
+                  <p className="text-[10px] text-[#737373]">
                     {t(
                       'accounts.codexHomeDirHint',
                       'Select the folder containing Codex auth.json / sessions, not individual files.',
@@ -908,13 +908,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                 <div className="space-y-1.5">
                   <label className="block text-[11px] font-medium text-[#c4c4c4]">
                     {t('accounts.displayNameLabel', 'Display name')}{' '}
-                    <span className="text-[#73737a] font-normal">{t('common.optional', '[Optional]')}</span>
+                    <span className="text-[#737373] font-normal">{t('common.optional', '[Optional]')}</span>
                   </label>
                   <input
                     value={importName}
                     onChange={(e) => setImportName(e.target.value)}
                     placeholder={t('accounts.displayNamePlaceholder', 'Auto-detected from folder or email if left blank')}
-                    className="w-full px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+                    className="w-full px-3 py-2 rounded-lg bg-[#0a0a0a] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                   />
                 </div>
 
@@ -922,14 +922,14 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <button
                     type="button"
                     onClick={() => setMode('idle')}
-                    className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer"
                   >
                     {t('common.cancel', 'Cancel')}
                   </button>
                   <button
                     type="submit"
                     disabled={busyId === 'importing' || !importPath.trim()}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#09090b] text-[11px] font-semibold cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#0a0a0a] text-[11px] font-semibold cursor-pointer"
                   >
                     {busyId === 'importing'
                       ? t('accounts.importing', 'Importing…')

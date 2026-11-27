@@ -74,7 +74,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 		a.promptSubmitted = false
 		a.inputBuf = a.inputBuf[:0]
 		if a.state == "working" || a.state == "permission" {
-			a.state = "idle"
+			a.state = "interrupted"
 			return a.state, true, ""
 		}
 		return a.state, false, ""
@@ -142,7 +142,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 			return a.state, true, ""
 		}
 		if b == 'n' || b == 'N' || b == '3' {
-			a.state = "idle"
+			a.state = "interrupted"
 			a.promptSubmitted = false
 			return a.state, true, ""
 		}
@@ -166,7 +166,7 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 	switch evNorm {
 	case "sessionstart":
 		a.promptSubmitted = false
-		if a.state == "" || a.state == "idle" {
+		if a.state == "" || a.state == "idle" || a.state == "interrupted" {
 			target = "idle"
 		} else {
 			target = "done"
@@ -198,9 +198,16 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 		target = "permission"
 	case "posttooluse":
 		target = "working"
-	case "stop", "interrupt", "agentturncomplete":
-		target = "done"
+	case "interrupt":
+		target = "interrupted"
 		a.promptSubmitted = false
+	case "stop", "agentturncomplete":
+		a.promptSubmitted = false
+		if a.state == "interrupted" {
+			target = "interrupted"
+		} else {
+			target = "done"
+		}
 	default:
 		return a.state, false, ""
 	}

@@ -93,7 +93,7 @@ export function ConductorDoneIcon({ className }: { className?: string }): React.
 export function ConductorReviewIcon({ className }: { className?: string }): React.JSX.Element {
   return (
     <svg className={className} viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <circle cx={6} cy={6} r={4.9} fill="#141416" stroke="currentColor" strokeWidth={1.45} />
+      <circle cx={6} cy={6} r={4.9} fill="#171717" stroke="currentColor" strokeWidth={1.45} />
       <path
         d="M4.15 6.05 5.25 7.05 7.7 4.75"
         stroke="currentColor"
@@ -108,7 +108,7 @@ export function ConductorReviewIcon({ className }: { className?: string }): Reac
 export function ConductorProgressIcon({ className }: { className?: string }): React.JSX.Element {
   return (
     <svg className={className} viewBox="0 0 12 12" fill="none" aria-hidden="true">
-      <circle cx={6} cy={6} r={4.9} fill="#141416" stroke="currentColor" strokeWidth={1.45} />
+      <circle cx={6} cy={6} r={4.9} fill="#171717" stroke="currentColor" strokeWidth={1.45} />
       <path d="M6 3.75v2.7" stroke="currentColor" strokeWidth={1.25} strokeLinecap="round" />
     </svg>
   );
@@ -141,7 +141,7 @@ export type AgentDotState =
 export function AgentWorkingSpinner({ className = 'w-2 h-2' }: { className?: string }): React.JSX.Element {
   return (
     <span
-      className={`block rounded-full border-2 border-amber-400 border-t-transparent animate-spin shrink-0 ${className}`}
+      className={`block rounded-full border-2 border-yellow-500 border-t-transparent animate-spin shrink-0 ${className}`}
     />
   );
 }
@@ -161,14 +161,14 @@ export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus
   if (status === 'monitoring') {
     return (
       <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Monitoring background tasks">
-        <Activity className="w-3 h-3 text-amber-400" />
+        <Activity className="w-3 h-3 text-yellow-500" />
       </span>
     );
   }
   if (status === 'permission') {
     return (
       <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Needs attention">
-        <MessageCircleQuestion className="w-3 h-3 text-amber-400" />
+        <MessageCircleQuestion className="w-3 h-3 text-orange-500" />
       </span>
     );
   }
@@ -182,7 +182,7 @@ export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus
   if (status === 'interrupted') {
     return (
       <span className="inline-flex h-3 w-3 shrink-0 items-center justify-center" title="Interrupted">
-        <span className="block w-1.5 h-1.5 rounded-full bg-[#8a8a90]" />
+        <span className="block w-1.5 h-1.5 rounded-full bg-[#acacac]" />
       </span>
     );
   }
@@ -229,7 +229,7 @@ export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' 
   if (state === 'monitoring') {
     return (
       <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Monitoring">
-        <Activity className={`text-amber-400 ${icon}`} />
+        <Activity className={`text-yellow-500 ${icon}`} />
       </span>
     );
   }
@@ -250,7 +250,7 @@ export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' 
   if (state === 'permission') {
     return (
       <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Waiting for input">
-        <MessageCircleQuestion className={`text-amber-400 ${icon}`} />
+        <MessageCircleQuestion className={`text-orange-500 ${icon}`} />
       </span>
     );
   }
@@ -261,8 +261,8 @@ export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' 
           state === 'failed'
             ? 'bg-red-500'
             : state === 'interrupted'
-              ? 'bg-[#8a8a90]'
-              : 'bg-neutral-400/60'
+              ? 'bg-[#acacac]'
+              : 'bg-neutral-500/40'
         }`}
       />
     </span>
@@ -289,13 +289,13 @@ const WORKSPACE_STATUS_OPTIONS: {
   {
     key: '',
     label: 'None (Default)',
-    toneClass: 'text-[#8a8a90]',
+    toneClass: 'text-[#acacac]',
     renderIcon: (cls = 'w-3.5 h-3.5') => <CircleDot className={cls} />,
   },
   {
     key: 'todo',
     label: 'Todo',
-    toneClass: 'text-[#a1a1aa]',
+    toneClass: 'text-[#acacac]',
     renderIcon: (cls = 'w-3.5 h-3.5') => <Circle className={cls} />,
   },
   {
@@ -430,17 +430,17 @@ function getRepoBadgeStyle(name: string): { bg: string; fg: string } {
 }
 
 function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '') {
-  const cls = `w-4 h-4 shrink-0 ${active ? 'text-[#f0f0f0]' : 'text-[#b4b4bb]'}`;
+  const cls = `size-4 shrink-0 ${active ? 'text-[#f0f0f0]' : 'text-[#acacac]'}`;
   if (!iconKey || iconKey === 'monogram') {
     if (projectName.toLowerCase() === 'tako') {
-      return <TakoLogo className="w-4 h-4 shrink-0" />;
+      return <TakoLogo className="size-4 shrink-0" />;
     }
     const letters = getRepoMonogram(projectName || 'PR');
     const style = getRepoBadgeStyle(projectName || 'PR');
     return (
       <span
         style={{ backgroundColor: style.bg, color: style.fg }}
-        className="w-[18px] h-[18px] rounded-[4px] inline-flex items-center justify-center text-[9.5px] font-bold tracking-tight leading-none shrink-0 select-none"
+        className="size-4 rounded-[4px] inline-flex items-center justify-center text-[9px] font-bold tracking-tight leading-none shrink-0 select-none"
       >
         {letters}
       </span>
@@ -508,7 +508,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
 
   return (
     <section className="mx-1 my-0.5 ml-1 text-[#c4c4cc]">
-      <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] leading-none text-[#9e9ea6] hover:bg-white/[0.04] hover:text-[#e4e4e7] transition-colors">
+      <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] leading-none text-[#acacac] hover:bg-white/[0.04] hover:text-[#e5e5e5] transition-colors">
         <button
           type="button"
           onClick={() => setIsExpanded((v) => !v)}
@@ -518,7 +518,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
               ? `Collapse hidden worktrees for ${repoDisplayName}`
               : `Expand hidden worktrees for ${repoDisplayName}`
           }
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[#8a8a90] hover:bg-white/[0.08] hover:text-[#f0f0f2] cursor-pointer"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
         >
           <ChevronRight
             className={`w-3 h-3 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
@@ -541,7 +541,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
           type="button"
           onClick={onKeepHidden}
           title="Keep hidden - recover from the project menu"
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#8a8a90] hover:bg-white/[0.08] hover:text-[#f0f0f2] cursor-pointer"
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
         >
           <X className="w-3 h-3" />
         </button>
@@ -556,14 +556,14 @@ const ImportedWorktreesVisibilityLine: React.FC<{
             return (
               <div key={group.path} className="grid min-w-0 gap-0.5 rounded-md px-1 py-1">
                 <div className="flex min-h-6 min-w-0 items-center gap-1.5">
-                  <span className="min-w-0 flex-1 break-all font-mono text-[10px] leading-4 text-[#8a8a90]">
+                  <span className="min-w-0 flex-1 break-all font-mono text-[10px] leading-4 text-[#acacac]">
                     {group.path}
                   </span>
-                  <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.03] px-1.5 py-0.5 text-[10px] leading-none text-[#9e9ea6] tabular-nums">
+                  <span className="shrink-0 rounded-full border border-white/[0.1] bg-white/[0.03] px-1.5 py-0.5 text-[10px] leading-none text-[#acacac] tabular-nums">
                     {group.items.length}
                   </span>
                 </div>
-                <ul className="list-disc space-y-0.5 py-0.5 pl-4 pr-1 text-[11.5px] text-[#a1a1aa] marker:text-[#73737a]">
+                <ul className="list-disc space-y-0.5 py-0.5 pl-4 pr-1 text-[11.5px] text-[#acacac] marker:text-[#737373]">
                   {shown.map((wt) => {
                     const label =
                       wt.branch && wt.branch !== 'HEAD' && wt.branch !== 'detached'
@@ -587,7 +587,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
                             [group.path]: !prev[group.path],
                           }))
                         }
-                        className="h-5 px-0 text-[11px] font-normal text-[#8a8a90] hover:text-[#e4e4e7] cursor-pointer"
+                        className="h-5 px-0 text-[11px] font-normal text-[#acacac] hover:text-[#e5e5e5] cursor-pointer"
                       >
                         {isGroupExpanded
                           ? t('sidebar.showFewer', 'Show fewer')
@@ -601,21 +601,21 @@ const ImportedWorktreesVisibilityLine: React.FC<{
           })}
 
           <div className="grid gap-1.5 px-1 pb-1 pt-0.5">
-            <p className="rounded-lg bg-white/[0.04] border border-white/[0.05] px-2.5 py-1.5 text-[10.5px] font-medium leading-4 text-[#d4d4d8]">
+            <p className="rounded-lg bg-white/[0.04] border border-white/[0.05] px-2.5 py-1.5 text-[10.5px] font-medium leading-4 text-[#d4d4d4]">
               {t('sidebar.changeFromProjectMenu', 'Change this later from the project menu.')}
             </p>
             <div className="flex min-w-0 items-center gap-1.5 overflow-hidden">
               <button
                 type="button"
                 onClick={onKeepHidden}
-                className="h-6 shrink-0 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+                className="h-6 shrink-0 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1f1f1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e5e5e5] transition-colors cursor-pointer"
               >
                 {t('sidebar.keepHidden', 'Keep hidden')}
               </button>
               <button
                 type="button"
                 onClick={onShow}
-                className="h-6 shrink-0 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1c1c1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+                className="h-6 shrink-0 whitespace-nowrap rounded-lg border border-white/[0.12] bg-[#1f1f1f] hover:bg-white/[0.08] px-2.5 text-[11px] font-medium text-[#e5e5e5] transition-colors cursor-pointer"
               >
                 {t('sidebar.showWorktree', 'Show worktree')}
               </button>
@@ -975,11 +975,11 @@ const ProjectWorkspacesGroup: React.FC<{
           e.stopPropagation();
           setMenuOpen((v) => !v);
         }}
-        className="group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-md cursor-grab active:cursor-grabbing text-[#e5e5e5] hover:text-white hover:bg-white/[0.04] transition-colors"
+        className="group flex items-center justify-between gap-1.5 pl-[10px] pr-1.5 py-1 rounded-md cursor-grab active:cursor-grabbing text-[#f0f0f0] hover:bg-white/[0.05] transition-colors"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           {renderProjectIcon(meta.icon, isActiveProject, project.name)}
-          <span className="font-semibold tracking-tight truncate text-[13px] text-[#f4f4f5]">
+          <span className="font-semibold tracking-tight truncate text-[13px] text-[#f0f0f0]">
             {project.name}
           </span>
           {discoveredExternalWorktrees.length > 0 && (
@@ -998,13 +998,13 @@ const ProjectWorkspacesGroup: React.FC<{
                 }
               }}
               title={`${discoveredExternalWorktrees.length} discovered worktrees (${externalVisibility === 'hide' ? 'hidden' : 'shown'})`}
-              className="inline-flex shrink-0 items-center text-[#8a8a90] hover:text-[#e4e4e7] cursor-pointer"
+              className="inline-flex shrink-0 items-center text-[#acacac] hover:text-[#e5e5e5] cursor-pointer"
             >
               <GitFork className="w-3 h-3" />
             </button>
           )}
           {meta.hidden && (
-            <span className="text-[9px] px-1 rounded bg-white/[0.06] text-[#8a8a90]">hidden</span>
+            <span className="text-[9px] px-1 rounded bg-white/[0.06] text-[#acacac]">hidden</span>
           )}
         </div>
 
@@ -1020,7 +1020,7 @@ const ProjectWorkspacesGroup: React.FC<{
               setMenuOpen((v) => !v);
             }}
             title="Project Options"
-            className={`p-1 rounded hover:bg-white/[0.08] text-[#8a8a90] hover:text-[#f0f0f0] transition-opacity cursor-pointer ${
+            className={`p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] transition-opacity cursor-pointer ${
               menuOpen ? 'opacity-100 bg-white/[0.08] text-[#f0f0f0]' : 'opacity-0 group-hover:opacity-100'
             }`}
           >
@@ -1043,7 +1043,7 @@ const ProjectWorkspacesGroup: React.FC<{
             }}
             disabled={quickBusy}
             title={t('sidebar.newWorkspaceTooltip', 'New Workspace in this Project (Shift+Click for 1-click quick create with Codex)')}
-            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#8a8a90] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
+            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
           </button>
@@ -1080,7 +1080,7 @@ const ProjectWorkspacesGroup: React.FC<{
               <ChevronRight className={`w-3 h-3 text-[#737373] transition-transform ${iconPickerOpen ? 'rotate-90' : ''}`} />
             </button>
             {iconPickerOpen && (
-              <div className="grid grid-cols-4 gap-1 px-2 py-1.5 mt-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
+              <div className="grid grid-cols-4 gap-1 px-2 py-1.5 mt-0.5 rounded-lg bg-[#141414] border border-white/[0.06]">
                 {PROJECT_ICON_ORDER.map((ic) => (
                   <button
                     key={ic.key}
@@ -1090,7 +1090,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     }}
                     title={ic.label}
                     className={`p-1.5 rounded-md flex items-center justify-center hover:bg-white/[0.1] cursor-pointer ${
-                      (meta.icon || 'monogram') === ic.key ? 'bg-white/[0.12] text-white' : 'text-[#8a8a90]'
+                      (meta.icon || 'monogram') === ic.key ? 'bg-white/[0.12] text-white' : 'text-[#acacac]'
                     }`}
                   >
                     {renderProjectIcon(ic.key, (meta.icon || 'monogram') === ic.key, project.name)}
@@ -1181,9 +1181,9 @@ const ProjectWorkspacesGroup: React.FC<{
         </div>
       )}
 
-      {/* Tako-Style Workspace Cards (Right-click opens full Tako Worktree Context Menu!) */}
+      {/* Workspace Cards */}
       {expanded && (
-        <div className="space-y-1 pl-2.5 pr-0.5">
+        <div className="space-y-0.5">
           {hiddenExternalWorktrees.length > 0 && !meta.externalWorktreePromptDismissed && (
             <ImportedWorktreesVisibilityLine
               repoDisplayName={project.name}
@@ -1258,7 +1258,9 @@ const ProjectWorkspacesGroup: React.FC<{
                     ? 'working'
                     : term.activity_state === 'done'
                       ? 'done'
-                      : 'idle';
+                      : term.activity_state === 'interrupted'
+                        ? 'interrupted'
+                        : 'idle';
 
               agentRows.push({
                 id: term.id,
@@ -1298,18 +1300,21 @@ const ProjectWorkspacesGroup: React.FC<{
             // 'done' and 'active' both render an emerald solid dot (bg-emerald-500).
             const hasPermission = agentRows.some((r) => r.state === 'permission');
             const hasWorking = agentRows.some((r) => r.state === 'working');
+            const hasInterrupted = agentRows.some((r) => r.state === 'interrupted');
             const hasFailed = wtTerminals.some(
               (t) => t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0,
             );
-            const worktreeActivityStatus: WorktreeActivityStatus = hasFailed
-              ? 'failed'
-              : hasPermission
-                ? 'permission'
-                : hasWorking
-                  ? 'working'
-                  : runningTerms.length > 0 || agentRows.some((r) => r.state === 'done')
-                    ? 'done'
-                    : 'inactive';
+            const worktreeActivityStatus: WorktreeActivityStatus = hasPermission
+              ? 'permission'
+              : hasWorking
+                ? 'working'
+                : hasFailed
+                  ? 'failed'
+                  : hasInterrupted
+                    ? 'interrupted'
+                    : runningTerms.length > 0 || agentRows.some((r) => r.state === 'done')
+                      ? 'done'
+                      : 'inactive';
 
             const statusDef = WORKSPACE_STATUS_OPTIONS.find((s) => s.key === (wm.status || ''));
             const cardTitle =
@@ -1322,6 +1327,7 @@ const ProjectWorkspacesGroup: React.FC<{
               'working',
               'permission',
               'failed',
+              'interrupted',
               'idle',
               'done',
             ];
@@ -1334,11 +1340,11 @@ const ProjectWorkspacesGroup: React.FC<{
 
             const renderProviderGlyph = (p: 'codex' | 'antigravity' | 'shell') =>
               p === 'codex' ? (
-                <OpenAIIcon className="w-[13px] h-[13px] text-[#d4d4d8] shrink-0" />
+                <OpenAIIcon className="w-[13px] h-[13px] text-[#d4d4d4] shrink-0" />
               ) : p === 'antigravity' ? (
                 <AntigravityIcon className="w-[13px] h-[13px] shrink-0" />
               ) : (
-                <TerminalIcon className="w-[13px] h-[13px] text-[#8a8a90] shrink-0" />
+                <TerminalIcon className="w-[13px] h-[13px] text-[#acacac] shrink-0" />
               );
 
             const renderSingleAgentRow = (row: AgentRowItem) => (
@@ -1374,7 +1380,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   <span
                     title={row.title}
                     className={`truncate ${
-                      wm.unread ? 'font-semibold text-[#f0f0f2]' : 'font-normal text-[#c4c4cc]'
+                      wm.unread ? 'font-semibold text-[#f0f0f0]' : 'font-normal text-[#c4c4cc]'
                     }`}
                   >
                     {row.title}
@@ -1384,13 +1390,13 @@ const ProjectWorkspacesGroup: React.FC<{
                   {showAgentModels && row.model && (
                     <span
                       title={row.model}
-                      className="font-mono text-[10px] text-[#7c7c85] truncate max-w-20"
+                      className="font-mono text-[10px] text-[#808080] truncate max-w-20"
                     >
                       {row.model}
                     </span>
                   )}
                   {row.time && (
-                    <span className="text-[10px] text-[#7c7c85] tabular-nums">{row.time}</span>
+                    <span className="text-[10px] text-[#808080] tabular-nums">{row.time}</span>
                   )}
                 </div>
               </div>
@@ -1413,10 +1419,10 @@ const ProjectWorkspacesGroup: React.FC<{
                   setWtMenu({ wt, x, y });
                   setSubMenu(null);
                 }}
-                className={`group relative flex flex-col gap-0.5 px-2.5 py-2 rounded-xl cursor-pointer transition-colors border ${
+                className={`group relative mx-0.5 flex flex-col gap-0.5 pl-2.5 pr-1.5 pt-[5px] pb-[6px] rounded-lg cursor-pointer transition-[background-color,border-color,opacity,box-shadow] duration-150 border ${
                   isSelected
-                    ? 'bg-[#222225] border-white/[0.09] text-[#e5e5e5]'
-                    : 'bg-transparent border-transparent text-[#9e9ea6] hover:bg-white/[0.035] hover:text-[#d4d4d8]'
+                    ? 'bg-white/[0.1] border-white/[0.2] text-[#f0f0f0] shadow-[0_1px_2px_rgba(240,240,240,0.03)]'
+                    : 'bg-transparent border-transparent text-[#acacac] hover:bg-[#262626]/40 hover:text-[#f0f0f0]'
                 } ${isHiddenWT || wm.sleeping ? 'opacity-60' : ''}`}
               >
                 {/* Line 1: Exact Tako WorktreeCardStatusSlot + Workspace Name + Badges + Hover Actions */}
@@ -1433,33 +1439,33 @@ const ProjectWorkspacesGroup: React.FC<{
                       className="group/unread relative flex w-4 h-4 shrink-0 items-center justify-center rounded hover:bg-white/[0.08] cursor-pointer"
                     >
                       {wm.unread ? (
-                        <FilledBellIcon className="w-[13px] h-[13px] text-amber-500 drop-shadow-sm" />
+                        <FilledBellIcon className="w-[13px] h-[13px] text-blue-400 drop-shadow-sm" />
                       ) : wm.sleeping ? (
                         <>
-                          <Moon className="w-3 h-3 text-[#73737a] transition-opacity group-hover/unread:opacity-0" />
-                          <Bell className="absolute w-3 h-3 text-[#8a8a90]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
+                          <Moon className="w-3 h-3 text-[#737373] transition-opacity group-hover/unread:opacity-0" />
+                          <Bell className="absolute w-3 h-3 text-[#acacac]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
                         </>
                       ) : (
                         <>
                           <span className="inline-flex transition-opacity group-hover/unread:opacity-0">
                             <WorkspaceStatusIndicator status={worktreeActivityStatus} />
                           </span>
-                          <Bell className="absolute w-3 h-3 text-[#8a8a90]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
+                          <Bell className="absolute w-3 h-3 text-[#acacac]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
                         </>
                       )}
                     </button>
 
                     <span
-                      className={`truncate text-[12.5px] ${
+                      className={`truncate text-[13px] leading-tight ${
                         isSelected || wm.unread
-                          ? 'font-semibold text-[#f0f0f2]'
-                          : 'font-medium text-[#c4c4cc] group-hover:text-[#e4e4e7]'
+                          ? 'font-semibold text-[#f0f0f0]'
+                          : 'font-medium text-[#d4d4d4] group-hover:text-[#f0f0f0]'
                       }`}
                     >
                       {cardTitle}
                     </span>
                     {wt.is_main && (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-[#a1a1aa] font-normal">
+                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-[#acacac] font-normal">
                         primary
                       </span>
                     )}
@@ -1472,7 +1478,7 @@ const ProjectWorkspacesGroup: React.FC<{
                         <span>{statusDef.label}</span>
                       </span>
                     )}
-                    {wm.muted && <BellOff className="w-2.5 h-2.5 text-[#636369] shrink-0" />}
+                    {wm.muted && <BellOff className="w-2.5 h-2.5 text-[#737373] shrink-0" />}
                     {wt.dirty_count > 0 && (
                       <span
                         title={`${wt.dirty_count} uncommitted changes`}
@@ -1513,7 +1519,7 @@ const ProjectWorkspacesGroup: React.FC<{
                             onUpdateWtMeta(wt.path, { pinned: false });
                           }
                         }}
-                        className="w-3 h-3 text-[#636369] ml-0.5 rotate-45"
+                        className="w-3 h-3 text-[#737373] ml-0.5 rotate-45"
                       />
                     ) : (
                       <button
@@ -1531,26 +1537,26 @@ const ProjectWorkspacesGroup: React.FC<{
                 </div>
 
                 {/* Line 2: Git Branch Subtitle */}
-                <div className="flex items-center justify-between gap-2 pl-5.5 text-[11px] text-[#7c7c85] font-mono">
+                <div className="flex items-center justify-between gap-2 pl-[22px] text-[11px] text-[#acacac]/80 font-mono">
                   <span className="truncate">
                     {wm.comment ? `${wt.branch || 'main'} · ${wm.comment}` : wt.branch || 'main'}
                   </span>
                 </div>
 
-                {/* Line 3: Tako CompactAgentRow (1 agent) or CompactAgentSummaryButton Pill (2+ agents) */}
+                {/* Line 3: CompactAgentRow (1 agent) or CompactAgentSummaryButton Pill (2+ agents) */}
                 {agentDisplayMode !== 'hidden' && agentRows.length === 1 && (
-                  <div className="pl-3.5 pt-0.5">{renderSingleAgentRow(agentRows[0])}</div>
+                  <div className="pl-[18px] pt-0.5">{renderSingleAgentRow(agentRows[0])}</div>
                 )}
 
                 {agentDisplayMode === 'expanded' && agentRows.length > 1 && (
-                  <div className="pl-3.5 pt-0.5 flex flex-col gap-0.5">
+                  <div className="pl-[18px] pt-0.5 flex flex-col gap-0.5">
                     {agentRows.map((row) => renderSingleAgentRow(row))}
                   </div>
                 )}
 
                 {agentDisplayMode === 'compact' && agentRows.length > 1 && (
                   <div
-                    className="pl-3.5 pt-0.5 flex flex-col gap-0.5"
+                    className="pl-[18px] pt-0.5 flex flex-col gap-0.5"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
@@ -1563,14 +1569,14 @@ const ProjectWorkspacesGroup: React.FC<{
                           [wtKey]: !prev[wtKey],
                         }));
                       }}
-                      className={`flex h-6 w-full min-w-0 items-center justify-between gap-1 rounded-[5px] px-1.5 text-left text-[11px] leading-none text-[#9e9ea6] hover:bg-white/[0.045] transition-colors cursor-pointer ${
+                      className={`flex h-6 w-full min-w-0 items-center justify-between gap-1 rounded-sm px-1 text-left text-[11px] leading-none text-[#acacac] hover:bg-white/[0.035] transition-colors cursor-pointer ${
                         summaryExpanded
                           ? 'bg-transparent'
-                          : 'border border-white/[0.08] bg-white/[0.025]'
+                          : 'border border-white/[0.07] bg-[#353535]/35'
                       }`}
                     >
                       {summaryExpanded ? (
-                        <span className="min-w-0 flex-1 truncate px-0.5 font-medium text-[#8a8a90]">
+                        <span className="min-w-0 flex-1 truncate px-1 font-medium text-[#acacac]">
                           {agentRows.length} agents
                         </span>
                       ) : (
@@ -1578,7 +1584,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           {summaryGroups.map((grp) => (
                             <span
                               key={grp.state}
-                              className="inline-flex min-w-0 shrink-0 items-center gap-1 rounded-sm bg-[#141416]/80 px-1 py-0.5"
+                              className="inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded-sm bg-[#2a2a2a]/70 px-1 py-0.5"
                             >
                               <AgentStateDot state={grp.state} size="sm" />
                               <span className="inline-flex items-center -space-x-0.5">
@@ -1589,7 +1595,7 @@ const ProjectWorkspacesGroup: React.FC<{
                                 ))}
                               </span>
                               {grp.items.length > 3 && (
-                                <span className="text-[10px] tabular-nums text-[#7c7c85]">
+                                <span className="text-[10px] tabular-nums text-[#808080]">
                                   +{grp.items.length - 3}
                                 </span>
                               )}
@@ -1598,7 +1604,7 @@ const ProjectWorkspacesGroup: React.FC<{
                         </span>
                       )}
                       <ChevronDown
-                        className={`w-3 h-3 shrink-0 text-[#7c7c85] transition-transform duration-150 ${
+                        className={`w-3 h-3 shrink-0 text-[#808080] transition-transform duration-150 ${
                           !summaryExpanded ? '-rotate-90' : ''
                         }`}
                       />
@@ -1623,7 +1629,7 @@ const ProjectWorkspacesGroup: React.FC<{
           ref={wtMenuRef}
           style={{ top: wtMenu.y, left: wtMenu.x }}
           onClick={(e) => e.stopPropagation()}
-          className="fixed z-50 w-56 rounded-[12px] tako-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5 select-none"
+          className="fixed z-50 w-60 rounded-[12px] tako-menu p-1.5 text-[13px] text-[#e5e5e5] space-y-0.5 select-none"
         >
           {(() => {
             const targetWt = wtMenu.wt;
@@ -1722,7 +1728,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       <Kanban className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Move to Status</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'status' && (
                     <ContextSubMenu className="w-44">
@@ -1757,7 +1763,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   onMouseEnter={() => setSubMenu(null)}
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
-                  <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8]" />
+                  <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
                   <span>Hand to Agent (Codex)…</span>
                 </button>
 
@@ -1774,7 +1780,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       <FolderOpen className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Open in</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'open-in' && (
                     <ContextSubMenu className="w-48">
@@ -1816,11 +1822,11 @@ const ProjectWorkspacesGroup: React.FC<{
                       <OpenAIIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Agent accounts</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'accounts' && (
                     <ContextSubMenu className="w-60">
-                      <div className="px-2 py-1 text-[10px] uppercase text-[#73737a]">Codex Account for Workspace</div>
+                      <div className="px-2 py-1 text-[10px] uppercase text-[#737373]">Codex Account for Workspace</div>
                       <button
                         onClick={() => {
                           onUpdateWtMeta(targetWt.path, { accountId: undefined });
@@ -1849,7 +1855,7 @@ const ProjectWorkspacesGroup: React.FC<{
                               const sub = sameEmail
                                 ? acc.plan_label || ''
                                 : [acc.email, acc.plan_label].filter(Boolean).join(' · ');
-                              return sub ? <div className="text-[10px] text-[#8a8a90] truncate">{sub}</div> : null;
+                              return sub ? <div className="text-[10px] text-[#acacac] truncate">{sub}</div> : null;
                             })()}
                           </div>
                           {wm.accountId === acc.id && <Check className="w-3 h-3 text-[#f0f0f0] shrink-0" />}
@@ -1869,7 +1875,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       <Copy className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Copy</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'copy' && (
                     <ContextSubMenu className="w-48">
@@ -1916,7 +1922,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       <GitBranch className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Parent &amp; Children</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'parent' && (
                     <ContextSubMenu className="w-52">
@@ -1956,7 +1962,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       <FolderPlus className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Project Group</span>
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                    <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'group' && (
                     <ContextSubMenu className="w-48">
@@ -2011,7 +2017,7 @@ const ProjectWorkspacesGroup: React.FC<{
               <h3 className="text-sm font-semibold text-[#f0f0f0]">
                 {t('sidebar.editWorkspaceDetailsTitle', 'Edit Workspace Details')}
               </h3>
-              <span className="font-mono text-[11px] text-[#73737a]">{editModalWt.branch}</span>
+              <span className="font-mono text-[11px] text-[#737373]">{editModalWt.branch}</span>
             </div>
 
             <div className="space-y-1.5">
@@ -2022,7 +2028,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
                 autoFocus
-                className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-[#f0f0f0] focus:outline-none focus:border-white/[0.22]"
+                className="w-full px-3 py-2 rounded-lg bg-[#121212] border border-white/[0.09] text-[#f0f0f0] focus:outline-none focus:border-white/[0.22]"
               />
             </div>
 
@@ -2034,7 +2040,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 value={editComment}
                 onChange={(e) => setEditComment(e.target.value)}
                 placeholder={t('sidebar.noteCommentPlaceholder', 'Short note for this workspace...')}
-                className="w-full px-3 py-2 rounded-lg bg-[#0e0e10] border border-white/[0.09] text-[#f0f0f0] focus:outline-none focus:border-white/[0.22]"
+                className="w-full px-3 py-2 rounded-lg bg-[#121212] border border-white/[0.09] text-[#f0f0f0] focus:outline-none focus:border-white/[0.22]"
               />
             </div>
 
@@ -2677,42 +2683,57 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       onDragOver={handleSidebarDragOver}
       onDragLeave={handleSidebarDragLeave}
       onDrop={(e) => void handleSidebarDrop(e)}
-      className="relative flex flex-col h-full text-xs select-none bg-[#141416]"
+      className="relative flex flex-col h-full text-xs select-none bg-[#2a2a2a] text-[#f0f0f0]"
     >
-      {/* Exact Tako Sidebar Project Drop Affordance Overlay (src/renderer/src/components/sidebar/index.tsx) */}
+      {/* Sidebar Project Drop Affordance Overlay */}
       {(isSidebarDragOver || isHandlingDrop) && (
-        <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center gap-1.5 rounded-md border border-white/[0.18] bg-[#1e1e22]/95 px-4 text-center text-[#f4f4f5] shadow-xs">
+        <div className="pointer-events-none absolute inset-2 z-40 flex flex-col items-center justify-center gap-1.5 rounded-md border border-white/[0.18] bg-[#353535]/95 px-4 text-center text-[#f0f0f0] shadow-xs">
           {isHandlingDrop ? (
-            <Loader2 className="w-5 h-5 animate-spin text-[#9e9ea6]" />
+            <Loader2 className="w-5 h-5 animate-spin text-[#acacac]" />
           ) : (
-            <FolderPlus className="w-5 h-5 text-[#9e9ea6]" />
+            <FolderPlus className="w-5 h-5 text-[#acacac]" />
           )}
           <div className="text-sm font-medium">
             {isHandlingDrop
               ? t('sidebar.dropCheckingTitle', 'Checking folder')
               : t('sidebar.dropReadyTitle', 'Drop folder to add project')}
           </div>
-          <div className="text-xs text-[#9e9ea6]">
+          <div className="text-xs text-[#acacac]">
             {isHandlingDrop
               ? t('sidebar.dropCheckingDesc', 'Preparing the project add flow')
               : t('sidebar.dropReadyDesc', 'Local folders and Git repositories')}
           </div>
         </div>
       )}
-      {/* Tako-Style Search Input + Projects Header */}
-      <div className="shrink-0 p-2.5 space-y-2.5 border-b border-white/[0.06]">
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 text-[#737373] absolute left-2.5 top-2" />
+      {/* Search Input + Projects Header */}
+      <div className="shrink-0 px-2 pt-2 pb-0">
+        <div className="group flex h-8 w-full items-center gap-2 rounded-md bg-[#f0f0f0]/[0.05] px-2 transition-colors hover:bg-[#f0f0f0]/[0.08] focus-within:bg-[#f0f0f0]/[0.08]">
+          <Search className="size-4 shrink-0 text-[#f0f0f0]/55" strokeWidth={1.75} />
           <input
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('sidebar.searchPlaceholder', 'Search')}
-            className="w-full pl-8 pr-2.5 py-1.5 rounded-lg bg-[#1c1c1f] border border-white/[0.07] text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.18]"
+            className="h-full min-w-0 flex-1 bg-transparent text-[13px] font-medium leading-none tracking-tight text-[#f0f0f0] placeholder:text-[#f0f0f0]/60 focus:outline-none"
           />
+          {searchQuery ? (
+            <button
+              type="button"
+              onClick={() => setSearchQuery('')}
+              className="shrink-0 text-[#f0f0f0]/50 hover:text-[#f0f0f0] cursor-pointer"
+            >
+              <X className="size-3.5" />
+            </button>
+          ) : (
+            <span className="pointer-events-none hidden shrink-0 items-center gap-0.5 group-hover:flex group-focus-within:flex">
+              <kbd className="min-w-4 rounded border border-white/[0.08] bg-[#f0f0f0]/[0.08] px-1 py-px text-[9px] font-mono text-[#f0f0f0]/55">
+                Ctrl+P
+              </kbd>
+            </span>
+          )}
         </div>
 
-        {/* Exact Tako SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
-        <div className="flex h-7 items-center justify-between gap-1.5 px-1 pt-0.5">
+        {/* SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
+        <div className="mt-3 flex h-8 items-center justify-between gap-1.5 px-0.5">
           <button
             type="button"
             onClick={() => setProjectsSectionCollapsed((v) => !v)}
@@ -2721,10 +2742,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 ? t('sidebar.expandProjects', 'Expand Projects')
                 : t('sidebar.collapseProjects', 'Collapse Projects')
             }
-            className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#9e9ea6] hover:text-[#e4e4e7] transition-colors cursor-pointer"
+            className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#acacac]/80 hover:text-[#f0f0f0] transition-colors cursor-pointer"
           >
             <ChevronDown
-              className={`w-3.5 h-3.5 text-[#7c7c85] transition-transform duration-150 ${
+              className={`w-3.5 h-3.5 text-[#808080] transition-transform duration-150 ${
                 projectsSectionCollapsed ? '-rotate-90' : ''
               }`}
             />
@@ -2748,26 +2769,26 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 aria-pressed={agentsViewActive}
                 className={`relative flex h-6 w-8 items-center justify-center rounded-md transition-colors cursor-pointer ${
                   agentsViewActive
-                    ? 'bg-white/[0.12] text-[#f4f4f5]'
-                    : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                    ? 'bg-white/[0.12] text-[#f0f0f0]'
+                    : 'text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0]'
                 }`}
               >
                 <span className="relative h-5 w-6 shrink-0">
-                  <Bell className="absolute left-0 top-1 w-3.5 h-3.5" />
+                  <Bell className="absolute left-0 top-1 size-3" />
                   <span className="pointer-events-none absolute inset-0">
                     <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
                       <span
                         className={`w-1.5 h-1.5 rounded-full ${
                           workingAgentCount > 0
-                            ? 'bg-amber-400'
+                            ? 'bg-yellow-500'
                             : unreadWorkspaceCount > 0
-                              ? 'bg-sky-400'
-                              : 'bg-[#8a8a90]'
+                              ? 'bg-blue-400'
+                              : 'bg-[#acacac]'
                         }`}
                       />
                     </span>
                     <span className="absolute right-0 top-2.5 flex h-2.5 w-3 items-center justify-center">
-                      <span className="text-[10px] font-bold leading-none tabular-nums text-[#f0f0f2]">
+                      <span className="text-[10px] font-bold leading-none tabular-nums text-[#f0f0f0]">
                         {activityBadgeCount > 99 ? '99+' : activityBadgeCount}
                       </span>
                     </span>
@@ -2793,13 +2814,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   }}
                   className={`relative flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                     optionsMenuOpen
-                      ? 'bg-white/[0.1] text-[#f0f0f2]'
-                      : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                      ? 'bg-white/[0.1] text-[#f0f0f0]'
+                      : 'text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  <SlidersHorizontal className="w-3.5 h-3.5" strokeWidth={2.25} />
+                  <SlidersHorizontal className="size-3.5" strokeWidth={1.85} />
                   {activeFilterCount > 0 && (
-                    <span className="absolute -right-0.5 -top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[8.5px] font-bold text-[#141416]">
+                    <span className="absolute -right-0.5 -top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-amber-500 px-0.5 text-[8.5px] font-bold text-[#171717]">
                       {activeFilterCount}
                     </span>
                   )}
@@ -2808,14 +2829,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
               {optionsMenuOpen && (
                 <div className="absolute left-0 top-7 z-50 w-64 rounded-[12px] tako-popover p-2 text-xs text-[#e5e5e5] space-y-2">
-                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#7c7c85]">
+                  <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#808080]">
                     Workspace Options
                   </div>
 
                   {/* Project Order */}
                   <div className="space-y-1 px-1">
-                    <div className="text-[11px] text-[#9e9ea6]">Project order</div>
-                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
+                    <div className="text-[11px] text-[#acacac]">Project order</div>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg bg-[#141414] border border-white/[0.06]">
                       {(
                         [
                           { id: 'default', label: 'Default' },
@@ -2828,8 +2849,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                           onClick={() => setProjectOrderBy(opt.id)}
                           className={`py-1 rounded-md text-[11px] font-medium cursor-pointer ${
                             projectOrderBy === opt.id
-                              ? 'bg-[#252529] text-[#f0f0f0]'
-                              : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                              ? 'bg-[#262626] text-[#f0f0f0]'
+                              : 'text-[#acacac] hover:text-[#d4d4d4]'
                           }`}
                         >
                           {opt.label}
@@ -2840,8 +2861,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
                   {/* Agent Activity Display Mode */}
                   <div className="space-y-1 px-1">
-                    <div className="text-[11px] text-[#9e9ea6]">Agent rows on cards</div>
-                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#111113] border border-white/[0.06]">
+                    <div className="text-[11px] text-[#acacac]">Agent rows on cards</div>
+                    <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#141414] border border-white/[0.06]">
                       {(
                         [
                           { id: 'compact', label: 'Compact' },
@@ -2855,8 +2876,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                           onClick={() => setAgentDisplayMode(opt.id)}
                           className={`py-1 rounded-md text-[11px] font-medium cursor-pointer ${
                             agentDisplayMode === opt.id
-                              ? 'bg-[#252529] text-[#f0f0f0]'
-                              : 'text-[#8a8a90] hover:text-[#d4d4d8]'
+                              ? 'bg-[#262626] text-[#f0f0f0]'
+                              : 'text-[#acacac] hover:text-[#d4d4d4]'
                           }`}
                         >
                           {opt.label}
@@ -2911,8 +2932,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   }}
                   className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                     addProjectMenuOpen
-                      ? 'bg-white/[0.1] text-[#f0f0f2]'
-                      : 'text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2]'
+                      ? 'bg-white/[0.1] text-[#f0f0f0]'
+                      : 'text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0]'
                   }`}
                 >
                   <FolderPlus className="w-3.5 h-3.5" strokeWidth={2.25} />
@@ -2923,7 +2944,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 <div className="absolute left-0 top-7 z-50 w-60 rounded-[12px] tako-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
                   {/* Header row: "Add project" on left + "Local Windows >" host chip on right (AddProjectMenu.tsx) */}
                   <div className="relative flex min-h-[26px] items-center justify-between gap-2 py-0.5 pr-1 pl-2.5">
-                    <span className="shrink-0 text-[11px] font-semibold text-[#8a8a90] select-none">
+                    <span className="shrink-0 text-[11px] font-semibold text-[#acacac] select-none">
                       {t('addProject.menuHeader', 'Add project')}
                     </span>
 
@@ -2941,8 +2962,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                         aria-label="Project host: Local Windows"
                         className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                           addProjectHostSubOpen
-                            ? 'bg-white/[0.1] text-[#f0f0f2]'
-                            : 'text-[#9e9ea6] hover:bg-white/[0.08] hover:text-[#f0f0f2]'
+                            ? 'bg-white/[0.1] text-[#f0f0f0]'
+                            : 'text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0]'
                         }`}
                       >
                         <span className="truncate">Local Windows</span>
@@ -2952,7 +2973,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       {/* Host Submenu (AddProjectHostSubmenu.tsx) */}
                       {addProjectHostSubOpen && (
                         <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5]">
-                          <div className="px-2.5 py-1 text-[11px] font-semibold text-[#8a8a90]">
+                          <div className="px-2.5 py-1 text-[11px] font-semibold text-[#acacac]">
                             {t('addProject.projectHostHeader', 'Project host')}
                           </div>
                           <button
@@ -2961,13 +2982,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                             className="w-full flex items-start gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                           >
                             <span className="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                              <Circle className="w-2 h-2 fill-current text-[#f0f0f2]" />
+                              <Circle className="w-2 h-2 fill-current text-[#f0f0f0]" />
                             </span>
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-[13px] leading-4 text-[#f0f0f2]">
+                              <span className="block truncate text-[13px] leading-4 text-[#f0f0f0]">
                                 Local Windows
                               </span>
-                              <span className="mt-0.5 block truncate text-[11px] leading-4 text-[#8a8a90]">
+                              <span className="mt-0.5 block truncate text-[11px] leading-4 text-[#acacac]">
                                 {t('addProject.thisComputer', 'This computer')}
                               </span>
                             </span>
@@ -2988,12 +3009,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                               }`}
                             >
                               <span className="flex items-center gap-2 min-w-0">
-                                <Plus className="w-[15px] h-[15px] text-[#9e9ea6] shrink-0" />
-                                <span className="truncate text-[13px] text-[#f0f0f2]">
+                                <Plus className="w-[15px] h-[15px] text-[#acacac] shrink-0" />
+                                <span className="truncate text-[13px] text-[#f0f0f0]">
                                   {t('addProject.addRemoteHost', 'Add remote host…')}
                                 </span>
                               </span>
-                              <ChevronRight className="w-3.5 h-3.5 text-[#8a8a90] shrink-0" />
+                              <ChevronRight className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
                             </button>
 
                             {addRemoteHostSubOpen && (
@@ -3006,10 +3027,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   }}
                                   className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                                 >
-                                  <span className="text-xs font-medium text-[#f0f0f2]">
+                                  <span className="text-xs font-medium text-[#f0f0f0]">
                                     {t('addProject.addSshHost', 'Add SSH host')}
                                   </span>
-                                  <span className="text-[11px] text-[#8a8a90]">
+                                  <span className="text-[11px] text-[#acacac]">
                                     {t('addProject.addSshHostDesc', 'Use an existing machine over SSH.')}
                                   </span>
                                 </button>
@@ -3021,10 +3042,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   }}
                                   className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                                 >
-                                  <span className="text-xs font-medium text-[#f0f0f2]">
+                                  <span className="text-xs font-medium text-[#f0f0f0]">
                                     {t('addProject.addRemoteServer', 'Add remote server')}
                                   </span>
-                                  <span className="text-[11px] text-[#8a8a90]">
+                                  <span className="text-[11px] text-[#acacac]">
                                     {t('addProject.addRemoteServerDesc', 'Pair with Tako running on another computer.')}
                                   </span>
                                 </button>
@@ -3036,10 +3057,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   }}
                                   className="w-full flex flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                                 >
-                                  <span className="text-xs font-medium text-[#f0f0f2]">
+                                  <span className="text-xs font-medium text-[#f0f0f0]">
                                     {t('addProject.addWslDistro', 'Add WSL distro')}
                                   </span>
-                                  <span className="text-[11px] text-[#8a8a90]">
+                                  <span className="text-[11px] text-[#acacac]">
                                     {t('addProject.addWslDistroDesc', 'Run workspaces inside a WSL 2 distro.')}
                                   </span>
                                 </button>
@@ -3061,7 +3082,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     onClick={() => void handleBrowseFolderMenuAction()}
                     className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
                       addProjectFocusIdx === 0
-                        ? 'bg-white/[0.08] text-[#f4f4f5]'
+                        ? 'bg-white/[0.08] text-[#f0f0f0]'
                         : 'text-[#e5e5e5] hover:bg-white/[0.08]'
                     }`}
                   >
@@ -3071,7 +3092,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                         {t('addProject.browseFolderMenu', 'Browse folder…')}
                       </span>
                     </span>
-                    <kbd className="text-xs text-[#8a8a90] font-mono">↵</kbd>
+                    <kbd className="text-xs text-[#acacac] font-mono">↵</kbd>
                   </button>
 
                   {/* 2. Clone from URL… */}
@@ -3087,7 +3108,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     }}
                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
                       addProjectFocusIdx === 1
-                        ? 'bg-white/[0.08] text-[#f4f4f5]'
+                        ? 'bg-white/[0.08] text-[#f0f0f0]'
                         : 'text-[#e5e5e5] hover:bg-white/[0.08]'
                     }`}
                   >
@@ -3110,7 +3131,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     }}
                     className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left transition-colors cursor-pointer ${
                       addProjectFocusIdx === 2
-                        ? 'bg-white/[0.08] text-[#f4f4f5]'
+                        ? 'bg-white/[0.08] text-[#f0f0f0]'
                         : 'text-[#e5e5e5] hover:bg-white/[0.08]'
                     }`}
                   >
@@ -3135,7 +3156,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     void onNativePickFolder();
                   }
                 }}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[#9e9ea6] hover:bg-white/[0.06] hover:text-[#f0f0f2] transition-colors cursor-pointer"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" strokeWidth={2.25} />
               </button>
@@ -3150,7 +3171,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               onChange={(e) => setNewPath(e.target.value)}
               placeholder="C:\Projects\MyRepo"
               autoFocus
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#0e0e10] border border-white/[0.1] font-mono text-[11px] text-[#f0f0f0] focus:outline-none focus:border-white/[0.25]"
+              className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#121212] border border-white/[0.1] font-mono text-[11px] text-[#f0f0f0] focus:outline-none focus:border-white/[0.25]"
             />
             <button
               onClick={async () => {
@@ -3167,11 +3188,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         )}
       </div>
 
-      {/* Project -> Worktree Workspace List OR Tako Activity View */}
-      <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto p-2 space-y-2.5">
+      {/* Project -> Worktree Workspace List OR Activity View */}
+      <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
         {agentsViewActive ? (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between px-1.5 py-0.5 text-[10px] text-[#8a8a90]">
+            <div className="flex items-center justify-between px-1.5 py-0.5 text-[10px] text-[#acacac]">
               <span>Active & Recent Agents ({allSessions.length})</span>
               {unreadWorkspaceCount > 0 && (
                 <button
@@ -3206,7 +3227,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       (sess.raw_cwd && pathsMatch(t.cwd, sess.raw_cwd))),
                 );
                 const st: AgentDotState =
-                  runningMatch?.activity_state === 'working' ? 'working' : 'done';
+                  runningMatch?.activity_state === 'permission'
+                    ? 'permission'
+                    : runningMatch?.activity_state === 'working'
+                      ? 'working'
+                      : runningMatch?.activity_state === 'interrupted'
+                        ? 'interrupted'
+                        : 'done';
                 return (
                   <div
                     key={sess.id}
@@ -3224,17 +3251,17 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                         {sess.provider === 'antigravity' ? (
                           <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
                         ) : (
-                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8] shrink-0" />
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4] shrink-0" />
                         )}
-                        <span className="truncate font-medium text-[#e4e4e7] text-xs">
+                        <span className="truncate font-medium text-[#e5e5e5] text-xs">
                           {sess.title}
                         </span>
                       </div>
-                      <span className="text-[10px] text-[#7c7c85] tabular-nums shrink-0">
+                      <span className="text-[10px] text-[#808080] tabular-nums shrink-0">
                         {formatShortTimeAgo(sess.last_active_at)}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between pl-5 text-[10px] text-[#7c7c85] font-mono">
+                    <div className="flex items-center justify-between pl-5 text-[10px] text-[#808080] font-mono">
                       <span className="truncate">{sess.project_name || sess.raw_cwd}</span>
                       {sess.model && <span>{sess.model}</span>}
                     </div>
@@ -3246,7 +3273,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           <>
             {groupedSections.groups.map(([groupName, groupProjects]) => (
               <div key={groupName} className="space-y-1.5 pb-1">
-                <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#696970]">
+                <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
                   {groupName}
                 </div>
                 {groupProjects.map((p) => {
@@ -3271,8 +3298,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     >
                       {dropPos === 'before' && (
                         <div className="pointer-events-none absolute -top-1 left-1 right-1 z-20 flex items-center">
-                          <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
-                          <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                          <span className="size-1.5 rounded-full bg-[#f0f0f0]" />
+                          <span className="h-[2px] flex-1 rounded-full bg-[#f0f0f0]" />
                         </div>
                       )}
                       <ProjectWorkspacesGroup
@@ -3305,8 +3332,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       />
                       {dropPos === 'after' && (
                         <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 flex items-center">
-                          <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
-                          <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                          <span className="size-1.5 rounded-full bg-[#f0f0f0]" />
+                          <span className="h-[2px] flex-1 rounded-full bg-[#f0f0f0]" />
                         </div>
                       )}
                     </div>
@@ -3337,8 +3364,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 >
                   {dropPos === 'before' && (
                     <div className="pointer-events-none absolute -top-1 left-1 right-1 z-20 flex items-center">
-                      <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
-                      <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                      <span className="size-1.5 rounded-full bg-[#f0f0f0]" />
+                      <span className="h-[2px] flex-1 rounded-full bg-[#f0f0f0]" />
                     </div>
                   )}
                   <ProjectWorkspacesGroup
@@ -3371,8 +3398,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   />
                   {dropPos === 'after' && (
                     <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 flex items-center">
-                      <span className="size-1.5 rounded-full bg-[#f4f4f5]" />
-                      <span className="h-[2px] flex-1 rounded-full bg-[#f4f4f5]" />
+                      <span className="size-1.5 rounded-full bg-[#f0f0f0]" />
+                      <span className="h-[2px] flex-1 rounded-full bg-[#f0f0f0]" />
                     </div>
                   )}
                 </div>
@@ -3389,7 +3416,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     left: dragPointerPos.x + 12,
                     top: dragPointerPos.y - 14,
                   }}
-                  className="pointer-events-none z-[99] flex items-center gap-1.5 rounded-md border border-white/[0.16] bg-[#1e1e23]/95 px-2.5 py-1 text-xs font-semibold text-[#f4f4f5] shadow-lg"
+                  className="pointer-events-none z-[99] flex items-center gap-1.5 rounded-md border border-white/[0.16] bg-[#1e1e23]/95 px-2.5 py-1 text-xs font-semibold text-[#f0f0f0] shadow-lg"
                 >
                   {renderProjectIcon(metaMap[draggedProj.id]?.icon, true, draggedProj.name)}
                   <span className="max-w-[180px] truncate">{draggedProj.name}</span>
@@ -3407,7 +3434,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             type="button"
             aria-expanded={hiddenProjectsExpanded}
             onClick={() => setHiddenProjectsExpanded((v) => !v)}
-            className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-[11px] leading-none text-[#8a8a90] transition-colors hover:bg-white/[0.06] hover:text-[#e4e4e7] cursor-pointer"
+            className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-left text-[11px] leading-none text-[#acacac] transition-colors hover:bg-white/[0.06] hover:text-[#e5e5e5] cursor-pointer"
           >
             <ChevronRight
               className={`size-3 shrink-0 transition-transform ${hiddenProjectsExpanded ? 'rotate-90' : ''}`}
@@ -3426,13 +3453,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   className="group/hidden-project flex h-7 min-w-0 items-center gap-1.5 rounded-md pl-1.5 pr-0.5 transition-colors hover:bg-white/[0.06]"
                 >
                   {renderProjectIcon(metaMap[prj.id]?.icon, false, prj.name)}
-                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 text-[#d4d4d8]">
+                  <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 text-[#d4d4d4]">
                     {prj.name}
                   </span>
                   <button
                     type="button"
                     onClick={() => updateProjectMeta(prj.id, { hidden: false })}
-                    className="opacity-0 group-hover/hidden-project:opacity-100 focus-visible:opacity-100 px-1.5 py-0.5 rounded text-[11px] text-[#a1a1aa] hover:text-white hover:bg-white/[0.1] transition-opacity cursor-pointer"
+                    className="opacity-0 group-hover/hidden-project:opacity-100 focus-visible:opacity-100 px-1.5 py-0.5 rounded text-[11px] text-[#acacac] hover:text-white hover:bg-white/[0.1] transition-opacity cursor-pointer"
                   >
                     {t('sidebar.showProjectBtn', 'Show')}
                   </button>
@@ -3443,8 +3470,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         </section>
       )}
 
-      {/* Tako-Style Bottom Sidebar Toolbar: Settings, Locate Active, Accounts, Mobile Remote */}
-      <div className="shrink-0 h-9 px-2 border-t border-white/[0.06] bg-[#111113] flex items-center justify-between text-[#8a8a90]">
+      {/* Bottom Sidebar Toolbar: Settings, Locate Active, Accounts, Mobile Remote */}
+      <div className="mt-auto shrink-0 px-2 py-1.5 border-t border-white/[0.07] flex items-center justify-between text-[#acacac]">
         <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')} side="top">
           <button
             onClick={() => onOpenSettings('general')}

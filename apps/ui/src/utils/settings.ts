@@ -20,6 +20,7 @@ export interface TakoSettings {
   defaultLaunchAgent: DefaultLaunchAgent;
   defaultShell: DefaultShellType;
   confirmOnCloseRunningTab: boolean;
+  confirmClosePinnedTab: boolean;
   restoreRunningTerminalsOnLoad: boolean;
   closeWindowBehavior: CloseWindowBehavior;
   defaultLeftSidebarOpen: boolean;
@@ -53,6 +54,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   defaultLaunchAgent: 'codex',
   defaultShell: 'powershell',
   confirmOnCloseRunningTab: true,
+  confirmClosePinnedTab: true,
   restoreRunningTerminalsOnLoad: true,
   closeWindowBehavior: 'tray',
   defaultLeftSidebarOpen: true,

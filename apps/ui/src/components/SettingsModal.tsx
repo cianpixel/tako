@@ -245,7 +245,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             <div>
               <h2 className="text-sm font-semibold text-[#f0f0f0]">{t('settings.title', 'Settings')}</h2>
-              <p className="text-[11px] text-[#8a8a90]">
+              <p className="text-[11px] text-[#acacac]">
                 {t('settings.subtitle', 'Configure language, Workspace, Terminal, Accounts, Remote & Shortcuts')}
               </p>
             </div>
@@ -259,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              className="p-1.5 rounded-lg text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -269,15 +269,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Body: Left Navigation Rail + Right Content Pane */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
           {/* Left Navigation */}
-          <nav className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-white/[0.07] bg-[#101012] p-2.5 flex md:flex-col gap-0.5 overflow-x-auto no-scrollbar">
+          <nav className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-white/[0.07] bg-[#141414] p-2.5 flex md:flex-col gap-0.5 overflow-x-auto no-scrollbar">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
                 className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors shrink-0 md:w-full text-left cursor-pointer ${
                   tab === item.id
-                    ? 'bg-[#232327] text-[#f0f0f0]'
-                    : 'text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04]'
+                    ? 'bg-[#262626] text-[#f0f0f0]'
+                    : 'text-[#acacac] hover:text-[#e5e5e5] hover:bg-white/[0.04]'
                 }`}
               >
                 <span className={tab === item.id ? 'text-[#f0f0f0]' : 'text-[#737373]'}>{item.icon}</span>
@@ -295,7 +295,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <h3 className="text-sm font-semibold text-[#f0f0f0]">
                     {t('settings.generalTitle', 'General & Workspace')}
                   </h3>
-                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                  <p className="text-[#acacac] text-[11px] mt-0.5">
                     {t(
                       'settings.generalSubtitle',
                       'Configure interface language, default behavior when creating new Git Worktrees, and terminal tab management.',
@@ -308,10 +308,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="pt-3 flex items-center justify-between gap-4">
                     <div>
                       <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
-                        <Globe className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                        <Globe className="w-3.5 h-3.5 text-[#acacac]" />
                         <span>{t('settings.languageLabel', 'Interface Language')}</span>
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.languageDesc', 'Display language used across all Tako menus, panels, and dialogs')}
                       </div>
                     </div>
@@ -319,7 +319,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={settings.language}
                       onChange={(v) => updateField('language', v as UILanguage)}
                       align="right"
-                      className="min-w-[150px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      className="min-w-[150px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={SUPPORTED_LANGUAGES.map((l) => ({ value: l.id, label: l.nativeLabel }))}
                     />
                   </div>
@@ -330,7 +330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.defaultAgentLabel', 'Default startup action for new Workspaces')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.defaultAgentDesc', 'Pre-selected terminal option in the New Workspace dialog')}
                       </div>
                     </div>
@@ -338,7 +338,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={settings.defaultLaunchAgent}
                       onChange={(v) => updateField('defaultLaunchAgent', v as DefaultLaunchAgent)}
                       align="right"
-                      className="min-w-[220px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      className="min-w-[220px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={[
                         { value: 'codex', label: t('settings.agentOptCodex', 'Codex CLI (AI Agent)') },
                         { value: 'shell', label: t('settings.agentOptShell', 'Blank Shell (PowerShell)') },
@@ -353,7 +353,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.defaultShellLabel', 'Default Windows Shell')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.defaultShellDesc', 'Shell executable used when opening Blank Terminals on ConPTY')}
                       </div>
                     </div>
@@ -362,7 +362,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(v) => updateField('defaultShell', v as DefaultShellType)}
                       align="right"
                       mono
-                      className="min-w-[240px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      className="min-w-[240px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={[
                         { value: 'powershell', label: 'Windows PowerShell (powershell.exe)' },
                         { value: 'pwsh', label: 'PowerShell 7 (pwsh.exe)' },
@@ -376,14 +376,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="pt-4 flex items-center justify-between gap-4">
                       <div>
                         <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
-                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d8]" />
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
                           {t(
                             'settings.projectDefaultAccLabel',
                             'Default Codex Account for Project "{{project}}"',
                             { project: activeProject.name },
                           )}
                         </div>
-                        <div className="text-[11px] text-[#8a8a90]">
+                        <div className="text-[11px] text-[#acacac]">
                           {t(
                             'settings.projectDefaultAccDesc',
                             'Automatically binds this CODEX_HOME to all worktrees and Codex tabs in the current project',
@@ -394,7 +394,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         value={activeProject.default_codex_account_id ?? ''}
                         onChange={handleProjectDefaultAccount}
                         align="right"
-                        className="min-w-[210px] rounded-lg bg-[#0e0e10] border-white/[0.1]"
+                        className="min-w-[210px] rounded-lg bg-[#121212] border-white/[0.1]"
                         options={[
                           { value: '', label: t('app.useGlobalDefault', '(Use Global Default)') },
                           ...codexAccounts.map((acc) => ({
@@ -412,7 +412,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.confirmCloseLabel', 'Confirm before closing a running tab')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t(
                           'settings.confirmCloseDesc',
                           'Ask "Stop the running command?" before terminating an active terminal tab',
@@ -433,7 +433,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.autoRestoreLabel', 'Automatically restore running terminals on startup')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t(
                           'settings.autoRestoreDesc',
                           'Re-attach active ConPTY processes running on the Go daemon to their respective Workspaces',
@@ -454,7 +454,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.closeBehaviorTitle', 'When closing desktop window')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t(
                           'settings.closeBehaviorDesc',
                           'Choose whether clicking × minimizes Tako to the System Tray (keeping agents & LAN active) or quits completely',
@@ -489,7 +489,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   name: 'Codex',
                   installed: Boolean(capQ.data?.codex.installed),
                   version: capQ.data?.codex.version,
-                  icon: <OpenAIIcon className="w-4 h-4 text-[#e4e4e7]" />,
+                  icon: <OpenAIIcon className="w-4 h-4 text-[#e5e5e5]" />,
                 },
                 {
                   id: 'antigravity',
@@ -508,12 +508,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <h3 className="text-sm font-semibold text-[#f0f0f0]">
                         {t('settings.agentsNewTitle', 'New agents')}
                       </h3>
-                      <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                      <p className="text-[#acacac] text-[11px] mt-0.5">
                         {t('settings.agentsNewSubtitle', 'Defaults for new agents launched on this machine.')}
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-white/[0.08] bg-[#141417] p-3.5 space-y-2">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#171717] p-3.5 space-y-2">
                       <div className="flex items-center justify-between gap-3 flex-wrap">
                         <div className="flex items-center gap-2.5">
                           <span className="text-xs font-medium text-[#f0f0f0]">
@@ -537,7 +537,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           ]}
                         />
                       </div>
-                      <p className="text-[11px] text-[#8a8a90]">
+                      <p className="text-[11px] text-[#acacac]">
                         {t(
                           'settings.agentsPermissionsDesc',
                           'What every agent may do without asking. You can set one agent differently below.',
@@ -546,12 +546,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
 
                     {/* Agent Status Hooks toggle */}
-                    <div className="rounded-xl border border-white/[0.08] bg-[#141417] p-3.5 flex items-center justify-between gap-4">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#171717] p-3.5 flex items-center justify-between gap-4">
                       <div className="min-w-0">
                         <div className="text-xs font-medium text-[#f0f0f0]">
                           {t('settings.agentStatusHooksTitle', 'Agent status hooks')}
                         </div>
-                        <p className="text-[11px] text-[#8a8a90] mt-0.5 leading-relaxed">
+                        <p className="text-[11px] text-[#acacac] mt-0.5 leading-relaxed">
                           {t(
                             'settings.agentStatusHooksDesc',
                             'Sync instant working, permission, and done status via Codex lifecycle hooks. Turning this off removes Tako entries from hooks.json.',
@@ -583,21 +583,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <h3 className="text-sm font-semibold text-[#f0f0f0]">
                           {t('settings.agentsInstalled', 'Installed')}
                         </h3>
-                        <span className="rounded-full bg-white/[0.07] border border-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-[#a1a1aa] tabular-nums">
+                        <span className="rounded-full bg-white/[0.07] border border-white/[0.08] px-2 py-0.5 text-[10.5px] font-medium text-[#acacac] tabular-nums">
                           {detectedCount} {t('settings.agentsDetected', 'detected')}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => capQ.refetch()}
-                        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-[#a1a1aa] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
                       >
                         <RefreshCw className={`size-3 ${capQ.isFetching ? 'animate-spin' : ''}`} />
                         <span>{t('common.refresh', 'Refresh')}</span>
                       </button>
                     </div>
 
-                    <div className="rounded-xl border border-white/[0.08] bg-[#141417] divide-y divide-white/[0.06] overflow-hidden">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#171717] divide-y divide-white/[0.06] overflow-hidden">
                       {agentEntries.map((agent) => {
                         const cfg = settings.agentConfigs[agent.id];
                         const isDefault = settings.defaultAgentId === agent.id;
@@ -614,22 +614,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <span className="text-xs font-semibold text-[#f0f0f0]">{agent.name}</span>
                                     {isDefault && (
-                                      <span className="rounded-md bg-white/[0.09] border border-white/[0.1] px-1.5 py-0 text-[10px] font-medium text-[#e4e4e7]">
+                                      <span className="rounded-md bg-white/[0.09] border border-white/[0.1] px-1.5 py-0 text-[10px] font-medium text-[#e5e5e5]">
                                         {t('accounts.default', 'Default')}
                                       </span>
                                     )}
                                     {agent.installed ? (
                                       agent.version && (
-                                        <span className="text-[10px] font-mono text-[#73737a]">{agent.version}</span>
+                                        <span className="text-[10px] font-mono text-[#737373]">{agent.version}</span>
                                       )
                                     ) : (
-                                      <span className="rounded-md bg-white/[0.04] px-1.5 py-0 text-[10px] text-[#73737a]">
+                                      <span className="rounded-md bg-white/[0.04] px-1.5 py-0 text-[10px] text-[#737373]">
                                         {t('accounts.notFound', 'Not found')}
                                       </span>
                                     )}
                                   </div>
                                   <div
-                                    className="mt-0.5 truncate font-mono text-[11px] text-[#8a8a90]"
+                                    className="mt-0.5 truncate font-mono text-[11px] text-[#acacac]"
                                     title={previewCmd}
                                   >
                                     {previewCmd}
@@ -642,7 +642,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => updateField('defaultAgentId', agent.id)}
-                                    className="rounded-md px-2 py-1 text-[10.5px] text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                                    className="rounded-md px-2 py-1 text-[10.5px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
                                   >
                                     {t('accounts.setDefault', 'Set default')}
                                   </button>
@@ -660,14 +660,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   }
                                   onClick={() => updateAgentConfig(agent.id, { enabled: !cfg.enabled })}
                                   className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                                    cfg.enabled ? 'bg-[#f4f4f5]' : 'bg-white/[0.12]'
+                                    cfg.enabled ? 'bg-[#f0f0f0]' : 'bg-white/[0.12]'
                                   }`}
                                 >
                                   <span
                                     className={`inline-block size-3.5 rounded-full transition-transform ${
                                       cfg.enabled
-                                        ? 'translate-x-[19px] bg-[#09090b]'
-                                        : 'translate-x-[3px] bg-[#a1a1aa]'
+                                        ? 'translate-x-[19px] bg-[#0a0a0a]'
+                                        : 'translate-x-[3px] bg-[#acacac]'
                                     }`}
                                   />
                                 </button>
@@ -676,7 +676,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   type="button"
                                   onClick={() => setExpandedAgentId((prev) => (prev === agent.id ? null : agent.id))}
                                   title={t('settings.agentConfigure', 'Configure agent overrides')}
-                                  className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                                  className="p-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer"
                                 >
                                   <ChevronRight
                                     className={`size-3.5 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
@@ -689,10 +689,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <div className="border-t border-white/[0.06] bg-[#101013] px-4 py-3 space-y-3">
                                 <div className="flex items-center justify-between gap-4">
                                   <div>
-                                    <div className="text-[11.5px] font-medium text-[#e4e4e7]">
+                                    <div className="text-[11.5px] font-medium text-[#e5e5e5]">
                                       {t('settings.agentPermOverride', 'Permission override')}
                                     </div>
-                                    <div className="text-[10.5px] text-[#73737a]">
+                                    <div className="text-[10.5px] text-[#737373]">
                                       {t('settings.agentPermOverrideDesc', 'Override global permissions for this agent only')}
                                     </div>
                                   </div>
@@ -714,14 +714,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 </div>
 
                                 <div className="space-y-1">
-                                  <label className="block text-[11.5px] font-medium text-[#e4e4e7]">
+                                  <label className="block text-[11.5px] font-medium text-[#e5e5e5]">
                                     {t('settings.agentExtraArgs', 'Extra CLI flags')}
                                   </label>
                                   <input
                                     value={cfg.extraArgs}
                                     onChange={(e) => updateAgentConfig(agent.id, { extraArgs: e.target.value })}
                                     placeholder={agent.id === 'codex' ? 'e.g. --search' : 'e.g. --effort high'}
-                                    className="w-full h-8 rounded-md bg-[#16161a] border border-white/[0.09] px-2.5 font-mono text-[11.5px] text-[#f0f0f0] placeholder:text-[#52525b] focus:outline-none focus:border-white/25"
+                                    className="w-full h-8 rounded-md bg-[#16161a] border border-white/[0.09] px-2.5 font-mono text-[11.5px] text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/25"
                                   />
                                 </div>
                               </div>
@@ -743,7 +743,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <h3 className="text-sm font-semibold text-[#f0f0f0]">
                       {t('settings.terminalTitle', 'Terminal & Appearance')}
                     </h3>
-                    <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                    <p className="text-[#acacac] text-[11px] mt-0.5">
                       {t(
                         'settings.terminalSubtitle',
                         'Customize font size, font family, cursor style, and scrollback buffer (applied immediately to open terminals).',
@@ -765,7 +765,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.fontSizeLabel', 'Terminal Font Size')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.fontSizeDesc', 'From 8px to 28px (supports 0.5px steps)')}
                       </div>
                     </div>
@@ -794,7 +794,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.fontFamilyLabel', 'Font Family')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.fontFamilyDesc', 'Monospace typeface rendered in the xterm.js WebGL canvas')}
                       </div>
                     </div>
@@ -802,7 +802,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={settings.fontFamily}
                       onChange={(v) => updateField('fontFamily', v)}
                       align="right"
-                      className="min-w-[220px] max-w-xs rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      className="min-w-[220px] max-w-xs rounded-lg bg-[#121212] border-white/[0.08]"
                       options={FONT_FAMILIES.map((f) => ({ value: f.value, label: f.label }))}
                     />
                   </div>
@@ -813,7 +813,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.cursorStyleLabel', 'Cursor Style')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.cursorStyleDesc', 'Cursor shape inside the terminal')}
                       </div>
                     </div>
@@ -824,8 +824,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={() => updateField('cursorStyle', cs)}
                           className={`px-3 py-1 rounded-lg border capitalize cursor-pointer ${
                             settings.cursorStyle === cs
-                              ? 'bg-[#252529] border-white/[0.2] text-[#f0f0f0] font-medium'
-                              : 'bg-[#0e0e10] border-white/[0.07] text-[#8a8a90] hover:text-[#e5e5e5]'
+                              ? 'bg-[#262626] border-white/[0.2] text-[#f0f0f0] font-medium'
+                              : 'bg-[#121212] border-white/[0.07] text-[#acacac] hover:text-[#e5e5e5]'
                           }`}
                         >
                           {cs}
@@ -840,7 +840,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.cursorBlinkLabel', 'Cursor Blink')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.cursorBlinkDesc', 'Enable blinking animation for the terminal cursor')}
                       </div>
                     </div>
@@ -858,7 +858,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.scrollbackLabel', 'Scrollback Buffer')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90]">
+                      <div className="text-[11px] text-[#acacac]">
                         {t('settings.scrollbackDesc', 'Maximum lines retained per desktop terminal tab')}
                       </div>
                     </div>
@@ -867,7 +867,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(v) => updateField('scrollbackDesktop', Number(v))}
                       align="right"
                       mono
-                      className="min-w-[180px] rounded-lg bg-[#0e0e10] border-white/[0.08]"
+                      className="min-w-[180px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={[
                         { value: '2500', label: t('settings.linesCount', '2,500 lines', { count: '2,500' }) },
                         { value: '5000', label: t('settings.linesDefault', '5,000 lines (Default)', { count: '5,000' }) },
@@ -887,14 +887,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <h3 className="text-sm font-semibold text-[#f0f0f0]">
                     {t('settings.accountsTitle', 'Accounts & AI Providers')}
                   </h3>
-                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                  <p className="text-[#acacac] text-[11px] mt-0.5">
                     {t(
                       'settings.accountsSubtitle',
                       'Manage multiple OpenAI Codex CLI accounts (isolated via separate CODEX_HOME directories) and inspect Google Antigravity CLI.',
                     )}
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141414] overflow-hidden">
                   <AccountsPanel
                     onOpenTerminal={(t) => {
                       onOpenTerminal(t);
@@ -912,14 +912,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <h3 className="text-sm font-semibold text-[#f0f0f0]">
                     {t('settings.usageTitle', 'Usage, Plan Rate Limits & Token Analytics')}
                   </h3>
-                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                  <p className="text-[#acacac] text-[11px] mt-0.5">
                     {t(
                       'settings.usageSubtitle',
                       'Monitor 5-hour and weekly rate limits across Codex accounts, Antigravity (AGY) quota pools, and detailed token/cost analytics.',
                     )}
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141414] overflow-hidden">
                   <UsagePanel />
                 </div>
               </div>
@@ -932,14 +932,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <h3 className="text-sm font-semibold text-[#f0f0f0]">
                     {t('settings.remoteTitle', 'Mobile Remote & Device Pairing')}
                   </h3>
-                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                  <p className="text-[#acacac] text-[11px] mt-0.5">
                     {t(
                       'settings.remoteSubtitle',
                       'Generate a one-time 6-digit pairing code to control terminals from your phone over LAN or Tailscale.',
                     )}
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
+                <div className="rounded-xl border border-white/[0.07] bg-[#141414] overflow-hidden">
                   <RemotePanel />
                 </div>
               </div>
@@ -952,7 +952,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <h3 className="text-sm font-semibold text-[#f0f0f0]">
                     {t('settings.shortcutsTitle', 'Keyboard Shortcuts')}
                   </h3>
-                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                  <p className="text-[#acacac] text-[11px] mt-0.5">
                     {t(
                       'settings.shortcutsSubtitle',
                       'All shortcuts use Ctrl+Shift or Alt modifiers so they never conflict with keybindings inside TUI agents or shells.',
@@ -960,7 +960,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </p>
                 </div>
 
-                <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#101012] overflow-hidden">
+                <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#141414] overflow-hidden">
                   {SHORTCUT_ITEMS.map((item) => (
                     <div key={item.keys} className="flex items-center justify-between px-4 py-2.5">
                       <span className="text-[#c4c4c4]">{t(item.descKey, item.defaultDesc)}</span>
@@ -980,7 +980,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <h3 className="text-sm font-semibold text-[#f0f0f0]">
                     {t('settings.daemonTitle', 'Go ConPTY Daemon & System Info')}
                   </h3>
-                  <p className="text-[#8a8a90] text-[11px] mt-0.5">
+                  <p className="text-[#acacac] text-[11px] mt-0.5">
                     {t(
                       'settings.daemonSubtitle',
                       'Background daemon process managing Windows ConPTY sessions, Job Objects, and the SQLite FTS5 history indexer.',
@@ -989,7 +989,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#101012] space-y-1">
+                  <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#141414] space-y-1">
                     <div className="text-[10px] uppercase text-[#737373]">
                       {t('settings.daemonStatus', 'Daemon Status')}
                     </div>
@@ -998,7 +998,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {healthQ.data?.status === 'ok' ? `Online (v${healthQ.data.version})` : 'Connecting...'}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#101012] space-y-1">
+                  <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#141414] space-y-1">
                     <div className="text-[10px] uppercase text-[#737373]">
                       {t('settings.activeProcesses', 'Active ConPTY Processes')}
                     </div>
@@ -1008,7 +1008,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       })}
                     </div>
                   </div>
-                  <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#101012] space-y-1">
+                  <div className="p-3.5 rounded-xl border border-white/[0.07] bg-[#141414] space-y-1">
                     <div className="text-[10px] uppercase text-[#737373]">
                       {t('settings.uptime', 'Uptime')}
                     </div>
@@ -1018,12 +1018,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-white/[0.07] bg-[#101012] space-y-2">
+                <div className="p-4 rounded-xl border border-white/[0.07] bg-[#141414] space-y-2">
                   <div className="font-medium text-[#e5e5e5]">
                     {t('settings.detectedProviders', 'Detected AI Providers')}
                   </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                    <div className="p-3 rounded-lg border border-white/[0.06] bg-[#161619] space-y-1">
+                    <div className="p-3 rounded-lg border border-white/[0.06] bg-[#171717] space-y-1">
                       <div className="font-semibold text-[#f0f0f0] flex items-center gap-1.5">
                         <OpenAIIcon className="w-3.5 h-3.5 text-[#f0f0f0]" />
                         <span>OpenAI Codex CLI</span>
@@ -1033,7 +1033,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                       <div className="text-[10px] text-[#737373]">{capQ.data?.codex.notes}</div>
                     </div>
-                    <div className="p-3 rounded-lg border border-white/[0.06] bg-[#161619] space-y-1">
+                    <div className="p-3 rounded-lg border border-white/[0.06] bg-[#171717] space-y-1">
                       <div className="font-semibold text-[#f0f0f0] flex items-center gap-1.5">
                         <AntigravityIcon className="w-3.5 h-3.5" />
                         <span>Google Antigravity (AGY)</span>
@@ -1053,7 +1053,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="font-semibold text-red-300">
                       {t('settings.shutdownDaemonTitle', 'Shutdown Go Daemon')}
                     </div>
-                    <div className="text-[11px] text-[#8a8a90]">
+                    <div className="text-[11px] text-[#acacac]">
                       {t(
                         'settings.shutdownDaemonDesc',
                         'Terminate all running background ConPTY / Job Object processes and stop the daemon server.',

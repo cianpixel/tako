@@ -92,7 +92,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         group: t('palette.groupTerminal', 'Terminal'),
         label: t('palette.actStartCodexDefault', 'Start Codex CLI (Workspace default account)'),
         hint: 'Ctrl+Shift+K',
-        icon: <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />,
+        icon: <OpenAIIcon className="w-3.5 h-3.5 text-[#e5e5e5]" />,
         run: () => onStartCodex(),
       },
       {
@@ -239,7 +239,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-[10px] tako-dialog overflow-hidden"
+        className="w-full max-w-lg rounded-[12px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleKeyDown}
       >
@@ -252,7 +252,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
             placeholder={t('palette.placeholder', 'Type a command, project, or account...')}
             className="flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
           />
-          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#8a8a90] font-mono">ESC</kbd>
+          <kbd className="text-[10px] px-1.5 py-0.5 rounded bg-white/[0.06] text-[#acacac] font-mono">ESC</kbd>
         </div>
 
         <div className="max-h-80 overflow-y-auto p-1.5 space-y-0.5">
@@ -270,7 +270,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
               }}
               onMouseEnter={() => setSelectedIdx(idx)}
               className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left text-xs transition-colors cursor-pointer ${
-                idx === selectedIdx ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#b8b8b8] hover:bg-white/[0.04]'
+                idx === selectedIdx ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#b8b8b8] hover:bg-white/[0.04]'
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">

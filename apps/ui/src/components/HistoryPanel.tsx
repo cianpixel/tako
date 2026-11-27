@@ -89,7 +89,7 @@ const VirtualLogViewerModal: React.FC<{
           </div>
           <button
             onClick={onClose}
-            className="p-1 rounded-md hover:bg-white/[0.08] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+            className="p-1 rounded-md hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -97,7 +97,7 @@ const VirtualLogViewerModal: React.FC<{
 
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 text-xs">
           {isLoading ? (
-            <div className="text-[#8a8a90] text-center py-8">
+            <div className="text-[#acacac] text-center py-8">
               {t('history.readingJsonl', 'Reading native JSONL session log...')}
             </div>
           ) : (
@@ -123,8 +123,8 @@ const VirtualLogViewerModal: React.FC<{
                         entry.kind === 'user'
                           ? 'bg-white/[0.05] border-white/[0.1]'
                           : entry.kind === 'assistant'
-                            ? 'bg-[#101012] border-white/[0.06]'
-                            : 'bg-[#0c0c0e] border-white/[0.04] font-mono text-[11px] text-[#8a8a90]'
+                            ? 'bg-[#141414] border-white/[0.06]'
+                            : 'bg-[#0a0a0a] border-white/[0.04] font-mono text-[11px] text-[#acacac]'
                       }`}
                     >
                       <div className="text-[10px] uppercase tracking-wider text-[#737373] mb-1">
@@ -243,7 +243,7 @@ const SessionInlineDetailsCard: React.FC<{
           type="button"
           disabled={resumeDisabled}
           onClick={onResume}
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-[#f4f4f5] hover:bg-white disabled:opacity-40 px-2.5 text-[11px] font-semibold text-[#09090b] transition-colors cursor-pointer"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md bg-[#f0f0f0] hover:bg-white disabled:opacity-40 px-2.5 text-[11px] font-semibold text-[#0a0a0a] transition-colors cursor-pointer"
         >
           <Play className="size-3" />
           <span>{t('history.resumeInNewTab', 'Resume in New Tab')}</span>
@@ -252,7 +252,7 @@ const SessionInlineDetailsCard: React.FC<{
           type="button"
           disabled={resumeDisabled}
           onClick={onHandoff}
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-white/[0.09] bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 px-2.5 text-[11px] font-medium text-[#e4e4e7] transition-colors cursor-pointer"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-white/[0.09] bg-white/[0.05] hover:bg-white/[0.1] disabled:opacity-40 px-2.5 text-[11px] font-medium text-[#e5e5e5] transition-colors cursor-pointer"
         >
           <MessageSquarePlus className="size-3" />
           <span>{t('history.handOffToAgent', 'Hand off to agent')}</span>
@@ -260,7 +260,7 @@ const SessionInlineDetailsCard: React.FC<{
         <button
           type="button"
           onClick={onOpenLog}
-          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.06] transition-colors cursor-pointer"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[11px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
         >
           <FileJson className="size-3" />
           <span>{t('history.viewLog', 'View Log')}</span>
@@ -272,19 +272,19 @@ const SessionInlineDetailsCard: React.FC<{
         {/* First Prompt Card */}
         {firstPromptText && (
           <div className="space-y-1.5">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
               <TextCursorInput className="size-3" />
               <span>{t('history.firstPrompt', 'First prompt')}</span>
             </div>
             <div className="rounded-md border border-white/[0.08] bg-white/[0.03] px-2.5 py-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+                <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
                   {t('history.roleYou', 'You')}
                 </span>
                 <button
                   type="button"
                   onClick={() => onCopy(`prompt-${sess.id}`, firstPromptText)}
-                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10.5px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer"
                 >
                   {copiedKey === `prompt-${sess.id}` ? (
                     <>
@@ -299,7 +299,7 @@ const SessionInlineDetailsCard: React.FC<{
                   )}
                 </button>
               </div>
-              <p className="max-h-48 overflow-y-auto select-text whitespace-pre-wrap text-[12px] leading-[1.45] text-[#e4e4e7] [overflow-wrap:anywhere]">
+              <p className="max-h-48 overflow-y-auto select-text whitespace-pre-wrap text-[12px] leading-[1.45] text-[#e5e5e5] [overflow-wrap:anywhere]">
                 {firstPromptText}
               </p>
             </div>
@@ -308,12 +308,12 @@ const SessionInlineDetailsCard: React.FC<{
 
         {/* Latest Turns Section */}
         <div className="space-y-1.5">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
             <MessageSquare className="size-3" />
             <span>{t('history.latestTurns', 'Latest turns')}</span>
           </div>
           {logQ.isLoading ? (
-            <div className="rounded-md border border-dashed border-white/[0.08] px-2.5 py-2 text-[11px] text-[#73737a]">
+            <div className="rounded-md border border-dashed border-white/[0.08] px-2.5 py-2 text-[11px] text-[#737373]">
               {t('history.loadingPreview', 'Loading conversation preview...')}
             </div>
           ) : latestTurns.length > 0 ? (
@@ -329,10 +329,10 @@ const SessionInlineDetailsCard: React.FC<{
                         : 'border-white/[0.06] bg-[#141418]'
                     }`}
                   >
-                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+                    <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
                       {isUser ? t('history.roleYou', 'You') : t('history.roleAgent', 'Agent')}
                     </div>
-                    <p className="line-clamp-4 select-text text-[11.5px] leading-[1.35] text-[#e4e4e7]/90 [overflow-wrap:anywhere]">
+                    <p className="line-clamp-4 select-text text-[11.5px] leading-[1.35] text-[#e5e5e5]/90 [overflow-wrap:anywhere]">
                       {turn.text}
                     </p>
                   </div>
@@ -341,15 +341,15 @@ const SessionInlineDetailsCard: React.FC<{
             </div>
           ) : sess.latest_preview ? (
             <div className="rounded-md border border-white/[0.06] bg-[#141418] px-2.5 py-2">
-              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+              <div className="mb-1 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
                 {t('history.roleAgent', 'Agent')}
               </div>
-              <p className="line-clamp-4 select-text text-[11.5px] leading-[1.35] text-[#e4e4e7]/90 [overflow-wrap:anywhere]">
+              <p className="line-clamp-4 select-text text-[11.5px] leading-[1.35] text-[#e5e5e5]/90 [overflow-wrap:anywhere]">
                 {sess.latest_preview}
               </p>
             </div>
           ) : (
-            <div className="rounded-md border border-dashed border-white/[0.08] px-2.5 py-2 text-[11px] text-[#73737a]">
+            <div className="rounded-md border border-dashed border-white/[0.08] px-2.5 py-2 text-[11px] text-[#737373]">
               {t('history.noPreviewAvailable', 'No conversation preview available')}
             </div>
           )}
@@ -358,7 +358,7 @@ const SessionInlineDetailsCard: React.FC<{
         {/* Worktree Section (hidden in Workspace scope when matching current worktree) */}
         {showWorktreeSection && sess.raw_cwd && (
           <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+            <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
               <FolderGit2 className="size-3" />
               <span>{t('history.worktreeHeading', 'Worktree')}</span>
             </div>
@@ -366,19 +366,19 @@ const SessionInlineDetailsCard: React.FC<{
               <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
                 {isCurrentWorktree && scope !== 'workspace' && (
                   <>
-                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.04em] text-[#8a8a90]">
+                    <span className="shrink-0 text-[10px] font-medium uppercase tracking-[0.04em] text-[#acacac]">
                       {t('history.currentWorktree', 'Current worktree')}
                     </span>
-                    <span className="shrink-0 text-[#52525b]">·</span>
+                    <span className="shrink-0 text-[#525252]">·</span>
                   </>
                 )}
-                <span className="min-w-0 text-[12px] font-medium leading-4 text-[#f4f4f5] truncate">
+                <span className="min-w-0 text-[12px] font-medium leading-4 text-[#f0f0f0] truncate">
                   {worktreeLabel}
                 </span>
               </div>
               {showCompactPathLine && (
                 <TakoTooltip content={sess.raw_cwd} side="top">
-                  <div className="min-w-0 truncate font-mono text-[11px] leading-4 text-[#8a8a90]">
+                  <div className="min-w-0 truncate font-mono text-[11px] leading-4 text-[#acacac]">
                     {compactWorktreePath}
                   </div>
                 </TakoTooltip>
@@ -389,13 +389,13 @@ const SessionInlineDetailsCard: React.FC<{
 
         {/* Account Section */}
         <div className="space-y-1">
-          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#73737a]">
+          <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.05em] text-[#737373]">
             <User className="size-3" />
             <span>{t('history.accountHeading', 'Account')}</span>
           </div>
           <div
             className={`select-text text-[12px] leading-4 [overflow-wrap:anywhere] ${
-              resolvedAccountLabel ? 'font-medium text-[#f4f4f5]' : 'text-[#73737a]'
+              resolvedAccountLabel ? 'font-medium text-[#f0f0f0]' : 'text-[#737373]'
             }`}
           >
             {resolvedAccountLabel ?? t('history.accountUnknown', 'Unknown')}
@@ -407,7 +407,7 @@ const SessionInlineDetailsCard: React.FC<{
           <button
             type="button"
             onClick={() => onCopy(`id-${sess.id}`, sess.native_session_id)}
-            className="font-mono text-[10.5px] text-[#73737a] hover:text-[#d4d4d8] truncate inline-flex items-center gap-1 cursor-pointer"
+            className="font-mono text-[10.5px] text-[#737373] hover:text-[#d4d4d4] truncate inline-flex items-center gap-1 cursor-pointer"
             title={t('history.copySessionId', 'Copy session ID')}
           >
             <span>
@@ -773,7 +773,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             }}
             className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
           >
-            <LocateFixed className="size-3.5 text-[#a1a1aa]" />
+            <LocateFixed className="size-3.5 text-[#acacac]" />
             <span>{t('history.jumpToOriginalPane', 'Jump to Original Pane')}</span>
           </button>
         )}
@@ -786,7 +786,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }}
           className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
         >
-          <Play className="size-3.5 text-[#a1a1aa]" />
+          <Play className="size-3.5 text-[#acacac]" />
           <span>{t('history.resumeInNewTab', 'Resume in New Tab')}</span>
         </button>
         <button
@@ -798,7 +798,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }}
           className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
         >
-          <Copy className="size-3.5 text-[#a1a1aa]" />
+          <Copy className="size-3.5 text-[#acacac]" />
           <span>{t('history.copyResumeCommand', 'Copy Resume Command')}</span>
         </button>
         <div className="-mx-[5px] my-1 h-px bg-white/10" />
@@ -811,7 +811,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }}
           className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 text-left cursor-pointer"
         >
-          <MessageSquarePlus className="size-3.5 text-[#a1a1aa]" />
+          <MessageSquarePlus className="size-3.5 text-[#acacac]" />
           <span>{t('history.handOffToAgent', 'Hand off to agent')}</span>
         </button>
         <div className="-mx-[5px] my-1 h-px bg-white/10" />
@@ -823,7 +823,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }}
           className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
         >
-          <FileJson className="size-3.5 text-[#a1a1aa]" />
+          <FileJson className="size-3.5 text-[#acacac]" />
           <span>{t('history.viewLog', 'View Log')}</span>
         </button>
         {sess.raw_cwd && (
@@ -835,7 +835,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             }}
             className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
           >
-            <FolderOpen className="size-3.5 text-[#a1a1aa]" />
+            <FolderOpen className="size-3.5 text-[#acacac]" />
             <span>{t('history.openWorkingDirectory', 'Open Working Directory')}</span>
           </button>
         )}
@@ -848,7 +848,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           }}
           className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
         >
-          <Copy className="size-3.5 text-[#a1a1aa]" />
+          <Copy className="size-3.5 text-[#acacac]" />
           <span>{t('history.copySessionId', 'Copy Session ID')}</span>
         </button>
         {sess.raw_cwd && (
@@ -860,7 +860,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             }}
             className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
           >
-            <Copy className="size-3.5 text-[#a1a1aa]" />
+            <Copy className="size-3.5 text-[#acacac]" />
             <span>{t('inspector.copyPath', 'Copy path')}</span>
           </button>
         )}
@@ -903,7 +903,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         {/* Row 1: Title + Trailing Controls (Hover: Jump + Play + Hand off | Always: ChevronDown + MoreHorizontal) */}
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1">
           <div
-            className={`min-w-0 text-[13px] font-medium leading-5 text-[#f4f4f5] ${
+            className={`min-w-0 text-[13px] font-semibold leading-5 text-[#f0f0f0] ${
               isExpanded ? 'line-clamp-2 break-words' : 'line-clamp-1'
             }`}
           >
@@ -930,7 +930,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                       onJumpToWorkspace(sess.project_id ?? undefined, sess.raw_cwd ?? undefined);
                     }
                   }}
-                  className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
+                  className="flex size-6 items-center justify-center rounded-md text-[#e5e5e5] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
                 >
                   <LocateFixed className="size-3.5" />
                 </button>
@@ -940,7 +940,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   type="button"
                   disabled={resumeDisabled}
                   onClick={() => onRequestResume(sess.id)}
-                  className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
+                  className="flex size-6 items-center justify-center rounded-md text-[#e5e5e5] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
                 >
                   <Play className="size-3.5" />
                 </button>
@@ -950,7 +950,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   type="button"
                   disabled={resumeDisabled}
                   onClick={() => onRequestResume(sess.id)}
-                  className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
+                  className="flex size-6 items-center justify-center rounded-md text-[#e5e5e5] hover:text-white hover:bg-white/[0.1] disabled:opacity-40 cursor-pointer transition-colors"
                 >
                   <MessageSquarePlus className="size-3.5" />
                 </button>
@@ -960,7 +960,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               <button
                 type="button"
                 onClick={() => setExpandedSessionId((prev) => (prev === sess.id ? null : sess.id))}
-                className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.1] cursor-pointer transition-colors"
+                className="flex size-6 items-center justify-center rounded-md text-[#e5e5e5] hover:text-white hover:bg-white/[0.1] cursor-pointer transition-colors"
               >
                 <ChevronDown className={`size-3.5 transition-transform ${isExpanded ? 'rotate-180' : ''}`} />
               </button>
@@ -973,14 +973,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   className={`flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                     isRowMenuOpen
                       ? 'bg-white/[0.14] text-white'
-                      : 'text-[#e4e4e7] hover:text-white hover:bg-white/[0.1]'
+                      : 'text-[#e5e5e5] hover:text-white hover:bg-white/[0.1]'
                   }`}
                 >
                   <MoreHorizontal className="size-3.5" />
                 </button>
               </TakoTooltip>
               {isRowMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5">
+                <div className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
                   {renderSessionMenuItems(sess, () => setRowMenuSessionId(null))}
                 </div>
               )}
@@ -990,37 +990,52 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
         {/* Row 2: Conversation Turn Preview (above metadata, exact "Agent: ..." format) */}
         {showPreview && (
-          <p className="mt-1 text-[11.5px] leading-4 text-[#a1a1aa] line-clamp-2">
-            <span className="font-semibold text-[#d4d4d8]">{previewPrefix}</span>{' '}
+          <p className="mt-1 text-[12px] leading-[17px] text-[#acacac] line-clamp-2">
+            <span className="font-semibold text-[#e5e5e5]">{previewPrefix}</span>{' '}
             {previewBody}
           </p>
         )}
 
         {/* Row 3: Compact Metadata Line (Icon + Live Status + Agent + msgs · relative time) */}
-        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-[#8a8a90]">
-          <span className="flex size-4 shrink-0 items-center justify-center text-[#a1a1aa]">
+        <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11.5px] leading-4 text-[#acacac]">
+          <span className="flex size-4 shrink-0 items-center justify-center text-[#acacac]">
             <ProviderIcon provider={sess.provider} className="size-3.5" />
           </span>
-          {matchedTab?.activity_state === 'working' && (
-            <AgentStateDot state="working" size="sm" />
-          )}
-          {matchedTab?.activity_state === 'permission' && (
-            <AgentStateDot state="permission" size="sm" />
-          )}
+          {(() => {
+            if (!matchedTab) return null;
+            if (
+              matchedTab.status === 'exited' &&
+              typeof matchedTab.exit_code === 'number' &&
+              matchedTab.exit_code !== 0
+            ) {
+              return <AgentStateDot state="failed" size="sm" />;
+            }
+            if (matchedTab.status !== 'running') return null;
+            if (matchedTab.activity_state === 'done') return null;
+            const liveState =
+              matchedTab.activity_state === 'working'
+                ? 'working'
+                : matchedTab.activity_state === 'permission'
+                  ? 'permission'
+                  : matchedTab.activity_state === 'interrupted'
+                    ? 'interrupted'
+                    : 'idle';
+            return <AgentStateDot state={liveState} size="sm" />;
+          })()}
           <span className="shrink-0">{providerLabel}</span>
           <span className="shrink-0 tabular-nums">{sess.turn_count} msgs</span>
           {sess.last_active_at && (
             <>
-              <span className="shrink-0 text-[#52525b]">·</span>
-              <span className="shrink-0 tabular-nums text-[#8a8a90]">
+              <span className="shrink-0 text-[#525252]">·</span>
+              <span className="shrink-0 tabular-nums text-[#acacac]">
                 {formatRelativeTime(sess.last_active_at)}
               </span>
             </>
           )}
           {sess.last_account && (
             <>
-              <span className="shrink-0 text-[#52525b]">·</span>
-              <span className="min-w-0 truncate text-[#73737a]">{sess.last_account.display_name}</span>
+              <span className="shrink-0 text-[#525252]">·</span>
+              <span className="min-w-0 truncate text-[#737373]">{sess.last_account.display_name}</span>
             </>
           )}
           {mismatch && (
@@ -1053,19 +1068,24 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#141416] select-none">
+    <div className="@container/ai-vault flex flex-col h-full bg-[#171717] text-[#f0f0f0] select-none">
       {/* Header Controls */}
       <div className="px-2.5 py-2 border-b border-white/[0.06] space-y-2 shrink-0">
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
-            <div className="truncate text-xs font-semibold text-[#f4f4f5]">
-              {t('history.panelTitle', 'Agent Session History')}
+            <div className="truncate text-xs font-semibold text-[#f0f0f0]">
+              <span className="@max-[300px]/ai-vault:hidden">
+                {t('history.panelTitle', 'Agent Session History')}
+              </span>
+              <span className="hidden @max-[300px]/ai-vault:inline">
+                {t('history.panelTitleCompact', 'Agents')}
+              </span>
             </div>
-            <div className="truncate text-[11px] text-[#73737a]">
+            <div className="truncate text-[11px] text-[#737373]">
               {t('history.panelSubtitle', 'Indexed history')}
             </div>
           </div>
-          <div className="flex shrink-0 items-center gap-1 relative">
+          <div className="flex shrink-0 items-center gap-1 @max-[300px]/ai-vault:gap-0.5 relative">
             {/* Host Scope Menu */}
             <div ref={hostMenuRef} className="relative">
               <TakoTooltip content={t('history.hostScopeTooltip', 'Host: Local Windows')}>
@@ -1075,27 +1095,28 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     setViewMenuOpen(false);
                     setHostMenuOpen((v) => !v);
                   }}
-                  className={`flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                  className={`inline-flex h-6 max-w-24 shrink-0 items-center justify-center gap-1 rounded-md px-1.5 text-[11px] font-medium transition-colors cursor-pointer @max-[340px]/ai-vault:w-6 @max-[340px]/ai-vault:px-0 ${
                     hostMenuOpen
-                      ? 'bg-white/[0.12] text-[#f4f4f5]'
-                      : 'text-[#e4e4e7] hover:text-white hover:bg-white/[0.08]'
+                      ? 'bg-white/[0.12] text-[#f0f0f0]'
+                      : 'text-[#f0f0f0] hover:bg-[#262626] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  <Server className="size-3" />
+                  <Server className="size-3 shrink-0" />
+                  <span className="min-w-0 truncate @max-[340px]/ai-vault:hidden">Local Windows</span>
                 </button>
               </TakoTooltip>
               {hostMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7]">
-                  <div className="px-2 py-1 text-[10.5px] font-semibold text-[#8a8a90]">
+                <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
+                  <div className="px-2 py-1 text-[10.5px] font-semibold text-[#acacac]">
                     {t('addProject.projectHostHeader', 'Project host')}
                   </div>
                   <button
                     type="button"
                     onClick={() => setHostMenuOpen(false)}
-                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.08] text-[#f4f4f5] cursor-pointer"
+                    className="w-full flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.08] text-[#f0f0f0] cursor-pointer"
                   >
                     <span>Local Windows</span>
-                    <Check className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                    <Check className="w-3.5 h-3.5 text-[#acacac]" />
                   </button>
                 </div>
               )}
@@ -1112,23 +1133,23 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   }}
                   className={`relative flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                     viewMenuOpen || adjustmentCount > 0
-                      ? 'bg-white/[0.12] text-[#f4f4f5]'
-                      : 'text-[#e4e4e7] hover:text-white hover:bg-white/[0.08]'
+                      ? 'bg-white/[0.12] text-[#f0f0f0]'
+                      : 'text-[#e5e5e5] hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
                   <ListFilter className="size-3" />
                   {adjustmentCount > 0 && (
-                    <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#f4f4f5] px-1 text-[9px] font-semibold leading-none text-[#09090b]">
+                    <span className="absolute -right-1 -top-1 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[#f0f0f0] px-1 text-[9px] font-semibold leading-none text-[#0a0a0a]">
                       {adjustmentCount}
                     </span>
                   )}
                 </button>
               </TakoTooltip>
               {viewMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-56 rounded-[10px] p-[6px] tako-menu text-xs text-[#e4e4e7] space-y-0.5">
+                <div className="absolute right-0 top-7 z-40 w-56 rounded-[10px] p-[6px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
                   {/* Agents Multi-Select Header */}
                   <div className="flex items-center justify-between px-2 py-1">
-                    <span className="text-[11px] font-semibold text-[#8a8a90]">
+                    <span className="text-[11px] font-semibold text-[#acacac]">
                       {t('history.providerSection', 'Agents')}
                     </span>
                     <div className="flex items-center gap-1">
@@ -1136,7 +1157,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         type="button"
                         disabled={enabledAgents.length === ALL_AGENTS.length}
                         onClick={() => setEnabledAgents(ALL_AGENTS)}
-                        className="rounded-full px-1.5 py-0.5 text-[10.5px] text-[#8a8a90] hover:text-white disabled:opacity-35 cursor-pointer"
+                        className="rounded-full px-1.5 py-0.5 text-[10.5px] text-[#acacac] hover:text-white disabled:opacity-35 cursor-pointer"
                       >
                         {t('history.selectAll', 'Select all')}
                       </button>
@@ -1144,7 +1165,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         type="button"
                         disabled={enabledAgents.length === 0}
                         onClick={() => setEnabledAgents([])}
-                        className="rounded-full px-1.5 py-0.5 text-[10.5px] text-[#8a8a90] hover:text-white disabled:opacity-35 cursor-pointer"
+                        className="rounded-full px-1.5 py-0.5 text-[10.5px] text-[#acacac] hover:text-white disabled:opacity-35 cursor-pointer"
                       >
                         {t('history.clearAll', 'Clear')}
                       </button>
@@ -1167,7 +1188,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           <ProviderIcon provider={agent} className="size-3.5" />
                           <span>{agent === 'antigravity' ? 'Antigravity' : 'Codex'}</span>
                         </span>
-                        {checked && <Check className="w-3.5 h-3.5 text-[#f4f4f5]" />}
+                        {checked && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
                       </button>
                     );
                   })}
@@ -1175,7 +1196,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   <div className="-mx-[6px] my-1 h-px bg-white/10" />
 
                   {/* Group Mode */}
-                  <div className="px-2 py-0.5 text-[11px] font-semibold text-[#8a8a90]">
+                  <div className="px-2 py-0.5 text-[11px] font-semibold text-[#acacac]">
                     {t('history.groupSection', 'Group')}
                   </div>
                   {(
@@ -1195,10 +1216,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                         className="w-full flex items-center justify-between px-2 py-1 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
                       >
                         <span className="flex items-center gap-2">
-                          {Icon ? <Icon className="size-3.5 text-[#8a8a90]" /> : <span className="size-3.5" />}
+                          {Icon ? <Icon className="size-3.5 text-[#acacac]" /> : <span className="size-3.5" />}
                           <span>{g.label}</span>
                         </span>
-                        {groupMode === g.id && <Check className="w-3.5 h-3.5 text-[#f4f4f5]" />}
+                        {groupMode === g.id && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
                       </button>
                     );
                   })}
@@ -1212,10 +1233,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     className="w-full flex items-center justify-between px-2 py-1 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
                   >
                     <span>{t('history.hideEmptySessions', 'Hide empty sessions')}</span>
-                    {hideEmptySessions && <Check className="w-3.5 h-3.5 text-[#f4f4f5]" />}
+                    {hideEmptySessions && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
                   </button>
 
-                  <div className="flex items-center justify-between px-2 py-1 text-[11px] text-[#8a8a90]">
+                  <div className="flex items-center justify-between px-2 py-1 text-[11px] text-[#acacac]">
                     <span>{t('history.limitLabel', 'Show')}</span>
                     <div className="flex items-center gap-0.5">
                       {([25, 50, 100, 0] as const).map((lim) => (
@@ -1226,7 +1247,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                           className={`px-1.5 py-0.5 rounded text-[10.5px] cursor-pointer ${
                             sessionLimit === lim
                               ? 'bg-white/[0.14] text-white font-medium'
-                              : 'hover:bg-white/[0.07] text-[#8a8a90]'
+                              : 'hover:bg-white/[0.07] text-[#acacac]'
                           }`}
                         >
                           {lim === 0 ? t('history.scopeAll', 'All') : lim}
@@ -1241,7 +1262,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                       <button
                         type="button"
                         onClick={handleResetView}
-                        className="w-full text-left px-2 py-1 rounded-md hover:bg-white/[0.08] text-[#a1a1aa] hover:text-white cursor-pointer"
+                        className="w-full text-left px-2 py-1 rounded-md hover:bg-white/[0.08] text-[#acacac] hover:text-white cursor-pointer"
                       >
                         {t('history.resetFilters', 'Reset view')}
                       </button>
@@ -1256,7 +1277,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               <button
                 type="button"
                 onClick={handleRescan}
-                className="flex size-6 items-center justify-center rounded-md text-[#e4e4e7] hover:text-white hover:bg-white/[0.08] cursor-pointer"
+                className="flex size-6 items-center justify-center rounded-md text-[#e5e5e5] hover:text-white hover:bg-white/[0.08] cursor-pointer"
               >
                 <RefreshCw className={`size-3 ${isFetching ? 'animate-spin text-white' : ''}`} />
               </button>
@@ -1284,10 +1305,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   idx > 0 ? 'border-l' : ''
                 } ${
                   isSelected
-                    ? 'bg-white/[0.11] border-white/[0.2] text-[#f4f4f5] cursor-pointer'
+                    ? 'bg-white/[0.11] border-white/[0.2] text-[#f0f0f0] cursor-pointer'
                     : tab.disabled
-                      ? 'border-white/[0.06] text-[#f4f4f5] opacity-50 cursor-not-allowed'
-                      : 'border-white/[0.06] text-[#f4f4f5]/85 hover:text-[#f4f4f5] hover:bg-white/[0.05] cursor-pointer'
+                      ? 'border-white/[0.06] text-[#f0f0f0] opacity-50 cursor-not-allowed'
+                      : 'border-white/[0.06] text-[#f0f0f0]/85 hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer'
                 }`}
               >
                 {tab.label}
@@ -1297,19 +1318,19 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         </div>
 
         {/* Search Input */}
-        <div className="flex h-8 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#161618] px-2 focus-within:border-white/25">
-          <Search className="w-3.5 h-3.5 shrink-0 text-[#73737a]" />
+        <div className="flex h-8 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#171717] px-2 focus-within:border-white/25">
+          <Search className="w-3.5 h-3.5 shrink-0 text-[#737373]" />
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder={t('history.searchPlaceholder', 'Search sessions')}
-            className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#73737a] focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
           />
           {search && (
             <button
               type="button"
               onClick={() => setSearch('')}
-              className="p-0.5 rounded text-[#73737a] hover:text-[#f4f4f5] cursor-pointer"
+              className="p-0.5 rounded text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -1336,17 +1357,17 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
       {/* History Refreshed Status Banner (✓ History refreshed | Just now v) */}
       {refreshStatus !== 'idle' && (
-        <div className="shrink-0 border-b border-white/[0.07] bg-[#141416]">
+        <div className="shrink-0 border-b border-white/[0.07] bg-[#171717]">
           <button
             type="button"
             onClick={() => setRefreshDetailsOpen((v) => !v)}
-            className="flex h-7 w-full items-center justify-between gap-2 px-3 text-[11px] text-[#a1a1aa] hover:bg-white/[0.04] transition-colors cursor-pointer"
+            className="flex h-7 w-full items-center justify-between gap-2 px-3 text-[11px] text-[#acacac] hover:bg-white/[0.04] transition-colors cursor-pointer"
           >
             <span className="flex items-center gap-1.5 min-w-0 truncate">
               {refreshStatus === 'refreshing' ? (
-                <RefreshCw className="size-3 animate-spin text-[#a1a1aa] shrink-0" />
+                <RefreshCw className="size-3 animate-spin text-[#acacac] shrink-0" />
               ) : (
-                <Check className="size-3 text-[#a1a1aa] shrink-0" />
+                <Check className="size-3 text-[#acacac] shrink-0" />
               )}
               <span className="truncate">
                 {refreshStatus === 'refreshing'
@@ -1354,7 +1375,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   : t('history.historyRefreshed', 'History refreshed')}
               </span>
             </span>
-            <span className="flex items-center gap-1 shrink-0 text-[#8a8a90]">
+            <span className="flex items-center gap-1 shrink-0 text-[#acacac]">
               <span>
                 {lastRefreshedAt && Date.now() - lastRefreshedAt < 45000
                   ? t('history.justNow', 'Just now')
@@ -1377,16 +1398,16 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               ).map((row) => (
                 <div key={row.id} className="space-y-1">
                   <div className="flex items-center justify-between text-xs">
-                    <span className="flex items-center gap-2 text-[#e4e4e7] font-medium">
+                    <span className="flex items-center gap-2 text-[#e5e5e5] font-medium">
                       <ProviderIcon provider={row.id} className="size-3.5" />
                       <span>{row.label}</span>
                     </span>
-                    <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#a1a1aa]">
+                    <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums text-[#acacac]">
                       <span>
                         {row.count} / {row.count}
                       </span>
                       {refreshStatus === 'refreshing' ? (
-                        <RefreshCw className="size-3 animate-spin text-[#a1a1aa]" />
+                        <RefreshCw className="size-3 animate-spin text-[#acacac]" />
                       ) : (
                         <Check className="size-3.5 text-emerald-400" />
                       )}
@@ -1394,7 +1415,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   </div>
                   <div className="h-[3px] w-full rounded-full bg-white/[0.1] overflow-hidden">
                     <div
-                      className={`h-full rounded-full bg-[#f4f4f5] transition-all duration-300 ${
+                      className={`h-full rounded-full bg-[#f0f0f0] transition-all duration-300 ${
                         refreshStatus === 'refreshing' ? 'w-2/3 animate-pulse' : 'w-full'
                       }`}
                     />
@@ -1409,20 +1430,20 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       {/* Session List Bar: Count + Sort Dropdown */}
       {!isLoading && scopedSessions.length > 0 && (
         <div className="flex h-8 shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] bg-white/[0.03] pl-3 pr-1.5">
-          <span className="min-w-0 flex-1 truncate text-xs font-semibold tabular-nums text-[#e4e4e7]">
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold tabular-nums text-[#e5e5e5]">
             {countLabel}
           </span>
           <div ref={sortMenuRef} className="relative">
             <button
               type="button"
               onClick={() => setSortMenuOpen((v) => !v)}
-              className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#d4d4d8] hover:bg-white/[0.08] cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#d4d4d4] hover:bg-white/[0.08] cursor-pointer"
             >
               <span>{sortLabel}</span>
-              <ChevronDown className="size-3 text-[#8a8a90]" />
+              <ChevronDown className="size-3 text-[#acacac]" />
             </button>
             {sortMenuOpen && (
-              <div className="absolute right-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7]">
+              <div className="absolute right-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
                 {(
                   [
                     { id: 'newest', label: t('history.sortLastUpdated', 'Last updated') },
@@ -1440,7 +1461,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     className="w-full flex items-center justify-between px-2 py-1 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
                   >
                     <span>{opt.label}</span>
-                    {sortMode === opt.id && <Check className="size-3 text-[#f4f4f5]" />}
+                    {sortMode === opt.id && <Check className="size-3 text-[#f0f0f0]" />}
                   </button>
                 ))}
               </div>
@@ -1452,12 +1473,12 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       {/* Grouped Session List */}
       <div className="flex-1 min-h-0 overflow-y-auto">
         {isLoading && (
-          <div className="text-xs text-[#73737a] text-center py-6">
+          <div className="text-xs text-[#737373] text-center py-6">
             {t('history.loading', 'Loading session history...')}
           </div>
         )}
         {!isLoading && filteredAndSortedSessions.length === 0 && (
-          <div className="text-xs text-[#73737a] text-center py-8 px-3">
+          <div className="text-xs text-[#737373] text-center py-8 px-3">
             {t('history.empty', 'No sessions found in this scope.')}
           </div>
         )}
@@ -1477,15 +1498,15 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     setCollapsedGroups((prev) => ({ ...prev, [grp.key]: !prev[grp.key] }))
                   }
                   aria-expanded={!collapsed}
-                  className="sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-b border-white/[0.07] bg-[#1a1a1d]/95 backdrop-blur-xs px-3 text-left text-xs font-semibold text-[#f4f4f5] transition-colors hover:bg-[#202024] cursor-pointer"
+                  className="sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-b border-white/[0.07] bg-[#1c1c1c]/95 backdrop-blur-xs px-3 text-left text-xs font-semibold text-[#f0f0f0] transition-colors hover:bg-[#242424] cursor-pointer"
                 >
                   <ChevronRight
-                    className={`size-3.5 shrink-0 text-[#a1a1aa] transition-transform ${
+                    className={`size-3.5 shrink-0 text-[#acacac] transition-transform ${
                       !collapsed ? 'rotate-90' : ''
                     }`}
                   />
                   <span className="min-w-0 flex-1 truncate">{grp.label}</span>
-                  <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium tabular-nums leading-none text-[#d4d4d8]">
+                  <span className="rounded-full bg-white/[0.08] px-2 py-0.5 text-[11px] font-medium tabular-nums leading-none text-[#d4d4d4]">
                     {grp.sessions.length}
                   </span>
                 </button>
@@ -1500,7 +1521,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <div
             ref={ctxMenuRef}
             style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
-            className="z-[96] w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5"
+            className="z-[96] w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5"
           >
             {renderSessionMenuItems(ctxMenu.sess, () => setCtxMenu(null))}
           </div>,

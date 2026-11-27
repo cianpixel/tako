@@ -365,10 +365,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       fontSize: fontSizeRef.current,
       fontFamily: initSettings.fontFamily,
       theme: {
-        background: '#09090b',
-        foreground: '#e4e4e7',
-        cursor: '#10b981',
-        selectionBackground: '#10b98144',
+        background: '#0a0a0a',
+        foreground: '#f0f0f0',
+        cursor: '#f0f0f0',
+        selectionBackground: 'rgba(255, 255, 255, 0.18)',
       },
       scrollback: isMobile ? initSettings.scrollbackMobile : initSettings.scrollbackDesktop,
     });
@@ -819,7 +819,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#09090b]" style={{ display: active ? 'flex' : 'none' }}>
+    <div className="flex flex-col h-full w-full bg-[#0a0a0a]" style={{ display: active ? 'flex' : 'none' }}>
       {role === 'viewer' && connState !== 'exited' && (
         <div
           className={`flex items-center justify-between px-3 py-1.5 text-xs border-b transition-colors ${

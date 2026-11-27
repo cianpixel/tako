@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { useTranslation } from '../i18n';
 
 export interface ConfirmOptions {
@@ -129,7 +129,8 @@ export const AppDialogHost: React.FC = () => {
 
   if (!req) return null;
 
-  const isDanger = req.kind === 'confirm' && req.opts.danger;
+  const isConfirm = req.kind === 'confirm';
+  const isDanger = isConfirm && req.opts.danger;
 
   return (
     <div
@@ -141,25 +142,32 @@ export const AppDialogHost: React.FC = () => {
       }}
     >
       <div
-        className="w-full max-w-[400px] rounded-[10px] tako-dialog overflow-hidden text-xs"
+        className={`w-full ${isConfirm ? 'max-w-[420px] rounded-[12px] p-6' : 'max-w-[400px] rounded-[12px] overflow-hidden'} tako-dialog text-xs`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            {isDanger && <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />}
-            <h3 className="text-[13px] font-semibold text-[#f4f4f5] truncate">{req.opts.title}</h3>
+        <div className={isConfirm ? 'flex flex-col gap-0.5 text-left' : 'px-5 pt-4 pb-2 flex items-center justify-between gap-2'}>
+          <div className={isConfirm ? 'min-w-0' : 'flex items-center gap-2 min-w-0'}>
+            <h3 className={`${isConfirm ? 'text-[15px] leading-snug' : 'text-[13px]'} font-semibold text-[#f0f0f0] truncate`}>
+              {req.opts.title}
+            </h3>
+            {isConfirm && req.opts.description && (
+              <p className="text-[13px] leading-normal text-[#acacac] whitespace-pre-line">
+                {req.opts.description}
+              </p>
+            )}
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              if (req.kind === 'confirm') finish(false);
-              else if (req.kind === 'prompt') finish(null);
-              else finish(undefined);
-            }}
-            className="p-1 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
+          {!isConfirm && (
+            <button
+              type="button"
+              onClick={() => {
+                if (req.kind === 'prompt') finish(null);
+                else finish(undefined);
+              }}
+              className="p-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
         </div>
 
         <form
@@ -174,10 +182,10 @@ export const AppDialogHost: React.FC = () => {
               finish(undefined);
             }
           }}
-          className="p-4 space-y-4"
+          className={isConfirm ? 'mt-6' : 'p-4 space-y-4'}
         >
-          {req.opts.description && (
-            <p className="text-xs text-[#a1a1aa] leading-relaxed whitespace-pre-line">{req.opts.description}</p>
+          {!isConfirm && req.opts.description && (
+            <p className="text-xs text-[#acacac] leading-relaxed whitespace-pre-line">{req.opts.description}</p>
           )}
 
           {req.kind === 'prompt' && (
@@ -187,16 +195,19 @@ export const AppDialogHost: React.FC = () => {
               onChange={(e) => setInputValue(e.target.value)}
               placeholder={req.opts.placeholder}
               spellCheck={false}
-              className="w-full px-3 py-2 rounded-lg bg-[#0a0a0c] border border-white/[0.1] text-xs text-[#f4f4f5] placeholder:text-[#636369] focus:outline-none focus:border-white/[0.25]"
+              className="w-full px-3 py-2 rounded-lg bg-[#0a0a0a] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
             />
           )}
 
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className={isConfirm ? 'flex items-center justify-end gap-2' : 'flex items-center justify-end gap-2 pt-1'}>
             {req.kind !== 'alert' && (
               <button
                 type="button"
                 onClick={() => finish(req.kind === 'confirm' ? false : null)}
-                className="px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.05] cursor-pointer"
+                autoFocus={isConfirm}
+                className={isConfirm
+                  ? 'h-8 rounded-md border border-white/[0.18] bg-white/[0.03] px-3 text-[13px] font-medium text-[#f0f0f0] hover:bg-white/[0.08] focus-visible:ring-[3px] focus-visible:ring-white/30 cursor-pointer'
+                  : 'px-3 py-1.5 rounded-lg text-[11px] font-medium text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.05] cursor-pointer'}
               >
                 {req.opts.cancelLabel || t('common.cancel', 'Cancel')}
               </button>
@@ -204,11 +215,9 @@ export const AppDialogHost: React.FC = () => {
             <button
               type="submit"
               disabled={req.kind === 'prompt' && !req.opts.allowEmpty && !inputValue.trim()}
-              className={`px-3.5 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-40 cursor-pointer ${
-                isDanger
-                  ? 'bg-red-600/90 hover:bg-red-500 text-white'
-                  : 'bg-[#f0f0f0] hover:bg-white text-[#09090b]'
-              }`}
+              className={isConfirm
+                ? `h-8 rounded-md px-3 text-[13px] font-medium text-white cursor-pointer ${isDanger ? 'bg-[#a84a4a] hover:bg-[#b55454]' : 'bg-[#f0f0f0] text-[#0a0a0a] hover:bg-white'}`
+                : 'px-3.5 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-40 cursor-pointer bg-[#f0f0f0] hover:bg-white text-[#0a0a0a]'}
             >
               {req.opts.confirmLabel || (req.kind === 'alert' ? t('common.ok', 'OK') : t('common.confirm', 'Confirm'))}
             </button>

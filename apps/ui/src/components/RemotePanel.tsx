@@ -66,12 +66,12 @@ export const RemotePanel: React.FC = () => {
   const tailscaleCmd = `tailscale serve --bg http://${location.host}`;
 
   return (
-    <div className="p-3 space-y-4 overflow-y-auto h-full text-xs bg-[#141416]">
+    <div className="p-3 space-y-4 overflow-y-auto h-full text-xs bg-[#171717] text-[#f0f0f0]">
       <div className="space-y-2.5">
         <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
           <Smartphone className="w-3.5 h-3.5 text-[#a3a3a3]" /> {t('remote.title', 'Mobile Remote Pairing')}
         </div>
-        <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+        <p className="text-[11px] text-[#acacac] leading-relaxed">
           {t(
             'remote.subtitle',
             'Your phone acts as a remote client connecting to the Go daemon on this computer. No agent processes or provider credentials are stored on the phone.',
@@ -87,7 +87,7 @@ export const RemotePanel: React.FC = () => {
         </button>
 
         {pairCode && (
-          <div className="p-3 rounded-lg border border-white/[0.12] bg-[#1c1c20] text-center space-y-1">
+          <div className="p-3 rounded-lg border border-white/[0.12] bg-[#1f1f1f] text-center space-y-1">
             <div className="text-[10px] uppercase tracking-wider text-[#9e9e9e]">
               {t('remote.enterCodeOnPhone', 'Enter this code on your phone')}
             </div>
@@ -101,7 +101,7 @@ export const RemotePanel: React.FC = () => {
         )}
       </div>
 
-      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#111113] space-y-2.5">
+      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#141414] space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="font-medium text-[#d4d4d4] flex items-center gap-1.5">
             <Wifi className="w-3.5 h-3.5 text-[#a3a3a3]" />{' '}
@@ -128,7 +128,7 @@ export const RemotePanel: React.FC = () => {
             />
           </button>
         </div>
-        <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+        <p className="text-[11px] text-[#acacac] leading-relaxed">
           {t(
             'remote.lanDesc',
             'Allow phones on the same Wi-Fi network to connect directly to Tako Desktop using the 6-digit pairing code.',
@@ -139,14 +139,14 @@ export const RemotePanel: React.FC = () => {
             {netInfo!.lan_urls.map((u) => (
               <div
                 key={u}
-                className="flex items-center gap-1 bg-[#18181b] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]"
+                className="flex items-center gap-1 bg-[#1c1c1c] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]"
               >
                 <span className="flex-1 truncate">{u}</span>
                 <button
                   type="button"
                   onClick={() => copyWithFeedback(u)}
                   title={t('remote.copyUrlTooltip', 'Copy URL')}
-                  className="p-1 text-[#8a8a90] hover:text-white cursor-pointer"
+                  className="p-1 text-[#acacac] hover:text-white cursor-pointer"
                 >
                   {copiedUrl === u ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
                 </button>
@@ -156,23 +156,23 @@ export const RemotePanel: React.FC = () => {
         )}
       </div>
 
-      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#111113] space-y-1.5">
+      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#141414] space-y-1.5">
         <div className="font-medium text-[#d4d4d4] flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-[#a3a3a3]" />{' '}
           {t('remote.tailscaleTitle', 'Recommended: Tailscale HTTPS')}
         </div>
-        <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+        <p className="text-[11px] text-[#acacac] leading-relaxed">
           {t(
             'remote.tailscaleDesc',
             'Use tailscale serve for valid HTTPS (enables PWA install & Clipboard API on iOS/Android) without opening router ports:',
           )}
         </p>
-        <div className="flex items-center gap-1 bg-[#18181b] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]">
+        <div className="flex items-center gap-1 bg-[#1c1c1c] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]">
           <span className="flex-1 truncate">{tailscaleCmd}</span>
           <button
             onClick={() => navigator.clipboard?.writeText(tailscaleCmd)}
             title={t('remote.copyCmdTooltip', 'Copy command')}
-            className="p-1 text-[#8a8a90] hover:text-white cursor-pointer"
+            className="p-1 text-[#acacac] hover:text-white cursor-pointer"
           >
             <Copy className="w-3 h-3" />
           </button>
@@ -192,7 +192,7 @@ export const RemotePanel: React.FC = () => {
             <div
               key={dev.id}
               className={`p-2.5 rounded-lg border space-y-1 ${
-                revoked ? 'border-white/[0.04] bg-[#101012] opacity-55' : 'border-white/[0.07] bg-[#1a1a1d]'
+                revoked ? 'border-white/[0.04] bg-[#141414] opacity-55' : 'border-white/[0.07] bg-[#1c1c1c]'
               }`}
             >
               <div className="flex items-center justify-between">
@@ -203,7 +203,7 @@ export const RemotePanel: React.FC = () => {
                   <button
                     onClick={() => handleRevoke(dev.id, dev.device_name)}
                     title={t('remote.revokeConfirmBtn', 'Revoke Access')}
-                    className="p-1 text-[#8a8a90] hover:text-red-400 cursor-pointer"
+                    className="p-1 text-[#acacac] hover:text-red-400 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>

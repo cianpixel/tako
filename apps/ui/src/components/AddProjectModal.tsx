@@ -446,7 +446,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               onClick={() => {
                 if (!isCloning && !isCreating && !isImporting) onClose();
               }}
-              className="absolute right-4 top-4 rounded-xs p-1 text-[#8a8a90] opacity-70 hover:opacity-100 hover:text-white transition-opacity cursor-pointer"
+              className="absolute right-4 top-4 rounded-xs p-1 text-[#acacac] opacity-70 hover:opacity-100 hover:text-white transition-opacity cursor-pointer"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -460,7 +460,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 type="button"
                 onClick={() => setStep('start')}
                 disabled={isCloning || isCreating || isImporting}
-                className="inline-flex items-center gap-1 text-xs text-[#9e9ea6] hover:text-[#f0f0f2] transition-colors cursor-pointer disabled:opacity-40"
+                className="inline-flex items-center gap-1 text-xs text-[#acacac] hover:text-[#f0f0f0] transition-colors cursor-pointer disabled:opacity-40"
               >
                 <ArrowLeft className="w-3 h-3" />
                 <span>{t('common.back', 'Back')}</span>
@@ -472,10 +472,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'start' && (
             <>
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-[#f4f4f5]">
+                <h2 className="text-base font-semibold text-[#f0f0f0]">
                   {t('addProject.startTitle', 'Add a project')}
                 </h2>
-                <p className="text-xs text-[#9e9ea6]">
+                <p className="text-xs text-[#acacac]">
                   {t('addProject.startSubtitle', 'Choose a local repository, clone from URL, or start a new project.')}
                 </p>
               </div>
@@ -487,39 +487,39 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   className="flex w-full items-center justify-between gap-3 rounded-lg border border-white/[0.12] bg-white/[0.04] hover:bg-white/[0.08] px-3.5 py-3 text-left transition-colors cursor-pointer"
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-[#141416] text-[#d4d4d8]">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-[#171717] text-[#d4d4d4]">
                       <FolderOpen className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-[#f4f4f5]">
+                      <div className="text-[13px] font-medium text-[#f0f0f0]">
                         {t('addProject.browseCardTitle', 'Browse folder')}
                       </div>
-                      <div className="text-[11px] text-[#8a8a90] truncate">
+                      <div className="text-[11px] text-[#acacac] truncate">
                         {t('addProject.browseCardDesc', 'Local project, Git repo, or folder with many repos')}
                       </div>
                     </div>
                   </div>
-                  <kbd className="px-1.5 py-0.5 rounded border border-white/[0.12] bg-[#141416] text-[10px] font-mono text-[#9e9ea6]">
+                  <kbd className="px-1.5 py-0.5 rounded border border-white/[0.12] bg-[#171717] text-[10px] font-mono text-[#acacac]">
                     ⏎
                   </kbd>
                 </button>
 
                 <div className="space-y-1.5">
-                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#7c7c85]">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#808080]">
                     {t('addProject.otherWays', 'Other ways to add')}
                   </p>
-                  <div className="overflow-hidden rounded-lg border border-white/[0.1] bg-[#141416]/70 divide-y divide-white/[0.07]">
+                  <div className="overflow-hidden rounded-lg border border-white/[0.1] bg-[#171717]/70 divide-y divide-white/[0.07]">
                     <button
                       type="button"
                       onClick={() => setStep('clone')}
                       className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-white/[0.06] transition-colors cursor-pointer"
                     >
-                      <Globe className="w-4 h-4 text-[#9e9ea6] shrink-0" />
+                      <Globe className="w-4 h-4 text-[#acacac] shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-[#e4e4e7]">
+                        <div className="text-xs font-medium text-[#e5e5e5]">
                           {t('addProject.cloneCardTitle', 'Clone from URL')}
                         </div>
-                        <div className="text-[11px] text-[#8a8a90]">
+                        <div className="text-[11px] text-[#acacac]">
                           {t('addProject.cloneCardDesc', 'Clone a remote Git repository')}
                         </div>
                       </div>
@@ -529,12 +529,12 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       onClick={() => setStep('create')}
                       className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-white/[0.06] transition-colors cursor-pointer"
                     >
-                      <Plus className="w-4 h-4 text-[#9e9ea6] shrink-0" />
+                      <Plus className="w-4 h-4 text-[#acacac] shrink-0" />
                       <div className="min-w-0 flex-1">
-                        <div className="text-xs font-medium text-[#e4e4e7]">
+                        <div className="text-xs font-medium text-[#e5e5e5]">
                           {t('addProject.createCardTitle', 'Create new project')}
                         </div>
-                        <div className="text-[11px] text-[#8a8a90]">
+                        <div className="text-[11px] text-[#acacac]">
                           {t('addProject.createCardDesc', 'Start from an empty folder')}
                         </div>
                       </div>
@@ -551,17 +551,17 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'clone' && (
             <>
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold leading-none text-[#f4f4f5]">
+                <h2 className="text-base font-semibold leading-none text-[#f0f0f0]">
                   {t('addProject.cloneTitle', 'Clone from URL')}
                 </h2>
-                <p className="text-xs text-[#9e9ea6]">
+                <p className="text-xs text-[#acacac]">
                   {t('addProject.cloneSubtitle', 'Enter the Git URL and choose where to clone it.')}
                 </p>
               </div>
 
               <div className="space-y-3 pt-1">
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-medium text-[#9e9ea6]">
+                  <label className="block text-[11px] font-medium text-[#acacac]">
                     {t('addProject.gitUrlLabel', 'Git URL')}
                   </label>
                   <input
@@ -581,12 +581,12 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     disabled={isCloning}
                     autoFocus
                     spellCheck={false}
-                    className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f4f4f5] placeholder:text-[#696970] focus:outline-none focus:border-white/[0.25]"
+                    className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                   />
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block text-[11px] font-medium text-[#9e9ea6]">
+                  <label className="block text-[11px] font-medium text-[#acacac]">
                     {t('addProject.parentFolderLabel', 'Parent folder')}
                   </label>
                   <div className="flex gap-2">
@@ -606,7 +606,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       placeholder="/path/to/destination"
                       disabled={isCloning}
                       spellCheck={false}
-                      className="h-8 flex-1 min-w-0 rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f4f4f5] placeholder:text-[#696970] focus:outline-none focus:border-white/[0.25]"
+                      className="h-8 flex-1 min-w-0 rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                     />
                     <button
                       type="button"
@@ -616,7 +616,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       }
                       title={t('addProject.chooseFolderTooltip', 'Choose folder')}
                       aria-label={t('addProject.chooseFolderTooltip', 'Choose folder')}
-                      className="h-8 px-2.5 shrink-0 inline-flex items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.08] text-[#d4d4d8] transition-colors cursor-pointer disabled:opacity-40"
+                      className="h-8 px-2.5 shrink-0 inline-flex items-center justify-center rounded-md border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.08] text-[#d4d4d4] transition-colors cursor-pointer disabled:opacity-40"
                     >
                       <Folder className="w-3.5 h-3.5" />
                     </button>
@@ -626,7 +626,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 {/* Tako CloneFolderNameField: shown only when target folder is already taken */}
                 {cloneFolder && (
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-medium text-[#9e9ea6]">
+                    <label className="block text-[11px] font-medium text-[#acacac]">
                       {t('addProject.folderNameLabel', 'Folder name')}
                     </label>
                     <input
@@ -644,9 +644,9 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       disabled={isCloning}
                       autoFocus
                       spellCheck={false}
-                      className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f4f4f5] focus:outline-none focus:border-white/[0.25]"
+                      className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f0f0f0] focus:outline-none focus:border-white/[0.25]"
                     />
-                    <p className="text-[11px] text-[#9e9ea6] leading-relaxed">
+                    <p className="text-[11px] text-[#acacac] leading-relaxed">
                       {cloneFolder.taken.reason === 'other-repository'
                         ? t(
                             'addProject.folderTakenByRepo',
@@ -668,7 +668,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   type="button"
                   onClick={() => void handleClone()}
                   disabled={!canClone}
-                  className="h-9 w-full rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default"
+                  className="h-9 w-full rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#171717] text-xs font-medium flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default"
                 >
                   {isCloning && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{isCloning ? t('addProject.cloningBtn', 'Cloning...') : t('addProject.cloneBtn', 'Clone')}</span>
@@ -681,10 +681,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'create' && (
             <>
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold leading-none text-[#f4f4f5]">
+                <h2 className="text-base font-semibold leading-none text-[#f0f0f0]">
                   {t('addProject.createTitle', 'Create a new project')}
                 </h2>
-                <p className="text-xs text-[#9e9ea6]">
+                <p className="text-xs text-[#acacac]">
                   {t('addProject.createSubtitle', 'Name it and Tako will create a real project with sensible defaults.')}
                 </p>
               </div>
@@ -693,7 +693,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 <div className="space-y-1">
                   <label
                     htmlFor="create-project-name"
-                    className="block text-[11px] font-medium text-[#9e9ea6]"
+                    className="block text-[11px] font-medium text-[#acacac]"
                   >
                     {t('addProject.nameLabel', 'Name')}
                   </label>
@@ -715,7 +715,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     autoFocus
                     autoComplete="off"
                     spellCheck={false}
-                    className="h-11 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-3 text-sm font-mono text-[#f4f4f5] placeholder:text-[#696970] focus:outline-none focus:border-white/[0.25]"
+                    className="h-11 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-3 text-sm font-mono text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                   />
                 </div>
 
@@ -727,11 +727,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     aria-expanded={createAdvancedOpen}
                     className="flex w-full min-w-0 items-start gap-2.5 rounded-md px-3 py-2.5 text-left hover:bg-white/[0.04] transition-colors cursor-pointer"
                   >
-                    <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.1] bg-[#141416]/70 text-[#9e9ea6]">
+                    <span className="mt-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.1] bg-[#171717]/70 text-[#acacac]">
                       <GitBranch className="w-3.5 h-3.5" />
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="truncate text-[13px] font-medium text-[#f0f0f2]">
+                      <p className="truncate text-[13px] font-medium text-[#f0f0f0]">
                         {t('addProject.gitRepoIn', 'Git repository in {{parent}}', { parent: summaryParent })}
                       </p>
                       {defaultsQ.data?.git_available === false ? (
@@ -740,7 +740,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                         </p>
                       ) : targetPathPreview ? (
                         <p
-                          className="mt-0.5 truncate font-mono text-[11px] text-[#8a8a90]"
+                          className="mt-0.5 truncate font-mono text-[11px] text-[#acacac]"
                           title={targetPathPreview}
                         >
                           {targetPathPreview}
@@ -748,7 +748,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       ) : null}
                     </div>
                     <ChevronDown
-                      className={`w-4 h-4 shrink-0 self-center text-[#8a8a90] transition-transform ${
+                      className={`w-4 h-4 shrink-0 self-center text-[#acacac] transition-transform ${
                         createAdvancedOpen ? 'rotate-180' : ''
                       }`}
                     />
@@ -757,13 +757,13 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   {createAdvancedOpen && (
                     <div className="space-y-3 border-t border-white/[0.08] px-3 py-3">
                       <div className="space-y-1">
-                        <span className="block text-[11px] font-medium text-[#9e9ea6]">
+                        <span className="block text-[11px] font-medium text-[#acacac]">
                           {t('addProject.locationLabel', 'Location')}
                         </span>
                         {createParent ? (
-                          <div className="group flex items-center gap-2.5 rounded-md border border-white/[0.1] bg-[#101012]/70 h-11 min-w-0 px-3 text-sm">
+                          <div className="group flex items-center gap-2.5 rounded-md border border-white/[0.1] bg-[#141414]/70 h-11 min-w-0 px-3 text-sm">
                             <span
-                              className="flex-1 min-w-0 truncate font-mono text-[12px] text-[#e4e4e7]"
+                              className="flex-1 min-w-0 truncate font-mono text-[12px] text-[#e5e5e5]"
                               title={createParent}
                             >
                               {createParent}
@@ -778,7 +778,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                                   createParent,
                                 )
                               }
-                              className="shrink-0 inline-flex items-center gap-1 text-[11px] text-[#9e9ea6] hover:text-white transition-colors cursor-pointer"
+                              className="shrink-0 inline-flex items-center gap-1 text-[11px] text-[#acacac] hover:text-white transition-colors cursor-pointer"
                             >
                               <Pencil className="w-3 h-3" />
                               <span>{t('common.change', 'Change')}</span>
@@ -791,9 +791,9 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                             onClick={() =>
                               void pickDirectory('create-parent', 'Choose Parent Folder')
                             }
-                            className="w-full h-11 px-3 rounded-md border border-white/[0.1] bg-[#101012]/70 hover:bg-white/[0.05] flex items-center justify-start gap-2.5 text-sm text-[#9e9ea6] cursor-pointer"
+                            className="w-full h-11 px-3 rounded-md border border-white/[0.1] bg-[#141414]/70 hover:bg-white/[0.05] flex items-center justify-start gap-2.5 text-sm text-[#acacac] cursor-pointer"
                           >
-                            <span className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-md border border-white/[0.08] bg-[#141416]">
+                            <span className="shrink-0 inline-flex items-center justify-center w-7 h-7 rounded-md border border-white/[0.08] bg-[#171717]">
                               <Folder className="w-3.5 h-3.5" />
                             </span>
                             <span>{t('addProject.chooseParentFolder', 'Choose parent folder...')}</span>
@@ -802,7 +802,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       </div>
 
                       {targetPathPreview && (
-                        <p className="min-w-0 break-all rounded-md border border-white/[0.08] bg-[#101012]/60 px-2.5 py-2 font-mono text-[11px] text-[#9e9ea6]">
+                        <p className="min-w-0 break-all rounded-md border border-white/[0.08] bg-[#141414]/60 px-2.5 py-2 font-mono text-[11px] text-[#acacac]">
                           {targetPathPreview}
                         </p>
                       )}
@@ -820,7 +820,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   type="button"
                   onClick={() => void handleCreateProject()}
                   disabled={!canCreate}
-                  className="h-10 w-full rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default"
+                  className="h-10 w-full rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#171717] text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-default"
                 >
                   {isCreating && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>
@@ -837,10 +837,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'nested' && inspectResult && (
             <>
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold leading-none text-[#f4f4f5]">
+                <h2 className="text-base font-semibold leading-none text-[#f0f0f0]">
                   {t('addProject.nestedTitle', 'Import repositories from folder')}
                 </h2>
-                <p className="text-xs text-[#9e9ea6] truncate" title={inspectResult.selected_path}>
+                <p className="text-xs text-[#acacac] truncate" title={inspectResult.selected_path}>
                   {inspectResult.repos.length === 1
                     ? t('addProject.nestedSubtitleOne', 'Found {{count}} repository in {{path}}.', {
                         count: 1,
@@ -855,7 +855,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
 
               <div className="flex flex-col gap-3 pt-1 min-w-0">
                 {/* Tako NestedRepoChecklist */}
-                <div className="flex max-h-60 flex-col overflow-hidden rounded-md border border-white/[0.1] bg-[#101012]/70">
+                <div className="flex max-h-60 flex-col overflow-hidden rounded-md border border-white/[0.1] bg-[#141414]/70">
                   <label className="flex items-center gap-2.5 bg-white/[0.03] hover:bg-white/[0.06] px-3 py-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -872,12 +872,12 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       }}
                       className="w-3.5 h-3.5 rounded accent-[#e5e5e5] cursor-pointer"
                     />
-                    <span className="text-[12.5px] font-semibold text-[#f0f0f2]">
+                    <span className="text-[12.5px] font-semibold text-[#f0f0f0]">
                       {nestedSelectedPaths.size === inspectResult.repos.length
                         ? t('addProject.deselectAll', 'Deselect all')
                         : t('addProject.selectAll', 'Select all')}
                     </span>
-                    <span className="ml-auto text-[11px] text-[#8a8a90]">
+                    <span className="ml-auto text-[11px] text-[#acacac]">
                       {t('addProject.selectedOfTotal', '{{selected}} of {{total}} selected', {
                         selected: nestedSelectedPaths.size,
                         total: inspectResult.repos.length,
@@ -904,10 +904,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                               }}
                               className="w-3.5 h-3.5 rounded accent-[#e5e5e5] cursor-pointer"
                             />
-                            <GitBranch className="w-3.5 h-3.5 shrink-0 text-[#8a8a90]" />
+                            <GitBranch className="w-3.5 h-3.5 shrink-0 text-[#acacac]" />
                             <span
                               className={`truncate text-[13px] font-medium ${
-                                checked ? 'text-[#f0f0f2]' : 'text-[#8a8a90]'
+                                checked ? 'text-[#f0f0f0]' : 'text-[#acacac]'
                               }`}
                               title={repo.path}
                             >
@@ -921,10 +921,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <p className="text-sm font-medium text-[#f0f0f2]">
+                  <p className="text-sm font-medium text-[#f0f0f0]">
                     {t('addProject.groupReposQuestion', 'Group these repositories?')}
                   </p>
-                  <p className="text-xs text-[#9e9ea6] leading-relaxed">
+                  <p className="text-xs text-[#acacac] leading-relaxed">
                     {t(
                       'addProject.groupReposDesc',
                       'Choose this if these projects belong together — a monorepo, or just a set of related repos. Tako will group them in the sidebar.',
@@ -935,7 +935,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 <div className="space-y-1">
                   <label
                     htmlFor={groupNameInputId}
-                    className="block text-[11px] font-medium text-[#9e9ea6]"
+                    className="block text-[11px] font-medium text-[#acacac]"
                   >
                     {t('addProject.groupNameLabel', 'Group name')}
                   </label>
@@ -947,12 +947,12 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     placeholder={
                       inspectResult.selected_path.split(/[\\/]/).filter(Boolean).pop() || 'Group'
                     }
-                    className="h-9 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f4f4f5] focus:outline-none focus:border-white/[0.25]"
+                    className="h-9 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f0f0f0] focus:outline-none focus:border-white/[0.25]"
                   />
                 </div>
 
                 {nestedSelectedPaths.size === 0 && (
-                  <p className="text-xs text-[#9e9ea6]">
+                  <p className="text-xs text-[#acacac]">
                     {t(
                       'addProject.noReposSelectedHint',
                       'No repositories are selected. Open the parent folder instead to use terminal and agents without Git features.',
@@ -968,7 +968,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       type="button"
                       disabled={isImporting}
                       onClick={() => void handleImportNested('folder')}
-                      className="px-3 py-1.5 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-[#f0f0f2] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                      className="px-3 py-1.5 rounded-md bg-white/[0.08] hover:bg-white/[0.14] text-[#f0f0f0] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                     >
                       {isImporting && pendingImportMode === 'folder' && (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -980,7 +980,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     type="button"
                     disabled={isImporting || nestedSelectedPaths.size === 0}
                     onClick={() => void handleImportNested('separate')}
-                    className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#141416] hover:bg-white/[0.06] disabled:opacity-40 text-[#e4e4e7] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#171717] hover:bg-white/[0.06] disabled:opacity-40 text-[#e5e5e5] text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {isImporting && pendingImportMode === 'separate' && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -991,7 +991,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                     type="button"
                     disabled={isImporting || nestedSelectedPaths.size === 0}
                     onClick={() => void handleImportNested('group')}
-                    className="px-3.5 py-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                    className="px-3.5 py-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#171717] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                   >
                     {isImporting && pendingImportMode === 'group' && (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1007,22 +1007,22 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'non-git' && inspectResult && (
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <h2 className="text-sm font-semibold text-[#f4f4f5]">
+                <h2 className="text-sm font-semibold text-[#f0f0f0]">
                   {t('addProject.nonGitTitle', 'Open as Folder')}
                 </h2>
-                <p className="text-xs text-[#9e9ea6] leading-relaxed">
+                <p className="text-xs text-[#acacac] leading-relaxed">
                   {t(
                     'addProject.nonGitDesc',
                     "This folder isn't a Git repository. You'll have the terminal and coding agents, but Git worktree features won't be available.",
                   )}
-                  <span className="mt-2 block text-[#8a8a90]">
+                  <span className="mt-2 block text-[#acacac]">
                     {t('addProject.checkedLocally', 'This path was checked locally.')}
                   </span>
                 </p>
               </div>
 
               <div className="rounded-md border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-xs">
-                <div className="break-all font-mono text-[#9e9ea6]">
+                <div className="break-all font-mono text-[#acacac]">
                   {inspectResult.selected_path}
                 </div>
               </div>
@@ -1034,7 +1034,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   type="button"
                   disabled={isImporting}
                   onClick={onClose}
-                  className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#141416] hover:bg-white/[0.06] text-[#e4e4e7] text-xs font-medium cursor-pointer"
+                  className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#171717] hover:bg-white/[0.06] text-[#e5e5e5] text-xs font-medium cursor-pointer"
                 >
                   {t('common.cancel', 'Cancel')}
                 </button>
@@ -1042,7 +1042,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                   type="button"
                   disabled={isImporting}
                   onClick={() => void handleConfirmNonGitFolder()}
-                  className="px-3.5 py-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#141416] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 text-[#171717] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                 >
                   {isImporting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   <span>{t('addProject.openAsFolderBtn', 'Open as Folder')}</span>
@@ -1055,14 +1055,14 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
           {step === 'remote-host' && (
             <div className="space-y-4">
               <div className="space-y-1.5">
-                <h2 className="text-base font-semibold text-[#f4f4f5]">
+                <h2 className="text-base font-semibold text-[#f0f0f0]">
                   {remoteHostMode === 'ssh'
                     ? 'Add SSH host'
                     : remoteHostMode === 'server'
                       ? 'Add remote server'
                       : 'Add WSL distro'}
                 </h2>
-                <p className="text-xs text-[#9e9ea6]">
+                <p className="text-xs text-[#acacac]">
                   {remoteHostMode === 'ssh'
                     ? 'Connect to an existing machine over SSH.'
                     : remoteHostMode === 'server'
@@ -1074,7 +1074,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               {remoteHostMode === 'ssh' ? (
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-medium text-[#9e9ea6]">
+                    <label className="block text-[11px] font-medium text-[#acacac]">
                       Display name
                     </label>
                     <input
@@ -1082,11 +1082,11 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       onChange={(e) => setSshHostName(e.target.value)}
                       placeholder="My Dev Box"
                       autoFocus
-                      className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f4f4f5] focus:outline-none focus:border-white/[0.25]"
+                      className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 text-xs text-[#f0f0f0] focus:outline-none focus:border-white/[0.25]"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="block text-[11px] font-medium text-[#9e9ea6]">
+                    <label className="block text-[11px] font-medium text-[#acacac]">
                       SSH destination
                     </label>
                     <input
@@ -1094,21 +1094,21 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                       onChange={(e) => setSshTarget(e.target.value)}
                       placeholder="user@hostname"
                       spellCheck={false}
-                      className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 font-mono text-xs text-[#f4f4f5] focus:outline-none focus:border-white/[0.25]"
+                      className="h-8 w-full rounded-md border border-white/[0.12] bg-white/[0.03] px-2.5 font-mono text-xs text-[#f0f0f0] focus:outline-none focus:border-white/[0.25]"
                     />
                   </div>
                 </div>
               ) : remoteHostMode === 'wsl' ? (
-                <div className="rounded-md border border-white/[0.09] bg-white/[0.03] p-3 text-xs text-[#9e9ea6] leading-relaxed">
+                <div className="rounded-md border border-white/[0.09] bg-white/[0.03] p-3 text-xs text-[#acacac] leading-relaxed">
                   You can browse WSL distributions directly via{' '}
-                  <code className="font-mono text-[#e4e4e7]">\\wsl.localhost\</code> using{' '}
-                  <strong className="text-[#f0f0f2]">Browse folder…</strong>.
+                  <code className="font-mono text-[#e5e5e5]">\\wsl.localhost\</code> using{' '}
+                  <strong className="text-[#f0f0f0]">Browse folder…</strong>.
                 </div>
               ) : (
-                <div className="rounded-md border border-white/[0.09] bg-white/[0.03] p-3 text-xs text-[#9e9ea6] leading-relaxed">
+                <div className="rounded-md border border-white/[0.09] bg-white/[0.03] p-3 text-xs text-[#acacac] leading-relaxed">
                   Tako Daemon is currently running on{' '}
-                  <strong className="text-[#f0f0f2]">Local Windows</strong>. You can pair mobile or
-                  remote browser clients from the <strong className="text-[#f0f0f2]">Remote</strong>{' '}
+                  <strong className="text-[#f0f0f0]">Local Windows</strong>. You can pair mobile or
+                  remote browser clients from the <strong className="text-[#f0f0f0]">Remote</strong>{' '}
                   panel.
                 </div>
               )}
@@ -1117,7 +1117,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#141416] hover:bg-white/[0.06] text-[#e4e4e7] text-xs font-medium cursor-pointer"
+                  className="px-3 py-1.5 rounded-md border border-white/[0.12] bg-[#171717] hover:bg-white/[0.06] text-[#e5e5e5] text-xs font-medium cursor-pointer"
                 >
                   Close
                 </button>

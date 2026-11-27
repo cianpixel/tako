@@ -53,8 +53,6 @@ import {
   ExternalLink,
   GitBranch,
   Menu,
-  PanelLeft,
-  PanelRight,
   Pencil,
   Pin,
   Play,
@@ -756,16 +754,65 @@ export default function App() {
     [detachTabFromUI, qc],
   );
 
+  const [pinnedClosePromptTab, setPinnedClosePromptTab] = useState<TerminalInfo | null>(null);
+  const [dontAskPinnedCloseAgain, setDontAskPinnedCloseAgain] = useState(false);
+
   const requestCloseTab = useCallback(
-    (tab: TerminalInfo) => {
-      if (tab.status === 'running' && loadSettings().confirmOnCloseRunningTab) {
+    (tab: TerminalInfo, opts?: { forcePinned?: boolean }) => {
+      const cfg = loadSettings();
+      const isPinned = Boolean(tabMeta[tab.id]?.pinned);
+      if (!opts?.forcePinned && isPinned && cfg.confirmClosePinnedTab) {
+        setDontAskPinnedCloseAgain(false);
+        setPinnedClosePromptTab(tab);
+        return;
+      }
+      const command = (tab.command ?? '').toLowerCase();
+      const title = tab.title.toLowerCase();
+      const isAgentTab =
+        command.includes('codex') ||
+        title.includes('codex') ||
+        command.includes('agy') ||
+        title.includes('agy') ||
+        command.includes('antigravity') ||
+        title.includes('antigravity');
+      const hasUnfinishedWork =
+        isAgentTab || tab.activity_state === 'working' || tab.activity_state === 'permission';
+      if (tab.status === 'running' && hasUnfinishedWork && cfg.confirmOnCloseRunningTab) {
         setDontAskCloseAgain(false);
         setClosePromptTab(tab);
         return;
       }
       void killAndCloseTab(tab.id);
     },
-    [killAndCloseTab],
+    [killAndCloseTab, tabMeta],
+  );
+
+  const requestCloseOtherTabs = useCallback(
+    async (keepTabId: string) => {
+      const initialTargets = workspaceTabs.filter(
+        (other) => other.id !== keepTabId && !tabMeta[other.id]?.pinned,
+      );
+      if (initialTargets.length === 0) return;
+      const targetIds = new Set(initialTargets.map((t) => t.id));
+      // Let the tab context menu / mobile sheet unmount before opening the
+      // global dialog. Otherwise the overlay can race the menu's dismissal.
+      await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
+      const ok = await showConfirm({
+        title: t('app.closeOtherTabsConfirmTitle', 'Close other tabs?'),
+        description: t(
+          'app.closeOtherTabsConfirmDesc',
+          'The selected tabs will be closed. Pinned tabs will stay open.',
+        ),
+        confirmLabel: t('app.closeOtherTabsConfirmBtn', 'Close tabs'),
+        danger: true,
+      });
+      if (!ok) return;
+      for (const id of targetIds) {
+        if (tabMeta[id]?.pinned) continue;
+        await killAndCloseTab(id);
+      }
+    },
+    [workspaceTabs, tabMeta, killAndCloseTab, t],
   );
 
   // Global keyboard shortcuts with strict pass-through
@@ -846,15 +893,15 @@ export default function App() {
   const unauthorized = (healthQ.error as any)?.status === 401;
   if (unauthorized) {
     return (
-      <div className="h-full flex items-center justify-center bg-zinc-950 p-6">
-        <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-6 space-y-5">
+      <div className="h-full flex items-center justify-center bg-[#0a0a0a] p-6">
+        <div className="w-full max-w-md rounded-[12px] tako-dialog p-6 space-y-5">
           <div className="flex flex-col items-center text-center space-y-2">
             <TakoLogo className="w-11 h-11" />
             <div className="space-y-1">
-              <h1 className="text-lg font-semibold text-zinc-100">
+              <h1 className="text-base font-semibold text-[#f0f0f0]">
                 {t('app.connectTitle', 'Connect to Tako Daemon')}
               </h1>
-              <p className="text-xs text-zinc-400">
+              <p className="text-xs text-[#acacac]">
                 {t(
                   'app.connectSubtitle',
                   'Enter the 6-digit pairing code from your computer (Mobile Remote), or run the command below on the local host.',
@@ -865,7 +912,7 @@ export default function App() {
 
           <form onSubmit={handleCompletePair} className="space-y-3">
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">
+              <label className="block text-xs text-[#acacac] mb-1">
                 {t('app.pairCodeLabel', '6-Digit Pairing Code')}
               </label>
               <input
@@ -874,34 +921,38 @@ export default function App() {
                 placeholder="123456"
                 inputMode="numeric"
                 maxLength={6}
-                className="w-full px-3 py-2 text-center font-mono text-lg tracking-[0.25em] rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-100 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 text-center font-mono text-lg tracking-[0.25em] rounded-lg bg-[#141414] border border-white/[0.1] text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/[0.26]"
               />
             </div>
             <div>
-              <label className="block text-xs text-zinc-400 mb-1">
+              <label className="block text-xs text-[#acacac] mb-1">
                 {t('app.deviceNameLabel', 'Device Name')}
               </label>
               <input
                 value={pairDeviceName}
                 onChange={(e) => setPairDeviceName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-zinc-950 border border-zinc-800 text-zinc-200 focus:outline-none focus:border-emerald-500"
+                className="w-full px-3 py-2 text-xs rounded-lg bg-[#141414] border border-white/[0.1] text-[#e5e5e5] focus:outline-none focus:border-white/[0.26]"
               />
             </div>
-            {pairErr && <div className="text-xs text-red-300 bg-red-950/50 border border-red-900 rounded p-2">{pairErr}</div>}
+            {pairErr && (
+              <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg p-2.5">
+                {pairErr}
+              </div>
+            )}
             <button
               type="submit"
               disabled={pairBusy || pairCodeInput.trim().length < 6}
-              className="w-full py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold cursor-pointer"
+              className="w-full py-2.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#0a0a0a] text-xs font-semibold cursor-pointer transition-colors"
             >
               {pairBusy ? t('app.pairingBtn', 'Pairing...') : t('app.pairAndOpenBtn', 'Pair & Open Terminal')}
             </button>
           </form>
 
-          <div className="pt-3 border-t border-zinc-800 text-center space-y-1.5">
-            <div className="text-[11px] text-zinc-500">
+          <div className="pt-3 border-t border-white/[0.08] text-center space-y-1.5">
+            <div className="text-[11px] text-[#71717a]">
               {t('app.onHostHint', 'On the machine running the daemon?')}
             </div>
-            <pre className="p-2 rounded-lg bg-zinc-950 border border-zinc-800 text-emerald-400 font-mono text-xs">tako ui</pre>
+            <pre className="p-2 rounded-lg bg-[#141414] border border-white/[0.08] text-[#e5e5e5] font-mono text-xs">tako ui</pre>
           </div>
         </div>
       </div>
@@ -911,55 +962,84 @@ export default function App() {
   const openTabIdSet = new Set(openTabs.map((t) => t.id));
   const hasNativePicker = true;
 
+function SidebarToggleIcon({
+  side,
+  size = 16,
+  className,
+}: {
+  side: 'left' | 'right';
+  size?: number;
+  className?: string;
+}) {
   return (
-    <div className="h-full flex flex-col bg-[#0a0a0c] text-[#f0f0f0]">
-      {/* Tako-Style Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
-      <header className="h-9 shrink-0 flex items-center border-b border-white/[0.07] bg-[#141416] select-none">
-        {/* Left Chrome Zone (matches Left Sidebar width when open on Desktop) */}
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      <rect
+        x="1.5"
+        y="3.5"
+        width="13"
+        height="9"
+        rx="2.2"
+        stroke="currentColor"
+        strokeWidth="1.4"
+      />
+      {side === 'left' ? (
+        <path
+          d="M3.7 3.5H6V12.5H3.7A2.2 2.2 0 0 1 1.5 10.3V5.7A2.2 2.2 0 0 1 3.7 3.5Z"
+          fill="currentColor"
+        />
+      ) : (
+        <path
+          d="M12.3 3.5H10V12.5H12.3A2.2 2.2 0 0 0 14.5 10.3V5.7A2.2 2.2 0 0 0 12.3 3.5Z"
+          fill="currentColor"
+        />
+      )}
+    </svg>
+  );
+}
+
+  return (
+    <div className="h-full flex flex-col bg-[#0a0a0a] text-[#f0f0f0]">
+      {/* Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
+      <header className="h-9 shrink-0 flex items-center bg-[#171717] select-none">
+        {/* Left Chrome Zone (matches Left Sidebar width & lifted #2a2a2a surface when open on Desktop) */}
         <div
           style={leftSidebarOpen ? ({ '--left-w': `${leftSidebarWidth}px` } as React.CSSProperties) : undefined}
-          className={`relative flex items-center justify-between px-2.5 h-full shrink-0 ${
-            leftSidebarOpen ? 'md:w-[var(--left-w)] md:border-r md:border-white/[0.07]' : ''
+          className={`relative flex items-center justify-between pl-2.5 pr-1.5 h-full shrink-0 shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)] ${
+            leftSidebarOpen ? 'md:w-[var(--left-w)] md:bg-[#2a2a2a] md:border-r md:border-white/[0.07]' : ''
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-center">
             {/* Mobile Hamburger */}
             <button
               onClick={() => setMobileDrawerOpen(true)}
               title={t('app.mobileMenuTooltip', 'Menu (Workspaces, History, Accounts, Remote)')}
-              className="md:hidden p-1.5 -ml-1 rounded-md text-[#c4c4c4] hover:bg-white/[0.06]"
+              className="md:hidden p-1.5 -ml-1 mr-1 rounded-md text-[#c4c4c4] hover:bg-white/[0.06]"
             >
               <Menu className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-1.5">
-              <TakoLogo className="w-5 h-5" />
-              <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs">tako</span>
+            <div className="flex items-center gap-1.5 mr-1.5">
+              <TakoLogo className="w-4 h-4 shrink-0" />
+              <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs leading-6">tako</span>
             </div>
 
-            {/* Desktop Left Sidebar Collapse Toggle (Tako PanelLeft icon) */}
+            {/* Desktop Left Sidebar Collapse Toggle */}
             <TakoTooltip content={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar (Ctrl+Shift+B)')}>
               <button
                 onClick={() => setLeftSidebarOpen((v) => !v)}
-                className={`hidden md:inline-flex p-1 rounded-md transition-colors cursor-pointer ${
-                  leftSidebarOpen ? 'text-[#c4c4c4] hover:bg-white/[0.06]' : 'text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
-                }`}
+                className="hidden md:inline-flex items-center justify-center px-2 py-1 rounded-[4px] text-[#acacac] hover:bg-[#353535] hover:text-[#f0f0f0] transition-colors cursor-pointer"
               >
-                <PanelLeft className="w-3.5 h-3.5" />
+                <SidebarToggleIcon side="left" size={16} />
               </button>
             </TakoTooltip>
           </div>
-
-          {leftSidebarOpen && activeProject && (
-            <TakoTooltip content={t('app.newWorkspaceTooltip', 'New Workspace (Git Worktree) — Ctrl+Shift+N')}>
-              <button
-                onClick={() => setCreateWTProjectId(activeProject.id)}
-                className="hidden md:inline-flex items-center gap-1 p-1 rounded text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-              </button>
-            </TakoTooltip>
-          )}
 
           {leftSidebarOpen && (
             <div
@@ -973,11 +1053,13 @@ export default function App() {
           )}
         </div>
 
-        {/* Center Chrome Zone: Tako-Style Integrated Workspace Tab Strip + "+" + "▷ Command" */}
-        <div className="flex-1 min-w-0 h-full flex items-center justify-between px-2 gap-2 overflow-hidden">
-          <div className="flex items-center gap-1 min-w-0 flex-1 overflow-x-auto no-scrollbar">
+        {/* Center Chrome Zone: 4px Top Drag Strip + 32px Tab Row ("+" + "▷ Command" + Right Controls) */}
+        <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[#171717]">
+          <div className="h-[4px] shrink-0 bg-[#171717]" />
+          <div className="flex-1 min-h-0 flex items-stretch justify-between overflow-hidden shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]">
+          <div className="flex items-stretch min-w-0 flex-1 h-full overflow-x-auto no-scrollbar">
             {/* Workspace-Scoped Terminal Tabs */}
-            {workspaceTabs.map((tab) => {
+            {workspaceTabs.map((tab, tabIdx) => {
               const inSplit = visiblePanes.includes(tab.id);
               const isFocused = tab.id === activeTabId;
               const cmdLower = (tab.command ?? '').toLowerCase();
@@ -1066,41 +1148,52 @@ export default function App() {
                           cwd: tab.cwd,
                         })
                   }
-                  className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 transition-colors border ${
+                  className={`group relative h-full flex items-center px-1.5 border-t border-r border-white/[0.07] ${
+                    tabIdx === 0 && !leftSidebarOpen ? 'border-l' : ''
+                  } text-xs font-normal cursor-pointer select-none transition-colors w-[300px] min-w-[144px] max-w-[300px] flex-initial ${
                     isFocused
-                      ? 'bg-[#252529] text-[#f0f0f0] border-white/[0.1]'
+                      ? 'bg-[#2f2f2f] text-[#f0f0f0]'
                       : inSplit
-                        ? 'bg-white/[0.05] text-[#d4d4d4] border-white/[0.07]'
-                        : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
+                        ? 'bg-[#232323] text-[#d4d4d4]'
+                        : 'bg-[#171717] text-[#acacac] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  {isPinned && <Pin className="w-2.5 h-2.5 text-[#a1a1aa] shrink-0" />}
-                  {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'permission' ? (
-                    <AgentStateDot state="permission" size="md" />
-                  ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
-                    <AgentStateDot state="working" size="md" />
-                  ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
-                    <AgentStateDot state="done" size="md" />
-                  ) : tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0 ? (
-                    <AgentStateDot state="failed" size="md" />
-                  ) : null}
-                  {isCodex ? (
-                    <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
-                  ) : isAgy ? (
-                    <AntigravityIcon className="w-3.5 h-3.5" />
-                  ) : isPowerShell ? (
-                    <PowerShellIcon className="w-3.5 h-3.5" />
-                  ) : isCmd ? (
-                    <CmdIcon className="w-3.5 h-3.5" />
-                  ) : isGitBash ? (
-                    <GitBashIcon className="w-3.5 h-3.5" />
-                  ) : (
-                    <TerminalIcon className="w-3.5 h-3.5 text-[#8a8a90]" />
+                  {isFocused && workspaceTabs.length > 1 && (
+                    <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#f0f0f0] z-20" />
                   )}
-                  <span className="max-w-44 truncate">{tab.title}</span>
+                  <span className="mr-1 inline-flex shrink-0 items-center gap-1">
+                    {isPinned && <Pin className="w-2.5 h-2.5 text-[#acacac] shrink-0" />}
+                    {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'permission' ? (
+                      <AgentStateDot state="permission" size="md" />
+                    ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
+                      <AgentStateDot state="working" size="md" />
+                    ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
+                      <AgentStateDot state="done" size="md" />
+                    ) : tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0 ? (
+                      <AgentStateDot state="failed" size="md" />
+                    ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'interrupted' ? (
+                      <AgentStateDot state="interrupted" size="md" />
+                    ) : null}
+                    <span className={`inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
+                      {isCodex ? (
+                        <OpenAIIcon className="w-3 h-3 text-[#e5e5e5]" />
+                      ) : isAgy ? (
+                        <AntigravityIcon className="w-3 h-3" />
+                      ) : isPowerShell ? (
+                        <PowerShellIcon className="w-3 h-3" />
+                      ) : isCmd ? (
+                        <CmdIcon className="w-3 h-3" />
+                      ) : isGitBash ? (
+                        <GitBashIcon className="w-3 h-3" />
+                      ) : (
+                        <TerminalIcon className="w-3 h-3 text-[#acacac]" />
+                      )}
+                    </span>
+                  </span>
+                  <span className="flex-1 min-w-0 truncate mr-1">{tab.title}</span>
                   {tabColor && (
                     <span
-                      className="w-2 h-2 rounded-full shrink-0"
+                      className="mr-1.5 size-2 rounded-full shrink-0"
                       style={{ backgroundColor: tabColor }}
                     />
                   )}
@@ -1109,9 +1202,11 @@ export default function App() {
                       e.stopPropagation();
                       requestCloseTab(tab);
                     }}
-                    className={`${
-                      isFocused ? 'inline-flex' : 'hidden md:inline-flex'
-                    } opacity-60 group-hover:opacity-100 p-0.5 rounded hover:bg-white/[0.1] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer`}
+                    className={`relative z-10 flex items-center justify-center w-4 h-4 rounded-sm shrink-0 cursor-pointer ${
+                      isFocused
+                        ? 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#262626]'
+                        : 'text-transparent group-hover:text-[#acacac] hover:!text-[#f0f0f0] hover:!bg-[#262626]'
+                    }`}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1119,17 +1214,17 @@ export default function App() {
               );
             })}
 
-            {/* Tako-Style "+" Create Tab Menu right next to the last tab */}
-            <div className="relative flex items-center shrink-0">
+            {/* "+" Create Tab Menu flush next to the last tab */}
+            <div className="relative flex items-stretch shrink-0">
               <TakoTooltip content={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}>
                 <button
                   ref={plusBtnRef}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={togglePlusMenu}
-                  className={`p-1.5 rounded-md transition-colors cursor-pointer ${
+                  className={`h-full px-2.5 flex items-center justify-center transition-colors cursor-pointer ${
                     plusMenuOpen
-                      ? 'bg-white/[0.1] text-[#f4f4f5]'
-                      : 'text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
+                      ? 'bg-white/[0.09] text-[#f0f0f0]'
+                      : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.04]'
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -1174,7 +1269,7 @@ export default function App() {
           </div>
 
           {/* Right side of Center Tab Bar: Quick Commands, Pane Split Controls & External Terminal */}
-          <div className="flex items-center gap-0.5 shrink-0">
+          <div className="flex items-center gap-0.5 shrink-0 px-2 border-l border-white/[0.07]">
             <QuickCommandsMenu
               activeProjectId={activeProjectId}
               activeProjectName={activeProject?.name}
@@ -1200,7 +1295,7 @@ export default function App() {
             <TakoTooltip content={t('app.splitVertical', 'Split Pane Vertically (Ctrl+Shift+\\)')}>
               <button
                 onClick={() => handleSplit('vertical')}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Columns2 className="w-3.5 h-3.5" />
               </button>
@@ -1208,7 +1303,7 @@ export default function App() {
             <TakoTooltip content={t('app.splitHorizontal', 'Split Pane Horizontally (Ctrl+Shift+-)')}>
               <button
                 onClick={() => handleSplit('horizontal')}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Rows2 className="w-3.5 h-3.5" />
               </button>
@@ -1216,7 +1311,7 @@ export default function App() {
             <TakoTooltip content={t('app.openExternalTerminal', 'Open workspace folder in external Windows Terminal')}>
               <button
                 onClick={handleOpenExternal}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
@@ -1226,7 +1321,7 @@ export default function App() {
                 <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
                   <button
                     onClick={() => openSettings('general')}
-                    className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                    className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5" />
                   </button>
@@ -1235,9 +1330,9 @@ export default function App() {
                 <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}>
                   <button
                     onClick={() => setRightSidebarOpen(true)}
-                    className="hidden md:inline-flex p-1.5 rounded-md text-[#737373] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                    className="hidden md:inline-flex items-center justify-center px-1.5 py-1 rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#353535] transition-colors cursor-pointer"
                   >
-                    <PanelRight className="w-3.5 h-3.5" />
+                    <SidebarToggleIcon side="right" size={16} />
                   </button>
                 </TakoTooltip>
               </>
@@ -1245,11 +1340,12 @@ export default function App() {
             <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
               <button
                 onClick={() => openSettings('general')}
-                className="md:hidden p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="md:hidden p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Settings className="w-3.5 h-3.5" />
               </button>
             </TakoTooltip>
+          </div>
           </div>
         </div>
 
@@ -1257,12 +1353,12 @@ export default function App() {
         {rightSidebarOpen && (
           <div
             style={{ width: rightSidebarWidth }}
-            className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#141416]"
+            className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
           >
             <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
               <button
                 onClick={() => openSettings('general')}
-                className="p-1.5 rounded-md text-[#8a8a90] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Settings className="w-3.5 h-3.5" />
               </button>
@@ -1270,9 +1366,9 @@ export default function App() {
             <TakoTooltip content={t('app.hideRightInspector', 'Hide Right Inspector')}>
               <button
                 onClick={() => setRightSidebarOpen(false)}
-                className="inline-flex p-1.5 rounded-md text-[#c4c4c4] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                className="inline-flex items-center justify-center px-1.5 py-1 rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#353535] transition-colors cursor-pointer"
               >
-                <PanelRight className="w-3.5 h-3.5" />
+                <SidebarToggleIcon side="right" size={16} />
               </button>
             </TakoTooltip>
           </div>
@@ -1285,7 +1381,7 @@ export default function App() {
         {leftSidebarOpen && (
           <aside
             style={{ width: leftSidebarWidth }}
-            className="relative hidden md:flex md:shrink-0 border-r border-white/[0.07] bg-[#141416] flex-col min-h-0"
+            className="relative hidden md:flex md:shrink-0 border-r border-white/[0.07] bg-[#2a2a2a] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeLeft}
@@ -1320,7 +1416,7 @@ export default function App() {
         )}
 
         {/* Column 2: Center Terminal Stage */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#09090b]">
+        <main className="flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
           <div className="flex-1 min-h-0 relative">
             {workspaceTabs.length === 0 && (
               <div className="absolute inset-0 z-10">
@@ -1362,7 +1458,7 @@ export default function App() {
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: tab.id }))
                     }
                     style={{ display: isVisible ? 'flex' : 'none' }}
-                    className={`flex-1 min-w-0 min-h-0 flex-col bg-[#09090b] ${
+                    className={`flex-1 min-w-0 min-h-0 flex-col bg-[#0a0a0a] ${
                       visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
                     }`}
                   >
@@ -1387,7 +1483,7 @@ export default function App() {
         {rightSidebarOpen && (
           <aside
             style={{ width: rightSidebarWidth }}
-            className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#141416] flex-col min-h-0"
+            className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#171717] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeRight}
@@ -1419,7 +1515,7 @@ export default function App() {
           onClick={() => setMobileDrawerOpen(false)}
         >
           <div
-            className="w-[85vw] max-w-xs h-full bg-[#141416] border-r border-white/[0.08] flex flex-col shadow-2xl"
+            className="w-[85vw] max-w-xs h-full bg-[#171717] border-r border-white/[0.08] flex flex-col shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-3 py-2.5 border-b border-white/[0.07]">
@@ -1437,14 +1533,14 @@ export default function App() {
                     key={t.id}
                     onClick={() => setMobileTab(t.id)}
                     className={`px-2 py-1 rounded-md font-medium ${
-                      mobileTab === t.id ? 'bg-[#252529] text-[#f0f0f0]' : 'text-[#8a8a90]'
+                      mobileTab === t.id ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#acacac]'
                     }`}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
-              <button onClick={() => setMobileDrawerOpen(false)} className="p-1 text-[#8a8a90]">
+              <button onClick={() => setMobileDrawerOpen(false)} className="p-1 text-[#acacac]">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -1524,8 +1620,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Tako-Style Compact Bottom Status Bar (Desktop) */}
-      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#141416] text-[11px] text-[#8a8a90] select-none">
+      {/* Compact Bottom Status Bar (Desktop) */}
+      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#171717] text-[11px] text-[#acacac] select-none">
         <div className="flex items-center gap-3 min-w-0">
           <span className="flex items-center gap-1.5 shrink-0">
             <span className={`w-1.5 h-1.5 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
@@ -1577,31 +1673,31 @@ export default function App() {
                     >
                       {(c5h || c7d) && (
                         <span className="flex items-center gap-1.5">
-                          <OpenAIIcon className="w-3 h-3 text-[#d4d4d8]" />
+                          <OpenAIIcon className="w-3 h-3 text-[#d4d4d4]" />
                           {c5h && (
                             <span className="flex items-center gap-1">
-                              <span className="text-[10px] text-[#73737a]">5h</span>
+                              <span className="text-[10px] text-[#737373]">5h</span>
                               <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
                                 <span
-                                  className="block h-full bg-[#e4e4e7]"
+                                  className="block h-full bg-[#e5e5e5]"
                                   style={{ width: `${mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent}%` }}
                                 />
                               </span>
-                              <span className="text-[#e4e4e7]">
+                              <span className="text-[#e5e5e5]">
                                 {Math.round(mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent)}%
                               </span>
                             </span>
                           )}
                           {c7d && (
                             <span className="flex items-center gap-1">
-                              <span className="text-[10px] text-[#73737a]">7d</span>
+                              <span className="text-[10px] text-[#737373]">7d</span>
                               <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
                                 <span
-                                  className="block h-full bg-[#e4e4e7]"
+                                  className="block h-full bg-[#e5e5e5]"
                                   style={{ width: `${mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent}%` }}
                                 />
                               </span>
-                              <span className="text-[#e4e4e7]">
+                              <span className="text-[#e5e5e5]">
                                 {Math.round(mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent)}%
                               </span>
                             </span>
@@ -1613,11 +1709,11 @@ export default function App() {
                           <AntigravityIcon className="w-3 h-3" />
                           <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
                             <span
-                              className="block h-full bg-[#e4e4e7]"
+                              className="block h-full bg-[#e5e5e5]"
                               style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
                             />
                           </span>
-                          <span className="text-[#e4e4e7]">
+                          <span className="text-[#e5e5e5]">
                             {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
                           </span>
                         </span>
@@ -1631,7 +1727,7 @@ export default function App() {
                   title={t('app.activeTabAccountTooltip', 'Active terminal account — click to manage accounts')}
                   className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] text-[#c4c4c4] hover:text-[#f0f0f0] transition-colors cursor-pointer max-w-52"
                 >
-                  <OpenAIIcon className="w-3 h-3 text-[#d4d4d8] shrink-0" />
+                  <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
                   <span className="truncate">{activeAccLabel}</span>
                 </button>
               </>
@@ -1709,7 +1805,7 @@ export default function App() {
           <div
             style={{ position: 'fixed', left: tabCtxMenu.x, top: tabCtxMenu.y }}
             onMouseDown={(e) => e.stopPropagation()}
-            className="z-[96] w-60 rounded-[12px] p-1.5 tako-menu text-xs text-[#e4e4e7] space-y-0.5 select-none"
+            className="z-[96] w-64 rounded-[12px] p-1.5 tako-menu text-[13px] text-[#e5e5e5] space-y-0.5 select-none"
           >
             {/* Move Tab to Split > */}
             <div className="relative" onMouseEnter={() => setTabCtxSub('move-split')}>
@@ -1719,10 +1815,10 @@ export default function App() {
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
               >
                 <span className="flex items-center gap-2.5">
-                  <Columns2 className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                  <Columns2 className="w-3.5 h-3.5 text-[#acacac]" />
                   <span>{t('app.moveTabToSplit', 'Move Tab to Split')}</span>
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
               </button>
               {tabCtxSub === 'move-split' && (
                 <div className="absolute left-full top-0 ml-1 w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5">
@@ -1798,10 +1894,10 @@ export default function App() {
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
               >
                 <span className="flex items-center gap-2.5">
-                  <SquareTerminal className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                  <SquareTerminal className="w-3.5 h-3.5 text-[#acacac]" />
                   <span>{t('app.splitTerminal', 'Split terminal')}</span>
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+                <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
               </button>
               {tabCtxSub === 'split-term' && (
                 <div className="absolute left-full top-0 ml-1 w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5">
@@ -1841,7 +1937,7 @@ export default function App() {
               }}
               className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              <Pin className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <Pin className="w-3.5 h-3.5 text-[#acacac]" />
               <span>{ctxPinned ? t('app.unpinTab', 'Unpin Tab') : t('app.pinTab', 'Pin Tab')}</span>
             </button>
             <button
@@ -1853,7 +1949,7 @@ export default function App() {
               }}
               className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              <Copy className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <Copy className="w-3.5 h-3.5 text-[#acacac]" />
               <span>{t('app.copyTabId', 'Copy Tab ID')}</span>
             </button>
 
@@ -1870,40 +1966,22 @@ export default function App() {
               className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
             >
               <span className="flex items-center gap-2.5">
-                <X className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                <X className="w-3.5 h-3.5 text-[#acacac]" />
                 <span>{t('common.close', 'Close')}</span>
               </span>
-              <span className="text-[11px] text-[#73737a] font-mono">Ctrl+W</span>
+              <span className="text-[11px] text-[#737373] font-mono">Ctrl+W</span>
             </button>
             {closeableOthers.length > 0 && (
               <button
                 type="button"
                 onMouseEnter={() => setTabCtxSub(null)}
-                onClick={async () => {
+                onClick={() => {
                   setTabCtxMenu(null);
-                  const runningOthers = closeableOthers.filter((other) => other.status === 'running');
-                  if (runningOthers.length > 0 && loadSettings().confirmOnCloseRunningTab) {
-                    const ok = await showConfirm({
-                      title: t('app.closeOtherTabsConfirmTitle', 'Close {{count}} other terminal tab(s)?', {
-                        count: closeableOthers.length,
-                      }),
-                      description: t(
-                        'app.closeOtherTabsConfirmDesc',
-                        '{{running}} running terminal process(es) will be terminated.',
-                        { running: runningOthers.length },
-                      ),
-                      confirmLabel: t('app.closeOtherTabs', 'Close Others'),
-                      danger: true,
-                    });
-                    if (!ok) return;
-                  }
-                  for (const other of closeableOthers) {
-                    await killAndCloseTab(other.id);
-                  }
+                  void requestCloseOtherTabs(ctxTab.id);
                 }}
                 className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
               >
-                <XSquare className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                <XSquare className="w-3.5 h-3.5 text-[#acacac]" />
                 <span>{t('app.closeOtherTabs', 'Close Others')}</span>
               </button>
             )}
@@ -1920,16 +1998,16 @@ export default function App() {
               }}
               className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              <Pencil className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <Pencil className="w-3.5 h-3.5 text-[#acacac]" />
               <span>{t('app.changeTitle', 'Change Title')}</span>
             </button>
 
             {/* Tab Color Palette */}
             <div className="px-2.5 pt-1.5 pb-1" onMouseEnter={() => setTabCtxSub(null)}>
-              <div className="text-[11px] font-medium text-[#8a8a90] mb-2">
+              <div className="text-[11px] font-medium text-[#acacac] mb-2">
                 {t('app.tabColor', 'Tab Color')}
               </div>
-              <div className="flex items-center justify-between gap-1">
+              <div className="flex items-center justify-between gap-1.5">
                 <button
                   type="button"
                   title={t('app.clearTabColor', 'No color')}
@@ -1937,11 +2015,11 @@ export default function App() {
                     updateTabMeta(ctxTab.id, { color: undefined });
                     setTabCtxMenu(null);
                   }}
-                  className={`w-4 h-4 rounded-full flex items-center justify-center border transition-transform hover:scale-110 cursor-pointer ${
-                    !ctxColor ? 'border-[#f0f0f0] text-[#d4d4d8]' : 'border-white/25 text-[#73737a]'
+                  className={`w-5 h-5 rounded-full flex items-center justify-center border transition-transform hover:scale-110 cursor-pointer ${
+                    !ctxColor ? 'border-[#f0f0f0] text-[#e5e5e5]' : 'border-white/25 text-[#71717a]'
                   }`}
                 >
-                  <Ban className="w-2.5 h-2.5" />
+                  <Ban className="w-3 h-3" />
                 </button>
                 {TAB_COLOR_PALETTE.map((hex) => (
                   <button
@@ -1953,8 +2031,8 @@ export default function App() {
                       setTabCtxMenu(null);
                     }}
                     style={{ backgroundColor: hex }}
-                    className={`w-4 h-4 rounded-full transition-transform hover:scale-110 cursor-pointer ${
-                      ctxColor === hex ? 'ring-2 ring-white ring-offset-1 ring-offset-[#18181b]' : ''
+                    className={`w-5 h-5 rounded-full transition-transform hover:scale-110 cursor-pointer ${
+                      ctxColor === hex ? 'ring-2 ring-white ring-offset-1 ring-offset-[#1c1c1c]' : ''
                     }`}
                   />
                 ))}
@@ -1978,20 +2056,20 @@ export default function App() {
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full rounded-t-2xl bg-[#18181b] border-t border-white/[0.1] px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-[#e4e4e7] select-none"
+              className="w-full rounded-t-2xl bg-[#1c1c1c] border-t border-white/[0.1] px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-[#e5e5e5] select-none"
             >
               <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" />
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.08]">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 font-semibold text-[#f4f4f5]">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#f0f0f0]">
                     {sheetColor && (
                       <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: sheetColor }} />
                     )}
                     <span className="truncate">{sheetTab.title}</span>
                   </div>
                   {sheetTab.account_name && (
-                    <div className="mt-1 flex items-center gap-1.5 text-xs text-[#8a8a90]">
-                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d8] shrink-0" />
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-[#acacac]">
+                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
                       <span className="truncate">{sheetTab.account_name}</span>
                     </div>
                   )}
@@ -1999,7 +2077,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTabSheet(null)}
-                  className="p-1.5 rounded-lg text-[#8a8a90] active:bg-white/[0.08]"
+                  className="p-1.5 rounded-lg text-[#acacac] active:bg-white/[0.08]"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2007,7 +2085,7 @@ export default function App() {
 
               {/* Tab Color Palette */}
               <div className="py-3 border-b border-white/[0.08]">
-                <div className="text-xs font-medium text-[#8a8a90] mb-2.5">
+                <div className="text-xs font-medium text-[#acacac] mb-2.5">
                   {t('app.tabColor', 'Tab Color')}
                 </div>
                 <div className="flex items-center justify-between gap-1.5">
@@ -2019,7 +2097,7 @@ export default function App() {
                       setTabSheet(null);
                     }}
                     className={`w-6 h-6 rounded-full flex items-center justify-center border ${
-                      !sheetColor ? 'border-[#f0f0f0] text-[#d4d4d8]' : 'border-white/25 text-[#73737a]'
+                      !sheetColor ? 'border-[#f0f0f0] text-[#d4d4d4]' : 'border-white/25 text-[#737373]'
                     }`}
                   >
                     <Ban className="w-3.5 h-3.5" />
@@ -2034,7 +2112,7 @@ export default function App() {
                       }}
                       style={{ backgroundColor: hex }}
                       className={`w-6 h-6 rounded-full ${
-                        sheetColor === hex ? 'ring-2 ring-white ring-offset-2 ring-offset-[#18181b]' : ''
+                        sheetColor === hex ? 'ring-2 ring-white ring-offset-2 ring-offset-[#1c1c1c]' : ''
                       }`}
                     />
                   ))}
@@ -2051,7 +2129,7 @@ export default function App() {
                   }}
                   className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-left"
                 >
-                  <Pin className="w-4 h-4 text-[#a1a1aa]" />
+                  <Pin className="w-4 h-4 text-[#acacac]" />
                   <span>{sheetPinned ? t('app.unpinTab', 'Unpin Tab') : t('app.pinTab', 'Pin Tab')}</span>
                 </button>
                 <button
@@ -2062,7 +2140,7 @@ export default function App() {
                   }}
                   className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-left"
                 >
-                  <Pencil className="w-4 h-4 text-[#a1a1aa]" />
+                  <Pencil className="w-4 h-4 text-[#acacac]" />
                   <span>{t('app.changeTitle', 'Change Title')}</span>
                 </button>
                 <button
@@ -2073,7 +2151,7 @@ export default function App() {
                   }}
                   className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-left"
                 >
-                  <Copy className="w-4 h-4 text-[#a1a1aa]" />
+                  <Copy className="w-4 h-4 text-[#acacac]" />
                   <span>{t('app.copyTabId', 'Copy Tab ID')}</span>
                 </button>
                 <div className="my-1 h-px bg-white/[0.08]" />
@@ -2091,27 +2169,9 @@ export default function App() {
                 {closeableOthers.length > 0 && (
                   <button
                     type="button"
-                    onClick={async () => {
+                    onClick={() => {
                       setTabSheet(null);
-                      const runningOthers = closeableOthers.filter((other) => other.status === 'running');
-                      if (runningOthers.length > 0 && loadSettings().confirmOnCloseRunningTab) {
-                        const ok = await showConfirm({
-                          title: t('app.closeOtherTabsConfirmTitle', 'Close {{count}} other terminal tab(s)?', {
-                            count: closeableOthers.length,
-                          }),
-                          description: t(
-                            'app.closeOtherTabsConfirmDesc',
-                            '{{running}} running terminal process(es) will be terminated.',
-                            { running: runningOthers.length },
-                          ),
-                          confirmLabel: t('app.closeOtherTabs', 'Close Others'),
-                          danger: true,
-                        });
-                        if (!ok) return;
-                      }
-                      for (const other of closeableOthers) {
-                        await killAndCloseTab(other.id);
-                      }
+                      void requestCloseOtherTabs(sheetTab.id);
                     }}
                     className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-rose-400 text-left"
                   >
@@ -2167,61 +2227,161 @@ export default function App() {
       {/* Global In-App Confirm / Prompt / Alert Dialog Host */}
       <AppDialogHost />
 
-      {/* Tako-Style Stop Running Command Prompt */}
-      {closePromptTab && (
+      {/* Pinned Tab Close Guard Dialog */}
+      {pinnedClosePromptTab && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label={t('app.stopRunningCommandTitle', 'Stop the running command?')}
+          aria-label={t('app.closePinnedTabTitle', 'Close pinned tab?')}
           className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
-          onClick={() => setClosePromptTab(null)}
+          onClick={() => setPinnedClosePromptTab(null)}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') setClosePromptTab(null);
+            if (e.key === 'Escape') setPinnedClosePromptTab(null);
           }}
         >
           <div
-            className="w-full max-w-[380px] rounded-[10px] tako-dialog p-5 space-y-4"
+            className="w-full max-w-[380px] rounded-[10px] tako-dialog p-5 space-y-3.5"
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-[13.5px] font-semibold text-[#f4f4f5]">
-              {t('app.stopRunningCommandTitle', 'Stop the running command?')}
-            </h3>
-            <div className="flex items-center justify-between gap-3 pt-0.5">
-              <label className="flex items-center gap-2 text-xs text-[#9e9ea6] hover:text-[#d4d4d8] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={dontAskCloseAgain}
-                  onChange={(e) => setDontAskCloseAgain(e.target.checked)}
-                  className="w-3.5 h-3.5 rounded border-white/20 bg-transparent accent-[#a34848] cursor-pointer"
-                />
-                <span>{t('app.dontAskAgain', "Don't ask again")}</span>
-              </label>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setClosePromptTab(null)}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#141416] hover:bg-white/[0.06] border border-white/[0.12] text-[#e4e4e7] transition-colors cursor-pointer"
-                >
-                  {t('common.cancel', 'Cancel')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (dontAskCloseAgain) {
-                      saveSettings({ confirmOnCloseRunningTab: false });
-                    }
-                    void killAndCloseTab(closePromptTab.id);
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#9e4b4b] hover:bg-[#b25555] text-white transition-colors cursor-pointer"
-                >
-                  {t('app.stopAndClose', 'Stop and close')}
-                </button>
-              </div>
+            <div className="space-y-1">
+              <h3 className="text-[13.5px] font-semibold text-[#f0f0f0]">
+                {t('app.closePinnedTabTitle', 'Close pinned tab?')}
+              </h3>
+              <p className="text-xs text-[#acacac]">
+                {t('app.closePinnedTabDesc', 'This tab is pinned. Are you sure you want to close it?')}
+              </p>
+            </div>
+            {pinnedClosePromptTab.title && (
+              <p className="truncate text-xs font-medium text-[#f0f0f0]" title={pinnedClosePromptTab.title}>
+                {pinnedClosePromptTab.title}
+              </p>
+            )}
+            <label className="flex items-center gap-2 text-xs text-[#acacac] hover:text-[#d4d4d4] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={dontAskPinnedCloseAgain}
+                onChange={(e) => setDontAskPinnedCloseAgain(e.target.checked)}
+                className="w-3.5 h-3.5 rounded border-white/20 bg-transparent accent-[#a34848] cursor-pointer"
+              />
+              <span>{t('app.dontAskPinnedAgain', "Don't ask again for pinned tabs")}</span>
+            </label>
+            <div className="flex items-center justify-end gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => setPinnedClosePromptTab(null)}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#171717] hover:bg-white/[0.06] border border-white/[0.12] text-[#e5e5e5] transition-colors cursor-pointer"
+              >
+                {t('common.cancel', 'Cancel')}
+              </button>
+              <button
+                type="button"
+                autoFocus
+                onClick={() => {
+                  const target = pinnedClosePromptTab;
+                  setPinnedClosePromptTab(null);
+                  if (dontAskPinnedCloseAgain) {
+                    saveSettings({ confirmClosePinnedTab: false });
+                  }
+                  requestCloseTab(target, { forcePinned: true });
+                }}
+                className="px-3 py-1.5 rounded-lg text-xs font-medium bg-[#9e4b4b] hover:bg-[#b25555] text-white transition-colors cursor-pointer"
+              >
+                {t('common.close', 'Close')}
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Stop Running Agent / Command Close Confirmation Dialog */}
+      {closePromptTab && (() => {
+        const cmdLower = (closePromptTab.command ?? '').toLowerCase();
+        const titleLower = closePromptTab.title.toLowerCase();
+        const isAgentTab =
+          cmdLower.includes('codex') ||
+          titleLower.includes('codex') ||
+          cmdLower.includes('agy') ||
+          titleLower.includes('agy') ||
+          titleLower.includes('antigravity');
+        const wsLabel = activeProject?.name || activeWorktreeBranch || '';
+        const dialogTitle = isAgentTab
+          ? wsLabel
+            ? t('app.stopAgentInWorkspaceTitle', 'Stop the agent in “{{name}}”?', { name: wsLabel })
+            : t('app.stopThisAgentTitle', 'Stop this agent?')
+          : t('app.stopRunningCommandTitle', 'Stop the running command?');
+
+        const optOutCheckbox = (
+          <label className="flex items-center gap-2 text-xs text-[#acacac] hover:text-[#d4d4d4] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={dontAskCloseAgain}
+              onChange={(e) => setDontAskCloseAgain(e.target.checked)}
+              className="w-3.5 h-3.5 rounded border-white/20 bg-transparent accent-[#a34848] cursor-pointer"
+            />
+            <span>{t('app.dontAskAgain', "Don't ask again")}</span>
+          </label>
+        );
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={dialogTitle}
+            className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
+            onClick={() => setClosePromptTab(null)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setClosePromptTab(null);
+            }}
+          >
+            <div
+              className="w-full max-w-[400px] rounded-[12px] tako-dialog p-5 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="space-y-1.5">
+                <h3 className="text-[15px] font-semibold tracking-tight text-[#f0f0f0] break-words">
+                  {dialogTitle}
+                </h3>
+                {isAgentTab && (
+                  <p className="text-[13px] text-[#acacac]">
+                    {t('app.agentWorkStopsDesc', 'Its current work stops and won’t resume.')}
+                  </p>
+                )}
+              </div>
+
+              {isAgentTab && optOutCheckbox}
+
+              <div className="flex items-center justify-between gap-3 pt-1">
+                {isAgentTab ? <div /> : optOutCheckbox}
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    autoFocus
+                    onClick={() => setClosePromptTab(null)}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[#171717] hover:bg-white/[0.06] border border-white/[0.15] text-[#f0f0f0] focus:outline-none focus-visible:ring-2 focus-visible:ring-white/30 transition-colors cursor-pointer"
+                  >
+                    {t('common.cancel', 'Cancel')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (dontAskCloseAgain) {
+                        saveSettings({ confirmOnCloseRunningTab: false });
+                      }
+                      void killAndCloseTab(closePromptTab.id);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg text-xs font-medium bg-[#9e4b4b] hover:bg-[#b25555] text-white transition-colors cursor-pointer"
+                  >
+                    {isAgentTab
+                      ? t('app.stopAgentBtn', 'Stop agent')
+                      : t('app.stopAndClose', 'Stop and close')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

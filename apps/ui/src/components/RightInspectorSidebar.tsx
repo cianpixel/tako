@@ -1,4 +1,4 @@
-﻿import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   api,
@@ -169,10 +169,10 @@ const FilePreviewModal: React.FC<{
       >
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.08] gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <FileIcon className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
-            <span className="font-mono text-xs text-[#f4f4f5] truncate">{filePath}</span>
+            <FileIcon className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
+            <span className="font-mono text-xs text-[#f0f0f0] truncate">{filePath}</span>
             {fileQ.data && (
-              <span className="text-[10.5px] text-[#73737a] shrink-0">
+              <span className="text-[10.5px] text-[#737373] shrink-0">
                 {(fileQ.data.size / 1024).toFixed(1)} KB
                 {fileQ.data.truncated ? ` (${t('inspector.truncated', 'truncated')})` : ''}
               </span>
@@ -186,7 +186,7 @@ const FilePreviewModal: React.FC<{
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1200);
               }}
-              className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.07] cursor-pointer"
+              className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
             >
               {copied ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
               <span>{copied ? t('common.copied', 'Copied') : t('inspector.copyPath', 'Copy path')}</span>
@@ -194,22 +194,22 @@ const FilePreviewModal: React.FC<{
             <button
               type="button"
               onClick={onClose}
-              className="p-1 rounded-md text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] cursor-pointer"
+              className="p-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-auto bg-[#0c0c0e] font-mono text-[11.5px] leading-5">
+        <div className="flex-1 min-h-0 overflow-auto bg-[#0a0a0a] font-mono text-[11.5px] leading-5">
           {fileQ.isLoading && (
-            <div className="p-6 text-center text-[#73737a]">{t('inspector.loadingFile', 'Loading file...')}</div>
+            <div className="p-6 text-center text-[#737373]">{t('inspector.loadingFile', 'Loading file...')}</div>
           )}
           {fileQ.isError && (
             <div className="p-6 text-center text-rose-400">{(fileQ.error as Error).message}</div>
           )}
           {fileQ.data?.is_binary && (
-            <div className="p-8 text-center text-[#8a8a90]">
+            <div className="p-8 text-center text-[#acacac]">
               {t('inspector.binaryFile', 'Binary file cannot be previewed.')}
             </div>
           )}
@@ -218,10 +218,10 @@ const FilePreviewModal: React.FC<{
               <tbody>
                 {lines.map((line, i) => (
                   <tr key={i} className="hover:bg-white/[0.03]">
-                    <td className="w-11 select-none text-right pr-3 pl-2 text-[#52525b] border-r border-white/[0.05] align-top">
+                    <td className="w-11 select-none text-right pr-3 pl-2 text-[#525252] border-r border-white/[0.05] align-top">
                       {i + 1}
                     </td>
-                    <td className="pl-3 pr-4 whitespace-pre text-[#e4e4e7]">{line || ' '}</td>
+                    <td className="pl-3 pr-4 whitespace-pre text-[#e5e5e5]">{line || ' '}</td>
                   </tr>
                 ))}
               </tbody>
@@ -279,9 +279,9 @@ const ExplorerDirectoryNode: React.FC<{
         type="button"
         onClick={() => onOpenFile(entry.path)}
         style={{ paddingLeft: 8 + depth * 16 }}
-        className="w-full flex items-center gap-1 pr-2 py-1 rounded-sm text-xs text-[#d4d4d8] hover:text-white hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
+        className="w-full flex items-center gap-1 pr-2 py-1 rounded-sm text-xs text-[#d4d4d4] hover:text-white hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
       >
-        <FileTypeGlyph filePath={entry.path} className="size-3.5 text-[#8a8a90] shrink-0" />
+        <FileTypeGlyph filePath={entry.path} className="size-3.5 text-[#acacac] shrink-0" />
         <span className="truncate flex-1">{entry.name}</span>
       </button>
     );
@@ -293,22 +293,22 @@ const ExplorerDirectoryNode: React.FC<{
         type="button"
         onClick={() => setExpanded((v) => !v)}
         style={{ paddingLeft: 8 + depth * 16 }}
-        className="w-full flex items-center gap-1 pr-2 py-1 rounded-sm text-xs text-[#e4e4e7] hover:text-white hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
+        className="w-full flex items-center gap-1 pr-2 py-1 rounded-sm text-xs text-[#e5e5e5] hover:text-white hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
       >
         <ChevronRight
-          className={`size-3 text-[#73737a] shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
+          className={`size-3 text-[#737373] shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
         />
         {expanded ? (
-          <FolderOpen className="size-3.5 text-[#a1a1aa] shrink-0" />
+          <FolderOpen className="size-3.5 text-[#acacac] shrink-0" />
         ) : (
-          <Folder className="size-3.5 text-[#8a8a90] shrink-0" />
+          <Folder className="size-3.5 text-[#acacac] shrink-0" />
         )}
         <span className="truncate flex-1 font-medium">{entry.name}</span>
       </button>
       {expanded && (
         <div>
           {childrenQ.isLoading && (
-            <div style={{ paddingLeft: 24 + depth * 14 }} className="py-1 text-[11px] text-[#73737a]">
+            <div style={{ paddingLeft: 24 + depth * 14 }} className="py-1 text-[11px] text-[#737373]">
               ...
             </div>
           )}
@@ -369,10 +369,10 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   const repoLabel = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() : t('inspector.noWorkspace', 'No workspace');
 
   return (
-    <div className="flex flex-col h-full bg-[#141416] select-none">
+    <div className="flex flex-col h-full bg-[#171717] select-none">
       {/* Exact h-8 FileExplorerToolbar: repoName + Collapse All + Refresh + More (...) */}
       <div className="flex h-8 min-h-8 items-center gap-1 border-b border-white/[0.07] px-2 shrink-0">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#f4f4f5]" title={cwd}>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#f0f0f0]" title={cwd}>
           {repoLabel}
         </span>
         <TakoTooltip content={t('inspector.collapseAll', 'Collapse All')}>
@@ -380,7 +380,7 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             type="button"
             disabled={!cwd}
             onClick={() => setCollapseRev((n) => n + 1)}
-            className="flex size-6 items-center justify-center rounded-md text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
+            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
           >
             <ListCollapse className="size-3" />
           </button>
@@ -390,9 +390,9 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             type="button"
             disabled={!cwd}
             onClick={() => qc.invalidateQueries({ queryKey: ['workspace-tree', cwd] })}
-            className="flex size-6 items-center justify-center rounded-md text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
+            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
           >
-            <RefreshCw className={`size-3 ${rootQ.isFetching ? 'animate-spin text-[#f4f4f5]' : ''}`} />
+            <RefreshCw className={`size-3 ${rootQ.isFetching ? 'animate-spin text-[#f0f0f0]' : ''}`} />
           </button>
         </TakoTooltip>
         <div ref={moreMenuRef} className="relative">
@@ -402,15 +402,15 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
               onClick={() => setMoreOpen((v) => !v)}
               className={`flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                 moreOpen
-                  ? 'bg-white/[0.12] text-[#f4f4f5]'
-                  : 'text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08]'
+                  ? 'bg-white/[0.12] text-[#f0f0f0]'
+                  : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
               }`}
             >
               <Ellipsis className="size-3" />
             </button>
           </TakoTooltip>
           {moreOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7]">
+            <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
               <button
                 type="button"
                 onClick={() => {
@@ -420,7 +420,7 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
               >
                 <span>{t('inspector.showDotfiles', 'Show Dotfiles')}</span>
-                {showDotfiles && <Check className="w-3.5 h-3.5 text-[#f4f4f5]" />}
+                {showDotfiles && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
               </button>
             </div>
           )}
@@ -429,19 +429,19 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
       {/* Compact Query Strip */}
       <div className="px-2 py-1.5 border-b border-white/[0.06] shrink-0">
-        <div className="flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#161618] px-2 focus-within:border-white/25">
-          <Search className="w-3 h-3 text-[#73737a] shrink-0" />
+        <div className="flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#171717] px-2 focus-within:border-white/25">
+          <Search className="w-3 h-3 text-[#737373] shrink-0" />
           <input
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={t('inspector.filterFilesPlaceholder', 'Filter files by name...')}
-            className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#73737a] focus:outline-none"
+            className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
           />
           {filter && (
             <button
               type="button"
               onClick={() => setFilter('')}
-              className="p-0.5 text-[#73737a] hover:text-[#f4f4f5] cursor-pointer"
+              className="p-0.5 text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
             >
               <X className="w-3 h-3" />
             </button>
@@ -451,12 +451,12 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
       <div className="flex-1 min-h-0 overflow-y-auto p-1.5">
         {!cwd && (
-          <div className="text-xs text-[#73737a] text-center py-8 px-3">
+          <div className="text-xs text-[#737373] text-center py-8 px-3">
             {t('inspector.selectWorkspaceHint', 'Select a project or workspace to browse files.')}
           </div>
         )}
         {cwd && rootQ.isLoading && (
-          <div className="text-xs text-[#73737a] text-center py-6">
+          <div className="text-xs text-[#737373] text-center py-6">
             {t('inspector.loadingFiles', 'Loading workspace files...')}
           </div>
         )}
@@ -512,9 +512,9 @@ const DiffViewerModal: React.FC<{
       >
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.08]">
           <div className="flex items-center gap-2 min-w-0">
-            <GitBranchIcon className="w-3.5 h-3.5 text-[#a1a1aa] shrink-0" />
-            <span className="font-mono text-xs text-[#f4f4f5] truncate">{filePath}</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] text-[#a1a1aa]">
+            <GitBranchIcon className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
+            <span className="font-mono text-xs text-[#f0f0f0] truncate">{filePath}</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] text-[#acacac]">
               {staged
                 ? t('inspector.stagedBadge', 'Staged')
                 : untracked
@@ -525,31 +525,31 @@ const DiffViewerModal: React.FC<{
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded-md text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] cursor-pointer"
+            className="p-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-auto bg-[#0c0c0e] p-2 font-mono text-[11.5px] leading-5">
+        <div className="flex-1 min-h-0 overflow-auto bg-[#0a0a0a] p-2 font-mono text-[11.5px] leading-5">
           {diffQ.isLoading && (
-            <div className="p-6 text-center text-[#73737a]">{t('inspector.loadingDiff', 'Loading diff...')}</div>
+            <div className="p-6 text-center text-[#737373]">{t('inspector.loadingDiff', 'Loading diff...')}</div>
           )}
           {diffQ.data && !diffQ.data.diff.trim() && (
-            <div className="p-6 text-center text-[#73737a]">{t('inspector.emptyDiff', 'No diff output.')}</div>
+            <div className="p-6 text-center text-[#737373]">{t('inspector.emptyDiff', 'No diff output.')}</div>
           )}
           {diffQ.data &&
             diffQ.data.diff.trim() &&
             lines.map((line, idx) => {
               const cls = line.startsWith('+++') || line.startsWith('---')
-                ? 'text-[#a1a1aa] font-semibold'
+                ? 'text-[#acacac] font-semibold'
                 : line.startsWith('@@')
                   ? 'text-sky-400 bg-sky-500/10'
                   : line.startsWith('+')
                     ? 'text-emerald-300 bg-emerald-500/12'
                     : line.startsWith('-')
                       ? 'text-rose-300 bg-rose-500/12'
-                      : 'text-[#d4d4d8]';
+                      : 'text-[#d4d4d4]';
   return (
                 <div key={idx} className={`px-2 whitespace-pre ${cls}`}>
                   {line || ' '}
@@ -836,7 +836,7 @@ const SourceControlPanel: React.FC<{
         </span>
 
         {/* Hover action overlay â€” zero layout shift */}
-        <div className="absolute right-0 top-0 bottom-0 flex shrink-0 items-center gap-1 bg-[#1e1e22] pr-3 pl-2 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto">
+        <div className="absolute right-0 top-0 bottom-0 flex shrink-0 items-center gap-1 bg-[#222222] pr-3 pl-2 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto">
           {opts.staged ? (
             <TakoTooltip content={t('inspector.unstage', 'Unstage')} side="top">
               <button
@@ -845,7 +845,7 @@ const SourceControlPanel: React.FC<{
                   e.stopPropagation();
                   if (cwd) runAction('unstage', () => api.workspaceGitUnstage(cwd, [item.path]));
                 }}
-                className="p-0.5 rounded hover:bg-white/[0.12] text-[#a1a1aa] hover:text-white cursor-pointer"
+                className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-white cursor-pointer"
               >
                 <Minus className="size-3.5" />
               </button>
@@ -862,7 +862,7 @@ const SourceControlPanel: React.FC<{
                     e.stopPropagation();
                     handleDiscard(item, opts.untracked);
                   }}
-                  className="p-0.5 rounded hover:bg-white/[0.12] text-[#a1a1aa] hover:text-rose-400 cursor-pointer"
+                  className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-rose-400 cursor-pointer"
                 >
                   {opts.untracked ? <Trash2 className="size-3.5" /> : <Undo2 className="size-3.5" />}
                 </button>
@@ -874,7 +874,7 @@ const SourceControlPanel: React.FC<{
                     e.stopPropagation();
                     if (cwd) runAction('stage', () => api.workspaceGitStage(cwd, [item.path]));
                   }}
-                  className="p-0.5 rounded hover:bg-white/[0.12] text-[#a1a1aa] hover:text-white cursor-pointer"
+                  className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-white cursor-pointer"
                 >
                   <Plus className="size-3.5" />
                 </button>
@@ -921,9 +921,9 @@ const SourceControlPanel: React.FC<{
           >
             <ChevronDown className={`size-3 shrink-0 transition-transform ${isDirCollapsed ? '-rotate-90' : ''}`} />
             {isDirCollapsed ? (
-              <Folder className="size-3.5 shrink-0 text-[#8a8a90]" />
+              <Folder className="size-3.5 shrink-0 text-[#acacac]" />
             ) : (
-              <FolderOpen className="size-3.5 shrink-0 text-[#a1a1aa]" />
+              <FolderOpen className="size-3.5 shrink-0 text-[#acacac]" />
             )}
             <span className="truncate font-normal">{dir}</span>
           </button>
@@ -1079,12 +1079,12 @@ const SourceControlPanel: React.FC<{
   }, [branchesQ.data?.branches, branchQuery]);
 
   return (
-    <div className="flex flex-col h-full bg-[#141416] select-none">
+    <div className="flex flex-col h-full bg-[#171717] select-none">
       {/* Header Toolbar + Branch Context Row */}
       <div className="border-b border-white/[0.07] px-3 pt-1.5 pb-1.5 shrink-0">
         {filterOpen ? (
           <div className="flex min-w-0 w-full items-center gap-1.5 h-7">
-            <Search className="size-3.5 shrink-0 text-[#8a8a90]" />
+            <Search className="size-3.5 shrink-0 text-[#acacac]" />
             <input
               autoFocus
               value={fileFilter}
@@ -1096,7 +1096,7 @@ const SourceControlPanel: React.FC<{
                 }
               }}
               placeholder={t('inspector.filterFilesPlaceholder', 'Filter filesâ€¦')}
-              className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#73737a] outline-none"
+              className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
             />
             <button
               type="button"
@@ -1104,7 +1104,7 @@ const SourceControlPanel: React.FC<{
                 setFileFilter('');
                 setFilterOpen(false);
               }}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-[#8a8a90] hover:text-[#f4f4f5] hover:bg-white/[0.08] cursor-pointer"
+              className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
             >
               <X className="size-3.5" />
             </button>
@@ -1137,7 +1137,7 @@ const SourceControlPanel: React.FC<{
                     });
                   }
                 }}
-                className="inline-flex h-6 items-center gap-1.5 rounded-md bg-[#e4e4e7] hover:bg-white disabled:opacity-40 px-2.5 text-[11px] font-medium text-[#09090b] transition-colors cursor-pointer shrink-0"
+                className="inline-flex h-6 items-center gap-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 px-2.5 text-[11px] font-medium text-[#0a0a0a] transition-colors cursor-pointer shrink-0"
               >
                 <GitPullRequestArrow className="size-3.5" />
                 <span>{t('inspector.createPr', 'Create PR')}</span>
@@ -1150,7 +1150,7 @@ const SourceControlPanel: React.FC<{
               <button
                 type="button"
                 onClick={onOpenChecksTab}
-                className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#f4f4f5] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
+                className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
               >
                 <GitGraph className="size-3.5" />
                 <span>Graph</span>
@@ -1163,13 +1163,13 @@ const SourceControlPanel: React.FC<{
                 onClick={() => setFilterOpen(true)}
                 className={`relative inline-flex size-7 shrink-0 items-center justify-center rounded-sm transition-colors cursor-pointer ${
                   fileFilter
-                    ? 'bg-white/[0.12] text-[#f4f4f5]'
-                    : 'text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.08]'
+                    ? 'bg-white/[0.12] text-[#f0f0f0]'
+                    : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
                 }`}
               >
                 <Search className="size-3.5" />
                 {fileFilter.trim() && (
-                  <span className="absolute right-1 top-1 size-1.5 rounded-full bg-[#f4f4f5]" />
+                  <span className="absolute right-1 top-1 size-1.5 rounded-full bg-[#f0f0f0]" />
                 )}
               </button>
             </TakoTooltip>
@@ -1180,14 +1180,14 @@ const SourceControlPanel: React.FC<{
                 onClick={() => setOverflowOpen((v) => !v)}
                 className={`inline-flex size-7 shrink-0 items-center justify-center rounded-sm transition-colors cursor-pointer ${
                   overflowOpen
-                    ? 'bg-white/[0.12] text-[#f4f4f5]'
-                    : 'text-[#a1a1aa] hover:text-[#f4f4f5] hover:bg-white/[0.08]'
+                    ? 'bg-white/[0.12] text-[#f0f0f0]'
+                    : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
                 }`}
               >
                 <Ellipsis className="size-3.5" />
               </button>
               {overflowOpen && cwd && st?.is_git && (
-                <div className="absolute right-0 top-8 z-40 w-48 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5">
+                <div className="absolute right-0 top-8 z-40 w-48 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -1197,9 +1197,9 @@ const SourceControlPanel: React.FC<{
                     className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
                   >
                     {viewMode === 'tree' ? (
-                      <List className="size-3.5 text-[#a1a1aa]" />
+                      <List className="size-3.5 text-[#acacac]" />
                     ) : (
-                      <ListTree className="size-3.5 text-[#a1a1aa]" />
+                      <ListTree className="size-3.5 text-[#acacac]" />
                     )}
                     <span>
                       {viewMode === 'tree'
@@ -1215,7 +1215,7 @@ const SourceControlPanel: React.FC<{
                     }}
                     className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
                   >
-                    <RefreshCw className="size-3.5 text-[#a1a1aa]" />
+                    <RefreshCw className="size-3.5 text-[#acacac]" />
                     <span>{t('common.refresh', 'Refresh')}</span>
                   </button>
                   <div className="-mx-[5px] my-1 h-px bg-white/10" />
@@ -1261,7 +1261,7 @@ const SourceControlPanel: React.FC<{
 
         {/* Branch Context Row + Interactive Branch Picker */}
         {st?.is_git && (
-          <div className="mt-1.5 flex min-w-0 flex-col gap-0.5 text-[11px] text-[#8a8a90]">
+          <div className="mt-1.5 flex min-w-0 flex-col gap-0.5 text-[11px] text-[#acacac]">
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div ref={branchMenuRef} className="relative min-w-0">
                 <button
@@ -1270,28 +1270,28 @@ const SourceControlPanel: React.FC<{
                     setBranchQuery('');
                     setBranchMenuOpen((v) => !v);
                   }}
-                  className="flex min-w-0 items-center gap-1 rounded-sm font-mono text-[10.5px] font-medium text-[#f4f4f5] hover:bg-white/[0.07] px-1 -ml-1 py-0.5 cursor-pointer"
+                  className="flex min-w-0 items-center gap-1 rounded-sm font-mono text-[10.5px] font-medium text-[#f0f0f0] hover:bg-white/[0.07] px-1 -ml-1 py-0.5 cursor-pointer"
                 >
                   <GitBranchIcon className="size-3 shrink-0" />
                   <span className="truncate">{st.branch || 'HEAD'}</span>
                   <ChevronDown className="size-3 shrink-0" />
                 </button>
                 {branchMenuOpen && cwd && (
-                  <div className="absolute left-0 top-6 z-40 w-64 rounded-[10px] p-1.5 tako-menu text-xs text-[#e4e4e7]">
-                    <div className="flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#161618] px-2 h-7 mb-1">
-                      <Search className="size-3 text-[#73737a] shrink-0" />
+                  <div className="absolute left-0 top-6 z-40 w-64 rounded-[10px] p-1.5 tako-menu text-xs text-[#e5e5e5]">
+                    <div className="flex items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#171717] px-2 h-7 mb-1">
+                      <Search className="size-3 text-[#737373] shrink-0" />
                       <input
                         autoFocus
                         value={branchQuery}
                         onChange={(e) => setBranchQuery(e.target.value)}
                         placeholder={t('inspector.searchBranches', 'Search branches')}
-                        className="min-w-0 flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#73737a] outline-none"
+                        className="min-w-0 flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
                       />
                       {branchQuery && (
                         <button
                           type="button"
                           onClick={() => setBranchQuery('')}
-                          className="text-[#73737a] hover:text-[#f0f0f0] cursor-pointer"
+                          className="text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
                         >
                           <X className="size-3" />
                         </button>
@@ -1299,7 +1299,7 @@ const SourceControlPanel: React.FC<{
                     </div>
                     <div className="max-h-52 overflow-y-auto space-y-0.5">
                       {branchesQ.isLoading && (
-                        <div className="px-2 py-2 text-[11px] text-[#73737a] text-center">Loadingâ€¦</div>
+                        <div className="px-2 py-2 text-[11px] text-[#737373] text-center">Loadingâ€¦</div>
                       )}
                       {filteredBranches.map((b) => (
                         <div
@@ -1320,7 +1320,7 @@ const SourceControlPanel: React.FC<{
                             className="flex-1 min-w-0 flex items-center gap-1.5 text-left font-mono text-[11px] cursor-pointer disabled:cursor-default"
                           >
                             <Check className={`size-3 shrink-0 ${b.current ? 'text-[#f0f0f0]' : 'opacity-0'}`} />
-                            <span className={`truncate ${b.current ? 'text-[#f0f0f0] font-medium' : 'text-[#d4d4d8]'}`}>
+                            <span className={`truncate ${b.current ? 'text-[#f0f0f0] font-medium' : 'text-[#d4d4d4]'}`}>
                               {b.name}
                             </span>
                           </button>
@@ -1333,7 +1333,7 @@ const SourceControlPanel: React.FC<{
                                   setBranchCopied(true);
                                   setTimeout(() => setBranchCopied(false), 1200);
                                 }}
-                                className="p-0.5 rounded text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+                                className="p-0.5 rounded text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                               >
                                 {branchCopied ? <Check className="size-3 text-[#81b88b]" /> : <Copy className="size-3" />}
                               </button>
@@ -1423,7 +1423,7 @@ const SourceControlPanel: React.FC<{
               <button
                 type="button"
                 onClick={() => setScopeMenuOpen((v) => !v)}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-white/[0.1] bg-[#18181b] hover:bg-white/[0.08] px-2 text-xs font-medium text-[#e4e4e7] cursor-pointer"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] px-2 text-xs font-medium text-[#e5e5e5] cursor-pointer"
               >
                 <span className="truncate">
                   {scopeMode === 'all'
@@ -1432,10 +1432,10 @@ const SourceControlPanel: React.FC<{
                       ? t('inspector.stagedChanges', 'Staged')
                       : t('inspector.changes', 'Changes')}
                 </span>
-                <ChevronDown className="size-3 text-[#8a8a90]" />
+                <ChevronDown className="size-3 text-[#acacac]" />
               </button>
               {scopeMenuOpen && (
-                <div className="absolute left-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7]">
+                <div className="absolute left-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
                   {(
                     [
                       { id: 'all', label: t('inspector.allChanges', 'All changes') },
@@ -1453,7 +1453,7 @@ const SourceControlPanel: React.FC<{
                       className="w-full flex items-center justify-between px-2 py-1 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
                     >
                       <span>{opt.label}</span>
-                      {scopeMode === opt.id && <Check className="size-3 text-[#f4f4f5]" />}
+                      {scopeMode === opt.id && <Check className="size-3 text-[#f0f0f0]" />}
                     </button>
                   ))}
                 </div>
@@ -1465,7 +1465,7 @@ const SourceControlPanel: React.FC<{
                 type="button"
                 disabled={totalChanges === 0}
                 onClick={() => setDiffTarget({ path: '', staged: false, untracked: false })}
-                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#18181b] hover:bg-white/[0.08] disabled:opacity-40 px-2 text-xs font-medium text-[#f4f4f5] cursor-pointer"
+                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] disabled:opacity-40 px-2 text-xs font-medium text-[#f0f0f0] cursor-pointer"
               >
                 <FileDiff className="size-3.5" />
                 <span>{t('inspector.openDiff', 'Open diff')}</span>
@@ -1473,7 +1473,7 @@ const SourceControlPanel: React.FC<{
             </div>
           </div>
 
-          <div className="truncate px-2.5 text-[11px] text-[#8a8a90] tabular-nums">
+          <div className="truncate px-2.5 text-[11px] text-[#acacac] tabular-nums">
             <span>
               {lineTotals.files === 1
                 ? t('inspector.filesCountOne', '1 file')
@@ -1517,7 +1517,7 @@ const SourceControlPanel: React.FC<{
                   }
                 }}
                 placeholder={t('inspector.commitPlaceholder', 'Message')}
-                className="mt-0.5 min-h-14 w-full resize-none rounded-md bg-[#1c1c1e]/60 border border-white/[0.12] px-2 py-1.5 pr-8 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none focus:border-white/25 disabled:cursor-not-allowed disabled:border-white/[0.12] disabled:bg-[#1c1c1e]/60"
+                className="mt-0.5 min-h-14 w-full resize-none rounded-md bg-[#1f1f1f]/60 border border-white/[0.12] px-2 py-1.5 pr-8 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none focus:border-white/25 disabled:cursor-not-allowed disabled:border-white/[0.12] disabled:bg-[#1f1f1f]/60"
               />
               <TakoTooltip content={generateTooltip} side="top">
                 <button
@@ -1550,10 +1550,10 @@ const SourceControlPanel: React.FC<{
                     onClick={primaryAction.onClick}
                     className={`flex-1 h-6 flex items-center justify-center gap-1.5 rounded-l-md border border-white/[0.12] text-[11px] font-medium transition-colors ${
                       primaryAction.kind === 'commit' && !primaryAction.disabled
-                        ? 'bg-[#f4f4f5] hover:bg-white text-[#09090b] font-semibold cursor-pointer'
+                        ? 'bg-[#f0f0f0] hover:bg-white text-[#0a0a0a] font-semibold cursor-pointer'
                         : primaryAction.disabled
-                          ? 'bg-[#18181b] text-[#73737a] opacity-55 cursor-not-allowed'
-                          : 'bg-[#1c1c1e] hover:bg-white/[0.08] text-[#f0f0f0] cursor-pointer'
+                          ? 'bg-[#1c1c1c] text-[#737373] opacity-55 cursor-not-allowed'
+                          : 'bg-[#1f1f1f] hover:bg-white/[0.08] text-[#f0f0f0] cursor-pointer'
                     }`}
                   >
                     {primaryAction.kind === 'stage' && <Plus className="size-3.5" />}
@@ -1569,7 +1569,7 @@ const SourceControlPanel: React.FC<{
                 type="button"
                 disabled={!!busyAction}
                 onClick={() => setSplitMenuOpen((v) => !v)}
-                className={`h-6 px-1.5 rounded-r-md bg-[#1c1c1e] hover:bg-white/[0.08] border border-l-0 border-white/[0.12] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer ${
+                className={`h-6 px-1.5 rounded-r-md bg-[#1f1f1f] hover:bg-white/[0.08] border border-l-0 border-white/[0.12] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer ${
                   primaryAction.disabled ? 'opacity-50' : ''
                 }`}
               >
@@ -1707,7 +1707,7 @@ const SourceControlPanel: React.FC<{
                 ];
 
                 return (
-                  <div className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5">
+                  <div className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
                     {primaryRows.map((row) => (
                       <button
                         key={row.id}
@@ -1756,17 +1756,17 @@ const SourceControlPanel: React.FC<{
         )}
 
         {!cwd && (
-          <div className="text-xs text-[#73737a] text-center py-8 px-3">
+          <div className="text-xs text-[#737373] text-center py-8 px-3">
             {t('inspector.selectWorkspaceGitHint', 'Select a Git workspace to view changes.')}
           </div>
         )}
         {cwd && st && !st.is_git && (
-          <div className="text-xs text-[#73737a] text-center py-8 px-3">
+          <div className="text-xs text-[#737373] text-center py-8 px-3">
             {t('inspector.notGitRepoDesc', 'This folder is not a Git repository.')}
           </div>
         )}
         {cwd && st?.is_git && totalChanges === 0 && (
-          <div className="text-xs text-[#73737a] text-center py-8 px-3 flex flex-col items-center gap-1.5">
+          <div className="text-xs text-[#737373] text-center py-8 px-3 flex flex-col items-center gap-1.5">
             <CheckCircle2 className="w-5 h-5 text-emerald-500/70" />
             <span>{t('inspector.workingTreeClean', 'Working tree clean.')}</span>
           </div>
@@ -1783,12 +1783,12 @@ const SourceControlPanel: React.FC<{
                   className="flex min-h-6 min-w-0 flex-1 items-center gap-1 px-1.5 text-left cursor-pointer"
                 >
                   <ChevronDown
-                    className={`size-3.5 shrink-0 text-[#a1a1aa] transition-transform ${stagedCollapsed ? '-rotate-90' : ''}`}
+                    className={`size-3.5 shrink-0 text-[#acacac] transition-transform ${stagedCollapsed ? '-rotate-90' : ''}`}
                   />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#a1a1aa] group-hover/section:text-[#f4f4f5] truncate">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#acacac] group-hover/section:text-[#f0f0f0] truncate">
                     {t('inspector.stagedChanges', 'STAGED CHANGES')}
                   </span>
-                  <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-[#8a8a90]">
+                  <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-[#acacac]">
                     {stagedList.length}
                   </span>
                 </button>
@@ -1797,7 +1797,7 @@ const SourceControlPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => runAction('unstage-all', () => api.workspaceGitUnstage(cwd, undefined, true))}
-                      className="p-1 rounded hover:bg-white/[0.08] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+                      className="p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                     >
                       <Minus className="size-3.5" />
                     </button>
@@ -1834,12 +1834,12 @@ const SourceControlPanel: React.FC<{
                   className="flex min-h-6 min-w-0 flex-1 items-center gap-1 px-1.5 text-left cursor-pointer"
                 >
                   <ChevronDown
-                    className={`size-3.5 shrink-0 text-[#a1a1aa] transition-transform ${changesCollapsed ? '-rotate-90' : ''}`}
+                    className={`size-3.5 shrink-0 text-[#acacac] transition-transform ${changesCollapsed ? '-rotate-90' : ''}`}
                   />
-                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#a1a1aa] group-hover/section:text-[#f4f4f5] truncate">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#acacac] group-hover/section:text-[#f0f0f0] truncate">
                     {t('inspector.changes', 'CHANGES')}
                   </span>
-                  <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-[#8a8a90]">
+                  <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-[#acacac]">
                     {unstagedCombined.length}
                   </span>
                 </button>
@@ -1848,7 +1848,7 @@ const SourceControlPanel: React.FC<{
                     <button
                       type="button"
                       onClick={handleDiscardAllUnstaged}
-                      className="p-1 rounded hover:bg-white/[0.08] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+                      className="p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                     >
                       <Undo2 className="size-3.5" />
                     </button>
@@ -1857,7 +1857,7 @@ const SourceControlPanel: React.FC<{
                     <button
                       type="button"
                       onClick={() => runAction('stage-all', () => api.workspaceGitStage(cwd, undefined, true))}
-                      className="p-1 rounded hover:bg-white/[0.08] text-[#a1a1aa] hover:text-[#f4f4f5] cursor-pointer"
+                      className="p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                     >
                       <Plus className="size-3.5" />
                     </button>
@@ -1959,9 +1959,9 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[#141416]">
+    <div className="flex-1 min-h-0 flex flex-col bg-[#171717] text-[#f0f0f0]">
       {/* Top Activity Bar (4 sortable icon tabs + crisp bottom active indicator) */}
-      <div className="h-[36px] min-h-[36px] shrink-0 flex items-center px-1.5 border-b border-white/[0.07] bg-[#141416] select-none">
+      <div className="h-[36px] min-h-[36px] shrink-0 flex items-center px-1.5 border-b border-white/[0.07] bg-[#171717] select-none">
         {tabOrder.map((id) => {
           const meta = tabMeta[id];
           const isActive = activeTab === id;
@@ -1983,18 +1983,18 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
                 onClick={() => selectTab(id)}
                 className={`relative flex h-[36px] w-9 shrink-0 items-center justify-center transition-colors cursor-pointer ${
                   isActive
-                    ? 'text-[#f4f4f5]'
-                    : 'text-[#8a8a90]/75 hover:text-[#d4d4d8]'
+                    ? 'text-[#f0f0f0]'
+                    : 'text-[#acacac]/75 hover:text-[#f0f0f0]'
                 } ${draggingTab === id ? 'opacity-40' : ''}`}
               >
                 {meta.icon}
                 {meta.badge !== undefined && (
-                  <span className="absolute top-1 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-white/[0.14] text-[#f4f4f5] text-[9px] font-semibold flex items-center justify-center leading-none">
+                  <span className="absolute top-1 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-white/[0.14] text-[#f0f0f0] text-[9px] font-semibold flex items-center justify-center leading-none">
                     {meta.badge > 99 ? '99+' : meta.badge}
                   </span>
                 )}
                 {isActive && (
-                  <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[#f4f4f5]" />
+                  <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[#f0f0f0]" />
                 )}
               </button>
             </TakoTooltip>

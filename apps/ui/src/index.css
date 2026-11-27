@@ -22,20 +22,35 @@
   --app-font-family: "Geist", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-sans: var(--app-font-family);
   --font-mono: "SF Mono", SFMono-Regular, ui-monospace, "Cascadia Code", Menlo, Consolas, "Liberation Mono", "Tako Nerd Font Symbols", monospace;
+  --app-header-height: 36px;
+  --workspace-tab-row-height: 32px;
 
-  /* Tako restrained monochrome dark tokens */
+  /* Tako pure neutral dark design tokens */
   --bg-canvas: #0a0a0a;
-  --bg-sidebar: #141414;
-  --bg-elevated: #1c1c1c;
-  --bg-hover: #242424;
-  --bg-active: #2a2a2a;
-  --border-subtle: rgba(255, 255, 255, 0.07);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --bg-sidebar: #171717;
+  --bg-worktree-sidebar: #2a2a2a;
+  --bg-worktree-sidebar-accent: #353535;
+  --bg-surface: #171717;
+  --bg-secondary: #262626;
+  --bg-elevated: #262626;
+  --bg-tab-bar: #171717;
+  --bg-tab-active: color-mix(in srgb, #f0f0f0 11%, #171717);
+  --bg-tab-inactive: #171717;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgb(255 255 255 / 0.07);
+  --border-default: rgb(255 255 255 / 0.09);
+  --border-strong: rgb(255 255 255 / 0.15);
   --fg-primary: #f0f0f0;
-  --fg-secondary: #a3a3a3;
+  --fg-secondary: #acacac;
   --fg-muted: #737373;
+  --agent-working: #eab308;
+  --agent-question: #f97316;
+  --unread: #60a5fa;
+  --status-success: #86efac;
+  --destructive: #ff6568;
   --dialog-surface: rgba(23, 23, 23, 0.96);
-  --floating-surface: rgba(23, 23, 23, 0.96);
+  --floating-surface: #171717;
 }
 
 /* Exact Tako modal scrim, dialog surface, and floating menu/popover elevation + animations */
@@ -67,10 +82,10 @@
 }
 
 .tako-dialog {
-  background-color: rgba(23, 23, 23, 0.96);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: var(--dialog-surface);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    0 24px 72px rgba(0, 0, 0, 0.55),
+    0 24px 72px rgba(0, 0, 0, 0.58),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
@@ -79,11 +94,11 @@
 }
 
 .tako-menu {
-  background-color: #171717;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background-color: var(--floating-surface);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
-    0 12px 32px rgba(0, 0, 0, 0.45),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 14px 36px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   transform-origin: top left;
@@ -92,11 +107,11 @@
 }
 
 .tako-popover {
-  background-color: rgba(15, 15, 16, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(20, 20, 23, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow:
-    0 20px 44px rgba(0, 0, 0, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    0 20px 44px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(32px);
   -webkit-backdrop-filter: blur(32px);
   transform-origin: top left;
@@ -232,6 +247,7 @@ html, body, #root {
   background: var(--bg-canvas);
   color: var(--fg-primary);
   font-family: var(--font-sans);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   color-scheme: dark;
