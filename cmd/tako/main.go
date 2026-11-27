@@ -2,33 +2,22 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"time"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/api"
 	"github.com/tako-dev/tako/internal/auth"
 	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/daemon"
-	"github.com/tako-dev/tako/internal/history"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/remote"
-	"github.com/tako-dev/tako/internal/storage"
-	"github.com/tako-dev/tako/internal/terminal"
+	"github.com/tako-dev/tako/internal/daemonrun"
 	"github.com/tako-dev/tako/internal/tui"
 )
 
@@ -131,100 +120,11 @@ func cmdDaemon(args []string) {
 }
 
 func runDaemon(listenAddr string, trustedOrigins []string) error {
-	lock, err := daemon.AcquireInstanceLock()
-	if err != nil {
-		return err
-	}
-	defer lock.Release()
-
-	paths, err := config.DefaultPaths()
-	if err != nil {
-		return err
-	}
-	db, err := storage.Open(paths.DBPath)
-	if err != nil {
-		return err
-	}
-	defer db.Close()
-
-	ln, err := net.Listen("tcp", listenAddr)
-	if err != nil {
-		return fmt.Errorf("listen %s: %w", listenAddr, err)
-	}
-	actualAddr := ln.Addr().String()
-	// On Windows, clients cannot connect to 0.0.0.0 or [::]; record loopback connect addr in daemon.json.
-	clientAddr := actualAddr
-	if host, port, err := net.SplitHostPort(actualAddr); err == nil && (host == "0.0.0.0" || host == "::" || host == "") {
-		clientAddr = net.JoinHostPort("127.0.0.1", port)
-	}
-
-	authMgr, err := auth.NewManager(clientAddr, trustedOrigins)
-	if err != nil {
-		return err
-	}
-	if err := authMgr.WriteDaemonInfo(paths.DaemonInfoPath, config.AppVersion); err != nil {
-		return err
-	}
-	defer os.Remove(paths.DaemonInfoPath)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	events := api.NewEventBus()
-	accSvc := accounts.NewService(db.SQL, paths.CodexHomesDir)
-	_ = accSvc.EnsureDefaultCodexHome(ctx)
-	if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-		_ = accSvc.EnableSharedCodexSessions(filepath.Join(homeDir, ".codex", "sessions"))
-	}
-	_, _ = accSvc.SyncActiveAntigravityAccount(ctx)
-	prjSvc := projects.NewService(db.SQL)
-	hisSvc := history.NewService(db.SQL, accSvc, prjSvc, func(projectID, sessionID string) {
-		events.Publish("history.updated", map[string]string{
-			"project_id": projectID,
-			"session_id": sessionID,
-		})
+	return daemonrun.Run(daemonrun.Options{
+		ListenAddr:     listenAddr,
+		TrustedOrigins: trustedOrigins,
+		Quiet:          false,
 	})
-	trmMgr := terminal.NewManager(db.SQL, func(evType string, payload any) {
-		events.Publish(evType, payload)
-	})
-	remSvc := remote.NewService(db.SQL)
-
-	// Start read-only history watcher in background
-	go func() {
-		_ = hisSvc.StartWatcher(ctx)
-	}()
-
-	var httpSrv *http.Server
-	shutdownFn := func() {
-		cancel()
-		trmMgr.KillAll()
-		if httpSrv != nil {
-			sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
-			defer scancel()
-			_ = httpSrv.Shutdown(sctx)
-		}
-	}
-
-	apiSrv := api.NewServer(db, authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, shutdownFn)
-	httpSrv = &http.Server{
-		Handler:           apiSrv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
-	sigCh := make(chan os.Signal, 1)
-	signal.Notify(sigCh, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-sigCh
-		fmt.Println("\nShutting down Tako daemon...")
-		shutdownFn()
-	}()
-
-	fmt.Printf("Tako daemon v%s listening on http://%s\n", config.AppVersion, actualAddr)
-	fmt.Printf("Run 'tako ui' to open the terminal workspace in your browser.\n")
-	if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-		return err
-	}
-	return nil
 }
 
 func cmdUI(args []string) {

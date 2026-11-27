@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/tako-dev/tako/internal/daemonrun"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
@@ -150,28 +151,14 @@ func isViteDevServerRunning(wait time.Duration) bool {
 }
 
 func startDetachedDaemon() error {
-	exePath, _ := os.Executable()
-	dir := filepath.Dir(exePath)
-	candidates := []string{
-		filepath.Join(dir, "tako.exe"),
-		filepath.Join(dir, "..", "..", "tako.exe"),
-		"tako.exe",
+	exePath, err := os.Executable()
+	if err != nil || exePath == "" {
+		return fmt.Errorf("failed to resolve executable path: %w", err)
 	}
-	var bin string
-	for _, c := range candidates {
-		if _, err := os.Stat(c); err == nil {
-			bin = c
-			break
-		}
-	}
-	if bin == "" {
-		if p, err := exec.LookPath("tako.exe"); err == nil {
-			bin = p
-		} else {
-			return fmt.Errorf("tako.exe not found next to tako-desktop.exe or in PATH")
-		}
-	}
-	cmd := exec.Command(bin, "daemon", "start")
+	// Self-spawn in detached headless daemon mode so tako-desktop.exe runs 100% standalone
+	// without requiring a separate tako.exe binary next to it, while still keeping PTYs alive
+	// when the desktop window is closed.
+	cmd := exec.Command(exePath, "--daemon")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: 0x00000008 | 0x08000000, // DETACHED_PROCESS | CREATE_NO_WINDOW
@@ -179,7 +166,27 @@ func startDetachedDaemon() error {
 	return cmd.Start()
 }
 
+func isDaemonMode(args []string) bool {
+	for _, a := range args {
+		if a == "--daemon" {
+			return true
+		}
+	}
+	return false
+}
+
 func main() {
+	if isDaemonMode(os.Args[1:]) {
+		if err := daemonrun.Run(daemonrun.Options{
+			ListenAddr:     "127.0.0.1:47821",
+			TrustedOrigins: []string{"*.ts.net"},
+			Quiet:          true,
+		}); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+
 	app := &App{}
 	err := wails.Run(&options.App{
 		Title:            "Tako — Terminal-first AI Workspace",
