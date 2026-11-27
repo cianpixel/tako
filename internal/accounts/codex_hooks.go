@@ -87,12 +87,16 @@ func InstallCodexHooks(codexHome, hookCommand string) error {
 		}
 
 		if !alreadyPresent {
+			timeoutSec := 5
+			if ev == "Interrupt" {
+				timeoutSec = 3
+			}
 			filtered = append(filtered, map[string]any{
 				"hooks": []any{
 					map[string]any{
 						"type":    "command",
 						"command": hookCommand,
-						"timeout": 5,
+						"timeout": timeoutSec,
 					},
 				},
 			})
