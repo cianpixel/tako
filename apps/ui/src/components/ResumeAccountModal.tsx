@@ -34,6 +34,9 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
     if (!data) return;
     setCwd(data.session.cwd || '');
     const rec =
+      data.candidates.find(
+        (c) => c.is_last_used && (c.mode === 'native_resume' || c.mode === 'handoff_only'),
+      ) ??
       data.candidates.find((c) => c.recommended) ??
       data.candidates.find((c) => c.is_last_used) ??
       data.candidates[0];
@@ -158,9 +161,20 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                           </span>
                           <OpenAIIcon className="w-3.5 h-3.5 text-[#e4e4e7]" />
                           <span className="text-xs font-semibold text-[#f0f0f0]">{cand.account.display_name}</span>
-                          {cand.account.identity_label && (
-                            <span className="text-xs text-[#737373]">({cand.account.identity_label})</span>
-                          )}
+                          {(() => {
+                            const raw = (cand.account.identity_label || '').trim();
+                            if (!raw) return null;
+                            const name = (cand.account.display_name || '').trim();
+                            let suffix = raw;
+                            if (name && raw.toLowerCase().startsWith(name.toLowerCase())) {
+                              suffix = raw
+                                .slice(name.length)
+                                .replace(/^[\s·•\-—/]+/, '')
+                                .trim();
+                            }
+                            if (!suffix) return null;
+                            return <span className="text-xs text-[#737373]">({suffix})</span>;
+                          })()}
                         </div>
                         <div className="flex items-center gap-1.5 flex-wrap">
                           {cand.is_last_used && (
@@ -173,21 +187,17 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                               {t('resume.projectDefaultBadge', 'Project default')}
                             </span>
                           )}
-                          {cand.mode === 'native_resume' ? (
-                            <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                              Native Resume
-                            </span>
-                          ) : cand.mode === 'handoff_only' ? (
+                          {cand.mode === 'handoff_only' ? (
                             <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-amber-500/15 text-amber-300 border border-amber-500/25">
                               Context Handoff
                             </span>
-                          ) : (
+                          ) : cand.mode !== 'native_resume' ? (
                             <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-white/[0.04] text-[#8a8a90] border border-white/[0.06]">
                               {cand.mode === 'account_action_required'
                                 ? t('resume.reloginRequiredBadge', 'Sign-in required')
                                 : t('resume.differentHomeBadge', 'Different CODEX_HOME')}
                             </span>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                       <div className="mt-1.5 pl-5.5 flex items-start gap-1.5 text-xs">

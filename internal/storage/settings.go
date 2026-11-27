@@ -165,3 +165,19 @@ func (d *DB) IsAgentStatusHooksEnabled() bool {
 	}
 	return *parsed.AgentStatusHooksEnabled
 }
+
+// IsLanAccessEnabled returns whether LAN Wi-Fi access (binding 0.0.0.0) is enabled
+// in persisted app_settings (defaults to false for loopback-only safety).
+func (d *DB) IsLanAccessEnabled() bool {
+	raw, ok, err := d.GetSetting("app_settings")
+	if err != nil || !ok || len(raw) == 0 {
+		return false
+	}
+	var parsed struct {
+		AllowLanAccess *bool `json:"allowLanAccess"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || parsed.AllowLanAccess == nil {
+		return false
+	}
+	return *parsed.AllowLanAccess
+}

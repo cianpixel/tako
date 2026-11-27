@@ -46,18 +46,25 @@ import { buildEffectiveAgentCommand, loadSettings, saveSettings } from './utils/
 import { hydrateSyncedPrefs } from './utils/syncedPrefs';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
+  Ban,
+  ChevronRight,
   Columns2,
+  Copy,
   ExternalLink,
   GitBranch,
   Menu,
   PanelLeft,
   PanelRight,
+  Pencil,
+  Pin,
   Play,
   Plus,
   Rows2,
   Settings,
+  SquareTerminal,
   Terminal as TerminalIcon,
   X,
+  XSquare,
 } from 'lucide-react';
 
 type RightPanelTab = 'history' | 'accounts' | 'usage' | 'remote';
@@ -77,6 +84,32 @@ declare global {
         };
       };
     };
+  }
+}
+
+const TAB_COLOR_PALETTE = [
+  '#3b82f6', // blue
+  '#a855f7', // purple
+  '#ec4899', // pink
+  '#ef4444', // red
+  '#f97316', // orange
+  '#eab308', // yellow
+  '#22c55e', // green
+  '#14b8a6', // teal
+  '#9ca3af', // gray
+];
+
+interface TabUIMeta {
+  pinned?: boolean;
+  color?: string;
+}
+
+function loadTabMeta(): Record<string, TabUIMeta> {
+  try {
+    const raw = localStorage.getItem('tako_tab_meta_v1');
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
   }
 }
 
@@ -114,10 +147,38 @@ export default function App() {
   const [createWTProjectId, setCreateWTProjectId] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<TerminalInfo[]>([]);
   const [tabCtxMenu, setTabCtxMenu] = useState<{ tab: TerminalInfo; x: number; y: number } | null>(null);
+  const [tabCtxSub, setTabCtxSub] = useState<null | 'move-split' | 'split-term'>(null);
+  const [tabSheet, setTabSheet] = useState<TerminalInfo | null>(null);
+  const tabLongPressRef = React.useRef<number | null>(null);
+  const tabLongPressTriggeredRef = React.useRef(false);
+  const [tabMeta, setTabMeta] = useState<Record<string, TabUIMeta>>(loadTabMeta);
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
 
+  const updateTabMeta = useCallback((tabId: string, patch: Partial<TabUIMeta>) => {
+    setTabMeta((prev) => {
+      const nextEntry: TabUIMeta = { ...prev[tabId], ...patch };
+      if (!nextEntry.pinned) delete nextEntry.pinned;
+      if (!nextEntry.color) delete nextEntry.color;
+      const next = { ...prev };
+      if (!nextEntry.pinned && !nextEntry.color) {
+        delete next[tabId];
+      } else {
+        next[tabId] = nextEntry;
+      }
+      try {
+        localStorage.setItem('tako_tab_meta_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
-    if (!tabCtxMenu) return;
+    if (!tabCtxMenu) {
+      setTabCtxSub(null);
+      return;
+    }
     const onDown = () => setTabCtxMenu(null);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setTabCtxMenu(null);
@@ -327,9 +388,16 @@ export default function App() {
       const live = liveTerminalMap.get(t.id);
       return live ? { ...t, ...live } : t;
     });
-    if (!effectiveWorktreePath) return merged;
-    return merged.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
-  }, [openTabs, liveTerminalMap, effectiveWorktreePath]);
+    const scoped = !effectiveWorktreePath
+      ? merged
+      : merged.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
+    // Keep pinned tabs grouped on the left while preserving relative order
+    return [...scoped].sort((a, b) => {
+      const ap = tabMeta[a.id]?.pinned ? 1 : 0;
+      const bp = tabMeta[b.id]?.pinned ? 1 : 0;
+      return bp - ap;
+    });
+  }, [openTabs, liveTerminalMap, effectiveWorktreePath, tabMeta]);
 
   const currentLayout: WorkspaceLayoutState = workspaceLayouts[workspaceKey] ?? {
     activeTabId: workspaceTabs[workspaceTabs.length - 1]?.id ?? null,
@@ -934,25 +1002,70 @@ export default function App() {
                 !isPowerShell &&
                 !isCmd &&
                 (cmdLower.includes('bash') || titleLower.includes('bash'));
+              const tMeta = tabMeta[tab.id];
+              const tabColor = tMeta?.color;
+              const isPinned = Boolean(tMeta?.pinned);
               return (
                 <div
                   key={tab.id}
-                  onClick={() => handleSelectTab(tab.id)}
+                  onClick={() => {
+                    if (tabLongPressTriggeredRef.current) {
+                      tabLongPressTriggeredRef.current = false;
+                      return;
+                    }
+                    handleSelectTab(tab.id);
+                  }}
                   onDoubleClick={() => handleRenameTab(tab)}
+                  onTouchStart={() => {
+                    tabLongPressTriggeredRef.current = false;
+                    if (tabLongPressRef.current) window.clearTimeout(tabLongPressRef.current);
+                    tabLongPressRef.current = window.setTimeout(() => {
+                      tabLongPressTriggeredRef.current = true;
+                      tabLongPressRef.current = null;
+                      navigator.vibrate?.(15);
+                      setTabSheet(tab);
+                    }, 450);
+                  }}
+                  onTouchMove={() => {
+                    if (tabLongPressRef.current) {
+                      window.clearTimeout(tabLongPressRef.current);
+                      tabLongPressRef.current = null;
+                    }
+                  }}
+                  onTouchEnd={() => {
+                    if (tabLongPressRef.current) {
+                      window.clearTimeout(tabLongPressRef.current);
+                      tabLongPressRef.current = null;
+                    }
+                  }}
+                  onTouchCancel={() => {
+                    if (tabLongPressRef.current) {
+                      window.clearTimeout(tabLongPressRef.current);
+                      tabLongPressRef.current = null;
+                    }
+                  }}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    handleSelectTab(tab.id);
+                    if (window.innerWidth < 768) {
+                      setTabSheet(tab);
+                      return;
+                    }
+                    setTabCtxSub(null);
                     setTabCtxMenu({
                       tab,
-                      x: Math.min(e.clientX, window.innerWidth - 190),
-                      y: Math.min(e.clientY, window.innerHeight - 200),
+                      x: Math.max(8, Math.min(e.clientX, window.innerWidth - 260)),
+                      y: Math.max(8, Math.min(e.clientY, window.innerHeight - 360)),
                     });
                   }}
-                  title={t('app.renameTabTooltip', '{{title}} ({{cwd}})\nDouble-click to rename tab', {
-                    title: tab.title,
-                    cwd: tab.cwd,
-                  })}
+                  title={
+                    tab.account_name
+                      ? `${tab.title} · ${tab.account_name}\n${tab.cwd}\n${t('app.doubleClickRenameHint', 'Double-click to rename tab')}`
+                      : t('app.renameTabTooltip', '{{title}} ({{cwd}})\nDouble-click to rename tab', {
+                          title: tab.title,
+                          cwd: tab.cwd,
+                        })
+                  }
                   className={`group flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs cursor-pointer shrink-0 transition-colors border ${
                     isFocused
                       ? 'bg-[#252529] text-[#f0f0f0] border-white/[0.1]'
@@ -961,6 +1074,7 @@ export default function App() {
                         : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
                   }`}
                 >
+                  {isPinned && <Pin className="w-2.5 h-2.5 text-[#a1a1aa] shrink-0" />}
                   {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'permission' ? (
                     <AgentStateDot state="permission" size="md" />
                   ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
@@ -983,16 +1097,21 @@ export default function App() {
                   ) : (
                     <TerminalIcon className="w-3.5 h-3.5 text-[#8a8a90]" />
                   )}
-                  <span className="max-w-40 truncate">{tab.title}</span>
-                  {tab.account_name && (
-                    <span className="px-1 py-0 rounded bg-white/[0.06] text-[#9e9e9e] text-[10px]">{tab.account_name}</span>
+                  <span className="max-w-44 truncate">{tab.title}</span>
+                  {tabColor && (
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: tabColor }}
+                    />
                   )}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       requestCloseTab(tab);
                     }}
-                    className="opacity-50 group-hover:opacity-100 p-0.5 rounded hover:bg-white/[0.1] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer"
+                    className={`${
+                      isFocused ? 'inline-flex' : 'hidden md:inline-flex'
+                    } opacity-60 group-hover:opacity-100 p-0.5 rounded hover:bg-white/[0.1] text-[#8a8a90] hover:text-[#f0f0f0] cursor-pointer`}
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1412,111 +1531,112 @@ export default function App() {
             <span className={`w-1.5 h-1.5 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
             tako {healthQ.data ? `v${healthQ.data.version}` : 'offline'}
           </span>
-          {activeProject && <span className="text-[#c4c4c4] font-medium truncate">{activeProject.name}</span>}
+          {activeProject && (
+            <span className="text-[#c4c4c4] font-medium truncate" title={effectiveWorktreePath || activeProject.display_path}>
+              {activeProject.name}
+            </span>
+          )}
           {effectiveWorktreeBranch && (
             <span className="flex items-center gap-1 text-[#a3a3a3] font-mono shrink-0">
               <GitBranch className="w-3 h-3 text-[#737373]" /> {effectiveWorktreeBranch}
               {(activeWorktreeObj?.dirty_count ?? 0) > 0 ? ` (+${activeWorktreeObj?.dirty_count})` : ''}
             </span>
           )}
-          {effectiveWorktreePath && (
-            <span className="hidden lg:inline font-mono text-[#696970] truncate max-w-md">{effectiveWorktreePath}</span>
-          )}
         </div>
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           {(() => {
+            const activeTab = activeTabId ? workspaceTabs.find((t) => t.id === activeTabId) : undefined;
             const activeAccId =
-              activeProject?.default_codex_account_id ||
+              activeTab?.account_id ||
+              effectiveWorkspaceCodexAccountId ||
               codexAccounts.find((a) => a.is_global_default)?.id ||
               codexAccounts[0]?.id;
+            const activeAccLabel =
+              activeTab?.account_name ||
+              codexAccounts.find((a) => a.id === activeAccId)?.display_name ||
+              'Default';
             const activeQuota = usageQ.data?.codex_accounts?.find((q) => q.account_id === activeAccId);
             const agyQuota = usageQ.data?.antigravity;
             const mode = loadUsagePercentMode();
             const c5h = activeQuota?.session_window;
             const c7d = activeQuota?.weekly_window;
             const agy7d = agyQuota?.weekly_window;
-            if (!c5h && !c7d && !agy7d && !(usageQ.data?.summary?.total_tokens)) return null;
+            const hasQuota = Boolean(c5h || c7d || agy7d);
+            const usageSummaryTip =
+              usageQ.data?.summary && usageQ.data.summary.total_tokens > 0
+                ? ` · ${formatCompactTokens(usageQ.data.summary.total_tokens)} (${formatUSD(usageQ.data.summary.estimated_cost_usd)})`
+                : '';
             return (
               <>
+                {hasQuota && (
+                  <>
+                    <button
+                      onClick={() => openSettings('usage')}
+                      title={`${t('app.openUsageTooltip', 'Click to open Usage, Rate Limits & Token Analytics')}${usageSummaryTip}`}
+                      className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
+                    >
+                      {(c5h || c7d) && (
+                        <span className="flex items-center gap-1.5">
+                          <OpenAIIcon className="w-3 h-3 text-[#d4d4d8]" />
+                          {c5h && (
+                            <span className="flex items-center gap-1">
+                              <span className="text-[10px] text-[#73737a]">5h</span>
+                              <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                                <span
+                                  className="block h-full bg-[#e4e4e7]"
+                                  style={{ width: `${mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent}%` }}
+                                />
+                              </span>
+                              <span className="text-[#e4e4e7]">
+                                {Math.round(mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent)}%
+                              </span>
+                            </span>
+                          )}
+                          {c7d && (
+                            <span className="flex items-center gap-1">
+                              <span className="text-[10px] text-[#73737a]">7d</span>
+                              <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                                <span
+                                  className="block h-full bg-[#e4e4e7]"
+                                  style={{ width: `${mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent}%` }}
+                                />
+                              </span>
+                              <span className="text-[#e4e4e7]">
+                                {Math.round(mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent)}%
+                              </span>
+                            </span>
+                          )}
+                        </span>
+                      )}
+                      {agy7d && (
+                        <span className="flex items-center gap-1">
+                          <AntigravityIcon className="w-3 h-3" />
+                          <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                            <span
+                              className="block h-full bg-[#e4e4e7]"
+                              style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
+                            />
+                          </span>
+                          <span className="text-[#e4e4e7]">
+                            {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
+                          </span>
+                        </span>
+                      )}
+                    </button>
+                    <span className="text-white/[0.14]">·</span>
+                  </>
+                )}
                 <button
-                  onClick={() => openSettings('usage')}
-                  title={t('app.openUsageTooltip', 'Click to open Usage, Rate Limits & Token Analytics')}
-                  className="flex items-center gap-2.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
+                  onClick={() => openSettings('accounts')}
+                  title={t('app.activeTabAccountTooltip', 'Active terminal account — click to manage accounts')}
+                  className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] text-[#c4c4c4] hover:text-[#f0f0f0] transition-colors cursor-pointer max-w-52"
                 >
-                  {(c5h || c7d) && (
-                    <span className="flex items-center gap-1.5">
-                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d8]" />
-                      <span className="text-[#a1a1aa]">Codex</span>
-                      {c5h && (
-                        <span className="flex items-center gap-1">
-                          <span className="text-[10px] text-[#73737a]">5h</span>
-                          <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                            <span
-                              className="block h-full bg-[#e4e4e7]"
-                              style={{ width: `${mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent}%` }}
-                            />
-                          </span>
-                          <span className="text-[#e4e4e7]">
-                            {Math.round(mode === 'remaining' ? c5h.remaining_percent : c5h.used_percent)}%
-                          </span>
-                        </span>
-                      )}
-                      {c7d && (
-                        <span className="flex items-center gap-1">
-                          <span className="text-[10px] text-[#73737a]">7d</span>
-                          <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                            <span
-                              className="block h-full bg-[#e4e4e7]"
-                              style={{ width: `${mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent}%` }}
-                            />
-                          </span>
-                          <span className="text-[#e4e4e7]">
-                            {Math.round(mode === 'remaining' ? c7d.remaining_percent : c7d.used_percent)}%
-                          </span>
-                        </span>
-                      )}
-                    </span>
-                  )}
-                  {agy7d && (
-                    <span className="flex items-center gap-1">
-                      <AntigravityIcon className="w-3 h-3" />
-                      <span className="text-[#a1a1aa]">AGY</span>
-                      <span className="w-6 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                        <span
-                          className="block h-full bg-[#e4e4e7]"
-                          style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
-                        />
-                      </span>
-                      <span className="text-[#e4e4e7]">
-                        {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
-                      </span>
-                    </span>
-                  )}
-                  {usageQ.data?.summary && usageQ.data.summary.total_tokens > 0 && (
-                    <span className="text-[#a1a1aa]">
-                      {formatCompactTokens(usageQ.data.summary.total_tokens)} ({formatUSD(usageQ.data.summary.estimated_cost_usd)})
-                    </span>
-                  )}
+                  <OpenAIIcon className="w-3 h-3 text-[#d4d4d8] shrink-0" />
+                  <span className="truncate">{activeAccLabel}</span>
                 </button>
-                <span className="text-white/[0.14]">·</span>
               </>
             );
           })()}
-          <button
-            onClick={() => openSettings('accounts')}
-            className="hover:text-[#f0f0f0] transition-colors cursor-pointer"
-          >
-            Acc:{' '}
-            <span className="text-[#c4c4c4]">
-              {codexAccounts.find((a) => a.id === effectiveWorkspaceCodexAccountId)?.display_name || 'Default'}
-            </span>
-          </button>
-          <span className="text-white/[0.14]">·</span>
-          <span>
-            {workspaceTabs.length} tab{workspaceTabs.length === 1 ? '' : 's'}
-          </span>
-          <span className="text-white/[0.14]">·</span>
-          <span>{openTabs.filter((t) => t.status === 'running').length} running</span>
         </div>
       </footer>
 
@@ -1578,89 +1698,432 @@ export default function App() {
       )}
 
       {/* Terminal Tab Right-Click Context Menu */}
-      {tabCtxMenu && (
-        <div
-          style={{ position: 'fixed', left: tabCtxMenu.x, top: tabCtxMenu.y }}
-          onMouseDown={(e) => e.stopPropagation()}
-          className="z-[96] w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e4e4e7] space-y-0.5"
-        >
-          <button
-            type="button"
-            onClick={() => {
-              const tItem = tabCtxMenu.tab;
-              setTabCtxMenu(null);
-              void handleRenameTab(tItem);
-            }}
-            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+      {tabCtxMenu && (() => {
+        const ctxTab = tabCtxMenu.tab;
+        const ctxMeta = tabMeta[ctxTab.id];
+        const ctxPinned = Boolean(ctxMeta?.pinned);
+        const ctxColor = ctxMeta?.color;
+        const closeableOthers = workspaceTabs.filter((other) => other.id !== ctxTab.id && !tabMeta[other.id]?.pinned);
+        const isCurrentlySplit = visiblePanes.length > 1;
+        return (
+          <div
+            style={{ position: 'fixed', left: tabCtxMenu.x, top: tabCtxMenu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="z-[96] w-60 rounded-[12px] p-1.5 tako-menu text-xs text-[#e4e4e7] space-y-0.5 select-none"
           >
-            {t('common.rename', 'Rename')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTabCtxMenu(null);
-              handleSplit('vertical');
-            }}
-            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-          >
-            {t('app.splitVerticalShort', 'Split Right')}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setTabCtxMenu(null);
-              handleSplit('horizontal');
-            }}
-            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-          >
-            {t('app.splitHorizontalShort', 'Split Down')}
-          </button>
-          <div className="-mx-[5px] my-1 h-px bg-white/10" />
-          <button
-            type="button"
-            onClick={() => {
-              const tItem = tabCtxMenu.tab;
-              setTabCtxMenu(null);
-              void requestCloseTab(tItem);
-            }}
-            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-          >
-            {t('common.close', 'Close')}
-          </button>
-          {workspaceTabs.length > 1 && (
+            {/* Move Tab to Split > */}
+            <div className="relative" onMouseEnter={() => setTabCtxSub('move-split')}>
+              <button
+                type="button"
+                onClick={() => setTabCtxSub((s) => (s === 'move-split' ? null : 'move-split'))}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <Columns2 className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                  <span>{t('app.moveTabToSplit', 'Move Tab to Split')}</span>
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+              </button>
+              {tabCtxSub === 'move-split' && (
+                <div className="absolute left-full top-0 ml-1 w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateWorkspaceLayout(workspaceKey, (prev) => {
+                        const panes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id) && id !== ctxTab.id);
+                        const nextPanes = [ctxTab.id, ...panes.slice(0, 1)];
+                        return { ...prev, activeTabId: ctxTab.id, splitPaneIds: nextPanes, splitDir: 'vertical' };
+                      });
+                      setTabCtxMenu(null);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    {t('app.moveToLeftPane', 'Move to Left Pane')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateWorkspaceLayout(workspaceKey, (prev) => {
+                        const panes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id) && id !== ctxTab.id);
+                        const base = panes[0] ?? workspaceTabs.find((x) => x.id !== ctxTab.id)?.id;
+                        const nextPanes = base ? [base, ctxTab.id] : [ctxTab.id];
+                        return { ...prev, activeTabId: ctxTab.id, splitPaneIds: nextPanes, splitDir: 'vertical' };
+                      });
+                      setTabCtxMenu(null);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    {t('app.moveToRightPane', 'Move to Right Pane')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      updateWorkspaceLayout(workspaceKey, (prev) => {
+                        const panes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id) && id !== ctxTab.id);
+                        const base = panes[0] ?? workspaceTabs.find((x) => x.id !== ctxTab.id)?.id;
+                        const nextPanes = base ? [base, ctxTab.id] : [ctxTab.id];
+                        return { ...prev, activeTabId: ctxTab.id, splitPaneIds: nextPanes, splitDir: 'horizontal' };
+                      });
+                      setTabCtxMenu(null);
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    {t('app.moveToBottomPane', 'Move to Bottom Pane')}
+                  </button>
+                  {isCurrentlySplit && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        updateWorkspaceLayout(workspaceKey, (prev) => ({
+                          ...prev,
+                          activeTabId: ctxTab.id,
+                          splitPaneIds: [ctxTab.id],
+                        }));
+                        setTabCtxMenu(null);
+                      }}
+                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
+                    >
+                      {t('app.unsplitSinglePane', 'Unsplit (Single Pane)')}
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Split terminal > */}
+            <div className="relative" onMouseEnter={() => setTabCtxSub('split-term')}>
+              <button
+                type="button"
+                onClick={() => setTabCtxSub((s) => (s === 'split-term' ? null : 'split-term'))}
+                className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <SquareTerminal className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                  <span>{t('app.splitTerminal', 'Split terminal')}</span>
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
+              </button>
+              {tabCtxSub === 'split-term' && (
+                <div className="absolute left-full top-0 ml-1 w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTabCtxMenu(null);
+                      handleSplit('vertical');
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    {t('app.splitVerticalShort', 'Split Right')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setTabCtxMenu(null);
+                      handleSplit('horizontal');
+                    }}
+                    className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    {t('app.splitHorizontalShort', 'Split Down')}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
+
+            {/* Pin Tab / Copy Tab ID */}
             <button
               type="button"
-              onClick={async () => {
-                const keepId = tabCtxMenu.tab.id;
-                const others = workspaceTabs.filter((other) => other.id !== keepId);
+              onMouseEnter={() => setTabCtxSub(null)}
+              onClick={() => {
+                updateTabMeta(ctxTab.id, { pinned: !ctxPinned });
                 setTabCtxMenu(null);
-                const runningOthers = others.filter((other) => other.status === 'running');
-                if (runningOthers.length > 0 && loadSettings().confirmOnCloseRunningTab) {
-                  const ok = await showConfirm({
-                    title: t('app.closeOtherTabsConfirmTitle', 'Close {{count}} other terminal tab(s)?', {
-                      count: others.length,
-                    }),
-                    description: t(
-                      'app.closeOtherTabsConfirmDesc',
-                      '{{running}} running terminal process(es) will be terminated.',
-                      { running: runningOthers.length },
-                    ),
-                    confirmLabel: t('app.closeOtherTabs', 'Close Others'),
-                    danger: true,
-                  });
-                  if (!ok) return;
-                }
-                for (const other of others) {
-                  await killAndCloseTab(other.id);
-                }
               }}
-              className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-rose-400 cursor-pointer"
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
             >
-              {t('app.closeOtherTabs', 'Close Others')}
+              <Pin className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <span>{ctxPinned ? t('app.unpinTab', 'Unpin Tab') : t('app.pinTab', 'Pin Tab')}</span>
             </button>
-          )}
-        </div>
-      )}
+            <button
+              type="button"
+              onMouseEnter={() => setTabCtxSub(null)}
+              onClick={() => {
+                void navigator.clipboard?.writeText(ctxTab.id);
+                setTabCtxMenu(null);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+            >
+              <Copy className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <span>{t('app.copyTabId', 'Copy Tab ID')}</span>
+            </button>
+
+            <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
+
+            {/* Close / Close Others */}
+            <button
+              type="button"
+              onMouseEnter={() => setTabCtxSub(null)}
+              onClick={() => {
+                setTabCtxMenu(null);
+                void requestCloseTab(ctxTab);
+              }}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2.5">
+                <X className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                <span>{t('common.close', 'Close')}</span>
+              </span>
+              <span className="text-[11px] text-[#73737a] font-mono">Ctrl+W</span>
+            </button>
+            {closeableOthers.length > 0 && (
+              <button
+                type="button"
+                onMouseEnter={() => setTabCtxSub(null)}
+                onClick={async () => {
+                  setTabCtxMenu(null);
+                  const runningOthers = closeableOthers.filter((other) => other.status === 'running');
+                  if (runningOthers.length > 0 && loadSettings().confirmOnCloseRunningTab) {
+                    const ok = await showConfirm({
+                      title: t('app.closeOtherTabsConfirmTitle', 'Close {{count}} other terminal tab(s)?', {
+                        count: closeableOthers.length,
+                      }),
+                      description: t(
+                        'app.closeOtherTabsConfirmDesc',
+                        '{{running}} running terminal process(es) will be terminated.',
+                        { running: runningOthers.length },
+                      ),
+                      confirmLabel: t('app.closeOtherTabs', 'Close Others'),
+                      danger: true,
+                    });
+                    if (!ok) return;
+                  }
+                  for (const other of closeableOthers) {
+                    await killAndCloseTab(other.id);
+                  }
+                }}
+                className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+              >
+                <XSquare className="w-3.5 h-3.5 text-[#a1a1aa]" />
+                <span>{t('app.closeOtherTabs', 'Close Others')}</span>
+              </button>
+            )}
+
+            <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
+
+            {/* Change Title */}
+            <button
+              type="button"
+              onMouseEnter={() => setTabCtxSub(null)}
+              onClick={() => {
+                setTabCtxMenu(null);
+                void handleRenameTab(ctxTab);
+              }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+            >
+              <Pencil className="w-3.5 h-3.5 text-[#a1a1aa]" />
+              <span>{t('app.changeTitle', 'Change Title')}</span>
+            </button>
+
+            {/* Tab Color Palette */}
+            <div className="px-2.5 pt-1.5 pb-1" onMouseEnter={() => setTabCtxSub(null)}>
+              <div className="text-[11px] font-medium text-[#8a8a90] mb-2">
+                {t('app.tabColor', 'Tab Color')}
+              </div>
+              <div className="flex items-center justify-between gap-1">
+                <button
+                  type="button"
+                  title={t('app.clearTabColor', 'No color')}
+                  onClick={() => {
+                    updateTabMeta(ctxTab.id, { color: undefined });
+                    setTabCtxMenu(null);
+                  }}
+                  className={`w-4 h-4 rounded-full flex items-center justify-center border transition-transform hover:scale-110 cursor-pointer ${
+                    !ctxColor ? 'border-[#f0f0f0] text-[#d4d4d8]' : 'border-white/25 text-[#73737a]'
+                  }`}
+                >
+                  <Ban className="w-2.5 h-2.5" />
+                </button>
+                {TAB_COLOR_PALETTE.map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    title={hex}
+                    onClick={() => {
+                      updateTabMeta(ctxTab.id, { color: hex });
+                      setTabCtxMenu(null);
+                    }}
+                    style={{ backgroundColor: hex }}
+                    className={`w-4 h-4 rounded-full transition-transform hover:scale-110 cursor-pointer ${
+                      ctxColor === hex ? 'ring-2 ring-white ring-offset-1 ring-offset-[#18181b]' : ''
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Mobile Tab Action Bottom Sheet (triggered via long-press on a tab) */}
+      {tabSheet && (() => {
+        const sheetTab = tabSheet;
+        const sheetMeta = tabMeta[sheetTab.id];
+        const sheetPinned = Boolean(sheetMeta?.pinned);
+        const sheetColor = sheetMeta?.color;
+        const closeableOthers = workspaceTabs.filter((other) => other.id !== sheetTab.id && !tabMeta[other.id]?.pinned);
+        return (
+          <div
+            onClick={() => setTabSheet(null)}
+            className="fixed inset-0 z-[98] flex items-end bg-black/60 backdrop-blur-[2px] md:hidden"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full rounded-t-2xl bg-[#18181b] border-t border-white/[0.1] px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-[#e4e4e7] select-none"
+            >
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" />
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.08]">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 font-semibold text-[#f4f4f5]">
+                    {sheetColor && (
+                      <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: sheetColor }} />
+                    )}
+                    <span className="truncate">{sheetTab.title}</span>
+                  </div>
+                  {sheetTab.account_name && (
+                    <div className="mt-1 flex items-center gap-1.5 text-xs text-[#8a8a90]">
+                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d8] shrink-0" />
+                      <span className="truncate">{sheetTab.account_name}</span>
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTabSheet(null)}
+                  className="p-1.5 rounded-lg text-[#8a8a90] active:bg-white/[0.08]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Tab Color Palette */}
+              <div className="py-3 border-b border-white/[0.08]">
+                <div className="text-xs font-medium text-[#8a8a90] mb-2.5">
+                  {t('app.tabColor', 'Tab Color')}
+                </div>
+                <div className="flex items-center justify-between gap-1.5">
+                  <button
+                    type="button"
+                    title={t('app.clearTabColor', 'No color')}
+                    onClick={() => {
+                      updateTabMeta(sheetTab.id, { color: undefined });
+                      setTabSheet(null);
+                    }}
+                    className={`w-6 h-6 rounded-full flex items-center justify-center border ${
+                      !sheetColor ? 'border-[#f0f0f0] text-[#d4d4d8]' : 'border-white/25 text-[#73737a]'
+                    }`}
+                  >
+                    <Ban className="w-3.5 h-3.5" />
+                  </button>
+                  {TAB_COLOR_PALETTE.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      onClick={() => {
+                        updateTabMeta(sheetTab.id, { color: hex });
+                        setTabSheet(null);
+                      }}
+                      style={{ backgroundColor: hex }}
+                      className={`w-6 h-6 rounded-full ${
+                        sheetColor === hex ? 'ring-2 ring-white ring-offset-2 ring-offset-[#18181b]' : ''
+                      }`}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Touch-friendly Actions */}
+              <div className="pt-1.5 space-y-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateTabMeta(sheetTab.id, { pinned: !sheetPinned });
+                    setTabSheet(null);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-left"
+                >
+                  <Pin className="w-4 h-4 text-[#a1a1aa]" />
+                  <span>{sheetPinned ? t('app.unpinTab', 'Unpin Tab') : t('app.pinTab', 'Pin Tab')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTabSheet(null);
+                    void handleRenameTab(sheetTab);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-left"
+                >
+                  <Pencil className="w-4 h-4 text-[#a1a1aa]" />
+                  <span>{t('app.changeTitle', 'Change Title')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(sheetTab.id);
+                    setTabSheet(null);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-left"
+                >
+                  <Copy className="w-4 h-4 text-[#a1a1aa]" />
+                  <span>{t('app.copyTabId', 'Copy Tab ID')}</span>
+                </button>
+                <div className="my-1 h-px bg-white/[0.08]" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTabSheet(null);
+                    void requestCloseTab(sheetTab);
+                  }}
+                  className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-rose-400 text-left"
+                >
+                  <X className="w-4 h-4" />
+                  <span>{t('common.close', 'Close')}</span>
+                </button>
+                {closeableOthers.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setTabSheet(null);
+                      const runningOthers = closeableOthers.filter((other) => other.status === 'running');
+                      if (runningOthers.length > 0 && loadSettings().confirmOnCloseRunningTab) {
+                        const ok = await showConfirm({
+                          title: t('app.closeOtherTabsConfirmTitle', 'Close {{count}} other terminal tab(s)?', {
+                            count: closeableOthers.length,
+                          }),
+                          description: t(
+                            'app.closeOtherTabsConfirmDesc',
+                            '{{running}} running terminal process(es) will be terminated.',
+                            { running: runningOthers.length },
+                          ),
+                          confirmLabel: t('app.closeOtherTabs', 'Close Others'),
+                          danger: true,
+                        });
+                        if (!ok) return;
+                      }
+                      for (const other of closeableOthers) {
+                        await killAndCloseTab(other.id);
+                      }
+                    }}
+                    className="w-full min-h-[44px] flex items-center gap-3 px-2 rounded-xl active:bg-white/[0.08] text-rose-400 text-left"
+                  >
+                    <XSquare className="w-4 h-4" />
+                    <span>{t('app.closeOtherTabs', 'Close Others')}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Tako-Style New Workspace (Git Worktree) Composer Modal */}
       {createWTProjectId && (

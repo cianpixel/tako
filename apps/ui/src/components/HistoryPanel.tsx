@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api, LogEntry, SessionSummary, TerminalInfo } from '../api/client';
 import { ProviderIcon } from './ProviderIcons';
+import { AgentStateDot } from './WorkspaceTreePanel';
 import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
@@ -669,22 +670,94 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         ? t('history.sessionCountOne', '1 session')
         : t('history.sessionCount', '{{count}} sessions', { count: filteredAndSortedSessions.length });
 
-  const findMatchingLiveTab = (sess: SessionSummary): TerminalInfo | undefined => {
+  // 1-to-1 match each running terminal tab to its corresponding history session so live
+  // activity indicators (working spinner / permission dot) appear on the exact active session.
+  const liveTabBySessionId = useMemo(() => {
+    const map = new Map<string, TerminalInfo>();
     const running = workspaceTabs.filter((tab) => tab.status === 'running');
-    if (running.length === 0) return undefined;
-    const sessCwd = normalizePath(sess.raw_cwd);
-    return running.find((tab) => {
+    if (running.length === 0 || filteredAndSortedSessions.length === 0) return map;
+
+    const usedTabs = new Set<string>();
+    const tabMatchesProvider = (tab: TerminalInfo, provider: string) => {
       const cmd = (tab.command ?? '').toLowerCase();
       const title = tab.title.toLowerCase();
-      const providerMatch =
-        sess.provider === 'antigravity'
-          ? cmd.includes('agy') || title.includes('agy') || title.includes('antigravity')
-          : cmd.includes('codex') || title.includes('codex');
-      if (!providerMatch) return false;
-      if (!sessCwd) return true;
-      return normalizePath(tab.cwd) === sessCwd;
-    });
-  };
+      return provider === 'antigravity'
+        ? cmd.includes('agy') || title.includes('agy') || title.includes('antigravity')
+        : cmd.includes('codex') || title.includes('codex');
+    };
+    const cleanTitle = (s: string) =>
+      s
+        .trim()
+        .replace(/^(?:agy\s+)?resume:\s*/i, '')
+        .replace(/(?:\.\.\.|…)+$/, '')
+        .trim()
+        .toLowerCase();
+
+    // Pass 1: exact resumed_session_id or native_session_id in command
+    for (const sess of filteredAndSortedSessions) {
+      const match = running.find(
+        (tab) =>
+          !usedTabs.has(tab.id) &&
+          (tab.resumed_session_id === sess.id ||
+            (sess.native_session_id && (tab.command ?? '').includes(sess.native_session_id))),
+      );
+      if (match) {
+        map.set(sess.id, match);
+        usedTabs.add(match.id);
+      }
+    }
+
+    // Pass 2: title / first_prompt match within same provider + cwd
+    for (const sess of filteredAndSortedSessions) {
+      if (map.has(sess.id)) continue;
+      const sessCwd = normalizePath(sess.raw_cwd);
+      const sTitle = cleanTitle(sess.title || '');
+      const sPrompt = cleanTitle(sess.first_prompt || '');
+      const match = running.find((tab) => {
+        if (usedTabs.has(tab.id) || !tabMatchesProvider(tab, sess.provider)) return false;
+        if (sessCwd && normalizePath(tab.cwd) !== sessCwd) return false;
+        const tTitle = cleanTitle(tab.title || '');
+        if (!tTitle || tTitle === 'codex' || tTitle === 'agy' || tTitle === 'antigravity') return false;
+        return (
+          (sTitle && (sTitle === tTitle || sTitle.startsWith(tTitle) || tTitle.startsWith(sTitle))) ||
+          (sPrompt && (sPrompt.startsWith(tTitle) || tTitle.startsWith(sPrompt)))
+        );
+      });
+      if (match) {
+        map.set(sess.id, match);
+        usedTabs.add(match.id);
+      }
+    }
+
+    // Pass 3: newest unmatched session in same provider + cwd updated after tab creation
+    const byNewest = [...filteredAndSortedSessions].sort((a, b) =>
+      (b.last_active_at || '').localeCompare(a.last_active_at || ''),
+    );
+    for (const tab of running) {
+      if (usedTabs.has(tab.id)) continue;
+      const tabCwd = normalizePath(tab.cwd);
+      const tabCreatedMs = tab.created_at ? Date.parse(tab.created_at) : 0;
+      const match = byNewest.find((sess) => {
+        if (map.has(sess.id) || !tabMatchesProvider(tab, sess.provider)) return false;
+        const sessCwd = normalizePath(sess.raw_cwd);
+        if (sessCwd && tabCwd && sessCwd !== tabCwd) return false;
+        if (tabCreatedMs && sess.last_active_at) {
+          const sessMs = Date.parse(sess.last_active_at);
+          if (!Number.isNaN(sessMs) && sessMs < tabCreatedMs - 15_000) return false;
+        }
+        return true;
+      });
+      if (match) {
+        map.set(match.id, tab);
+        usedTabs.add(tab.id);
+      }
+    }
+
+    return map;
+  }, [workspaceTabs, filteredAndSortedSessions]);
+
+  const findMatchingLiveTab = (sess: SessionSummary): TerminalInfo | undefined =>
+    liveTabBySessionId.get(sess.id);
 
   const renderSessionMenuItems = (sess: SessionSummary, closeMenu: () => void) => {
     const matchedTab = findMatchingLiveTab(sess);
@@ -923,11 +996,17 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           </p>
         )}
 
-        {/* Row 3: Compact Metadata Line (Icon + Agent + msgs · relative time) */}
+        {/* Row 3: Compact Metadata Line (Icon + Live Status + Agent + msgs · relative time) */}
         <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] leading-4 text-[#8a8a90]">
           <span className="flex size-4 shrink-0 items-center justify-center text-[#a1a1aa]">
             <ProviderIcon provider={sess.provider} className="size-3.5" />
           </span>
+          {matchedTab?.activity_state === 'working' && (
+            <AgentStateDot state="working" size="sm" />
+          )}
+          {matchedTab?.activity_state === 'permission' && (
+            <AgentStateDot state="permission" size="sm" />
+          )}
           <span className="shrink-0">{providerLabel}</span>
           <span className="shrink-0 tabular-nums">{sess.turn_count} msgs</span>
           {sess.last_active_at && (

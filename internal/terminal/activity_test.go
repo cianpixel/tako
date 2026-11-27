@@ -126,16 +126,24 @@ func TestActivityTrackerOSCTitleAndManualRenameLock(t *testing.T) {
 		t.Fatalf("expected noisy/generic OSC titles ignored, got %q", title)
 	}
 
-	// 2. Meaningful agent OSC title strips leading sparkle/spinner glyphs
-	_, _, _, title = tr.OnOutput([]byte("\x1b]0;✳ Fix login timeout\x07"), t1.Add(100*time.Millisecond))
+	// 2. Meaningful agent OSC title strips leading sparkle/spinner glyphs and trailing " | <project>"
+	_, _, _, title = tr.OnOutput([]byte("\x1b]0;✳ Fix login timeout | FlowExtension\x07"), t1.Add(100*time.Millisecond))
 	if title != "Fix login timeout" {
 		t.Fatalf("expected sanitized OSC title %q, got %q", "Fix login timeout", title)
 	}
 
-	// 3. Re-emitting same title with a different spinner glyph is deduplicated
+	// 3. Re-emitting same title with a different spinner glyph or blinking Action Required prefix is deduplicated
 	_, _, _, title = tr.OnOutput([]byte("\x1b]2;⠋ Fix login timeout\x1b\\"), t1.Add(200*time.Millisecond))
 	if title != "" {
 		t.Fatalf("expected duplicate OSC title suppressed, got %q", title)
+	}
+	_, _, _, title = tr.OnOutput([]byte("\x1b]0;[!] Action Required | Fix login timeout | FlowExtension\x07"), t1.Add(250*time.Millisecond))
+	if title != "" {
+		t.Fatalf("expected blinking Action Required duplicate suppressed, got %q", title)
+	}
+	_, _, _, title = tr.OnOutput([]byte("\x1b]0;[.] Action Required | New task title | orca\x07"), t1.Add(280*time.Millisecond))
+	if title != "New task title" {
+		t.Fatalf("expected stripped Action Required title %q, got %q", "New task title", title)
 	}
 
 	// 4. Manual rename locks title against further OSC or hook overwrites

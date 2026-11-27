@@ -3,15 +3,39 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { showConfirm } from './AppDialog';
 import { useTranslation } from '../i18n';
-import { Copy, KeyRound, ShieldCheck, Smartphone, Trash2 } from 'lucide-react';
+import { loadSettings, saveSettings } from '../utils/settings';
+import { Check, Copy, KeyRound, ShieldCheck, Smartphone, Trash2, Wifi } from 'lucide-react';
 
 export const RemotePanel: React.FC = () => {
   const qc = useQueryClient();
   const { t } = useTranslation();
   const { data } = useQuery({ queryKey: ['remote-devices'], queryFn: api.listRemoteDevices });
+  const { data: netInfo, refetch: refetchNet } = useQuery({
+    queryKey: ['remote-network'],
+    queryFn: api.getRemoteNetwork,
+  });
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [lanEnabled, setLanEnabled] = useState<boolean>(() => loadSettings().allowLanAccess);
+  const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+
+  const effectiveLanEnabled = netInfo ? netInfo.lan_enabled : lanEnabled;
+  const listeningOnLan = Boolean(netInfo?.listening_on_lan);
+
+  const handleToggleLan = async () => {
+    const next = !effectiveLanEnabled;
+    setLanEnabled(next);
+    const cur = loadSettings();
+    saveSettings({ ...cur, allowLanAccess: next });
+    setTimeout(() => void refetchNet(), 150);
+  };
+
+  const copyWithFeedback = (value: string) => {
+    void navigator.clipboard?.writeText(value);
+    setCopiedUrl(value);
+    window.setTimeout(() => setCopiedUrl((prev) => (prev === value ? null : prev)), 1500);
+  };
 
   const handleStartPair = async () => {
     setBusy(true);
@@ -73,6 +97,61 @@ export const RemotePanel: React.FC = () => {
                 {t('remote.oneTimeHint', 'One-time use · Expires in 2 minutes')}
               </div>
             )}
+          </div>
+        )}
+      </div>
+
+      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#111113] space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="font-medium text-[#d4d4d4] flex items-center gap-1.5">
+            <Wifi className="w-3.5 h-3.5 text-[#a3a3a3]" />{' '}
+            {t('remote.lanTitle', 'LAN Wi-Fi Access')}
+            {listeningOnLan && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                {t('remote.lanActiveBadge', 'Active')}
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={effectiveLanEnabled}
+            onClick={handleToggleLan}
+            className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+              effectiveLanEnabled ? 'bg-emerald-500' : 'bg-white/[0.12]'
+            }`}
+          >
+            <span
+              className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform ${
+                effectiveLanEnabled ? 'translate-x-4.5' : 'translate-x-1'
+              }`}
+            />
+          </button>
+        </div>
+        <p className="text-[11px] text-[#8a8a90] leading-relaxed">
+          {t(
+            'remote.lanDesc',
+            'Allow phones on the same Wi-Fi network to connect directly to Tako Desktop using the 6-digit pairing code.',
+          )}
+        </p>
+        {effectiveLanEnabled && (netInfo?.lan_urls?.length ?? 0) > 0 && (
+          <div className="space-y-1">
+            {netInfo!.lan_urls.map((u) => (
+              <div
+                key={u}
+                className="flex items-center gap-1 bg-[#18181b] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]"
+              >
+                <span className="flex-1 truncate">{u}</span>
+                <button
+                  type="button"
+                  onClick={() => copyWithFeedback(u)}
+                  title={t('remote.copyUrlTooltip', 'Copy URL')}
+                  className="p-1 text-[#8a8a90] hover:text-white cursor-pointer"
+                >
+                  {copiedUrl === u ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                </button>
+              </div>
+            ))}
           </div>
         )}
       </div>

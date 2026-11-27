@@ -63,13 +63,23 @@ func Run(opts Options) error {
 	actualAddr := ln.Addr().String()
 	// On Windows, clients cannot connect to 0.0.0.0 or [::]; record loopback connect addr in daemon.json.
 	clientAddr := actualAddr
+	_, actualPort, _ := net.SplitHostPort(actualAddr)
+	if actualPort == "" {
+		actualPort = "47821"
+	}
+	boundAllInterfaces := false
 	if host, port, err := net.SplitHostPort(actualAddr); err == nil && (host == "0.0.0.0" || host == "::" || host == "") {
 		clientAddr = net.JoinHostPort("127.0.0.1", port)
+		boundAllInterfaces = true
 	}
 
+	lanEnabled := db.IsLanAccessEnabled()
 	authMgr, err := auth.NewManager(clientAddr, opts.TrustedOrigins)
 	if err != nil {
 		return err
+	}
+	if lanEnabled || boundAllInterfaces {
+		authMgr.SetAllowLAN(true)
 	}
 	if err := authMgr.WriteDaemonInfo(paths.DaemonInfoPath, config.AppVersion); err != nil {
 		return err
@@ -120,10 +130,69 @@ func Run(opts Options) error {
 	}()
 
 	var httpSrv *http.Server
+	var lanMu sync.Mutex
+	lanListeners := make(map[string]net.Listener)
+
+	closeAllLANLocked := func() {
+		for ip, l := range lanListeners {
+			_ = l.Close()
+			delete(lanListeners, ip)
+		}
+	}
+
+	applyLANListeners := func(enabled bool) bool {
+		if boundAllInterfaces {
+			return true
+		}
+		lanMu.Lock()
+		defer lanMu.Unlock()
+		if !enabled {
+			closeAllLANLocked()
+			return false
+		}
+		ips := api.DetectLANIPs()
+		wanted := make(map[string]bool, len(ips))
+		for _, ip := range ips {
+			wanted[ip] = true
+			if _, exists := lanListeners[ip]; exists {
+				continue
+			}
+			l, lerr := net.Listen("tcp", net.JoinHostPort(ip, actualPort))
+			if lerr != nil {
+				continue
+			}
+			lanListeners[ip] = l
+			go func(lis net.Listener) {
+				if httpSrv != nil {
+					_ = httpSrv.Serve(lis)
+				}
+			}(l)
+		}
+		for ip, l := range lanListeners {
+			if !wanted[ip] {
+				_ = l.Close()
+				delete(lanListeners, ip)
+			}
+		}
+		return len(lanListeners) > 0
+	}
+
+	isLANListening := func() bool {
+		if boundAllInterfaces {
+			return true
+		}
+		lanMu.Lock()
+		defer lanMu.Unlock()
+		return len(lanListeners) > 0
+	}
+
 	var shutdownOnce sync.Once
 	shutdownFn := func() {
 		shutdownOnce.Do(func() {
 			cancel()
+			lanMu.Lock()
+			closeAllLANLocked()
+			lanMu.Unlock()
 			trmMgr.KillAll()
 			if httpSrv != nil {
 				sctx, scancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -134,9 +203,14 @@ func Run(opts Options) error {
 	}
 
 	apiSrv := api.NewServer(db, authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, shutdownFn)
+	apiSrv.SetListenAddr(actualAddr)
+	apiSrv.SetLANController(applyLANListeners, isLANListening)
 	httpSrv = &http.Server{
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
+	}
+	if lanEnabled && !boundAllInterfaces {
+		applyLANListeners(true)
 	}
 
 	sigCh := make(chan os.Signal, 1)

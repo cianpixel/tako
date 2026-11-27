@@ -581,6 +581,10 @@ export const api = {
     return res;
   },
   listRemoteDevices: () => request<{ items: PairedDevice[] }>('/api/v1/remote/devices'),
+  getRemoteNetwork: () =>
+    request<{ lan_enabled: boolean; listening_on_lan: boolean; port: string; lan_urls: string[] }>(
+      '/api/v1/remote/network',
+    ),
   revokeRemoteDevice: (id: string) => request<{ revoked: string }>(`/api/v1/remote/devices/${id}`, { method: 'DELETE' }),
 
   workspaceTree: (cwd: string, rel = '') => {

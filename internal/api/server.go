@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -38,8 +40,20 @@ type Server struct {
 	Events    *EventBus
 	Shutdown  func()
 
-	codexProbe providers.ProviderProbe
-	agyProbe   providers.ProviderProbe
+	codexProbe  providers.ProviderProbe
+	agyProbe    providers.ProviderProbe
+	listenAddr  string
+	lanApplyFn  func(enabled bool) bool
+	lanStatusFn func() bool
+}
+
+func (s *Server) SetListenAddr(addr string) {
+	s.listenAddr = strings.TrimSpace(addr)
+}
+
+func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func() bool) {
+	s.lanApplyFn = applyFn
+	s.lanStatusFn = statusFn
 }
 
 func NewServer(
@@ -95,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/v1/daemon/stop", s.handleDaemonStop)
 
 	apiMux.HandleFunc("POST /api/v1/remote/pair/start", s.handleRemotePairStart)
+	apiMux.HandleFunc("GET /api/v1/remote/network", s.handleRemoteNetworkInfo)
 	apiMux.HandleFunc("GET /api/v1/remote/devices", s.handleListRemoteDevices)
 	apiMux.HandleFunc("DELETE /api/v1/remote/devices/{id}", s.handleRevokeRemoteDevice)
 
@@ -468,5 +483,106 @@ func (s *Server) handleRevokeRemoteDevice(w http.ResponseWriter, r *http.Request
 	}
 	s.Auth.RevokeDeviceSessions(id)
 	writeJSON(w, http.StatusOK, map[string]string{"revoked": id})
+}
+
+func (s *Server) handleRemoteNetworkInfo(w http.ResponseWriter, r *http.Request) {
+	lanEnabled := s.DB != nil && s.DB.IsLanAccessEnabled()
+	port := "47821"
+	listeningOnLAN := false
+	if s.listenAddr != "" {
+		if host, p, err := net.SplitHostPort(s.listenAddr); err == nil {
+			if p != "" {
+				port = p
+			}
+			if host == "0.0.0.0" || host == "::" || host == "" {
+				listeningOnLAN = true
+			}
+		}
+	}
+	if s.lanStatusFn != nil {
+		listeningOnLAN = s.lanStatusFn()
+	}
+	urls := detectLANURLs(port)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"lan_enabled":      lanEnabled,
+		"listening_on_lan": listeningOnLAN,
+		"port":             port,
+		"lan_urls":         urls,
+	})
+}
+
+// DetectLANIPs returns active private IPv4 addresses on non-virtual LAN/Wi-Fi interfaces,
+// sorted with 192.168.x.x first, then 10.x.x.x, then 172.16-31.x.x.
+func DetectLANIPs() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var ips []net.IP
+	seen := make(map[string]bool)
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 || iface.Flags&net.FlagPointToPoint != 0 {
+			continue
+		}
+		nameLower := strings.ToLower(iface.Name)
+		if strings.Contains(nameLower, "vethernet") || strings.Contains(nameLower, "wsl") || strings.Contains(nameLower, "docker") || strings.Contains(nameLower, "virtual") || strings.Contains(nameLower, "vmware") || strings.Contains(nameLower, "tailscale") {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch v := addr.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil {
+				continue
+			}
+			ip4 := ip.To4()
+			if ip4 == nil || !ip4.IsPrivate() || ip4.IsLoopback() || ip4.IsLinkLocalUnicast() {
+				continue
+			}
+			key := ip4.String()
+			if !seen[key] {
+				seen[key] = true
+				ips = append(ips, ip4)
+			}
+		}
+	}
+	priority := func(ip net.IP) int {
+		if ip[0] == 192 && ip[1] == 168 {
+			return 0
+		}
+		if ip[0] == 10 {
+			return 1
+		}
+		return 2
+	}
+	sort.Slice(ips, func(i, j int) bool {
+		pi, pj := priority(ips[i]), priority(ips[j])
+		if pi != pj {
+			return pi < pj
+		}
+		return ips[i].String() < ips[j].String()
+	})
+	out := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		out = append(out, ip.String())
+	}
+	return out
+}
+
+func detectLANURLs(port string) []string {
+	ips := DetectLANIPs()
+	out := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		out = append(out, fmt.Sprintf("http://%s:%s", ip, port))
+	}
+	return out
 }
 

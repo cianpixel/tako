@@ -3,6 +3,7 @@ import { pushSyncedPref } from './syncedPrefs';
 export type UILanguage = 'en' | 'vi';
 export type DefaultLaunchAgent = 'codex' | 'shell' | 'none';
 export type DefaultShellType = 'powershell' | 'pwsh' | 'cmd';
+export type CloseWindowBehavior = 'tray' | 'quit';
 export type CursorStyleType = 'block' | 'bar' | 'underline';
 export type AgentPermissionMode = 'default' | 'auto-edit' | 'full-access';
 export type AgentId = 'codex' | 'antigravity';
@@ -20,6 +21,7 @@ export interface TakoSettings {
   defaultShell: DefaultShellType;
   confirmOnCloseRunningTab: boolean;
   restoreRunningTerminalsOnLoad: boolean;
+  closeWindowBehavior: CloseWindowBehavior;
   defaultLeftSidebarOpen: boolean;
   defaultRightSidebarOpen: boolean;
 
@@ -27,6 +29,7 @@ export interface TakoSettings {
   agentPermissionMode: AgentPermissionMode;
   defaultAgentId: AgentId;
   agentStatusHooksEnabled: boolean;
+  allowLanAccess: boolean;
   agentConfigs: Record<AgentId, AgentLaunchConfig>;
 
   // Terminal Appearance & Behavior
@@ -51,11 +54,13 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   defaultShell: 'powershell',
   confirmOnCloseRunningTab: true,
   restoreRunningTerminalsOnLoad: true,
+  closeWindowBehavior: 'tray',
   defaultLeftSidebarOpen: true,
   defaultRightSidebarOpen: true,
   agentPermissionMode: 'default',
   defaultAgentId: 'codex',
   agentStatusHooksEnabled: true,
+  allowLanAccess: false,
   agentConfigs: {
     codex: { ...DEFAULT_AGENT_CONFIGS.codex },
     antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity },

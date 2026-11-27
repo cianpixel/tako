@@ -1842,11 +1842,15 @@ const ProjectWorkspacesGroup: React.FC<{
                         >
                           <div className="min-w-0">
                             <div className="truncate font-medium text-[#f0f0f0]">{acc.display_name}</div>
-                            {acc.email && (
-                              <div className="text-[10px] text-[#8a8a90] truncate">
-                                {acc.email} {acc.plan_label ? `· ${acc.plan_label}` : ''}
-                              </div>
-                            )}
+                            {(() => {
+                              const sameEmail =
+                                !!acc.email &&
+                                acc.display_name.trim().toLowerCase() === acc.email.trim().toLowerCase();
+                              const sub = sameEmail
+                                ? acc.plan_label || ''
+                                : [acc.email, acc.plan_label].filter(Boolean).join(' · ');
+                              return sub ? <div className="text-[10px] text-[#8a8a90] truncate">{sub}</div> : null;
+                            })()}
                           </div>
                           {wm.accountId === acc.id && <Check className="w-3 h-3 text-[#f0f0f0] shrink-0" />}
                         </button>

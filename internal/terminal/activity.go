@@ -494,6 +494,45 @@ func sanitizeOSCTitle(raw string) string {
 	if s == "" {
 		return ""
 	}
+	// Strip blinking status bracket prefixes like "[!] ", "[.] ", "[ ] ", "[*] "
+	for strings.HasPrefix(s, "[") {
+		closeIdx := strings.IndexByte(s, ']')
+		if closeIdx > 0 && closeIdx <= 4 {
+			s = strings.TrimSpace(s[closeIdx+1:])
+			continue
+		}
+		break
+	}
+	// Strip leading status alert prefixes like "Action Required | ", "Needs Approval: "
+	alertPrefixes := []string{
+		"action required",
+		"approval required",
+		"needs approval",
+		"waiting for approval",
+		"permission required",
+		"input required",
+	}
+	for _, pfx := range alertPrefixes {
+		if len(s) >= len(pfx) && strings.EqualFold(s[:len(pfx)], pfx) {
+			rest := strings.TrimSpace(s[len(pfx):])
+			if rest == "" {
+				return ""
+			}
+			if strings.HasPrefix(rest, "|") || strings.HasPrefix(rest, ":") || strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, "·") || strings.HasPrefix(rest, "—") {
+				s = strings.TrimSpace(strings.TrimLeft(rest, "|:-·— \t"))
+			}
+			break
+		}
+	}
+	if s == "" {
+		return ""
+	}
+	// Strip trailing " | <project/folder>" suffix emitted by Codex CLI OSC titles
+	if idx := strings.LastIndex(s, " | "); idx > 0 {
+		if left := strings.TrimSpace(s[:idx]); left != "" {
+			s = left
+		}
+	}
 	lower := strings.ToLower(s)
 	// Ignore noisy Windows executable paths and generic shell/app titles
 	if strings.HasSuffix(lower, ".exe") ||

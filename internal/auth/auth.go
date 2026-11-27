@@ -5,11 +5,13 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,6 +40,7 @@ type Manager struct {
 	listenAddr      string
 	trustedOrigins  []string
 	deviceValidator DeviceValidator
+	allowLAN        atomic.Bool
 
 	mu             sync.Mutex
 	bootstrapCodes map[string]expiringSecret
@@ -47,6 +50,14 @@ type Manager struct {
 
 func (m *Manager) SetDeviceValidator(v DeviceValidator) {
 	m.deviceValidator = v
+}
+
+func (m *Manager) SetAllowLAN(enabled bool) {
+	m.allowLAN.Store(enabled)
+}
+
+func (m *Manager) AllowLAN() bool {
+	return m.allowLAN.Load()
 }
 
 // CreateDeviceSession creates a browser session cookie bound to a paired device ID.
@@ -209,6 +220,15 @@ func (m *Manager) IsHostAllowed(host string) bool {
 	}
 	if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "[::1]" || hostname == "wails.localhost" {
 		return true
+	}
+	if m.allowLAN.Load() {
+		if strings.HasSuffix(hostname, ".local") {
+			return true
+		}
+		bare := strings.TrimPrefix(strings.TrimSuffix(hostname, "]"), "[")
+		if ip := net.ParseIP(bare); ip != nil && (ip.IsPrivate() || ip.IsLoopback()) {
+			return true
+		}
 	}
 	for _, allowed := range m.trustedOrigins {
 		u, err := url.Parse(allowed)

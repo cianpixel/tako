@@ -447,6 +447,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="w-4 h-4 accent-[#f0f0f0] rounded cursor-pointer"
                     />
                   </div>
+
+                  {/* Desktop Close Window Behavior */}
+                  <div className="pt-4 flex items-center justify-between gap-4">
+                    <div>
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.closeBehaviorTitle', 'When closing desktop window')}
+                      </div>
+                      <div className="text-[11px] text-[#8a8a90]">
+                        {t(
+                          'settings.closeBehaviorDesc',
+                          'Choose whether clicking × minimizes Tako to the System Tray (keeping agents & LAN active) or quits completely',
+                        )}
+                      </div>
+                    </div>
+                    <TakoSelect
+                      value={settings.closeWindowBehavior}
+                      onChange={(val) => updateField('closeWindowBehavior', val === 'quit' ? 'quit' : 'tray')}
+                      options={[
+                        { value: 'tray', label: t('settings.closeToTray', 'Minimize to System Tray') },
+                        { value: 'quit', label: t('settings.closeAndQuit', 'Quit completely (Stop Daemon)') },
+                      ]}
+                      className="w-56"
+                    />
+                  </div>
                 </div>
               </div>
             )}

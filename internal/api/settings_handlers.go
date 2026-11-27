@@ -115,6 +115,15 @@ func (s *Server) handleBatchSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) syncCodexHooksSetting() {
+	if s.DB != nil {
+		lanEnabled := s.DB.IsLanAccessEnabled()
+		if s.Auth != nil {
+			s.Auth.SetAllowLAN(lanEnabled)
+		}
+		if s.lanApplyFn != nil {
+			s.lanApplyFn(lanEnabled)
+		}
+	}
 	if s.Accounts == nil {
 		return
 	}

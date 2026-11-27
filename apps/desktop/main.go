@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -34,16 +35,61 @@ type daemonInfo struct {
 // App is the thin Wails desktop wrapper.
 // It NEVER owns the Go daemon lifecycle: closing the Wails window leaves the daemon and all PTYs running.
 type App struct {
-	ctx context.Context
+	ctx       context.Context
+	tray      *windowsTray
+	forceQuit atomic.Bool
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.tray = startWindowsTray(a.showWindow, a.quitAll)
 }
 
 func (a *App) domReady(ctx context.Context) {
 	wailsRuntime.WindowShow(ctx)
 	wailsRuntime.WindowUnminimise(ctx)
+}
+
+func (a *App) showWindow() {
+	if a.ctx == nil {
+		return
+	}
+	wailsRuntime.WindowShow(a.ctx)
+	wailsRuntime.WindowUnminimise(a.ctx)
+	wailsRuntime.WindowSetAlwaysOnTop(a.ctx, true)
+	wailsRuntime.WindowSetAlwaysOnTop(a.ctx, false)
+}
+
+func (a *App) quitAll() {
+	a.forceQuit.Store(true)
+	stopRunningDaemon()
+	if a.tray != nil {
+		a.tray.Close()
+	}
+	if a.ctx != nil {
+		wailsRuntime.Quit(a.ctx)
+	}
+}
+
+func (a *App) beforeClose(ctx context.Context) (prevent bool) {
+	if a.forceQuit.Load() {
+		return false
+	}
+	if readCloseWindowBehavior() == "quit" {
+		stopRunningDaemon()
+		if a.tray != nil {
+			a.tray.Close()
+		}
+		return false
+	}
+	wailsRuntime.WindowHide(ctx)
+	return true
+}
+
+func (a *App) shutdown(ctx context.Context) {
+	if a.tray != nil {
+		a.tray.Close()
+	}
 }
 
 // PickFolder opens a native Windows directory dialog.
@@ -133,6 +179,62 @@ func isDaemonHealthy(info *daemonInfo) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
+func stopRunningDaemon() {
+	info, err := readDaemonInfo()
+	if err != nil || info == nil || info.Addr == "" || info.LocalToken == "" {
+		return
+	}
+	req, err := http.NewRequest("POST", "http://"+info.Addr+"/api/v1/daemon/stop", nil)
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+info.LocalToken)
+	resp, err := (&http.Client{Timeout: 2 * time.Second}).Do(req)
+	if err == nil && resp != nil {
+		resp.Body.Close()
+	}
+}
+
+func readCloseWindowBehavior() string {
+	info, err := readDaemonInfo()
+	if err != nil || info == nil || info.Addr == "" || info.LocalToken == "" {
+		return "tray"
+	}
+	req, err := http.NewRequest("GET", "http://"+info.Addr+"/api/v1/settings", nil)
+	if err != nil {
+		return "tray"
+	}
+	req.Header.Set("Authorization", "Bearer "+info.LocalToken)
+	resp, err := (&http.Client{Timeout: 1200 * time.Millisecond}).Do(req)
+	if err != nil {
+		return "tray"
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return "tray"
+	}
+	var body struct {
+		Items map[string]json.RawMessage `json:"items"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return "tray"
+	}
+	raw, ok := body.Items["app_settings"]
+	if !ok || len(raw) == 0 {
+		return "tray"
+	}
+	var parsed struct {
+		CloseWindowBehavior string `json:"closeWindowBehavior"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil {
+		return "tray"
+	}
+	if parsed.CloseWindowBehavior == "quit" {
+		return "quit"
+	}
+	return "tray"
+}
+
 func isViteDevServerRunning(wait time.Duration) bool {
 	deadline := time.Now().Add(wait)
 	for {
@@ -215,8 +317,10 @@ func main() {
 				LightModeBorder:    windows.RGB(38, 38, 42),
 			},
 		},
-		OnStartup:  app.startup,
-		OnDomReady: app.domReady,
+		OnStartup:     app.startup,
+		OnDomReady:    app.domReady,
+		OnBeforeClose: app.beforeClose,
+		OnShutdown:    app.shutdown,
 		SingleInstanceLock: &options.SingleInstanceLock{
 			UniqueId: "com.tako.desktop.single-instance",
 			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
