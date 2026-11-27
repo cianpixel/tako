@@ -773,7 +773,7 @@ func (s *Service) computeTokenAnalytics(
 				continue
 			}
 			scannedDirs = append(scannedDirs, info)
-			_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			walkSessionFiles := func(p string, d fs.DirEntry, err error) error {
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -812,7 +812,18 @@ func (s *Service) computeTokenAnalytics(
 					allSessions = append(allSessions, parsed)
 				}
 				return nil
-			})
+			}
+			// Read top-level entries via os.ReadDir so Windows NTFS Directory Junctions are traversed
+			if topEntries, rErr := os.ReadDir(dir); rErr == nil {
+				for _, entry := range topEntries {
+					child := filepath.Join(dir, entry.Name())
+					if entry.IsDir() {
+						_ = filepath.WalkDir(child, walkSessionFiles)
+					} else {
+						_ = walkSessionFiles(child, entry, nil)
+					}
+				}
+			}
 		}
 	}
 

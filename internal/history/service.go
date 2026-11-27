@@ -182,11 +182,7 @@ func (s *Service) addWatchRecursive(root string) {
 	if w == nil {
 		return
 	}
-	// Resolve Windows NTFS Directory Junctions so WalkDir traverses inside shared sessions/
-	if realRoot, err := filepath.EvalSymlinks(root); err == nil && realRoot != "" {
-		root = realRoot
-	}
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	walkDirFollowRoot(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
@@ -200,6 +196,42 @@ func (s *Service) addWatchRecursive(root string) {
 		s.mu.Unlock()
 		return nil
 	})
+}
+
+// walkDirFollowRoot behaves like filepath.WalkDir(root, fn) except that if root itself
+// is a symlink or Windows NTFS Directory Junction, it still descends into root's entries
+// (whereas filepath.WalkDir skips descending when Lstat(root) reports a reparse point).
+func walkDirFollowRoot(root string, fn fs.WalkDirFunc) error {
+	info, err := os.Stat(root)
+	if err != nil {
+		return fn(root, nil, err)
+	}
+	if !info.IsDir() {
+		return filepath.WalkDir(root, fn)
+	}
+	if err := fn(root, fs.FileInfoToDirEntry(info), nil); err != nil {
+		if err == filepath.SkipDir {
+			return nil
+		}
+		return err
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return fn(root, fs.FileInfoToDirEntry(info), err)
+	}
+	for _, entry := range entries {
+		childPath := filepath.Join(root, entry.Name())
+		if entry.IsDir() {
+			if err := filepath.WalkDir(childPath, fn); err != nil && err != filepath.SkipDir {
+				return err
+			}
+		} else {
+			if err := fn(childPath, entry, nil); err != nil && err != filepath.SkipDir {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
@@ -391,10 +423,7 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 }
 
 func (s *Service) scanCodexDir(ctx context.Context, acc accounts.Account, dir string, archived bool) error {
-	if realDir, err := filepath.EvalSymlinks(dir); err == nil && realDir != "" {
-		dir = realDir
-	}
-	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+	return walkDirFollowRoot(dir, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
