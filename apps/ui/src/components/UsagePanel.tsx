@@ -69,7 +69,8 @@ export const QuotaMeterRow: React.FC<{
   label: string;
   window?: RateLimitWindow | null;
   mode: UsagePercentMode;
-}> = ({ label, window: win, mode }) => {
+  compact?: boolean;
+}> = ({ label, window: win, mode, compact = false }) => {
   const { t } = useTranslation();
   if (!win) return null;
   const val = mode === 'remaining' ? win.remaining_percent : win.used_percent;
@@ -77,21 +78,21 @@ export const QuotaMeterRow: React.FC<{
   const resetStr = formatResetCountdown(win.resets_at);
 
   return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px]">
-        <span className="text-[#c4c4c4] font-medium">{label}</span>
-        <div className="flex items-center gap-2">
+    <div className={compact ? 'space-y-0.5 min-w-0' : 'space-y-1 min-w-0'}>
+      <div className={`flex items-center justify-between gap-2 ${compact ? 'text-[10.5px]' : 'text-[11px]'}`}>
+        <span className="text-[#c4c4c4] font-medium truncate">{label}</span>
+        <div className="flex items-center gap-1.5 shrink-0">
           {resetStr && (
             <span className="text-[10px] text-[#737373] font-mono">
-              {t('usage.resetsIn', 'Resets in {{time}}', { time: resetStr })}
+              {compact ? resetStr : t('usage.resetsIn', 'Resets in {{time}}', { time: resetStr })}
             </span>
           )}
           <span className="font-mono font-semibold text-[#f0f0f0] tabular-nums">
-            {Math.round(val)}% {mode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
+            {Math.round(val)}%{compact ? '' : ` ${mode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}`}
           </span>
         </div>
       </div>
-      <div className="h-1.5 w-full rounded-full bg-white/[0.07] overflow-hidden">
+      <div className={`${compact ? 'h-1' : 'h-1.5'} w-full rounded-full bg-white/[0.07] overflow-hidden`}>
         <div
           className={`h-full rounded-full transition-all duration-300 ${getBarColorClass(win.used_percent)}`}
           style={{ width: `${barWidth}%` }}
@@ -118,7 +119,7 @@ export const AccountQuotaCard: React.FC<{
               <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
             )}
             <span className="text-xs font-semibold text-[#f0f0f0] truncate">{quota.display_name}</span>
-            {quota.is_default && isCodex && (
+            {quota.is_default && (
               <span className="px-1.5 py-0.2 rounded text-[10px] bg-white/[0.08] text-[#d4d4d4]">Active</span>
             )}
             {(quota.plan_label || quota.plan_type) && (
@@ -138,19 +139,21 @@ export const AccountQuotaCard: React.FC<{
       ) : (
         <div className="space-y-2">
           {quota.buckets && quota.buckets.length > 0 ? (
-            quota.buckets.map((b) => (
-              <QuotaMeterRow
-                key={b.id}
-                label={b.name}
-                mode={mode}
-                window={{
-                  used_percent: b.used_percent,
-                  remaining_percent: b.remaining_percent,
-                  window_minutes: b.window_minutes,
-                  resets_at: b.resets_at,
-                }}
-              />
-            ))
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2">
+              {quota.buckets.map((b) => (
+                <QuotaMeterRow
+                  key={b.id}
+                  label={b.name}
+                  mode={mode}
+                  window={{
+                    used_percent: b.used_percent,
+                    remaining_percent: b.remaining_percent,
+                    window_minutes: b.window_minutes,
+                    resets_at: b.resets_at,
+                  }}
+                />
+              ))}
+            </div>
           ) : (
             <>
               <QuotaMeterRow label={t('usage.limit5h', '5-hour limit (5h)')} window={quota.session_window} mode={mode} />
@@ -313,14 +316,29 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
               )}
             </div>
 
-            {snap?.antigravity && (
-              <div className="space-y-2.5 pt-2 border-t border-white/[0.07]">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#acacac]">
-                  {t('usage.agyQuotaPools', 'Antigravity (AGY) Quota Pools')}
-                </span>
-                <AccountQuotaCard quota={snap.antigravity} mode={mode} />
-              </div>
-            )}
+            {(() => {
+              const agyList =
+                snap?.antigravity_accounts && snap.antigravity_accounts.length > 0
+                  ? snap.antigravity_accounts
+                  : snap?.antigravity
+                    ? [snap.antigravity]
+                    : [];
+              if (agyList.length === 0) return null;
+              return (
+                <div className="space-y-2.5 pt-2 border-t border-white/[0.07]">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#acacac]">
+                    {t('usage.agyQuotaPools', 'Antigravity (AGY) Quota Pools ({{count}})', {
+                      count: agyList.length,
+                    })}
+                  </span>
+                  <div className="space-y-2.5">
+                    {agyList.map((q) => (
+                      <AccountQuotaCard key={q.account_id} quota={q} mode={mode} />
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Quick Summary Teaser at Bottom of Quotas Tab */}
             {summary && summary.total_tokens > 0 && (

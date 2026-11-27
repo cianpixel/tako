@@ -169,6 +169,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("DELETE /api/v1/terminals/{id}", s.handleDeleteTerminal)
 	apiMux.HandleFunc("POST /api/v1/terminals/{id}/resize", s.handleResizeTerminal)
 	apiMux.HandleFunc("POST /api/v1/terminals/{id}/control", s.handleControlTerminal)
+	apiMux.HandleFunc("POST /api/v1/terminals/{id}/upload", s.handleUploadTerminalFiles)
 	apiMux.HandleFunc("POST /api/v1/hooks/agent", s.handleAgentHook)
 
 	apiMux.HandleFunc("GET /api/v1/events", s.handleEventsWS)

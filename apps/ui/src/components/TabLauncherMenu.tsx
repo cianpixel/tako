@@ -7,6 +7,7 @@ import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
 import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
 import {
+  ArrowLeft,
   Check,
   ChevronRight,
   Columns2,
@@ -24,36 +25,41 @@ import {
   SquareTerminal,
   Terminal as TerminalIcon,
   Users,
+  Zap,
 } from 'lucide-react';
 
 export type LauncherAgentId = 'codex' | 'antigravity';
-export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
 type QuickActionId = 'powershell' | 'cmd' | 'gitbash' | 'history' | 'accounts' | 'remote';
 type SubmenuView = { kind: 'agent'; agent: LauncherAgentId } | { kind: 'customize' } | null;
 
 interface AgentModelOption {
   id: string;
   label: string;
+  legacy?: boolean;
 }
 
 const AGENT_MODELS: Record<LauncherAgentId, AgentModelOption[]> = {
   codex: [
-    { id: '', label: 'Default (CLI config)' },
-    { id: 'gpt-5.4', label: 'GPT-5.4' },
-    { id: 'gpt-5.3-codex', label: 'GPT-5.3 Codex' },
-    { id: 'gpt-5.2-codex', label: 'GPT-5.2 Codex' },
-    { id: 'gpt-5.1-codex', label: 'GPT-5.1 Codex' },
-    { id: 'o3', label: 'o3' },
-    { id: 'o4-mini', label: 'o4-mini' },
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol' },
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra' },
+    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra' },
+    { id: 'gpt-6-luna', label: 'GPT-6-Luna' },
+    { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', legacy: true },
+    { id: 'gpt-6-astra', label: 'GPT-6-Astra', legacy: true },
+    { id: 'gpt-6-sol', label: 'GPT-6-Sol', legacy: true },
+    { id: 'gpt-5.6-sol', label: 'GPT-5.6-Sol', legacy: true },
+    { id: 'gpt-5.6-terra', label: 'GPT-5.6-Terra', legacy: true },
+    { id: 'gpt-5.6-luna', label: 'GPT-5.6-Luna', legacy: true },
+    { id: 'gpt-5.4', label: 'GPT-5.4', legacy: true },
   ],
   antigravity: [
-    { id: '', label: 'Default (CLI config)' },
     { id: 'gemini-4-neon', label: 'Gemini 4 Neon' },
     { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
     { id: 'gemini-4-argon', label: 'Gemini 4 Argon' },
     { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
-    { id: 'orchestrator-neon', label: 'Orchestrator (Neon)' },
-    { id: 'orchestrator-carbon', label: 'Orchestrator (Carbon)' },
+    { id: 'orchestrator-neon', label: 'Orchestrator (Neon)', legacy: true },
+    { id: 'orchestrator-carbon', label: 'Orchestrator (Carbon)', legacy: true },
   ],
 };
 
@@ -63,6 +69,8 @@ const EFFORT_OPTIONS: { id: ReasoningEffort; labelKey: string; defaultLabel: str
   { id: 'medium', labelKey: 'launcher.effortMed', defaultLabel: 'Med' },
   { id: 'high', labelKey: 'launcher.effortHigh', defaultLabel: 'High' },
   { id: 'xhigh', labelKey: 'launcher.effortXHigh', defaultLabel: 'XHigh' },
+  { id: 'max', labelKey: 'launcher.effortMax', defaultLabel: 'Max' },
+  { id: 'ultra', labelKey: 'launcher.effortUltra', defaultLabel: 'Ultra' },
 ];
 
 interface QuickActionDef {
@@ -178,6 +186,7 @@ function saveQuickConfig(cfg: QuickActionsConfig) {
 interface AgentLauncherPref {
   model: string;
   effort: ReasoningEffort;
+  fastMode?: boolean;
   accountId?: string;
 }
 
@@ -185,16 +194,20 @@ const PREFS_KEY = 'tako_agent_launcher_prefs_v1';
 
 function loadLauncherPrefs(): Record<LauncherAgentId, AgentLauncherPref> {
   const fallback: Record<LauncherAgentId, AgentLauncherPref> = {
-    codex: { model: '', effort: 'default' },
-    antigravity: { model: '', effort: 'high' },
+    codex: { model: 'gpt-6.1-terra', effort: 'medium', fastMode: false },
+    antigravity: { model: 'gemini-4-neon', effort: 'high' },
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
+    const codexMerged = { ...fallback.codex, ...(parsed?.codex ?? {}) };
+    const agyMerged = { ...fallback.antigravity, ...(parsed?.antigravity ?? {}) };
+    if (!codexMerged.model) codexMerged.model = fallback.codex.model;
+    if (!agyMerged.model) agyMerged.model = fallback.antigravity.model;
     return {
-      codex: { ...fallback.codex, ...(parsed?.codex ?? {}) },
-      antigravity: { ...fallback.antigravity, ...(parsed?.antigravity ?? {}) },
+      codex: codexMerged,
+      antigravity: agyMerged,
     };
   } catch {
     return fallback;
@@ -213,6 +226,7 @@ function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prom
   return buildEffectiveAgentCommand(agent, loadSettings(), {
     model: pref.model || undefined,
     effort: pref.effort,
+    fastMode: agent === 'codex' ? Boolean(pref.fastMode) : undefined,
     prompt,
   });
 }
@@ -294,6 +308,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const [query, setQuery] = useState('');
   const [submenu, setSubmenu] = useState<SubmenuView>(null);
   const [modelQuery, setModelQuery] = useState('');
+  const [showMoreModels, setShowMoreModels] = useState(false);
   const [promptText, setPromptText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [prefs, setPrefs] = useState<Record<LauncherAgentId, AgentLauncherPref>>(() => loadLauncherPrefs());
@@ -512,6 +527,14 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const activeAgent = submenu?.kind === 'agent' ? submenu.agent : null;
   const activePref = activeAgent ? prefs[activeAgent] : null;
 
+  useEffect(() => {
+    if (!activeAgent || !activePref) return;
+    const isLegacySelected = AGENT_MODELS[activeAgent].some(
+      (m) => m.id === activePref.model && m.legacy,
+    );
+    setShowMoreModels(isLegacySelected);
+  }, [activeAgent]);
+
   const filteredModels = useMemo(() => {
     if (!activeAgent) return [];
     const list = AGENT_MODELS[activeAgent];
@@ -520,10 +543,19 @@ export const TabLauncherMenu: React.FC<Props> = ({
     return list.filter((m) => m.label.toLowerCase().includes(q) || m.id.toLowerCase().includes(q));
   }, [activeAgent, modelQuery]);
 
-  const mainWidth = 248;
-  const subWidth = submenu?.kind === 'customize' ? 264 : 308;
-  const clampedLeft = Math.max(8, Math.min(anchorPos.left, window.innerWidth - mainWidth - 8));
-  const openSubOnLeft = clampedLeft + mainWidth + subWidth + 12 > window.innerWidth;
+  const isNarrowViewport = window.innerWidth < 640;
+  const mainWidth = isNarrowViewport ? Math.min(340, window.innerWidth - 16) : 248;
+  const subWidth = isNarrowViewport
+    ? Math.min(360, window.innerWidth - 16)
+    : submenu?.kind === 'customize'
+      ? 264
+      : 416;
+  const activePanelWidth = isNarrowViewport && submenu ? subWidth : mainWidth;
+  const clampedLeft = isNarrowViewport
+    ? Math.max(8, Math.round((window.innerWidth - activePanelWidth) / 2))
+    : Math.max(8, Math.min(anchorPos.left, window.innerWidth - mainWidth - 8));
+  const openSubOnLeft = !isNarrowViewport && clampedLeft + mainWidth + subWidth + 12 > window.innerWidth;
+  const mobileMaxH = Math.max(260, window.innerHeight - anchorPos.top - 16);
 
   return (
     <div
@@ -531,8 +563,12 @@ export const TabLauncherMenu: React.FC<Props> = ({
       style={{ top: anchorPos.top, left: clampedLeft }}
       className="fixed z-50 flex items-start"
     >
-      {/* Main "+" Launcher Panel (248px width, 5px surface padding, full-bleed separators) */}
-      <div className="w-[248px] rounded-[11px] p-[5px] tako-menu tako-menu-enter text-[12px] text-[#e5e5e5]">
+      {/* Main "+" Launcher Panel (hidden on narrow mobile when drilled into a submenu) */}
+      {(!isNarrowViewport || !submenu) && (
+      <div
+        style={{ width: mainWidth }}
+        className="rounded-[11px] p-[5px] tako-menu tako-menu-enter text-[12px] text-[#e5e5e5]"
+      >
         {/* Top Omnibox Search Input */}
         <div className="relative -mx-0.5 -mt-0.5 flex items-center px-2.5 text-[11.5px]">
           <input
@@ -734,20 +770,41 @@ export const TabLauncherMenu: React.FC<Props> = ({
           </button>
         </div>
       </div>
+      )}
 
-      {/* Customize "+" Menu Submenu (flush against the gear button's right edge) */}
+      {/* Customize "+" Menu Submenu (in-place drill-in on mobile, side-by-side on desktop) */}
       {submenu?.kind === 'customize' && (
         <div
           key="customize"
-          style={{
-            position: 'absolute',
-            top: 38,
-            ...(openSubOnLeft ? { right: mainWidth - 6 } : { left: mainWidth - 6 }),
-          }}
-          className={`w-[264px] rounded-[11px] p-[5px] tako-menu text-[12px] text-[#e5e5e5] ${
-            openSubOnLeft ? 'tako-submenu-enter-left' : 'tako-submenu-enter-right'
+          style={
+            isNarrowViewport
+              ? { width: subWidth, maxHeight: mobileMaxH }
+              : {
+                  position: 'absolute',
+                  top: 38,
+                  ...(openSubOnLeft ? { right: mainWidth - 6 } : { left: mainWidth - 6 }),
+                }
+          }
+          className={`${isNarrowViewport ? 'overflow-y-auto' : 'w-[264px]'} rounded-[11px] p-[5px] tako-menu text-[12px] text-[#e5e5e5] ${
+            isNarrowViewport
+              ? 'tako-menu-enter'
+              : openSubOnLeft
+                ? 'tako-submenu-enter-left'
+                : 'tako-submenu-enter-right'
           }`}
         >
+          {isNarrowViewport && (
+            <div className="flex items-center gap-2 px-1.5 pb-1.5 mb-1 border-b border-white/10">
+              <button
+                type="button"
+                onClick={() => setSubmenu(null)}
+                className="flex items-center gap-1 px-1.5 py-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
+              >
+                <ArrowLeft className="size-3.5" />
+                <span className="text-[11.5px] font-medium">{t('common.back', 'Back')}</span>
+              </button>
+            </div>
+          )}
           {/* Header: In the + menu + overflow menu */}
           <div className="flex items-center justify-between pr-0.5 relative">
             <div className="px-2 pt-[4px] pb-[2px] text-[10.5px] font-semibold text-[#acacac]">
@@ -948,22 +1005,51 @@ export const TabLauncherMenu: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Agent Configuration Submenu (Model list + Reasoning Effort + Prompt + Launch Buttons) */}
+      {/* Agent Configuration Submenu (in-place drill-in on mobile, side-by-side on desktop) */}
       {activeAgent && activePref && (
         <div
           key={activeAgent}
-          style={{
-            position: 'absolute',
-            top: 72,
-            ...(openSubOnLeft ? { right: mainWidth - 6 } : { left: mainWidth - 6 }),
-          }}
-          className={`w-[340px] rounded-[11px] tako-menu text-xs text-[#e5e5e5] overflow-hidden ${
-            openSubOnLeft ? 'tako-submenu-enter-left' : 'tako-submenu-enter-right'
+          style={
+            isNarrowViewport
+              ? { width: subWidth, maxHeight: mobileMaxH }
+              : {
+                  position: 'absolute',
+                  top: 72,
+                  ...(openSubOnLeft ? { right: mainWidth - 6 } : { left: mainWidth - 6 }),
+                }
+          }
+          className={`${isNarrowViewport ? 'overflow-y-auto' : 'w-[416px]'} rounded-[12px] tako-menu text-xs text-[#e5e5e5] overflow-hidden ${
+            isNarrowViewport
+              ? 'tako-menu-enter'
+              : openSubOnLeft
+                ? 'tako-submenu-enter-left'
+                : 'tako-submenu-enter-right'
           }`}
         >
-          {/* Model Search Header */}
-          <div className="px-3 py-2 border-b border-white/[0.08] flex items-center gap-2">
-            <Search className="w-3.5 h-3.5 text-[#737373] shrink-0" />
+          {/* Mobile Back Header */}
+          {isNarrowViewport && (
+            <div className="px-2.5 py-2 border-b border-white/[0.08] flex items-center justify-between bg-white/[0.02]">
+              <button
+                type="button"
+                onClick={() => setSubmenu(null)}
+                className="flex items-center gap-1.5 px-1.5 py-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.08] cursor-pointer"
+              >
+                <ArrowLeft className="size-3.5" />
+                <span className="text-[11.5px] font-medium">{t('common.back', 'Back')}</span>
+              </button>
+              <span className="flex items-center gap-1.5 text-[12px] font-semibold text-[#f0f0f0] pr-1">
+                {activeAgent === 'codex' ? (
+                  <OpenAIIcon className="size-3.5 text-[#e5e5e5]" />
+                ) : (
+                  <AntigravityIcon className="size-3.5" />
+                )}
+                <span>{activeAgent === 'codex' ? 'Codex' : 'Antigravity'}</span>
+              </span>
+            </div>
+          )}
+          {/* Model Search Header (36px height, px-2.5, 13px text) */}
+          <div className="h-9 px-2.5 border-b border-white/[0.08] flex items-center gap-2">
+            <Search className="size-3.5 text-[#acacac] opacity-50 shrink-0" />
             <input
               ref={modelSearchRef}
               value={modelQuery}
@@ -973,7 +1059,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   ? t('launcher.searchCodexModels', 'Search Codex models...')
                   : t('launcher.searchAntigravityModels', 'Search Antigravity models...')
               }
-              className="flex-1 bg-transparent text-[12px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
+              className="flex-1 h-9 bg-transparent text-[13px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
             />
             <TakoTooltip content={t('launcher.refreshModels', 'Refresh models')}>
               <button
@@ -984,42 +1070,79 @@ export const TabLauncherMenu: React.FC<Props> = ({
                 }}
                 className="p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`size-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               </button>
             </TakoTooltip>
           </div>
 
-          {/* Model List */}
-          <div className="max-h-[216px] overflow-y-auto py-1">
-            {filteredModels.map((m) => {
-              const selected = activePref.model === m.id;
+          {/* Model List (36px full-width flat rows, max-h-56, no vertical list padding) */}
+          <div className="max-h-56 overflow-y-auto">
+            {(() => {
+              const hasSearch = modelQuery.trim().length > 0;
+              const primaryModels = hasSearch
+                ? filteredModels
+                : filteredModels.filter((m) => !m.legacy);
+              const legacyModels = hasSearch
+                ? []
+                : filteredModels.filter((m) => Boolean(m.legacy));
+              const shownLegacy = showMoreModels ? legacyModels : [];
+              const renderModelRow = (m: AgentModelOption) => {
+                const selected = activePref.model === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => updatePref(activeAgent, { model: m.id })}
+                    className={`w-full h-9 flex items-center justify-between gap-2 px-2.5 text-[13px] font-normal text-left transition-colors cursor-pointer ${
+                      selected
+                        ? 'bg-white/[0.1] text-[#f0f0f0]'
+                        : 'text-[#e5e5e5] hover:bg-white/[0.06] hover:text-white'
+                    }`}
+                  >
+                    <span className="min-w-0 flex-1 truncate">{m.label}</span>
+                    <span className="flex size-3.5 shrink-0 items-center justify-center">
+                      {selected ? <Check className="size-3.5 text-[#acacac]" /> : null}
+                    </span>
+                  </button>
+                );
+              };
               return (
-                <button
-                  key={m.id || '__default__'}
-                  type="button"
-                  onClick={() => updatePref(activeAgent, { model: m.id })}
-                  className={`w-full flex items-center justify-between px-3 py-1.5 text-[12.5px] text-left transition-colors cursor-pointer ${
-                    selected
-                      ? 'bg-white/[0.08] text-white font-medium'
-                      : 'text-[#d4d4d4] hover:bg-white/[0.05] hover:text-white'
-                  }`}
-                >
-                  <span className="truncate">{m.label}</span>
-                  {selected && <Check className="w-3.5 h-3.5 text-[#acacac] shrink-0" />}
-                </button>
+                <>
+                  {primaryModels.map(renderModelRow)}
+                  {shownLegacy.map(renderModelRow)}
+                  {legacyModels.length > 0 && (
+                    <button
+                      type="button"
+                      aria-expanded={showMoreModels}
+                      onClick={() => setShowMoreModels((v) => !v)}
+                      className="w-full h-9 flex items-center justify-between gap-2 px-2.5 text-[13px] font-normal text-[#e5e5e5] hover:bg-white/[0.06] hover:text-white text-left transition-colors cursor-pointer"
+                    >
+                      <span>
+                        {t('launcher.moreModels', 'More models ({{count}})', {
+                          count: legacyModels.length,
+                        })}
+                      </span>
+                      <ChevronRight
+                        className={`ml-auto size-3.5 text-[#acacac] transition-transform ${
+                          showMoreModels ? 'rotate-90' : ''
+                        }`}
+                      />
+                    </button>
+                  )}
+                  {filteredModels.length === 0 && (
+                    <div className="flex h-9 items-center px-2.5 text-xs text-[#737373]">
+                      {t('launcher.noMatchingModels', 'No matching models.')}
+                    </div>
+                  )}
+                </>
               );
-            })}
-            {filteredModels.length === 0 && (
-              <div className="px-3 py-4 text-center text-[#737373]">
-                {t('launcher.noMatchingModels', 'No matching models.')}
-              </div>
-            )}
+            })()}
           </div>
 
           {/* Codex Account Selector */}
           {activeAgent === 'codex' && codexAccounts.length > 0 && (
-            <div className="px-3 py-1.5 border-t border-white/[0.08] flex items-center gap-2">
-              <span className="text-[11px] text-[#acacac] shrink-0">
+            <div className="min-h-9 px-2.5 py-1.5 border-t border-white/[0.08] flex items-center gap-2">
+              <span className="text-xs text-[#acacac] shrink-0">
                 {t('launcher.accountLabel', 'Account')}
               </span>
               <TakoSelect
@@ -1044,29 +1167,47 @@ export const TabLauncherMenu: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Reasoning Effort Selector (Default | Low | Med | High | XHigh) */}
-          <div className="px-3 py-1.5 border-t border-white/[0.08] flex items-center gap-1">
-            {EFFORT_OPTIONS.map((opt) => {
-              const isSelected = activePref.effort === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => updatePref(activeAgent, { effort: opt.id })}
-                  className={`px-2 py-0.5 rounded-md text-[11px] transition-colors cursor-pointer ${
-                    isSelected
-                      ? 'bg-white/[0.16] text-white font-medium'
-                      : 'text-[#acacac] hover:text-[#e5e5e5] hover:bg-white/[0.05]'
-                  }`}
-                >
-                  {t(opt.labelKey, opt.defaultLabel)}
-                </button>
-              );
-            })}
+          {/* Reasoning Effort Selector + Codex Fast Mode Toggle (min-h-9, px-2.5 py-1.5, h-6 controls) */}
+          <div className="min-h-9 px-2.5 py-1.5 border-t border-white/[0.08] flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-0.5">
+              {EFFORT_OPTIONS.map((opt) => {
+                const isSelected = activePref.effort === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updatePref(activeAgent, { effort: opt.id })}
+                    className={`h-6 px-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-white/[0.14] text-[#f0f0f0]'
+                        : 'text-[#acacac] hover:text-[#f0f0f0]'
+                    }`}
+                  >
+                    {t(opt.labelKey, opt.defaultLabel)}
+                  </button>
+                );
+              })}
+            </div>
+            {activeAgent === 'codex' && (
+              <button
+                type="button"
+                onClick={() => updatePref('codex', { fastMode: !activePref.fastMode })}
+                aria-pressed={Boolean(activePref.fastMode)}
+                title={t('launcher.fastModeTooltip', 'Enable Codex Fast mode (-c service_tier="fast")')}
+                className={`inline-flex h-6 items-center gap-1.5 px-2 rounded-md text-xs font-medium border whitespace-nowrap transition-colors shrink-0 cursor-pointer ${
+                  activePref.fastMode
+                    ? 'border-transparent bg-white/[0.16] text-[#f0f0f0]'
+                    : 'bg-transparent border-white/[0.14] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06]'
+                }`}
+              >
+                <Zap className={`size-3 ${activePref.fastMode ? 'text-amber-300' : ''}`} />
+                <span>{t('launcher.fastMode', 'Fast')}</span>
+              </button>
+            )}
           </div>
 
-          {/* Optional Prompt Input */}
-          <div className="px-3 pt-1 pb-2">
+          {/* Optional Prompt Input (border-t, px-2 pt-2 pb-2) */}
+          <div className="border-t border-white/[0.08] px-2 pt-2 pb-2">
             <input
               value={promptText}
               onChange={(e) => setPromptText(e.target.value)}
@@ -1077,33 +1218,29 @@ export const TabLauncherMenu: React.FC<Props> = ({
                 }
               }}
               placeholder={t('launcher.promptPlaceholder', 'Add a prompt (optional): / for skills, @ for files')}
-              className="w-full rounded-[8px] bg-white/[0.03] border border-white/[0.1] px-2.5 py-1.5 text-[11.5px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/25"
+              className="w-full h-9 rounded-[10px] bg-transparent border border-white/[0.12] px-3 text-[13px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/25"
             />
           </div>
 
-          {/* Footer Action Buttons (Launch split Ctrl+↵ | Launch terminal ↵) */}
-          <div className="px-3 pb-2.5 flex items-center gap-2">
+          {/* Footer Action Buttons (px-2 pb-2, equal-width grid, h-8 rounded-md text-sm) */}
+          <div className="px-2 pb-2 grid w-full auto-cols-fr grid-flow-col gap-2">
             <button
               type="button"
               onClick={() => launchAgent(activeAgent, true, true)}
-              className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.1] text-[#e5e5e5] font-medium text-[12px] transition-colors cursor-pointer"
+              className="min-w-0 w-full h-8 flex items-center gap-1.5 px-2.5 rounded-md bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.12] text-[#f0f0f0] font-medium text-sm transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-1.5 truncate">
-                <Columns2 className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
-                <span className="truncate">{t('launcher.launchSplit', 'Launch split')}</span>
-              </span>
-              <kbd className="text-[10px] text-[#acacac] font-mono shrink-0">Ctrl+↵</kbd>
+              <Columns2 className="size-4 text-[#d4d4d4] shrink-0" />
+              <span className="mr-auto truncate">{t('launcher.launchSplit', 'Launch split')}</span>
+              <span className="text-[10px] opacity-60 font-sans shrink-0">Ctrl + ↵</span>
             </button>
             <button
               type="button"
               onClick={() => launchAgent(activeAgent, false, true)}
-              className="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] bg-[#f0f0f0] hover:bg-white text-[#0a0a0a] font-semibold text-[12px] transition-colors cursor-pointer shadow-sm"
+              className="min-w-0 w-full h-8 flex items-center gap-1.5 px-2.5 rounded-md bg-[#f0f0f0] hover:bg-white text-[#0a0a0a] font-medium text-sm transition-colors cursor-pointer"
             >
-              <span className="flex items-center gap-1.5 truncate">
-                <SquareTerminal className="w-3.5 h-3.5 text-[#1c1c1c] shrink-0" />
-                <span className="truncate">{t('launcher.launchTerminal', 'Launch terminal')}</span>
-              </span>
-              <kbd className="text-[10.5px] text-[#525252] font-mono shrink-0">↵</kbd>
+              <SquareTerminal className="size-4 text-[#0a0a0a] shrink-0" />
+              <span className="mr-auto truncate">{t('launcher.launchTerminal', 'Launch terminal')}</span>
+              <span className="text-[10px] opacity-60 font-sans shrink-0">↵</span>
             </button>
           </div>
         </div>

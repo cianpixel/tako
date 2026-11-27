@@ -3471,43 +3471,43 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       )}
 
       {/* Bottom Sidebar Toolbar: Settings, Locate Active, Accounts, Mobile Remote */}
-      <div className="mt-auto shrink-0 px-2 py-1.5 border-t border-white/[0.07] flex items-center justify-between text-[#acacac]">
+      <div className="mt-auto shrink-0 px-3 pt-2.5 pb-[max(24px,calc(env(safe-area-inset-bottom)+14px))] md:px-2 md:py-1.5 border-t border-white/[0.07] flex items-center justify-between text-[#acacac]">
         <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')} side="top">
           <button
             onClick={() => onOpenSettings('general')}
-            className="flex items-center gap-1.5 px-2 py-1 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+            className="flex items-center gap-2 md:gap-1.5 px-2.5 py-1.5 md:px-2 md:py-1 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
           >
-            <Settings className="w-3.5 h-3.5" />
-            <span className="text-[11px] font-medium">{t('settings.title', 'Settings')}</span>
+            <Settings className="w-4 h-4 md:w-3.5 md:h-3.5" />
+            <span className="text-xs md:text-[11px] font-medium">{t('settings.title', 'Settings')}</span>
           </button>
         </TakoTooltip>
 
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1 md:gap-0.5">
           {activeWorktreePath && (
             <TakoTooltip content={t('sidebar.scrollToActive', 'Scroll to current workspace')} side="top">
               <button
                 type="button"
                 onClick={scrollToActiveWorkspace}
-                className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+                className="p-2 md:p-1.5 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
               >
-                <LocateFixed className="w-3.5 h-3.5" />
+                <LocateFixed className="w-4 h-4 md:w-3.5 md:h-3.5" />
               </button>
             </TakoTooltip>
           )}
           <TakoTooltip content={t('settings.navAccounts', 'Accounts & Providers')} side="top">
             <button
               onClick={() => onOpenSettings('accounts')}
-              className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+              className="p-2 md:p-1.5 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
             >
-              <Users className="w-3.5 h-3.5" />
+              <Users className="w-4 h-4 md:w-3.5 md:h-3.5" />
             </button>
           </TakoTooltip>
           <TakoTooltip content={t('settings.navRemote', 'Mobile Remote & Pairing')} side="top">
             <button
               onClick={() => onOpenSettings('remote')}
-              className="p-1.5 rounded-md hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+              className="p-2 md:p-1.5 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
             >
-              <Smartphone className="w-3.5 h-3.5" />
+              <Smartphone className="w-4 h-4 md:w-3.5 md:h-3.5" />
             </button>
           </TakoTooltip>
         </div>

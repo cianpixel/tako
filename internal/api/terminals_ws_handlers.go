@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +37,123 @@ func (s *Server) handleRenameTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, info)
+}
+
+func sanitizeUploadFilename(name, contentType string) string {
+	base := filepath.Base(strings.ReplaceAll(strings.TrimSpace(name), "\\", "/"))
+	if base == "" || base == "." || base == "/" {
+		base = "attachment"
+	}
+	var b strings.Builder
+	for _, r := range base {
+		switch {
+		case (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '.' || r == '-' || r == '_':
+			b.WriteRune(r)
+		case r == ' ':
+			b.WriteRune('_')
+		default:
+			b.WriteRune('_')
+		}
+	}
+	cleaned := strings.Trim(b.String(), "._")
+	if cleaned == "" {
+		cleaned = "attachment"
+	}
+	if len(cleaned) > 96 {
+		ext := filepath.Ext(cleaned)
+		stem := strings.TrimSuffix(cleaned, ext)
+		if len(stem) > 80 {
+			stem = stem[:80]
+		}
+		cleaned = stem + ext
+	}
+	if filepath.Ext(cleaned) == "" && contentType != "" {
+		if exts, err := mime.ExtensionsByType(contentType); err == nil && len(exts) > 0 {
+			cleaned += exts[0]
+		}
+	}
+	return cleaned
+}
+
+func (s *Server) handleUploadTerminalFiles(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Terminals.Get(id); err != nil {
+		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+		return
+	}
+
+	const maxUploadBytes = 32 << 20 // 32 MiB per request
+	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	if err := r.ParseMultipartForm(8 << 20); err != nil {
+		writeErr(w, http.StatusBadRequest, "INVALID_UPLOAD", "failed to parse uploaded files (max 32 MB)")
+		return
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+
+	headers := r.MultipartForm.File["files"]
+	if len(headers) == 0 {
+		headers = r.MultipartForm.File["file"]
+	}
+	if len(headers) == 0 {
+		writeErr(w, http.StatusBadRequest, "NO_FILES", "no files provided")
+		return
+	}
+
+	shortID := id
+	if len(shortID) > 12 {
+		shortID = shortID[:12]
+	}
+	uploadDir := filepath.Join(os.TempDir(), "tako-uploads", shortID)
+	if err := os.MkdirAll(uploadDir, 0o755); err != nil {
+		writeErr(w, http.StatusInternalServerError, "UPLOAD_DIR_FAILED", err.Error())
+		return
+	}
+
+	type uploadedItem struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+		Size int64  `json:"size"`
+		Mime string `json:"mime"`
+	}
+	items := make([]uploadedItem, 0, len(headers))
+	ts := time.Now().UnixMilli()
+
+	for idx, fh := range headers {
+		src, err := fh.Open()
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "FILE_OPEN_FAILED", err.Error())
+			return
+		}
+		ct := fh.Header.Get("Content-Type")
+		safeName := sanitizeUploadFilename(fh.Filename, ct)
+		dstPath := filepath.Join(uploadDir, fmt.Sprintf("%d-%d-%s", ts, idx, safeName))
+		dst, err := os.Create(dstPath)
+		if err != nil {
+			_ = src.Close()
+			writeErr(w, http.StatusInternalServerError, "FILE_CREATE_FAILED", err.Error())
+			return
+		}
+		written, copyErr := io.Copy(dst, src)
+		closeErr := dst.Close()
+		_ = src.Close()
+		if copyErr != nil || closeErr != nil {
+			_ = os.Remove(dstPath)
+			writeErr(w, http.StatusInternalServerError, "FILE_WRITE_FAILED", "failed to save uploaded file")
+			return
+		}
+		items = append(items, uploadedItem{
+			Name: fh.Filename,
+			Path: dstPath,
+			Size: written,
+			Mime: ct,
+		})
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
 

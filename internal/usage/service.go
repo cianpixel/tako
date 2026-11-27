@@ -121,14 +121,15 @@ type SessionUsageRow struct {
 }
 
 type UsageSnapshot struct {
-	CodexAccounts  []AccountQuota        `json:"codex_accounts"`
-	Antigravity    *AccountQuota         `json:"antigravity,omitempty"`
-	Summary        TokenAnalyticsSummary `json:"summary"`
-	Daily          []DailyTokenPoint     `json:"daily"`
-	ModelBreakdown []BreakdownRow        `json:"model_breakdown"`
-	ProjBreakdown  []BreakdownRow        `json:"project_breakdown"`
-	RecentSessions []SessionUsageRow     `json:"recent_sessions"`
-	UpdatedAt      int64                 `json:"updated_at"`
+	CodexAccounts       []AccountQuota        `json:"codex_accounts"`
+	Antigravity         *AccountQuota         `json:"antigravity,omitempty"`
+	AntigravityAccounts []AccountQuota        `json:"antigravity_accounts,omitempty"`
+	Summary             TokenAnalyticsSummary `json:"summary"`
+	Daily               []DailyTokenPoint     `json:"daily"`
+	ModelBreakdown      []BreakdownRow        `json:"model_breakdown"`
+	ProjBreakdown       []BreakdownRow        `json:"project_breakdown"`
+	RecentSessions      []SessionUsageRow     `json:"recent_sessions"`
+	UpdatedAt           int64                 `json:"updated_at"`
 }
 
 type parsedFileCacheEntry struct {
@@ -190,6 +191,7 @@ func (s *Service) GetSnapshot(ctx context.Context, rangeFilter string, forceRefr
 	var (
 		codexQuotas []AccountQuota
 		agyQuota    *AccountQuota
+		agyQuotas   []AccountQuota
 		summary     TokenAnalyticsSummary
 		daily       []DailyTokenPoint
 		byModel     []BreakdownRow
@@ -200,7 +202,7 @@ func (s *Service) GetSnapshot(ctx context.Context, rangeFilter string, forceRefr
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		codexQuotas, agyQuota = s.getRateLimits(ctx, forceRefresh)
+		codexQuotas, agyQuota, agyQuotas = s.getRateLimits(ctx, forceRefresh)
 	}()
 	go func() {
 		defer wg.Done()
@@ -209,19 +211,21 @@ func (s *Service) GetSnapshot(ctx context.Context, rangeFilter string, forceRefr
 	wg.Wait()
 
 	return &UsageSnapshot{
-		CodexAccounts:  codexQuotas,
-		Antigravity:    agyQuota,
-		Summary:        summary,
-		Daily:          daily,
-		ModelBreakdown: byModel,
-		ProjBreakdown:  byProj,
-		RecentSessions: recent,
-		UpdatedAt:      time.Now().UnixMilli(),
+		CodexAccounts:       codexQuotas,
+		Antigravity:         agyQuota,
+		AntigravityAccounts: agyQuotas,
+		Summary:             summary,
+		Daily:               daily,
+		ModelBreakdown:      byModel,
+		ProjBreakdown:       byProj,
+		RecentSessions:      recent,
+		UpdatedAt:           time.Now().UnixMilli(),
 	}, nil
 }
 
-func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota, *AccountQuota) {
+func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota, *AccountQuota, []AccountQuota) {
 	accs, _ := s.accounts.List("codex")
+	agyAccs, _ := s.accounts.List("antigravity")
 
 	s.mu.Lock()
 	useCached := !force && time.Since(s.lastQuotaFetch) < rateLimitCacheTTL && len(s.quotaCache) > 0
@@ -234,14 +238,32 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 				out = append(out, q)
 			}
 		}
+		var agyList []AccountQuota
 		var agy *AccountQuota
-		if q, ok := s.quotaCache["__antigravity__"]; ok {
+		if len(agyAccs) > 0 {
+			for _, a := range agyAccs {
+				if q, ok := s.quotaCache[a.ID]; ok {
+					q.DisplayName = a.DisplayName
+					q.IsDefault = a.IsGlobalDefault
+					agyList = append(agyList, q)
+					if a.IsGlobalDefault {
+						copyQ := q
+						agy = &copyQ
+					}
+				}
+			}
+			if agy == nil && len(agyList) > 0 {
+				copyQ := agyList[0]
+				agy = &copyQ
+			}
+		} else if q, ok := s.quotaCache["__antigravity__"]; ok {
 			copyQ := q
 			agy = &copyQ
+			agyList = []AccountQuota{copyQ}
 		}
 		s.mu.Unlock()
-		if len(out) == len(accs) {
-			return out, agy
+		if len(out) == len(accs) && len(agyList) == len(agyAccs) {
+			return out, agy, agyList
 		}
 	} else {
 		s.mu.Unlock()
@@ -258,16 +280,49 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 	}
 
 	var agyResult *AccountQuota
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		agyResult = s.fetchAntigravityQuota(ctx)
-	}()
+	var agyResults []AccountQuota
+	if len(agyAccs) > 0 {
+		agyResults = make([]AccountQuota, len(agyAccs))
+		// Probe Antigravity accounts sequentially inside one goroutine so concurrent `agy`
+		// processes do not collide on local language-server locks/ports.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i, acc := range agyAccs {
+				agyResults[i] = s.fetchAntigravityAccountQuota(ctx, acc)
+			}
+		}()
+	} else {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			agyResult = s.fetchAntigravityQuota(ctx)
+		}()
+	}
 
 	wg.Wait()
 
+	if len(agyResults) > 0 {
+		for i := range agyResults {
+			if agyResults[i].IsDefault {
+				copyQ := agyResults[i]
+				agyResult = &copyQ
+				break
+			}
+		}
+		if agyResult == nil {
+			copyQ := agyResults[0]
+			agyResult = &copyQ
+		}
+	} else if agyResult != nil {
+		agyResults = []AccountQuota{*agyResult}
+	}
+
 	s.mu.Lock()
 	for _, q := range codexResults {
+		s.quotaCache[q.AccountID] = q
+	}
+	for _, q := range agyResults {
 		s.quotaCache[q.AccountID] = q
 	}
 	if agyResult != nil {
@@ -276,7 +331,7 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 	s.lastQuotaFetch = time.Now()
 	s.mu.Unlock()
 
-	return codexResults, agyResult
+	return codexResults, agyResult, agyResults
 }
 
 func (s *Service) fetchCodexAccountQuota(ctx context.Context, acc accounts.Account) AccountQuota {
@@ -469,6 +524,93 @@ func mapRawCodexWindow(rw *rawCodexWindow) *RateLimitWindow {
 	}
 }
 
+func envWithOverriddenHome(base []string, homeDir string) []string {
+	out := make([]string, 0, len(base)+3)
+	for _, kv := range base {
+		upper := strings.ToUpper(kv)
+		if strings.HasPrefix(upper, "USERPROFILE=") || strings.HasPrefix(upper, "HOME=") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	out = append(out,
+		"USERPROFILE="+homeDir,
+		"HOME="+homeDir,
+		"AGY_CLI_DISABLE_AUTO_UPDATE=true",
+	)
+	return out
+}
+
+func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts.Account) AccountQuota {
+	q := AccountQuota{
+		AccountID:   acc.ID,
+		Provider:    "antigravity",
+		DisplayName: acc.DisplayName,
+		Email:       acc.Email,
+		PlanLabel:   acc.WorkspaceLabel,
+		IsDefault:   acc.IsGlobalDefault,
+		UpdatedAt:   time.Now().UnixMilli(),
+	}
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		q.Status = "unavailable"
+		q.Error = "agy CLI not found"
+		return q
+	}
+
+	var env []string
+	var tmpTokenPath string
+	var profileTokenPath string
+	var origBytes []byte
+
+	if acc.IsGlobalDefault {
+		env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	} else {
+		profileTokenPath = filepath.Join(acc.HomePath, "jetski-standalone-oauth-token")
+		raw, rerr := os.ReadFile(profileTokenPath)
+		if rerr != nil || len(raw) == 0 {
+			q.Status = "unavailable"
+			q.Error = "Saved token missing — switch to this account once to sync"
+			return q
+		}
+		origBytes = raw
+		tmpHome, terr := os.MkdirTemp("", "tako-agy-probe-*")
+		if terr != nil {
+			q.Status = "error"
+			q.Error = terr.Error()
+			return q
+		}
+		defer os.RemoveAll(tmpHome)
+		geminiDir := filepath.Join(tmpHome, ".gemini")
+		if merr := os.MkdirAll(geminiDir, 0o700); merr != nil {
+			q.Status = "error"
+			q.Error = merr.Error()
+			return q
+		}
+		tmpTokenPath = filepath.Join(geminiDir, "jetski-standalone-oauth-token")
+		if werr := os.WriteFile(tmpTokenPath, raw, 0o600); werr != nil {
+			q.Status = "error"
+			q.Error = werr.Error()
+			return q
+		}
+		env = envWithOverriddenHome(os.Environ(), tmpHome)
+	}
+
+	res := s.runAntigravityUsageProbe(ctx, path, env)
+	if tmpTokenPath != "" && profileTokenPath != "" {
+		if refreshed, rerr := os.ReadFile(tmpTokenPath); rerr == nil && len(refreshed) > 0 && string(refreshed) != string(origBytes) {
+			_ = os.WriteFile(profileTokenPath, refreshed, 0o600)
+		}
+	}
+	res.AccountID = q.AccountID
+	res.Provider = "antigravity"
+	res.DisplayName = q.DisplayName
+	res.Email = q.Email
+	res.PlanLabel = q.PlanLabel
+	res.IsDefault = q.IsDefault
+	return res
+}
+
 func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 	path, err := exec.LookPath("agy")
 	if err != nil {
@@ -479,19 +621,25 @@ func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 	if agyMeta.Email != "" {
 		displayName = agyMeta.Email
 	}
-	q := &AccountQuota{
-		AccountID:   "antigravity",
-		Provider:    "antigravity",
-		DisplayName: displayName,
-		Email:       agyMeta.Email,
-		IsDefault:   true,
-		UpdatedAt:   time.Now().UnixMilli(),
+	res := s.runAntigravityUsageProbe(ctx, path, append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true"))
+	res.AccountID = "antigravity"
+	res.Provider = "antigravity"
+	res.DisplayName = displayName
+	res.Email = agyMeta.Email
+	res.IsDefault = true
+	return &res
+}
+
+func (s *Service) runAntigravityUsageProbe(ctx context.Context, path string, env []string) AccountQuota {
+	q := AccountQuota{
+		Provider:  "antigravity",
+		UpdatedAt: time.Now().UnixMilli(),
 	}
 
-	cctx, cancel := context.WithTimeout(ctx, 18*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, 22*time.Second)
 	defer cancel()
 	cmd := config.HideWindow(exec.CommandContext(cctx, path, "-p", "/usage", "--output-format", "json", "--print-timeout", "15s"))
-	cmd.Env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
+	cmd.Env = env
 	out, err := cmd.CombinedOutput()
 	if err != nil && len(out) == 0 {
 		q.Status = "error"

@@ -121,7 +121,7 @@ export function resolveEffectiveAgentPermission(
 export function buildEffectiveAgentCommand(
   agent: AgentId,
   settings: TakoSettings,
-  opts?: { model?: string; effort?: string; prompt?: string },
+  opts?: { model?: string; effort?: string; fastMode?: boolean; prompt?: string },
 ): string {
   const perm = resolveEffectiveAgentPermission(agent, settings);
   const extra = (settings.agentConfigs?.[agent]?.extraArgs ?? '').trim();
@@ -142,6 +142,9 @@ export function buildEffectiveAgentCommand(
     }
     if (opts?.effort && opts.effort !== 'default') {
       parts.push('-c', `model_reasoning_effort="${opts.effort}"`);
+    }
+    if (opts?.fastMode) {
+      parts.push('-c', 'service_tier="fast"');
     }
     if (extra) {
       parts.push(extra);

@@ -1515,34 +1515,48 @@ function SidebarToggleIcon({
           onClick={() => setMobileDrawerOpen(false)}
         >
           <div
-            className="w-[85vw] max-w-xs h-full bg-[#171717] border-r border-white/[0.08] flex flex-col shadow-2xl"
+            className="w-[88vw] max-w-[340px] h-full bg-[#171717] border-r border-white/[0.08] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between px-3 py-2.5 border-b border-white/[0.07]">
-              <div className="flex gap-1 text-[11px]">
-                {(
-                  [
-                    { id: 'projects', label: 'Workspaces' },
-                    { id: 'history', label: 'History' },
-                    { id: 'accounts', label: 'Acc' },
-                    { id: 'usage', label: 'Usage' },
-                    { id: 'remote', label: 'Remote' },
-                  ] as const
-                ).map((t) => (
-                  <button
-                    key={t.id}
-                    onClick={() => setMobileTab(t.id)}
-                    className={`px-2 py-1 rounded-md font-medium ${
-                      mobileTab === t.id ? 'bg-[#262626] text-[#f0f0f0]' : 'text-[#acacac]'
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+            {/* Mobile Drawer Top Bar: Brand + Clean In-Bounds Close Button */}
+            <div className="shrink-0 flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.07] bg-[#171717]">
+              <div className="flex items-center gap-2">
+                <TakoLogo className="w-4 h-4 shrink-0" />
+                <span className="text-xs font-semibold tracking-tight text-[#f0f0f0]">tako</span>
               </div>
-              <button onClick={() => setMobileDrawerOpen(false)} className="p-1 text-[#acacac]">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                aria-label={t('common.close', 'Close')}
+                className="flex size-8 items-center justify-center rounded-lg bg-white/[0.06] text-[#d4d4d4] hover:text-[#f0f0f0] active:bg-white/[0.12] transition-colors cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+            {/* Mobile Drawer Tab Strip */}
+            <div className="shrink-0 flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] bg-[#141414] overflow-x-auto no-scrollbar">
+              {(
+                [
+                  { id: 'projects', label: 'Workspaces' },
+                  { id: 'history', label: 'History' },
+                  { id: 'accounts', label: 'Accounts' },
+                  { id: 'usage', label: 'Usage' },
+                  { id: 'remote', label: 'Remote' },
+                ] as const
+              ).map((tabItem) => (
+                <button
+                  key={tabItem.id}
+                  type="button"
+                  onClick={() => setMobileTab(tabItem.id)}
+                  className={`px-2.5 py-1.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    mobileTab === tabItem.id
+                      ? 'bg-[#262626] text-[#f0f0f0] border border-white/[0.1]'
+                      : 'text-[#acacac] hover:text-[#e5e5e5] border border-transparent'
+                  }`}
+                >
+                  {tabItem.label}
+                </button>
+              ))}
             </div>
             <div className="flex-1 min-h-0">
               {mobileTab === 'projects' && (

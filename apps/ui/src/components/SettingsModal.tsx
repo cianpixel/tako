@@ -217,41 +217,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     updateField('agentConfigs', nextConfigs);
   };
 
-  const navItems: { id: SettingsTabId; label: string; icon: React.ReactNode }[] = [
-    { id: 'general', label: t('settings.navGeneral', 'General & Workspace'), icon: <Layers className="w-3.5 h-3.5" /> },
-    { id: 'agents', label: t('settings.navAgents', 'Agents'), icon: <Bot className="w-3.5 h-3.5" /> },
-    { id: 'terminal', label: t('settings.navTerminal', 'Terminal & Appearance'), icon: <TerminalIcon className="w-3.5 h-3.5" /> },
-    { id: 'accounts', label: t('settings.navAccounts', 'Accounts & Providers'), icon: <Users className="w-3.5 h-3.5" /> },
-    { id: 'usage', label: t('settings.navUsage', 'Usage & Rate Limits'), icon: <BarChart3 className="w-3.5 h-3.5" /> },
-    { id: 'remote', label: t('settings.navRemote', 'Mobile Remote & Pairing'), icon: <Smartphone className="w-3.5 h-3.5" /> },
-    { id: 'shortcuts', label: t('settings.navShortcuts', 'Keyboard Shortcuts'), icon: <Keyboard className="w-3.5 h-3.5" /> },
-    { id: 'daemon', label: t('settings.navDaemon', 'Daemon & System'), icon: <Server className="w-3.5 h-3.5" /> },
+  const navItems: { id: SettingsTabId; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
+    { id: 'general', label: t('settings.navGeneral', 'General & Workspace'), mobileLabel: t('settings.navGeneralShort', 'General'), icon: <Layers className="w-3.5 h-3.5" /> },
+    { id: 'agents', label: t('settings.navAgents', 'Agents'), mobileLabel: t('settings.navAgents', 'Agents'), icon: <Bot className="w-3.5 h-3.5" /> },
+    { id: 'terminal', label: t('settings.navTerminal', 'Terminal & Appearance'), mobileLabel: t('settings.navTerminalShort', 'Terminal'), icon: <TerminalIcon className="w-3.5 h-3.5" /> },
+    { id: 'accounts', label: t('settings.navAccounts', 'Accounts & Providers'), mobileLabel: t('settings.navAccountsShort', 'Accounts'), icon: <Users className="w-3.5 h-3.5" /> },
+    { id: 'usage', label: t('settings.navUsage', 'Usage & Rate Limits'), mobileLabel: t('settings.navUsageShort', 'Usage'), icon: <BarChart3 className="w-3.5 h-3.5" /> },
+    { id: 'remote', label: t('settings.navRemote', 'Mobile Remote & Pairing'), mobileLabel: t('settings.navRemoteShort', 'Remote'), icon: <Smartphone className="w-3.5 h-3.5" /> },
+    { id: 'shortcuts', label: t('settings.navShortcuts', 'Keyboard Shortcuts'), mobileLabel: t('settings.navShortcutsShort', 'Shortcuts'), icon: <Keyboard className="w-3.5 h-3.5" /> },
+    { id: 'daemon', label: t('settings.navDaemon', 'Daemon & System'), mobileLabel: t('settings.navDaemonShort', 'Daemon'), icon: <Server className="w-3.5 h-3.5" /> },
   ];
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-0 md:p-6"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-4xl h-[82vh] max-h-[680px] rounded-[12px] tako-dialog flex flex-col overflow-hidden"
+        className="w-full h-dvh md:max-w-4xl md:h-[82vh] md:max-h-[680px] rounded-none md:rounded-[12px] border-0 md:border tako-dialog flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Modal Header */}
-        <div className="h-12 shrink-0 flex items-center justify-between px-5 border-b border-white/[0.07]">
-          <div className="flex items-center gap-2.5">
-            <div className="p-1.5 rounded-lg bg-white/[0.06] text-[#e5e5e5] border border-white/[0.08]">
+        <div className="min-h-12 shrink-0 flex items-center justify-between gap-2 px-3.5 md:px-5 py-2 border-b border-white/[0.07]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="p-1.5 rounded-lg bg-white/[0.06] text-[#e5e5e5] border border-white/[0.08] shrink-0">
               <Settings className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-[#f0f0f0]">{t('settings.title', 'Settings')}</h2>
-              <p className="text-[11px] text-[#acacac]">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold text-[#f0f0f0] truncate">{t('settings.title', 'Settings')}</h2>
+              <p className="hidden sm:block text-[11px] text-[#acacac] truncate">
                 {t('settings.subtitle', 'Configure language, Workspace, Terminal, Accounts, Remote & Shortcuts')}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 md:gap-3 shrink-0">
             {savedToast && (
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/[0.07] text-[#e5e5e5] border border-white/[0.1] text-[11px]">
                 <Check className="w-3 h-3 text-emerald-400" /> {t('common.saved', 'Saved')}
@@ -259,7 +259,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             )}
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+              aria-label={t('common.close', 'Close')}
+              className="flex size-9 md:size-8 items-center justify-center rounded-lg text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -268,26 +269,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
         {/* Body: Left Navigation Rail + Right Content Pane */}
         <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-          {/* Left Navigation */}
-          <nav className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-white/[0.07] bg-[#141414] p-2.5 flex md:flex-col gap-0.5 overflow-x-auto no-scrollbar">
+          {/* Left Navigation (Compact scrollable pill bar on mobile, vertical rail on desktop) */}
+          <nav className="md:w-56 shrink-0 border-b md:border-b-0 md:border-r border-white/[0.07] bg-[#141414] px-3 py-2 md:p-2.5 flex md:flex-col gap-1.5 md:gap-0.5 overflow-x-auto no-scrollbar">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => setTab(item.id)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors shrink-0 md:w-full text-left cursor-pointer ${
+                className={`flex items-center gap-1.5 md:gap-2.5 px-3 py-2 rounded-full md:rounded-lg text-xs font-medium transition-colors shrink-0 md:w-full text-left cursor-pointer ${
                   tab === item.id
-                    ? 'bg-[#262626] text-[#f0f0f0]'
-                    : 'text-[#acacac] hover:text-[#e5e5e5] hover:bg-white/[0.04]'
+                    ? 'bg-[#262626] text-[#f0f0f0] border border-white/[0.12] md:border-transparent'
+                    : 'text-[#acacac] hover:text-[#e5e5e5] hover:bg-white/[0.04] border border-transparent'
                 }`}
               >
                 <span className={tab === item.id ? 'text-[#f0f0f0]' : 'text-[#737373]'}>{item.icon}</span>
-                <span className="truncate">{item.label}</span>
+                <span className="md:hidden whitespace-nowrap">{item.mobileLabel}</span>
+                <span className="hidden md:inline truncate">{item.label}</span>
               </button>
             ))}
           </nav>
 
           {/* Right Content Area */}
-          <div className="flex-1 min-h-0 overflow-y-auto p-6 text-xs">
+          <div className="flex-1 min-h-0 overflow-y-auto p-4 md:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-xs">
             {/* TAB 1: GENERAL & WORKSPACE */}
             {tab === 'general' && (
               <div className="space-y-6 max-w-2xl">
@@ -305,13 +307,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="space-y-4 divide-y divide-white/[0.06]">
                   {/* Interface Language */}
-                  <div className="pt-3 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
-                        <Globe className="w-3.5 h-3.5 text-[#acacac]" />
+                        <Globe className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
                         <span>{t('settings.languageLabel', 'Interface Language')}</span>
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.languageDesc', 'Display language used across all Tako menus, panels, and dialogs')}
                       </div>
                     </div>
@@ -319,18 +321,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={settings.language}
                       onChange={(v) => updateField('language', v as UILanguage)}
                       align="right"
-                      className="min-w-[150px] rounded-lg bg-[#121212] border-white/[0.08]"
+                      className="w-full sm:w-auto sm:min-w-[150px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={SUPPORTED_LANGUAGES.map((l) => ({ value: l.id, label: l.nativeLabel }))}
                     />
                   </div>
 
                   {/* Default Agent when creating new Workspace */}
-                  <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.defaultAgentLabel', 'Default startup action for new Workspaces')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.defaultAgentDesc', 'Pre-selected terminal option in the New Workspace dialog')}
                       </div>
                     </div>
@@ -338,7 +340,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={settings.defaultLaunchAgent}
                       onChange={(v) => updateField('defaultLaunchAgent', v as DefaultLaunchAgent)}
                       align="right"
-                      className="min-w-[220px] rounded-lg bg-[#121212] border-white/[0.08]"
+                      className="w-full sm:w-auto sm:min-w-[220px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={[
                         { value: 'codex', label: t('settings.agentOptCodex', 'Codex CLI (AI Agent)') },
                         { value: 'shell', label: t('settings.agentOptShell', 'Blank Shell (PowerShell)') },
@@ -348,12 +350,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Default Shell */}
-                  <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.defaultShellLabel', 'Default Windows Shell')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.defaultShellDesc', 'Shell executable used when opening Blank Terminals on ConPTY')}
                       </div>
                     </div>
@@ -362,7 +364,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(v) => updateField('defaultShell', v as DefaultShellType)}
                       align="right"
                       mono
-                      className="min-w-[240px] rounded-lg bg-[#121212] border-white/[0.08]"
+                      className="w-full sm:w-auto sm:min-w-[240px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={[
                         { value: 'powershell', label: 'Windows PowerShell (powershell.exe)' },
                         { value: 'pwsh', label: 'PowerShell 7 (pwsh.exe)' },
@@ -373,17 +375,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {/* Active Project Default Codex Account */}
                   {activeProject && (
-                    <div className="pt-4 flex items-center justify-between gap-4">
-                      <div>
+                    <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                      <div className="min-w-0">
                         <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
-                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
-                          {t(
-                            'settings.projectDefaultAccLabel',
-                            'Default Codex Account for Project "{{project}}"',
-                            { project: activeProject.name },
-                          )}
+                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4] shrink-0" />
+                          <span className="break-words">
+                            {t(
+                              'settings.projectDefaultAccLabel',
+                              'Default Codex Account for Project "{{project}}"',
+                              { project: activeProject.name },
+                            )}
+                          </span>
                         </div>
-                        <div className="text-[11px] text-[#acacac]">
+                        <div className="text-[11px] text-[#acacac] mt-0.5">
                           {t(
                             'settings.projectDefaultAccDesc',
                             'Automatically binds this CODEX_HOME to all worktrees and Codex tabs in the current project',
@@ -394,7 +398,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         value={activeProject.default_codex_account_id ?? ''}
                         onChange={handleProjectDefaultAccount}
                         align="right"
-                        className="min-w-[210px] rounded-lg bg-[#121212] border-white/[0.1]"
+                        className="w-full sm:w-auto sm:min-w-[210px] rounded-lg bg-[#121212] border-white/[0.1]"
                         options={[
                           { value: '', label: t('app.useGlobalDefault', '(Use Global Default)') },
                           ...codexAccounts.map((acc) => ({
@@ -408,11 +412,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {/* Confirm before closing running tab */}
                   <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.confirmCloseLabel', 'Confirm before closing a running tab')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t(
                           'settings.confirmCloseDesc',
                           'Ask "Stop the running command?" before terminating an active terminal tab',
@@ -423,17 +427,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="checkbox"
                       checked={settings.confirmOnCloseRunningTab}
                       onChange={(e) => updateField('confirmOnCloseRunningTab', e.target.checked)}
-                      className="w-4 h-4 accent-[#f0f0f0] rounded cursor-pointer"
+                      className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
                     />
                   </div>
 
                   {/* Auto-restore running terminals on load */}
                   <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.autoRestoreLabel', 'Automatically restore running terminals on startup')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t(
                           'settings.autoRestoreDesc',
                           'Re-attach active ConPTY processes running on the Go daemon to their respective Workspaces',
@@ -444,17 +448,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="checkbox"
                       checked={settings.restoreRunningTerminalsOnLoad}
                       onChange={(e) => updateField('restoreRunningTerminalsOnLoad', e.target.checked)}
-                      className="w-4 h-4 accent-[#f0f0f0] rounded cursor-pointer"
+                      className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
                     />
                   </div>
 
                   {/* Desktop Close Window Behavior */}
-                  <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.closeBehaviorTitle', 'When closing desktop window')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t(
                           'settings.closeBehaviorDesc',
                           'Choose whether clicking × minimizes Tako to the System Tray (keeping agents & LAN active) or quits completely',
@@ -468,7 +472,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         { value: 'tray', label: t('settings.closeToTray', 'Minimize to System Tray') },
                         { value: 'quit', label: t('settings.closeAndQuit', 'Quit completely (Stop Daemon)') },
                       ]}
-                      className="w-56"
+                      className="w-full sm:w-56"
                     />
                   </div>
                 </div>
@@ -513,8 +517,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </p>
                     </div>
 
-                    <div className="rounded-xl border border-white/[0.08] bg-[#171717] p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="rounded-xl border border-white/[0.08] bg-[#171717] p-3.5 space-y-2.5">
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
                         <div className="flex items-center gap-2.5">
                           <span className="text-xs font-medium text-[#f0f0f0]">
                             {t('settings.agentsPermissions', 'Permissions')}
@@ -529,7 +533,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <TakoSelect
                           value={settings.agentPermissionMode}
                           onChange={(v) => updateField('agentPermissionMode', v as AgentPermissionMode)}
-                          className="min-w-[230px]"
+                          className="w-full sm:w-auto sm:min-w-[230px]"
                           options={[
                             { value: 'default', label: t('settings.permDefault', 'Default (Ask before actions)') },
                             { value: 'auto-edit', label: t('settings.permAutoEdit', 'Auto-edit (Accept file edits)') },
@@ -686,9 +690,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             </div>
 
                             {isExpanded && (
-                              <div className="border-t border-white/[0.06] bg-[#101013] px-4 py-3 space-y-3">
-                                <div className="flex items-center justify-between gap-4">
-                                  <div>
+                              <div className="border-t border-white/[0.06] bg-[#121212] px-3.5 sm:px-4 py-3 space-y-3">
+                                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                                  <div className="min-w-0">
                                     <div className="text-[11.5px] font-medium text-[#e5e5e5]">
                                       {t('settings.agentPermOverride', 'Permission override')}
                                     </div>
@@ -703,7 +707,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                         permissionOverride: v as AgentPermissionMode | 'inherit',
                                       })
                                     }
-                                    className="min-w-[200px]"
+                                    className="w-full sm:w-auto sm:min-w-[200px]"
                                     options={[
                                       { value: 'inherit', label: t('settings.permInherit', 'Inherit global default') },
                                       { value: 'default', label: t('settings.permDefault', 'Default (Ask before actions)') },
@@ -721,7 +725,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     value={cfg.extraArgs}
                                     onChange={(e) => updateAgentConfig(agent.id, { extraArgs: e.target.value })}
                                     placeholder={agent.id === 'codex' ? 'e.g. --search' : 'e.g. --effort high'}
-                                    className="w-full h-8 rounded-md bg-[#16161a] border border-white/[0.09] px-2.5 font-mono text-[11.5px] text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/25"
+                                    className="w-full h-9 sm:h-8 rounded-md bg-[#171717] border border-white/[0.09] px-2.5 font-mono text-[11.5px] text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/25"
                                   />
                                 </div>
                               </div>
@@ -738,8 +742,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {/* TAB 3: TERMINAL & APPEARANCE */}
             {tab === 'terminal' && (
               <div className="space-y-6 max-w-2xl">
-                <div className="flex items-center justify-between">
-                  <div>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
                     <h3 className="text-sm font-semibold text-[#f0f0f0]">
                       {t('settings.terminalTitle', 'Terminal & Appearance')}
                     </h3>
@@ -752,7 +756,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={handleResetDefaults}
-                    className="px-2.5 py-1 rounded-lg border border-white/[0.08] hover:bg-white/[0.06] text-[#a3a3a3] hover:text-[#f0f0f0] flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 py-1.5 sm:py-1 rounded-lg border border-white/[0.08] hover:bg-white/[0.06] text-[#a3a3a3] hover:text-[#f0f0f0] flex items-center gap-1 shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" /> {t('common.reset', 'Reset')}
                   </button>
@@ -761,27 +765,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="space-y-4 divide-y divide-white/[0.06]">
                   {/* Font Size */}
                   <div className="pt-3 flex items-center justify-between gap-4">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.fontSizeLabel', 'Terminal Font Size')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.fontSizeDesc', 'From 8px to 28px (supports 0.5px steps)')}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 shrink-0">
                       <button
                         onClick={() => updateField('fontSize', Math.max(8, settings.fontSize - 0.5))}
-                        className="px-2.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.11] text-[#e5e5e5] font-mono cursor-pointer"
+                        className="size-8 sm:size-auto sm:px-2.5 sm:py-1 flex items-center justify-center rounded-lg sm:rounded bg-white/[0.06] hover:bg-white/[0.11] text-[#e5e5e5] font-mono cursor-pointer"
                       >
                         -
                       </button>
-                      <span className="w-14 text-center font-mono text-[#f0f0f0] font-semibold">
+                      <span className="w-12 sm:w-14 text-center font-mono text-[#f0f0f0] font-semibold">
                         {settings.fontSize}px
                       </span>
                       <button
                         onClick={() => updateField('fontSize', Math.min(28, settings.fontSize + 0.5))}
-                        className="px-2.5 py-1 rounded bg-white/[0.06] hover:bg-white/[0.11] text-[#e5e5e5] font-mono cursor-pointer"
+                        className="size-8 sm:size-auto sm:px-2.5 sm:py-1 flex items-center justify-center rounded-lg sm:rounded bg-white/[0.06] hover:bg-white/[0.11] text-[#e5e5e5] font-mono cursor-pointer"
                       >
                         +
                       </button>
@@ -789,12 +793,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   {/* Font Family */}
-                  <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.fontFamilyLabel', 'Font Family')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.fontFamilyDesc', 'Monospace typeface rendered in the xterm.js WebGL canvas')}
                       </div>
                     </div>
@@ -802,27 +806,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       value={settings.fontFamily}
                       onChange={(v) => updateField('fontFamily', v)}
                       align="right"
-                      className="min-w-[220px] max-w-xs rounded-lg bg-[#121212] border-white/[0.08]"
+                      className="w-full sm:w-auto sm:min-w-[220px] sm:max-w-xs rounded-lg bg-[#121212] border-white/[0.08]"
                       options={FONT_FAMILIES.map((f) => ({ value: f.value, label: f.label }))}
                     />
                   </div>
 
                   {/* Cursor Style */}
-                  <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.cursorStyleLabel', 'Cursor Style')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.cursorStyleDesc', 'Cursor shape inside the terminal')}
                       </div>
                     </div>
-                    <div className="flex gap-1.5">
+                    <div className="grid grid-cols-3 sm:flex gap-1.5">
                       {(['block', 'bar', 'underline'] as CursorStyleType[]).map((cs) => (
                         <button
                           key={cs}
                           onClick={() => updateField('cursorStyle', cs)}
-                          className={`px-3 py-1 rounded-lg border capitalize cursor-pointer ${
+                          className={`px-3 py-2 sm:py-1 rounded-lg border capitalize cursor-pointer ${
                             settings.cursorStyle === cs
                               ? 'bg-[#262626] border-white/[0.2] text-[#f0f0f0] font-medium'
                               : 'bg-[#121212] border-white/[0.07] text-[#acacac] hover:text-[#e5e5e5]'
@@ -836,11 +840,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   {/* Cursor Blink */}
                   <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.cursorBlinkLabel', 'Cursor Blink')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.cursorBlinkDesc', 'Enable blinking animation for the terminal cursor')}
                       </div>
                     </div>
@@ -848,17 +852,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       type="checkbox"
                       checked={settings.cursorBlink}
                       onChange={(e) => updateField('cursorBlink', e.target.checked)}
-                      className="w-4 h-4 accent-[#f0f0f0] rounded cursor-pointer"
+                      className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
                     />
                   </div>
 
                   {/* Scrollback Desktop */}
-                  <div className="pt-4 flex items-center justify-between gap-4">
-                    <div>
+                  <div className="pt-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                    <div className="min-w-0">
                       <div className="font-medium text-[#e5e5e5]">
                         {t('settings.scrollbackLabel', 'Scrollback Buffer')}
                       </div>
-                      <div className="text-[11px] text-[#acacac]">
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
                         {t('settings.scrollbackDesc', 'Maximum lines retained per desktop terminal tab')}
                       </div>
                     </div>
@@ -867,7 +871,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       onChange={(v) => updateField('scrollbackDesktop', Number(v))}
                       align="right"
                       mono
-                      className="min-w-[180px] rounded-lg bg-[#121212] border-white/[0.08]"
+                      className="w-full sm:w-auto sm:min-w-[180px] rounded-lg bg-[#121212] border-white/[0.08]"
                       options={[
                         { value: '2500', label: t('settings.linesCount', '2,500 lines', { count: '2,500' }) },
                         { value: '5000', label: t('settings.linesDefault', '5,000 lines (Default)', { count: '5,000' }) },
@@ -962,9 +966,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.07] bg-[#141414] overflow-hidden">
                   {SHORTCUT_ITEMS.map((item) => (
-                    <div key={item.keys} className="flex items-center justify-between px-4 py-2.5">
+                    <div key={item.keys} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 px-3.5 sm:px-4 py-2.5">
                       <span className="text-[#c4c4c4]">{t(item.descKey, item.defaultDesc)}</span>
-                      <kbd className="px-2 py-1 rounded-md bg-white/[0.06] border border-white/[0.08] text-[#e5e5e5] font-mono text-[11px] shrink-0">
+                      <kbd className="self-start sm:self-auto px-2 py-1 rounded-md bg-white/[0.06] border border-white/[0.08] text-[#e5e5e5] font-mono text-[11px] shrink-0">
                         {item.keys}
                       </kbd>
                     </div>
@@ -1048,12 +1052,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                <div className="p-4 rounded-xl border border-red-900/40 bg-red-950/15 flex items-center justify-between gap-4">
-                  <div>
+                <div className="p-3.5 sm:p-4 rounded-xl border border-red-900/40 bg-red-950/15 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
+                  <div className="min-w-0">
                     <div className="font-semibold text-red-300">
                       {t('settings.shutdownDaemonTitle', 'Shutdown Go Daemon')}
                     </div>
-                    <div className="text-[11px] text-[#acacac]">
+                    <div className="text-[11px] text-[#acacac] mt-0.5">
                       {t(
                         'settings.shutdownDaemonDesc',
                         'Terminate all running background ConPTY / Job Object processes and stop the daemon server.',
@@ -1062,7 +1066,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <button
                     onClick={onStopDaemon}
-                    className="px-3.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-500 text-white font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
+                    className="w-full sm:w-auto justify-center px-3.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-500 text-white font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer"
                   >
                     <Power className="w-3.5 h-3.5" /> {t('app.stopDaemonBtn', 'Stop Daemon')}
                   </button>

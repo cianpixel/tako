@@ -375,6 +375,7 @@ export interface WorkspacePRResponse {
 export interface UsageSnapshot {
   codex_accounts: AccountQuota[];
   antigravity?: AccountQuota;
+  antigravity_accounts?: AccountQuota[];
   summary: TokenAnalyticsSummary;
   daily: DailyTokenPoint[];
   model_breakdown: BreakdownRow[];
@@ -415,6 +416,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw err;
   }
   return data as T;
+}
+
+export interface UploadedTerminalFile {
+  name: string;
+  path: string;
+  size: number;
+  mime: string;
 }
 
 export const api = {
@@ -658,4 +666,24 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ cwd, method }),
     }),
+  uploadTerminalFiles: async (terminalId: string, files: File[]): Promise<{ items: UploadedTerminalFile[] }> => {
+    const form = new FormData();
+    for (const file of files) {
+      form.append('files', file, file.name);
+    }
+    const devTok = localStorage.getItem(DEVICE_TOKEN_KEY);
+    const headers: Record<string, string> = devTok ? { Authorization: `Bearer ${devTok}` } : {};
+    const res = await fetch(`/api/v1/terminals/${encodeURIComponent(terminalId)}/upload`, {
+      method: 'POST',
+      credentials: 'include',
+      headers,
+      body: form,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const msg = data?.error?.message || `HTTP ${res.status}`;
+      throw new Error(msg);
+    }
+    return data as { items: UploadedTerminalFile[] };
+  },
 };
