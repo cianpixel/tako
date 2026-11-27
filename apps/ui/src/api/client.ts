@@ -123,6 +123,7 @@ export interface TerminalInfo {
   account_id?: string | null;
   account_name?: string;
   resumed_session_id?: string | null;
+  native_session_id?: string;
   title: string;
   shell: string;
   command?: string;
@@ -132,6 +133,7 @@ export interface TerminalInfo {
   pid: number;
   status: 'running' | 'exited';
   activity_state?: 'working' | 'permission' | 'done' | 'interrupted' | 'idle' | 'exited';
+  last_preview?: string;
   last_active_at?: string;
   exit_code?: number | null;
   controller_client_id?: string;
@@ -746,4 +748,17 @@ export const api = {
     }
     return data as { items: UploadedTerminalFile[] };
   },
+  sendNativeNotification: (payload: {
+    id?: string;
+    title: string;
+    body: string;
+    silent?: boolean;
+    terminal_id?: string;
+    project_id?: string;
+    cwd?: string;
+  }) =>
+    request<{ status: string }>('/api/v1/notifications/native', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 };

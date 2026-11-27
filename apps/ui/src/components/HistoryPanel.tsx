@@ -693,13 +693,28 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         .trim()
         .toLowerCase();
 
-    // Pass 1: exact resumed_session_id or native_session_id in command
+    // Pass 1: authoritative native_session_id from agent hook or command, else direct native resume
     for (const sess of filteredAndSortedSessions) {
       const match = running.find(
         (tab) =>
           !usedTabs.has(tab.id) &&
-          (tab.resumed_session_id === sess.id ||
-            (sess.native_session_id && (tab.command ?? '').includes(sess.native_session_id))),
+          Boolean(sess.native_session_id) &&
+          (tab.native_session_id === sess.native_session_id ||
+            (tab.command ?? '').includes(sess.native_session_id)),
+      );
+      if (match) {
+        map.set(sess.id, match);
+        usedTabs.add(match.id);
+      }
+    }
+    for (const sess of filteredAndSortedSessions) {
+      if (map.has(sess.id)) continue;
+      const match = running.find(
+        (tab) =>
+          !usedTabs.has(tab.id) &&
+          !tab.native_session_id &&
+          !(tab.command ?? '').includes('[CONTEXT HANDOFF') &&
+          tab.resumed_session_id === sess.id,
       );
       if (match) {
         map.set(sess.id, match);
@@ -874,11 +889,28 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
     const isRowMenuOpen = rowMenuSessionId === sess.id;
     const matchedTab = findMatchingLiveTab(sess);
     const resumeDisabled = sess.availability === 'source_missing';
-    const previewBody = (sess.latest_preview || sess.first_prompt || '').trim();
-    const previewPrefix = sess.latest_preview
+    const rawTabTitle = (matchedTab?.title || '').trim();
+    const isGenericTabTitle =
+      !rawTabTitle ||
+      ['codex', 'agy', 'antigravity', 'claude', 'powershell', 'pwsh', 'cmd', 'bash', 'zsh', 'terminal'].includes(
+        rawTabTitle.toLowerCase(),
+      );
+    const unwrapHandoffTitle = (raw: string) => {
+      const m = raw.match(/^\[CONTEXT HANDOFF from session [^\s(]+\s*\(([^)]+)\)\]/i);
+      if (m && m[1]?.trim()) return m[1].trim();
+      const g = raw.match(/Original Goal:\s*([^|\r\n]+)/i);
+      if (g && g[1]?.trim()) return g[1].trim();
+      return raw;
+    };
+    const displayTitle = !isGenericTabTitle
+      ? rawTabTitle
+      : unwrapHandoffTitle((sess.title || '').trim());
+    const livePreview = (matchedTab?.last_preview || sess.latest_preview || '').trim();
+    const previewBody = (livePreview || sess.first_prompt || '').trim();
+    const previewPrefix = livePreview
       ? t('history.previewAgentPrefix', 'Agent:')
       : t('history.previewUserPrefix', 'You:');
-    const cleanTitlePrefix = (sess.title || '').trim().replace(/(?:\.\.\.|…)+$/, '').trim().toLowerCase();
+    const cleanTitlePrefix = displayTitle.trim().replace(/(?:\.\.\.|…)+$/, '').trim().toLowerCase();
     const previewDuplicatesTitle =
       cleanTitlePrefix.length > 0 && previewBody.toLowerCase().startsWith(cleanTitlePrefix);
     const showPreview = !isExpanded && previewBody.length > 0 && !previewDuplicatesTitle;
@@ -907,7 +939,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               isExpanded ? 'line-clamp-2 break-words' : 'line-clamp-1'
             }`}
           >
-            {sess.title}
+            {displayTitle}
           </div>
           <div className="flex shrink-0 items-center gap-0.5 relative" onClick={(e) => e.stopPropagation()}>
             {/* Hover-revealed quick actions so title keeps full width at rest */}

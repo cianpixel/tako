@@ -1,0 +1,570 @@
+import { api, type TerminalInfo } from '../api/client';
+import { loadSettings, NotificationSettings, NotificationSoundPreset } from './settings';
+import { normalizePathKey } from './workspaceNames';
+
+function isWorkspaceMuted(cwd?: string): boolean {
+  if (!cwd || typeof localStorage === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem('tako_worktree_ui_meta_v1');
+    if (!raw) return false;
+    const map = JSON.parse(raw) as Record<string, { muted?: boolean }>;
+    const key = normalizePathKey(cwd);
+    return Boolean(key && map[key]?.muted);
+  } catch {
+    return false;
+  }
+}
+
+export type NotificationKind = 'done' | 'needs_input' | 'failed' | 'info';
+
+export interface TakoNotification {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  workspaceName?: string;
+  cwd?: string;
+  projectId?: string;
+  terminalId?: string;
+  createdAt: number;
+  read: boolean;
+}
+
+export interface NotificationSnapshot {
+  history: TakoNotification[];
+  unreadCount: number;
+}
+
+type JumpHandler = (n: TakoNotification) => void;
+
+const MAX_HISTORY = 50;
+const DEDUPE_COOLDOWN_MS = 2500;
+const HISTORY_STORAGE_KEY = 'tako_notifications_history_v1';
+
+let sharedAudioCtx: AudioContext | null = null;
+
+function getAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  const Ctor =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!Ctor) return null;
+  if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+    try {
+      sharedAudioCtx = new Ctor();
+    } catch {
+      return null;
+    }
+  }
+  return sharedAudioCtx;
+}
+
+export function playNotificationSound(preset: NotificationSoundPreset, volumePct: number, kind: NotificationKind = 'done'): void {
+  if (preset === 'none' || preset === 'system' || volumePct <= 0) return;
+  const ctx = getAudioContext();
+  if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const peak = Math.max(0.01, Math.min(1, volumePct / 100)) * 0.16;
+
+    const playTone = (freq: number, startOffset: number, duration: number, type: OscillatorType = 'sine', gainScale = 1) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now + startOffset);
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(peak * gainScale, now + startOffset + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    const playSweep = (
+      fromFreq: number,
+      toFreq: number,
+      startOffset: number,
+      duration: number,
+      type: OscillatorType = 'sine',
+      gainScale = 1,
+    ) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(fromFreq, now + startOffset);
+      osc.frequency.exponentialRampToValueAtTime(toFreq, now + startOffset + duration);
+      gain.gain.setValueAtTime(0.0001, now + startOffset);
+      gain.gain.exponentialRampToValueAtTime(peak * gainScale, now + startOffset + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + startOffset + duration);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + startOffset);
+      osc.stop(now + startOffset + duration + 0.02);
+    };
+
+    switch (preset) {
+      case 'bong':
+        playTone(220, 0, 0.42, 'sine', 1.0);
+        playTone(440, 0, 0.28, 'triangle', 0.45);
+        return;
+      case 'thump':
+        playSweep(165, 58, 0, 0.16, 'sine', 1.1);
+        return;
+      case 'blip':
+        playSweep(620, 980, 0, 0.09, 'sine', 0.85);
+        return;
+      case 'sonar':
+        playTone(1046.5, 0, 0.38, 'sine', 0.9);
+        playTone(1046.5, 0.18, 0.26, 'sine', 0.35);
+        return;
+      case 'blop':
+        playSweep(320, 560, 0, 0.13, 'sine', 0.95);
+        return;
+      case 'ding':
+        playTone(kind === 'failed' ? 523.25 : 1174.66, 0, 0.34, 'sine', 0.9);
+        playTone(kind === 'failed' ? 783.99 : 2349.32, 0, 0.18, 'sine', 0.3);
+        return;
+      case 'clack':
+        playSweep(1400, 320, 0, 0.045, 'triangle', 1.0);
+        playSweep(900, 240, 0.035, 0.04, 'square', 0.35);
+        return;
+      case 'beep':
+        playTone(kind === 'failed' ? 440 : 880, 0, 0.14, 'square', 0.55);
+        return;
+      case 'two-tone':
+      default:
+        if (kind === 'failed') {
+          playTone(440, 0, 0.16, 'triangle', 0.9);
+          playTone(349.23, 0.11, 0.24, 'triangle', 0.85);
+        } else if (kind === 'needs_input') {
+          playTone(587.33, 0, 0.14, 'sine', 0.95);
+          playTone(783.99, 0.1, 0.22, 'sine', 0.95);
+        } else {
+          playTone(659.25, 0, 0.14, 'sine', 0.9);
+          playTone(880, 0.09, 0.24, 'sine', 0.85);
+        }
+        return;
+    }
+  } catch {
+    // Ignore autoplay/audio device errors
+  }
+}
+
+function getDesktopNotifyBridge():
+  | ((title: string, body: string, silent: boolean, notificationId?: string) => Promise<void> | void)
+  | null {
+  if (typeof window === 'undefined') return null;
+  const fn = (
+    window as unknown as {
+      go?: {
+        main?: {
+          App?: {
+            ShowNotification?: (
+              title: string,
+              body: string,
+              silent: boolean,
+              notificationId?: string,
+            ) => Promise<void> | void;
+          };
+        };
+      };
+    }
+  ).go?.main?.App?.ShowNotification;
+  return typeof fn === 'function' ? fn : null;
+}
+
+export function getDesktopNotificationPermission(): NotificationPermission | 'unsupported' {
+  if (getDesktopNotifyBridge()) return 'granted';
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+    return 'unsupported';
+  }
+  return Notification.permission;
+}
+
+export async function requestDesktopNotificationPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (getDesktopNotifyBridge()) return 'granted';
+  if (typeof window === 'undefined' || typeof Notification === 'undefined') {
+    return 'unsupported';
+  }
+  if (Notification.permission === 'granted') return 'granted';
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return Notification.permission;
+  }
+}
+
+function loadInitialHistory(): TakoNotification[] {
+  try {
+    const raw = sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.slice(0, MAX_HISTORY);
+  } catch {
+    return [];
+  }
+}
+
+function persistHistory(items: TakoNotification[]): void {
+  try {
+    sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_HISTORY)));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+class NotificationStore {
+  private history: TakoNotification[] = loadInitialHistory();
+  private listeners = new Set<() => void>();
+  private dedupeMap = new Map<string, number>();
+  private jumpHandler: JumpHandler | null = null;
+  private snapshot: NotificationSnapshot;
+
+  constructor() {
+    this.snapshot = this.buildSnapshot();
+    if (typeof window !== 'undefined') {
+      window.addEventListener('tako:native-notification-click', (ev) => {
+        const id = (ev as CustomEvent<{ id?: string }>).detail?.id;
+        if (id) {
+          this.jumpToById(id);
+        }
+      });
+    }
+  }
+
+  private buildSnapshot(): NotificationSnapshot {
+    let unreadCount = 0;
+    for (const item of this.history) {
+      if (!item.read) unreadCount++;
+    }
+    return {
+      history: this.history,
+      unreadCount,
+    };
+  }
+
+  private emit(): void {
+    this.snapshot = this.buildSnapshot();
+    persistHistory(this.history);
+    for (const fn of this.listeners) {
+      fn();
+    }
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  getSnapshot = (): NotificationSnapshot => {
+    return this.snapshot;
+  };
+
+  setJumpHandler(handler: JumpHandler | null): void {
+    this.jumpHandler = handler;
+  }
+
+  jumpTo(n: TakoNotification): void {
+    this.markRead(n.id);
+    this.jumpHandler?.(n);
+  }
+
+  jumpToById(
+    id: string,
+    fallbackTarget?: { terminalId?: string; projectId?: string; cwd?: string },
+  ): void {
+    const cleanId = id.replace(/\/+$/, '').trim();
+    const found = this.history.find((n) => n.id === cleanId);
+    if (found) {
+      this.jumpTo(found);
+      return;
+    }
+    if (fallbackTarget?.terminalId || fallbackTarget?.cwd) {
+      this.jumpHandler?.({
+        id: cleanId,
+        kind: 'info',
+        title: '',
+        body: '',
+        terminalId: fallbackTarget.terminalId,
+        projectId: fallbackTarget.projectId,
+        cwd: fallbackTarget.cwd,
+        createdAt: Date.now(),
+        read: true,
+      });
+    }
+  }
+
+  markRead(id: string): void {
+    let changed = false;
+    this.history = this.history.map((n) => {
+      if (n.id === id && !n.read) {
+        changed = true;
+        return { ...n, read: true };
+      }
+      return n;
+    });
+    if (changed) this.emit();
+  }
+
+  markAllRead(): void {
+    if (this.snapshot.unreadCount === 0) return;
+    this.history = this.history.map((n) => (n.read ? n : { ...n, read: true }));
+    this.emit();
+  }
+
+  markReadForTerminal(terminalId: string | null): void {
+    if (!terminalId || this.snapshot.unreadCount === 0) return;
+    let changed = false;
+    this.history = this.history.map((n) => {
+      if (n.terminalId === terminalId && !n.read) {
+        changed = true;
+        return { ...n, read: true };
+      }
+      return n;
+    });
+    if (changed) this.emit();
+  }
+
+  clearHistory(): void {
+    this.history = [];
+    this.emit();
+  }
+
+  notify(
+    input: {
+      kind: NotificationKind;
+      title: string;
+      body: string;
+      workspaceName?: string;
+      cwd?: string;
+      projectId?: string;
+      terminalId?: string;
+      dedupeKey?: string;
+      forceDeliver?: boolean;
+    },
+    opts?: {
+      isViewingTarget?: boolean;
+      settingsOverride?: NotificationSettings;
+    },
+  ): TakoNotification | null {
+    const cfg = opts?.settingsOverride ?? loadSettings().notifications;
+    if (!cfg.enabled && !input.forceDeliver) return null;
+
+    // Deduplicate rapid duplicate signals for the same terminal + event kind
+    if (input.dedupeKey && !input.forceDeliver) {
+      const now = Date.now();
+      const prevTs = this.dedupeMap.get(input.dedupeKey) ?? 0;
+      if (now - prevTs < DEDUPE_COOLDOWN_MS) {
+        return null;
+      }
+      this.dedupeMap.set(input.dedupeKey, now);
+      if (this.dedupeMap.size > 120) {
+        // Prune stale dedupe entries to avoid unbounded growth
+        for (const [k, ts] of this.dedupeMap.entries()) {
+          if (now - ts > DEDUPE_COOLDOWN_MS * 4) this.dedupeMap.delete(k);
+        }
+      }
+    }
+
+    const isAppFocused =
+      typeof document !== 'undefined' &&
+      document.visibilityState === 'visible' &&
+      document.hasFocus();
+    const isFocusedOnTarget = Boolean(opts?.isViewingTarget) && isAppFocused;
+    const suppressAlert = !input.forceDeliver && cfg.suppressWhenFocused && isFocusedOnTarget;
+
+    const item: TakoNotification = {
+      id: `ntf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      kind: input.kind,
+      title: input.title,
+      body: input.body,
+      workspaceName: input.workspaceName,
+      cwd: input.cwd,
+      projectId: input.projectId,
+      terminalId: input.terminalId,
+      createdAt: Date.now(),
+      read: suppressAlert,
+    };
+
+    this.history = [item, ...this.history].slice(0, MAX_HISTORY);
+    this.emit();
+
+    // Play custom synthesized sound only when a non-system preset is selected
+    const useCustomWebAudio = cfg.sound !== 'none' && cfg.sound !== 'system' && cfg.soundVolume > 0;
+    if (!suppressAlert && useCustomWebAudio) {
+      playNotificationSound(cfg.sound, cfg.soundVolume, item.kind);
+    }
+
+    // Let OS play its native sound ONLY when preset === 'system'; mute OS sound for custom/none
+    const osSilent = cfg.sound !== 'system';
+
+    // Deliver OS native notification via Go daemon's direct WinRT COM ToastNotificationManager
+    // (30ms, zero PowerShell/VBS, modern Windows 11 ToastGeneric + click restores & jumps to exact tab).
+    // Falls back to Wails tray bridge or Web Notification API if daemon returns unsupported (non-Windows).
+    if (!suppressAlert && cfg.desktopNotifications) {
+      void api
+        .sendNativeNotification({
+          id: item.id,
+          title: item.title,
+          body: item.body,
+          silent: osSilent,
+          terminal_id: item.terminalId,
+          project_id: item.projectId,
+          cwd: item.cwd,
+        })
+        .then((res) => {
+          if (res?.status === 'ok') return;
+          const desktopNotify = getDesktopNotifyBridge();
+          if (desktopNotify) {
+            void desktopNotify(item.title, item.body, osSilent, item.id);
+          } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            const osNotif = new Notification(item.title, {
+              body: item.body,
+              tag: item.terminalId ? `tako-term-${item.terminalId}` : item.id,
+              silent: osSilent,
+            });
+            osNotif.onclick = () => {
+              try {
+                window.focus();
+              } catch {
+                // ignore
+              }
+              this.jumpTo(item);
+              osNotif.close();
+            };
+          }
+        })
+        .catch(() => {
+          const desktopNotify = getDesktopNotifyBridge();
+          if (desktopNotify) {
+            try {
+              void desktopNotify(item.title, item.body, osSilent, item.id);
+            } catch {
+              // ignore
+            }
+          }
+        });
+    }
+
+    return item;
+  }
+
+  /**
+   * Evaluates a live terminal activity_state / exit transition and dispatches a notification
+   * when appropriate. Only fires on real transitions (never on initial list hydration).
+   */
+  handleTerminalTransition(
+    prev: TerminalInfo | undefined,
+    next: TerminalInfo,
+    activeTerminalId: string | null,
+    sessionContext?: { title?: string; latestPreview?: string },
+  ): void {
+    if (!prev) return;
+    const cfg = loadSettings().notifications;
+    if (!cfg.enabled) return;
+    if (isWorkspaceMuted(next.cwd)) return;
+
+    // Only emit agent alerts for actual AI agent terminals (skip plain PowerShell/cmd tabs)
+    const isAgentTerm =
+      Boolean(next.resumed_session_id) ||
+      Boolean(next.command?.toLowerCase().includes('codex')) ||
+      next.title.toLowerCase().includes('codex') ||
+      /\bagy\b|antigravity/i.test(`${next.title} ${next.command ?? ''}`);
+    if (!isAgentTerm) return;
+
+    const prevState = prev.activity_state ?? '';
+    const nextState = next.activity_state ?? '';
+    const wsName =
+      next.cwd?.split(/[\\/]/).filter(Boolean).pop() || next.title || 'Workspace';
+    const isAgy = /\bagy\b|antigravity/i.test(`${next.title} ${next.command ?? ''}`);
+    const agentLabel = isAgy ? 'Antigravity' : 'Codex';
+    const rawTermTitle = (next.title || '').trim();
+    const isGenericTitle =
+      !rawTermTitle ||
+      ['codex', 'agy', 'antigravity', 'claude', 'powershell', 'pwsh', 'cmd', 'bash', 'zsh', 'terminal'].includes(
+        rawTermTitle.toLowerCase(),
+      );
+    const tabLabel =
+      (!isGenericTitle ? rawTermTitle : sessionContext?.title?.trim()) || rawTermTitle || agentLabel;
+    const rawPreview = (sessionContext?.latestPreview || '').replace(/\s+/g, ' ').trim();
+    const shortPreview =
+      rawPreview.length > 180 ? `${rawPreview.slice(0, 179).trimEnd()}…` : rawPreview;
+    const isViewingTarget = activeTerminalId === next.id;
+    const projectId = next.project_id ?? undefined;
+
+    // 1. Approval / permission required
+    if (nextState === 'permission' && prevState !== 'permission' && cfg.agentNeedsInput) {
+      this.notify(
+        {
+          kind: 'needs_input',
+          title: `${wsName} - ${agentLabel} needs input`,
+          body: shortPreview || `${tabLabel} is waiting for your confirmation.`,
+          workspaceName: wsName,
+          cwd: next.cwd,
+          projectId,
+          terminalId: next.id,
+          dedupeKey: `${next.id}:permission`,
+        },
+        { isViewingTarget },
+      );
+      return;
+    }
+
+    // 2. Agent finished working and is ready for user reply
+    if (
+      nextState === 'done' &&
+      (prevState === 'working' || prevState === 'permission') &&
+      cfg.agentTaskComplete
+    ) {
+      this.notify(
+        {
+          kind: 'done',
+          title: `${wsName} - ${agentLabel} finished`,
+          body: shortPreview || `${agentLabel} finished.`,
+          workspaceName: wsName,
+          cwd: next.cwd,
+          projectId,
+          terminalId: next.id,
+          dedupeKey: `${next.id}:done`,
+        },
+        { isViewingTarget },
+      );
+      return;
+    }
+
+    // 3. Process / agent exited with non-zero error code
+    const becameExited =
+      (next.status === 'exited' || nextState === 'exited') &&
+      prev.status !== 'exited' &&
+      prevState !== 'exited';
+    if (
+      becameExited &&
+      typeof next.exit_code === 'number' &&
+      next.exit_code !== 0 &&
+      cfg.agentFailed
+    ) {
+      this.notify(
+        {
+          kind: 'failed',
+          title: `${wsName} - ${agentLabel} failed`,
+          body: shortPreview || `${tabLabel} stopped with exit code ${next.exit_code}.`,
+          workspaceName: wsName,
+          cwd: next.cwd,
+          projectId,
+          terminalId: next.id,
+          dedupeKey: `${next.id}:failed`,
+        },
+        { isViewingTarget },
+      );
+    }
+  }
+}
+
+export const notificationStore = new NotificationStore();

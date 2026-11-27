@@ -1,11 +1,15 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, TerminalInfo } from '../api/client';
+import { api, SessionSummary, TerminalInfo } from '../api/client';
+import { notificationStore } from '../utils/notifications';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
+import { pathsMatch } from '../utils/workspaceNames';
 
 // Subscribes to /api/v1/events so history, accounts, projects, and terminal lists refresh in real time.
-export function useGlobalEvents(enabled: boolean) {
+export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => string | null) {
   const qc = useQueryClient();
+  const getActiveIdRef = useRef(getActiveTerminalId);
+  getActiveIdRef.current = getActiveTerminalId;
 
   useEffect(() => {
     if (!enabled) return;
@@ -35,6 +39,24 @@ export function useGlobalEvents(enabled: boolean) {
       return base + jitter;
     };
 
+    const findSessionContext = (term: TerminalInfo) => {
+      const cachedSessions =
+        qc.getQueryData<{ items: SessionSummary[] }>(['sessions', 'all'])?.items ?? [];
+      const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
+      const termProvider: 'codex' | 'antigravity' = isAgy ? 'antigravity' : 'codex';
+      const matchedSess =
+        (term.resumed_session_id
+          ? cachedSessions.find((s) => s.id === term.resumed_session_id)
+          : undefined) ??
+        cachedSessions.find(
+          (s) => s.provider === termProvider && s.raw_cwd && pathsMatch(s.raw_cwd, term.cwd),
+        );
+      return {
+        title: matchedSess?.title,
+        latestPreview: term.last_preview || matchedSess?.latest_preview,
+      };
+    };
+
     const connect = async () => {
       if (cancelled) return;
       try {
@@ -49,6 +71,9 @@ export function useGlobalEvents(enabled: boolean) {
           try {
             const msg = JSON.parse(ev.data);
             if (typeof msg.sequence === 'number') lastSeq = msg.sequence;
+            // Guard against replaying historical EventBus events on initial connect (after_seq=0)
+            const msgTs = typeof msg.timestamp === 'string' ? Date.parse(msg.timestamp) : NaN;
+            const isFreshLiveEvent = !Number.isFinite(msgTs) || Date.now() - msgTs < 15_000;
             switch (msg.type) {
               case 'history.updated':
                 scheduleInvalidate('sessions', ['sessions'], 500);
@@ -64,20 +89,48 @@ export function useGlobalEvents(enabled: boolean) {
               case 'settings.updated':
                 void pullSyncedPrefs();
                 break;
+              case 'notification.clicked': {
+                const payload = msg.payload as
+                  | { id?: string; terminal_id?: string; project_id?: string; cwd?: string }
+                  | undefined;
+                if (payload?.id || payload?.terminal_id || payload?.cwd) {
+                  notificationStore.jumpToById(payload.id || '', {
+                    terminalId: payload.terminal_id,
+                    projectId: payload.project_id,
+                    cwd: payload.cwd,
+                  });
+                }
+                break;
+              }
               case 'terminal.activity':
               case 'terminal.updated': {
                 const updated = msg.payload as TerminalInfo | undefined;
                 if (updated && updated.id) {
                   let patched = false;
+                  let prevTerm: TerminalInfo | undefined;
+                  let mergedTerm: TerminalInfo | undefined;
                   qc.setQueryData<{ items: TerminalInfo[] }>(['terminals'], (prev) => {
                     if (!prev || !Array.isArray(prev.items)) return prev;
                     const idx = prev.items.findIndex((t) => t.id === updated.id);
                     if (idx < 0) return prev;
                     patched = true;
+                    prevTerm = prev.items[idx];
+                    mergedTerm = { ...prevTerm, ...updated };
                     const next = prev.items.slice();
-                    next[idx] = { ...next[idx], ...updated };
+                    next[idx] = mergedTerm;
                     return { ...prev, items: next };
                   });
+                  if (isFreshLiveEvent && prevTerm && mergedTerm) {
+                    notificationStore.handleTerminalTransition(
+                      prevTerm,
+                      mergedTerm,
+                      getActiveIdRef.current?.() ?? null,
+                      findSessionContext(mergedTerm),
+                    );
+                    if (prevTerm.activity_state !== mergedTerm.activity_state) {
+                      scheduleInvalidate('sessions', ['sessions'], 600);
+                    }
+                  }
                   if (!patched) {
                     scheduleInvalidate('terminals', ['terminals'], 100);
                   }
@@ -86,8 +139,38 @@ export function useGlobalEvents(enabled: boolean) {
                 }
                 break;
               }
+              case 'terminal.exited': {
+                const exitedPayload = msg.payload as Partial<TerminalInfo> | undefined;
+                if (exitedPayload && exitedPayload.id) {
+                  let prevTerm: TerminalInfo | undefined;
+                  let mergedTerm: TerminalInfo | undefined;
+                  qc.setQueryData<{ items: TerminalInfo[] }>(['terminals'], (prev) => {
+                    if (!prev || !Array.isArray(prev.items)) return prev;
+                    const idx = prev.items.findIndex((t) => t.id === exitedPayload.id);
+                    if (idx < 0) return prev;
+                    prevTerm = prev.items[idx];
+                    mergedTerm = { ...prevTerm, ...exitedPayload, status: 'exited', activity_state: 'exited' };
+                    const next = prev.items.slice();
+                    next[idx] = mergedTerm;
+                    return { ...prev, items: next };
+                  });
+                  if (isFreshLiveEvent && prevTerm && mergedTerm) {
+                    notificationStore.handleTerminalTransition(
+                      prevTerm,
+                      mergedTerm,
+                      getActiveIdRef.current?.() ?? null,
+                      findSessionContext(mergedTerm),
+                    );
+                    if (prevTerm.activity_state !== mergedTerm.activity_state) {
+                      scheduleInvalidate('sessions', ['sessions'], 600);
+                    }
+                  }
+                }
+                scheduleInvalidate('terminals', ['terminals'], 100);
+                scheduleInvalidate('health', ['health'], 250);
+                break;
+              }
               case 'terminal.created':
-              case 'terminal.exited':
               case 'terminal.control_changed':
                 scheduleInvalidate('terminals', ['terminals'], 100);
                 scheduleInvalidate('health', ['health'], 250);

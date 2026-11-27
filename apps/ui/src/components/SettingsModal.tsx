@@ -17,12 +17,21 @@ import {
   DefaultLaunchAgent,
   DefaultShellType,
   loadSettings,
+  NotificationSettings,
+  NotificationSoundPreset,
   saveSettings,
   TakoSettings,
 } from '../utils/settings';
 import {
+  getDesktopNotificationPermission,
+  notificationStore,
+  playNotificationSound,
+  requestDesktopNotificationPermission,
+} from '../utils/notifications';
+import {
   AlertTriangle,
   BarChart3,
+  Bell,
   Bot,
   Check,
   ChevronRight,
@@ -37,6 +46,7 @@ import {
   Smartphone,
   Terminal as TerminalIcon,
   Users,
+  Volume2,
   X,
 } from 'lucide-react';
 
@@ -44,6 +54,7 @@ export type SettingsTabId =
   | 'general'
   | 'agents'
   | 'terminal'
+  | 'notifications'
   | 'accounts'
   | 'usage'
   | 'remote'
@@ -160,6 +171,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [settings, setSettings] = useState<TakoSettings>(() => loadSettings());
   const [savedToast, setSavedToast] = useState(false);
   const [expandedAgentId, setExpandedAgentId] = useState<AgentId | null>(null);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
+    getDesktopNotificationPermission(),
+  );
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, enabled: open });
   const capQ = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities, enabled: open });
@@ -169,6 +183,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open) {
       setTab(initialTab);
       setSettings(loadSettings());
+      setNotifPerm(getDesktopNotificationPermission());
     }
   }, [open, initialTab]);
 
@@ -222,10 +237,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     updateField('agentConfigs', nextConfigs);
   };
 
+  const updateNotifications = (patch: Partial<NotificationSettings>) => {
+    updateField('notifications', {
+      ...settings.notifications,
+      ...patch,
+    });
+  };
+
   const navItems: { id: SettingsTabId; label: string; mobileLabel: string; icon: React.ReactNode }[] = [
     { id: 'general', label: t('settings.navGeneral', 'General & Workspace'), mobileLabel: t('settings.navGeneralShort', 'General'), icon: <Layers className="w-3.5 h-3.5" /> },
     { id: 'agents', label: t('settings.navAgents', 'Agents'), mobileLabel: t('settings.navAgents', 'Agents'), icon: <Bot className="w-3.5 h-3.5" /> },
     { id: 'terminal', label: t('settings.navTerminal', 'Terminal & Appearance'), mobileLabel: t('settings.navTerminalShort', 'Terminal'), icon: <TerminalIcon className="w-3.5 h-3.5" /> },
+    { id: 'notifications', label: t('settings.navNotifications', 'Notifications'), mobileLabel: t('settings.navNotificationsShort', 'Alerts'), icon: <Bell className="w-3.5 h-3.5" /> },
     { id: 'accounts', label: t('settings.navAccounts', 'Accounts & Providers'), mobileLabel: t('settings.navAccountsShort', 'Accounts'), icon: <Users className="w-3.5 h-3.5" /> },
     { id: 'usage', label: t('settings.navUsage', 'Usage & Rate Limits'), mobileLabel: t('settings.navUsageShort', 'Usage'), icon: <BarChart3 className="w-3.5 h-3.5" /> },
     { id: 'remote', label: t('settings.navRemote', 'Mobile Remote & Pairing'), mobileLabel: t('settings.navRemoteShort', 'Remote'), icon: <Smartphone className="w-3.5 h-3.5" /> },
@@ -916,6 +939,292 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         { value: '20000', label: t('settings.linesCount', '20,000 lines', { count: '20,000' }) },
                       ]}
                     />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* TAB 2.5: NOTIFICATIONS */}
+            {tab === 'notifications' && (
+              <div className="space-y-6 max-w-2xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#f0f0f0]">
+                      {t('settings.notificationsTitle', 'Notifications')}
+                    </h3>
+                    <p className="text-[#acacac] text-[11px] mt-0.5">
+                      {t(
+                        'settings.notificationsSubtitle',
+                        'Get alerted when an agent finishes a task, needs approval, or hits an error.',
+                      )}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      notificationStore.notify(
+                        {
+                          kind: 'done',
+                          title: 'Tako — Test Notification',
+                          body: 'Notifications are working! Click to dismiss or jump to a workspace.',
+                          forceDeliver: true,
+                        },
+                        { settingsOverride: settings.notifications },
+                      );
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-[#f0f0f0] text-[11px] font-medium flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Bell className="w-3 h-3" />
+                    <span>{t('settings.testNotification', 'Test notification')}</span>
+                  </button>
+                </div>
+
+                <div className="space-y-4 divide-y divide-white/[0.06]">
+                  {/* Master Toggle */}
+                  <div className="pt-2 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.notifEnabledLabel', 'Enable Notifications')}
+                      </div>
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
+                        {t('settings.notifEnabledDesc', 'Master switch for all agent alerts and sounds')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => updateNotifications({ enabled: !settings.notifications.enabled })}
+                      className={`w-10 h-5 rounded-full transition-colors relative shrink-0 cursor-pointer ${
+                        settings.notifications.enabled ? 'bg-[#f0f0f0]' : 'bg-white/[0.12]'
+                      }`}
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full transition-transform absolute top-0.5 ${
+                          settings.notifications.enabled
+                            ? 'translate-x-5 bg-[#0a0a0a]'
+                            : 'translate-x-0.5 bg-[#f0f0f0]'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {/* Event Triggers */}
+                  <div className={`pt-4 space-y-3 ${!settings.notifications.enabled ? 'opacity-45 pointer-events-none' : ''}`}>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                      {t('settings.notifTriggersHeading', 'Events')}
+                    </div>
+
+                    <label className="flex items-center justify-between gap-4 cursor-pointer">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#e5e5e5]">
+                          {t('settings.notifDoneLabel', 'Agent task complete')}
+                        </div>
+                        <div className="text-[11px] text-[#acacac]">
+                          {t('settings.notifDoneDesc', 'Notify when an agent finishes working and awaits your reply')}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={settings.notifications.agentTaskComplete}
+                        onChange={(e) => updateNotifications({ agentTaskComplete: e.target.checked })}
+                        className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-4 cursor-pointer">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#e5e5e5]">
+                          {t('settings.notifNeedsInputLabel', 'Approval / input required')}
+                        </div>
+                        <div className="text-[11px] text-[#acacac]">
+                          {t('settings.notifNeedsInputDesc', 'Notify when an agent pauses for permission or confirmation')}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={settings.notifications.agentNeedsInput}
+                        onChange={(e) => updateNotifications({ agentNeedsInput: e.target.checked })}
+                        className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
+                      />
+                    </label>
+
+                    <label className="flex items-center justify-between gap-4 cursor-pointer">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#e5e5e5]">
+                          {t('settings.notifFailedLabel', 'Agent error / failed')}
+                        </div>
+                        <div className="text-[11px] text-[#acacac]">
+                          {t('settings.notifFailedDesc', 'Notify when an agent encounters a fatal error or exits unexpectedly')}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={settings.notifications.agentFailed}
+                        onChange={(e) => updateNotifications({ agentFailed: e.target.checked })}
+                        className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Delivery Channels */}
+                  <div className={`pt-4 space-y-3 ${!settings.notifications.enabled ? 'opacity-45 pointer-events-none' : ''}`}>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                      {t('settings.notifDeliveryHeading', 'Delivery')}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-[#e5e5e5]">
+                            {t('settings.notifDesktopLabel', 'OS desktop notifications')}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0 rounded text-[10px] border ${
+                              notifPerm === 'granted'
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                                : notifPerm === 'denied'
+                                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/25'
+                                  : 'bg-white/[0.06] text-[#acacac] border-white/[0.08]'
+                            }`}
+                          >
+                            {notifPerm}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#acacac] mt-0.5">
+                          {t('settings.notifDesktopDesc', 'Show native Windows / browser system notifications when Tako is in the background')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {notifPerm === 'default' && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const next = await requestDesktopNotificationPermission();
+                              setNotifPerm(next);
+                              if (next === 'granted') {
+                                updateNotifications({ desktopNotifications: true });
+                              }
+                            }}
+                            className="px-2.5 py-1 rounded-md bg-[#f0f0f0] hover:bg-white text-[#0a0a0a] text-[11px] font-medium cursor-pointer"
+                          >
+                            {t('settings.grantPermission', 'Allow')}
+                          </button>
+                        )}
+                        <input
+                          type="checkbox"
+                          disabled={notifPerm === 'unsupported' || notifPerm === 'denied'}
+                          checked={settings.notifications.desktopNotifications && notifPerm !== 'denied'}
+                          onChange={async (e) => {
+                            if (e.target.checked && notifPerm === 'default') {
+                              const next = await requestDesktopNotificationPermission();
+                              setNotifPerm(next);
+                            }
+                            updateNotifications({ desktopNotifications: e.target.checked });
+                          }}
+                          className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer disabled:opacity-40"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex items-center justify-between gap-4 cursor-pointer">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#e5e5e5]">
+                          {t('settings.notifSuppressFocusedLabel', 'Suppress when viewing active tab')}
+                        </div>
+                        <div className="text-[11px] text-[#acacac]">
+                          {t('settings.notifSuppressFocusedDesc', 'Skip toast, sound, and desktop alert if you are already focused on that exact terminal')}
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={settings.notifications.suppressWhenFocused}
+                        onChange={(e) => updateNotifications({ suppressWhenFocused: e.target.checked })}
+                        className="w-5 h-5 sm:w-4 sm:h-4 shrink-0 accent-[#f0f0f0] rounded cursor-pointer"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Sound Settings */}
+                  <div className={`pt-4 space-y-3 ${!settings.notifications.enabled ? 'opacity-45 pointer-events-none' : ''}`}>
+                    <div className="text-[11px] font-semibold uppercase tracking-wider text-[#737373]">
+                      {t('settings.notifSoundHeading', 'Sound')}
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-4">
+                      <div className="min-w-0">
+                        <div className="font-medium text-[#e5e5e5]">
+                          {t('settings.notifSoundPresetLabel', 'Alert Sound')}
+                        </div>
+                        <div className="text-[11px] text-[#acacac] mt-0.5">
+                          {t('settings.notifSoundPresetDesc', 'Use OS system sound by default, or choose a built-in tone')}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <TakoSelect
+                          value={settings.notifications.sound}
+                          onChange={(v) => {
+                            const preset = v as NotificationSoundPreset;
+                            updateNotifications({ sound: preset });
+                            if (preset !== 'none' && preset !== 'system') {
+                              playNotificationSound(preset, settings.notifications.soundVolume, 'done');
+                            }
+                          }}
+                          align="right"
+                          className="w-full sm:w-auto sm:min-w-[160px] rounded-lg bg-[#121212] border-white/[0.08]"
+                          options={[
+                            { value: 'system', label: t('settings.soundSystem', 'System (Default)') },
+                            { value: 'two-tone', label: t('settings.soundTwoTone', 'Two-Tone') },
+                            { value: 'bong', label: t('settings.soundBong', 'Bong') },
+                            { value: 'thump', label: t('settings.soundThump', 'Thump') },
+                            { value: 'blip', label: t('settings.soundBlip', 'Blip') },
+                            { value: 'sonar', label: t('settings.soundSonar', 'Sonar') },
+                            { value: 'blop', label: t('settings.soundBlop', 'Blop') },
+                            { value: 'ding', label: t('settings.soundDing', 'Ding') },
+                            { value: 'clack', label: t('settings.soundClack', 'Clack') },
+                            { value: 'beep', label: t('settings.soundBeep', 'Beep') },
+                            { value: 'none', label: t('settings.soundNone', 'None (Silent)') },
+                          ]}
+                        />
+                        <button
+                          type="button"
+                          disabled={settings.notifications.sound === 'none' || settings.notifications.sound === 'system'}
+                          onClick={() =>
+                            playNotificationSound(
+                              settings.notifications.sound,
+                              settings.notifications.soundVolume,
+                              'done',
+                            )
+                          }
+                          title={t('settings.previewSound', 'Preview sound')}
+                          className="p-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 text-[#e5e5e5] cursor-pointer"
+                        >
+                          <Volume2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {settings.notifications.sound !== 'none' && settings.notifications.sound !== 'system' && (
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="text-xs text-[#acacac] shrink-0">
+                          {t('settings.notifVolumeLabel', 'Volume')}
+                        </div>
+                        <div className="flex items-center gap-2.5 flex-1 max-w-xs">
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={settings.notifications.soundVolume}
+                            onChange={(e) =>
+                              updateNotifications({ soundVolume: Number(e.target.value) })
+                            }
+                            className="flex-1 accent-[#f0f0f0] cursor-pointer"
+                          />
+                          <span className="w-9 text-right font-mono text-[11px] text-[#e5e5e5] tabular-nums">
+                            {settings.notifications.soundVolume}%
+                          </span>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>

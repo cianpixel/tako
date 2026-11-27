@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +26,7 @@ type Info struct {
 	AccountID          *string `json:"account_id,omitempty"`
 	AccountName        string  `json:"account_name,omitempty"`
 	ResumedSessionID   *string `json:"resumed_session_id,omitempty"`
+	NativeSessionID    string  `json:"native_session_id,omitempty"`
 	Title              string  `json:"title"`
 	Shell              string  `json:"shell"`
 	Command            string  `json:"command,omitempty"`
@@ -33,6 +36,7 @@ type Info struct {
 	PID                int     `json:"pid"`
 	Status             string  `json:"status"`                       // running | exited
 	ActivityState      string  `json:"activity_state,omitempty"`     // working | permission | done | idle | exited
+	LastPreview        string  `json:"last_preview,omitempty"`       // latest assistant reply snippet from agent hook
 	LastActiveAt       string  `json:"last_active_at,omitempty"`
 	ExitCode           *int    `json:"exit_code,omitempty"`
 	ControllerClientID string  `json:"controller_client_id,omitempty"`
@@ -309,6 +313,7 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			if m.db != nil {
 				_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
 			}
+			m.syncNativeSessionTitle(infoCopy.NativeSessionID, infoCopy.Title)
 			if m.onEvent != nil {
 				m.onEvent("terminal.updated", infoCopy)
 			}
@@ -395,6 +400,12 @@ func (m *Manager) List() []Info {
 		out = append(out, mt.info)
 		mt.mu.Unlock()
 	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].CreatedAt != out[j].CreatedAt {
+			return out[i].CreatedAt > out[j].CreatedAt
+		}
+		return out[i].ID < out[j].ID
+	})
 	return out
 }
 
@@ -492,9 +503,32 @@ func (m *Manager) Detach(id, clientID string) {
 	mt.mu.Unlock()
 }
 
+func isGenericTerminalTitle(title string) bool {
+	switch strings.ToLower(strings.TrimSpace(title)) {
+	case "", "codex", "agy", "antigravity", "claude", "powershell", "pwsh", "cmd", "bash", "zsh", "terminal":
+		return true
+	default:
+		return false
+	}
+}
+
+// syncNativeSessionTitle persists a meaningful live terminal/OSC/renamed title onto the
+// matching native_sessions record so Agent Session History keeps the tab title even after close.
+func (m *Manager) syncNativeSessionTitle(nativeSessionID, title string) {
+	if m.db == nil || strings.TrimSpace(nativeSessionID) == "" || isGenericTerminalTitle(title) {
+		return
+	}
+	res, err := m.db.Exec(`UPDATE native_sessions SET title=? WHERE native_session_id=? AND title != ?`, title, nativeSessionID, title)
+	if err == nil {
+		if rows, _ := res.RowsAffected(); rows > 0 && m.onEvent != nil {
+			m.onEvent("history.updated", map[string]string{"native_session_id": nativeSessionID})
+		}
+	}
+}
+
 // ApplyHookEvent updates a terminal's activity state and live title from an authoritative
 // agent lifecycle hook (e.g. Codex hooks.json UserPromptSubmit / PermissionRequest / Stop).
-func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt string) (Info, bool) {
+func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt, lastPreview, nativeSessionID string) (Info, bool) {
 	m.mu.RLock()
 	mt, ok := m.sessions[id]
 	m.mu.RUnlock()
@@ -504,10 +538,16 @@ func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt string) (Info, 
 
 	var stateChanged bool
 	var titleChanged bool
+	var previewChanged bool
+	var sessionIDChanged bool
 	var infoCopy Info
 	now := time.Now()
 	mt.mu.Lock()
 	if mt.info.Status == "running" && mt.activity != nil {
+		if sid := strings.TrimSpace(nativeSessionID); sid != "" && sid != mt.info.NativeSessionID {
+			mt.info.NativeSessionID = sid
+			sessionIDChanged = true
+		}
 		nextState, changed, newTitle := mt.activity.OnHookEvent(eventName, toolName, prompt)
 		if changed {
 			mt.info.ActivityState = nextState
@@ -518,19 +558,30 @@ func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt string) (Info, 
 			mt.info.Title = newTitle
 			titleChanged = true
 		}
+		if trimmedPreview := strings.TrimSpace(lastPreview); trimmedPreview != "" {
+			runes := []rune(trimmedPreview)
+			if len(runes) > 320 {
+				trimmedPreview = string(runes[:320]) + "…"
+			}
+			if trimmedPreview != mt.info.LastPreview {
+				mt.info.LastPreview = trimmedPreview
+				previewChanged = true
+			}
+		}
 		infoCopy = mt.info
 	}
 	mt.mu.Unlock()
 
-	if titleChanged {
-		if m.db != nil {
+	if titleChanged || sessionIDChanged {
+		if titleChanged && m.db != nil {
 			_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
 		}
+		m.syncNativeSessionTitle(infoCopy.NativeSessionID, infoCopy.Title)
 		if m.onEvent != nil {
 			m.onEvent("terminal.updated", infoCopy)
 		}
 	}
-	if stateChanged && m.onEvent != nil {
+	if (stateChanged || previewChanged) && m.onEvent != nil {
 		m.onEvent("terminal.activity", infoCopy)
 	}
 	return infoCopy, true
@@ -674,6 +725,7 @@ func (m *Manager) Rename(id, title string) (*Info, error) {
 	if m.db != nil {
 		_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, title, id)
 	}
+	m.syncNativeSessionTitle(cp.NativeSessionID, title)
 	if m.onEvent != nil {
 		m.onEvent("terminal.updated", cp)
 	}

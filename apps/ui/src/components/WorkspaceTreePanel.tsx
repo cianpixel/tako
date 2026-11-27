@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
+import { notificationStore } from '../utils/notifications';
 import { pushSyncedPref } from '../utils/syncedPrefs';
 import { AddProjectEntryRequest, AddProjectEntryRequestInput, AddProjectModal } from './AddProjectModal';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
@@ -52,6 +53,38 @@ import {
   Loader2,
   LocateFixed,
 } from 'lucide-react';
+
+const GENERIC_TERMINAL_TITLES = new Set([
+  '',
+  'codex',
+  'agy',
+  'antigravity',
+  'claude',
+  'powershell',
+  'pwsh',
+  'cmd',
+  'bash',
+  'zsh',
+  'terminal',
+]);
+
+function unwrapHandoffTitle(raw?: string): string {
+  const s = (raw || '').trim();
+  if (!s) return '';
+  const m = s.match(/^\[CONTEXT HANDOFF from session [^\s(]+\s*\(([^)]+)\)\]/i);
+  if (m && m[1]?.trim()) return m[1].trim();
+  const g = s.match(/Original Goal:\s*([^|\r\n]+)/i);
+  if (g && g[1]?.trim()) return g[1].trim();
+  return s;
+}
+
+function resolveTerminalDisplayTitle(termTitle?: string, sessionTitle?: string): string {
+  const trimmedTerm = unwrapHandoffTitle(termTitle);
+  if (trimmedTerm && !GENERIC_TERMINAL_TITLES.has(trimmedTerm.toLowerCase())) {
+    return trimmedTerm;
+  }
+  return unwrapHandoffTitle(sessionTitle) || trimmedTerm || 'Agent';
+}
 
 export type ProjectIconKey = 'monogram' | 'folder' | 'git' | 'terminal' | 'code' | 'cpu' | 'globe' | 'circle';
 export type WorkspaceStatusKey = '' | 'todo' | 'in-progress' | 'review' | 'done';
@@ -211,13 +244,13 @@ export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus
  * Exact Tako AgentStateDot (used inside Agent Rows, Multi-Agent Summary Pill, and Terminal Tabs).
  * Completion uses CircleCheck (✓) while idle/interrupted uses a neutral dot.
  */
-export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' }> = ({
+export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' | 'lg' }> = ({
   state,
   size = 'sm',
 }) => {
-  const box = size === 'md' ? 'h-3 w-3' : 'h-2.5 w-2.5';
-  const inner = size === 'md' ? 'w-2 h-2' : 'w-1.5 h-1.5';
-  const icon = size === 'md' ? 'w-3 h-3' : 'w-2.5 h-2.5';
+  const box = size === 'lg' ? 'h-3.5 w-3.5' : size === 'md' ? 'h-3 w-3' : 'h-2.5 w-2.5';
+  const inner = size === 'lg' ? 'w-2.5 h-2.5' : size === 'md' ? 'w-2 h-2' : 'w-1.5 h-1.5';
+  const icon = size === 'lg' ? 'w-3.5 h-3.5' : size === 'md' ? 'w-3 h-3' : 'w-2.5 h-2.5';
 
   if (state === 'working') {
     return (
@@ -377,6 +410,18 @@ export function getWorktreeCodexAccountId(wtPath?: string): string | undefined {
   const key = normalizePathKey(wtPath);
   if (!key) return undefined;
   return loadWorktreeMetaMap()[key]?.accountId || undefined;
+}
+
+export function clearWorktreeUnread(wtPath?: string): void {
+  const key = normalizePathKey(wtPath);
+  if (!key) return;
+  const cur = loadWorktreeMetaMap();
+  if (!cur[key]?.unread) return;
+  const next: WorktreeUIMetaMap = {
+    ...cur,
+    [key]: { ...cur[key], unread: false },
+  };
+  saveWorktreeMetaMap(next);
 }
 
 function saveWorktreeMetaMap(next: WorktreeUIMetaMap) {
@@ -1267,8 +1312,8 @@ const ProjectWorkspacesGroup: React.FC<{
                 provider,
                 state: dotState,
                 title:
-                  provider !== 'shell' && matchedSession?.title
-                    ? matchedSession.title
+                  provider !== 'shell'
+                    ? resolveTerminalDisplayTitle(term.title, matchedSession?.title)
                     : term.title,
                 model: matchedSession?.model || '',
                 time: formatShortTimeAgo(
@@ -2130,6 +2175,22 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [showHiddenProjects, setShowHiddenProjects] = useState(false);
   const [projectsSectionCollapsed, setProjectsSectionCollapsed] = useState(false);
   const [agentsViewActive, setAgentsViewActive] = useState(false);
+  const [activityFilter, setActivityFilter] = useState('');
+  const [selectedActivityKey, setSelectedActivityKey] = useState<string | null>(null);
+  const [collapsedActivityGroups, setCollapsedActivityGroups] = useState<Record<string, boolean>>({});
+  const [clearedActivityKeys, setClearedActivityKeys] = useState<Record<string, boolean>>({});
+  const [, setActivityTimeTick] = useState(0);
+
+  // Refresh relative timestamps (now -> 1m -> 2m) every 30s while Activity View is visible
+  useEffect(() => {
+    if (!agentsViewActive) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        setActivityTimeTick((n) => n + 1);
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [agentsViewActive]);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const [addProjectMenuOpen, setAddProjectMenuOpen] = useState(false);
   const [addProjectHostSubOpen, setAddProjectHostSubOpen] = useState(false);
@@ -2626,6 +2687,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     for (const term of terminals) {
       const curState = term.activity_state || 'idle';
       nextMap[term.id] = curState;
+      const isCodex =
+        Boolean(term.command?.toLowerCase().includes('codex')) ||
+        term.title.toLowerCase().includes('codex');
+      const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
+      if (!isCodex && !isAgy && !term.resumed_session_id) continue;
       const oldState = prev[term.id];
       if (!oldState || oldState === curState) continue;
       const becameAttention =
@@ -2641,14 +2707,48 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     prevTermStatesRef.current = nextMap;
   }, [terminals, activeWorktreePath, wtMetaMap]);
 
-  // Compute Tako SidebarActivityBadge counts (working + permission + unread)
-  const workingAgentCount = terminals.filter(
-    (t) =>
-      t.status === 'running' &&
-      (t.activity_state === 'working' || t.activity_state === 'permission'),
+  // Shared helpers for Activity Bell Badge & Activity View (consistent filtering & deduplication)
+  const knownProjectIds = new Set(projects.map((p) => p.id));
+  const knownProjectPaths = projects
+    .map((p) => normalizePathKey(p.display_path))
+    .filter(Boolean);
+  const belongsToRegisteredProject = (projectId?: string | null, normPath?: string) => {
+    if (projectId && knownProjectIds.has(projectId)) return true;
+    if (!normPath) return false;
+    return knownProjectPaths.some(
+      (p) => normPath === p || normPath.startsWith(p + '/') || normPath.startsWith(p + '\\'),
+    );
+  };
+  const isAgentTerminal = (term: TerminalInfo) => {
+    const isCodex =
+      Boolean(term.command?.toLowerCase().includes('codex')) ||
+      term.title.toLowerCase().includes('codex');
+    const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
+    return isCodex || isAgy || Boolean(term.resumed_session_id);
+  };
+
+  // Deduplicated live running agent terminals for badge counts (matches Activity Bell View 1:1)
+  const seenBadgeResumedIds = new Set<string>();
+  const liveBadgeAgentTerminals = terminals.filter((t) => {
+    if (t.status !== 'running' || !isAgentTerminal(t)) return false;
+    if (t.resumed_session_id) {
+      if (seenBadgeResumedIds.has(t.resumed_session_id)) return false;
+      seenBadgeResumedIds.add(t.resumed_session_id);
+    }
+    return true;
+  });
+
+  // Compute SidebarActivityBadge counts (attention -> working -> unread priority)
+  const attentionAgentCount = liveBadgeAgentTerminals.filter(
+    (t) => t.activity_state === 'permission',
   ).length;
-  const unreadWorkspaceCount = Object.values(wtMetaMap).filter((m) => m.unread).length;
-  const activityBadgeCount = workingAgentCount + unreadWorkspaceCount;
+  const workingAgentCount = liveBadgeAgentTerminals.filter(
+    (t) => t.activity_state === 'working',
+  ).length;
+  const unreadWorkspaceCount = Object.entries(wtMetaMap).filter(
+    ([normPath, m]) => Boolean(m?.unread) && belongsToRegisteredProject(undefined, normPath),
+  ).length;
+  const activityBadgeCount = attentionAgentCount || workingAgentCount || unreadWorkspaceCount;
   const activeFilterCount =
     (hideSleepingWorkspaces ? 1 : 0) +
     (showHiddenProjects ? 1 : 0) +
@@ -2734,25 +2834,31 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
         {/* SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
         <div className="mt-3 flex h-8 items-center justify-between gap-1.5 px-0.5">
-          <button
-            type="button"
-            onClick={() => setProjectsSectionCollapsed((v) => !v)}
-            title={
-              projectsSectionCollapsed
-                ? t('sidebar.expandProjects', 'Expand Projects')
-                : t('sidebar.collapseProjects', 'Collapse Projects')
-            }
-            className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#acacac]/80 hover:text-[#f0f0f0] transition-colors cursor-pointer"
-          >
-            <ChevronDown
-              className={`w-3.5 h-3.5 text-[#808080] transition-transform duration-150 ${
-                projectsSectionCollapsed ? '-rotate-90' : ''
-              }`}
-            />
-            <span className="truncate">
-              {agentsViewActive ? t('sidebar.activityHeader', 'Activity') : t('sidebar.projectsHeader', 'Projects')}
+          {agentsViewActive ? (
+            <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#acacac]/90 pl-1">
+              {t('sidebar.projectsHeader', 'Projects')}
             </span>
-          </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setProjectsSectionCollapsed((v) => !v)}
+              title={
+                projectsSectionCollapsed
+                  ? t('sidebar.expandProjects', 'Expand Projects')
+                  : t('sidebar.collapseProjects', 'Collapse Projects')
+              }
+              className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#acacac]/80 hover:text-[#f0f0f0] transition-colors cursor-pointer"
+            >
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-[#808080] transition-transform duration-150 ${
+                  projectsSectionCollapsed ? '-rotate-90' : ''
+                }`}
+              />
+              <span className="truncate">
+                {t('sidebar.projectsHeader', 'Projects')}
+              </span>
+            </button>
+          )}
 
           <div className="flex shrink-0 items-center gap-1">
             {/* 1. Tako Activity Bell Button with Status Dot & Superscript Count */}
@@ -2767,9 +2873,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 type="button"
                 onClick={() => setAgentsViewActive((v) => !v)}
                 aria-pressed={agentsViewActive}
-                className={`relative flex h-6 w-8 items-center justify-center rounded-md transition-colors cursor-pointer ${
+                className={`relative flex h-6 w-8 items-center justify-center rounded-md outline-none focus-visible:ring-1 focus-visible:ring-white/30 transition-colors cursor-pointer ${
                   agentsViewActive
-                    ? 'bg-white/[0.12] text-[#f0f0f0]'
+                    ? 'bg-white/[0.12] text-[#f0f0f0] hover:bg-white/[0.15]'
                     : 'text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0]'
                 }`}
               >
@@ -2777,18 +2883,26 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   <Bell className="absolute left-0 top-1 size-3" />
                   <span className="pointer-events-none absolute inset-0">
                     <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          workingAgentCount > 0
-                            ? 'bg-yellow-500'
-                            : unreadWorkspaceCount > 0
-                              ? 'bg-blue-400'
-                              : 'bg-[#acacac]'
-                        }`}
-                      />
+                      {attentionAgentCount > 0 ? (
+                        <MessageCircleQuestion className="size-2 text-orange-500" />
+                      ) : (
+                        <span
+                          className={`size-1 rounded-full ${
+                            workingAgentCount > 0
+                              ? 'bg-amber-400'
+                              : unreadWorkspaceCount > 0
+                                ? 'bg-blue-400'
+                                : 'bg-[#acacac]'
+                          }`}
+                        />
+                      )}
                     </span>
                     <span className="absolute right-0 top-2.5 flex h-2.5 w-3 items-center justify-center">
-                      <span className="text-[10px] font-bold leading-none tabular-nums text-[#f0f0f0]">
+                      <span
+                        className={`z-[3] text-[11px] font-semibold leading-[11px] text-[#f0f0f0] [text-shadow:0px_1px_1px_#171717] ${
+                          activityBadgeCount > 9 ? 'tracking-[-0.02em]' : ''
+                        } ${activityBadgeCount > 99 ? 'origin-center scale-x-65' : ''}`}
+                      >
                         {activityBadgeCount > 99 ? '99+' : activityBadgeCount}
                       </span>
                     </span>
@@ -3190,86 +3304,480 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
       {/* Project -> Worktree Workspace List OR Activity View */}
       <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
-        {agentsViewActive ? (
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between px-1.5 py-0.5 text-[10px] text-[#acacac]">
-              <span>Active & Recent Agents ({allSessions.length})</span>
-              {unreadWorkspaceCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const next: WorktreeUIMetaMap = { ...wtMetaMap };
-                    for (const k of Object.keys(next)) {
-                      if (next[k]?.unread) next[k] = { ...next[k], unread: false };
-                    }
-                    setWtMetaMap(next);
-                    saveWorktreeMetaMap(next);
-                  }}
-                  className="text-[#c4c4cc] hover:text-white cursor-pointer"
-                >
-                  Mark all read
-                </button>
+        {agentsViewActive ? (() => {
+          type ActivityGroupKey = 'permission' | 'working' | 'failed' | 'done' | 'interrupted';
+          interface ActivityThreadItem {
+            key: string;
+            status: ActivityGroupKey;
+            title: string;
+            preview: string;
+            provider: 'codex' | 'antigravity';
+            workspaceName: string;
+            projectId?: string | null;
+            cwd?: string;
+            timestamp: string;
+            unread: boolean;
+            terminal?: TerminalInfo;
+            sessionId?: string;
+          }
+
+          const items: ActivityThreadItem[] = [];
+          const coveredSessionIds = new Set<string>();
+          const coveredCwds = new Set<string>();
+
+          // 1. Live agent terminals (plus failed exited terminals), sorted running-first & newest-first
+          const candidateTerminals = [...terminals]
+            .filter((term) => {
+              const isFailed =
+                term.status === 'exited' &&
+                typeof term.exit_code === 'number' &&
+                term.exit_code !== 0;
+              // Skip cleanly exited terminals — their completed session is shown from allSessions
+              if (term.status === 'exited' && !isFailed) return false;
+              // Skip plain non-agent shells unless they failed
+              if (!isAgentTerminal(term) && !isFailed) return false;
+              return true;
+            })
+            .sort((a, b) => {
+              if (a.status !== b.status) return a.status === 'running' ? -1 : 1;
+              const ta = Date.parse(a.last_active_at || a.created_at) || 0;
+              const tb = Date.parse(b.last_active_at || b.created_at) || 0;
+              if (tb !== ta) return tb - ta;
+              return a.id.localeCompare(b.id);
+            });
+
+          const normalizePreviewCompare = (v: string) =>
+            v.trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
+          const cleanActivityPreview = (
+            rawPreview: string,
+            titleText: string,
+            wsName: string,
+            status: ActivityGroupKey,
+          ): string => {
+            const trimmed = rawPreview.trim();
+            if (trimmed) {
+              const normPrev = normalizePreviewCompare(trimmed);
+              const normTitle = normalizePreviewCompare(titleText);
+              const normWs = normalizePreviewCompare(wsName);
+              const isDup =
+                !normPrev ||
+                normPrev === normTitle ||
+                normPrev === normWs ||
+                (normTitle.length >= 16 &&
+                  (normPrev.startsWith(normTitle.slice(0, Math.min(normTitle.length, 40))) ||
+                    normTitle.startsWith(normPrev.slice(0, Math.min(normPrev.length, 40)))));
+              if (!isDup) return trimmed;
+            }
+            if (status === 'working') return 'Working';
+            if (status === 'permission') return 'Waiting for approval';
+            if (status === 'interrupted') return 'Interrupted';
+            return '';
+          };
+
+          for (const term of candidateTerminals) {
+            if (term.resumed_session_id && coveredSessionIds.has(term.resumed_session_id)) {
+              continue;
+            }
+            const isFailed =
+              term.status === 'exited' && typeof term.exit_code === 'number' && term.exit_code !== 0;
+            const st: ActivityGroupKey =
+              term.activity_state === 'permission'
+                ? 'permission'
+                : term.activity_state === 'working'
+                  ? 'working'
+                  : isFailed
+                    ? 'failed'
+                    : term.activity_state === 'interrupted'
+                      ? 'interrupted'
+                      : 'done';
+            const normCwd = normalizePathKey(term.cwd);
+            const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
+            const termProvider: 'codex' | 'antigravity' = isAgy ? 'antigravity' : 'codex';
+
+            const matchedSess =
+              (term.native_session_id
+                ? allSessions.find((s) => s.native_session_id === term.native_session_id)
+                : undefined) ??
+              (term.resumed_session_id && !(term.command ?? '').includes('[CONTEXT HANDOFF')
+                ? allSessions.find((s) => s.id === term.resumed_session_id)
+                : undefined) ??
+              allSessions.find(
+                (s) =>
+                  !coveredSessionIds.has(s.id) &&
+                  s.provider === termProvider &&
+                  s.raw_cwd &&
+                  pathsMatch(s.raw_cwd, term.cwd),
+              );
+
+            if (term.resumed_session_id) coveredSessionIds.add(term.resumed_session_id);
+            if (matchedSess) coveredSessionIds.add(matchedSess.id);
+            if (normCwd) coveredCwds.add(normCwd);
+
+            const wtMeta = wtMetaMap[normCwd];
+            const wsName =
+              matchedSess?.project_name ||
+              term.cwd.split(/[\\/]/).filter(Boolean).pop() ||
+              term.title;
+            const provider: 'codex' | 'antigravity' =
+              matchedSess?.provider === 'antigravity' || isAgy ? 'antigravity' : 'codex';
+            const titleText = resolveTerminalDisplayTitle(term.title, matchedSess?.title);
+            const preview = isFailed
+              ? `Failed (exit ${term.exit_code})`
+              : cleanActivityPreview(
+                  term.last_preview || matchedSess?.latest_preview || matchedSess?.latest_user_prompt || '',
+                  titleText,
+                  wsName,
+                  st,
+                );
+
+            items.push({
+              key: `term:${term.id}`,
+              status: st,
+              title: titleText,
+              preview,
+              provider,
+              workspaceName: wsName,
+              projectId: term.project_id ?? matchedSess?.project_id,
+              cwd: term.cwd,
+              timestamp: term.last_active_at || term.created_at,
+              unread: Boolean(wtMeta?.unread),
+              terminal: term,
+              sessionId: matchedSess?.id,
+            });
+          }
+
+          // 2. Recent historical sessions belonging to projects registered in Tako
+          const claimedUnreadCwds = new Set<string>(
+            items.filter((it) => it.unread && it.cwd).map((it) => normalizePathKey(it.cwd)),
+          );
+          for (const sess of allSessions) {
+            if (coveredSessionIds.has(sess.id)) continue;
+            const normCwd = sess.raw_cwd ? normalizePathKey(sess.raw_cwd) : '';
+            if (normCwd && coveredCwds.has(normCwd)) continue;
+            if (!belongsToRegisteredProject(sess.project_id, normCwd)) continue;
+            const wtMeta = normCwd ? wtMetaMap[normCwd] : undefined;
+            const wsName =
+              sess.project_name ||
+              sess.raw_cwd?.split(/[\\/]/).filter(Boolean).pop() ||
+              'workspace';
+            const titleText =
+              unwrapHandoffTitle(sess.title || sess.first_prompt) || sess.native_session_id;
+            const isUnread = Boolean(wtMeta?.unread) && Boolean(normCwd) && !claimedUnreadCwds.has(normCwd);
+            if (isUnread && normCwd) claimedUnreadCwds.add(normCwd);
+            items.push({
+              key: `sess:${sess.id}`,
+              status: 'done',
+              title: titleText,
+              preview: cleanActivityPreview(
+                sess.latest_preview || sess.latest_user_prompt || '',
+                titleText,
+                wsName,
+                'done',
+              ),
+              provider: sess.provider === 'antigravity' ? 'antigravity' : 'codex',
+              workspaceName: wsName,
+              projectId: sess.project_id,
+              cwd: sess.raw_cwd,
+              timestamp: sess.last_active_at,
+              unread: isUnread,
+              sessionId: sess.id,
+            });
+            if (items.length >= 40) break;
+          }
+
+          const q = activityFilter.trim().toLowerCase();
+          const filtered = items
+            .filter((it) => {
+              const isClearable =
+                it.status === 'done' || it.status === 'failed' || it.status === 'interrupted';
+              if (isClearable && clearedActivityKeys[it.key]) return false;
+              if (!q) return true;
+              return (
+                it.title.toLowerCase().includes(q) ||
+                it.preview.toLowerCase().includes(q) ||
+                it.workspaceName.toLowerCase().includes(q)
+              );
+            })
+            .sort((a, b) => {
+              const ta = Date.parse(a.timestamp) || 0;
+              const tb = Date.parse(b.timestamp) || 0;
+              if (tb !== ta) return tb - ta;
+              return a.key.localeCompare(b.key);
+            });
+
+          const GROUP_META: { key: ActivityGroupKey; label: string; dot: AgentDotState }[] = [
+            { key: 'permission', label: 'WAITING', dot: 'permission' },
+            { key: 'working', label: 'WORKING', dot: 'working' },
+            { key: 'failed', label: 'FAILED', dot: 'failed' },
+            { key: 'done', label: 'DONE', dot: 'done' },
+            { key: 'interrupted', label: 'INTERRUPTED', dot: 'interrupted' },
+          ];
+
+          const groups = GROUP_META.map((g) => ({
+            ...g,
+            items: filtered.filter((it) => it.status === g.key),
+          })).filter((g) => g.items.length > 0);
+
+          const setItemUnread = (item: ActivityThreadItem, unread: boolean) => {
+            if (!item.cwd) return;
+            const key = normalizePathKey(item.cwd);
+            const cur = wtMetaMap[key];
+            if (Boolean(cur?.unread) === unread) return;
+            const next: WorktreeUIMetaMap = {
+              ...wtMetaMap,
+              [key]: { ...(cur ?? {}), unread },
+            };
+            setWtMetaMap(next);
+            saveWorktreeMetaMap(next);
+          };
+
+          const markItemRead = (item: ActivityThreadItem) => setItemUnread(item, false);
+          const markItemUnread = (item: ActivityThreadItem) => setItemUnread(item, true);
+
+          // Resolve the effective selected card key: follow activeWorktreePath when user switches workspace elsewhere
+          const explicitlySelected = selectedActivityKey
+            ? filtered.find((it) => it.key === selectedActivityKey)
+            : undefined;
+          const explicitMatchesActive =
+            Boolean(explicitlySelected) &&
+            (!activeWorktreePath ||
+              !explicitlySelected?.cwd ||
+              pathsMatch(explicitlySelected.cwd, activeWorktreePath));
+          const effectiveSelectedKey = explicitMatchesActive
+            ? explicitlySelected!.key
+            : (filtered.find(
+                (it) => it.cwd && activeWorktreePath && pathsMatch(it.cwd, activeWorktreePath),
+              )?.key ?? null);
+
+          const handleSelectActivityItem = (item: ActivityThreadItem) => {
+            setSelectedActivityKey(item.key);
+            markItemRead(item);
+            if (item.terminal) {
+              onAttachTerminal(item.terminal);
+              return;
+            }
+            const hasProject =
+              Boolean(item.projectId && knownProjectIds.has(item.projectId)) && Boolean(item.cwd);
+            if (hasProject && item.projectId && item.cwd) {
+              onSelectWorktree(item.projectId, item.cwd);
+            }
+            if (item.sessionId && hasProject) {
+              onRequestResume?.(item.sessionId);
+            }
+          };
+
+          return (
+            <div className="space-y-2">
+              {/* Filter input for Activity View */}
+              <div className="px-1 pt-0.5 pb-1.5 border-b border-white/[0.07] space-y-1.5">
+                <div className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#262626]/55 px-2.5 focus-within:border-white/30">
+                  <input
+                    value={activityFilter}
+                    onChange={(e) => setActivityFilter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape' && activityFilter) {
+                        e.stopPropagation();
+                        setActivityFilter('');
+                      }
+                    }}
+                    placeholder={t('sidebar.filterActivityPlaceholder', 'Filter...')}
+                    className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#acacac]/70 focus:outline-none"
+                  />
+                  {activityFilter && (
+                    <button
+                      type="button"
+                      onClick={() => setActivityFilter('')}
+                      className="p-0.5 text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  )}
+                </div>
+                {unreadWorkspaceCount > 0 && (
+                  <div className="flex items-center justify-end px-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next: WorktreeUIMetaMap = { ...wtMetaMap };
+                        for (const k of Object.keys(next)) {
+                          if (next[k]?.unread) next[k] = { ...next[k], unread: false };
+                        }
+                        setWtMetaMap(next);
+                        saveWorktreeMetaMap(next);
+                        notificationStore.markAllRead();
+                      }}
+                      className="text-[11px] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
+                    >
+                      {t('notifications.markAllRead', 'Mark all read')}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {groups.length === 0 ? (
+                <div className="py-10 px-3 text-center text-xs text-[#737373]">
+                  {q
+                    ? t('sidebar.noMatchingActivity', 'No matching activity.')
+                    : t('sidebar.noActivityYet', 'No active or recent agents.')}
+                </div>
+              ) : (
+                groups.map((grp) => {
+                  const isCollapsed = Boolean(collapsedActivityGroups[grp.key]);
+                  return (
+                    <div key={grp.key} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCollapsedActivityGroups((prev) => ({
+                            ...prev,
+                            [grp.key]: !prev[grp.key],
+                          }))
+                        }
+                        className="group w-full flex h-7 select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[#acacac] hover:bg-white/[0.04] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+                      >
+                        <ChevronDown
+                          className={`size-3 text-[#acacac] group-hover:text-[#f0f0f0] shrink-0 transition-transform duration-150 ${
+                            isCollapsed ? '-rotate-90' : ''
+                          }`}
+                        />
+                        <span className="inline-flex size-4 shrink-0 items-center justify-center">
+                          <AgentStateDot state={grp.dot} size="sm" />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-[#f0f0f0]/80 group-hover:text-[#f0f0f0]">
+                          {grp.label}
+                        </span>
+                        <span className="rounded-full border border-white/[0.1] bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none text-[#f0f0f0]/80">
+                          {grp.items.length}
+                        </span>
+                      </button>
+
+                      {!isCollapsed && (
+                        <div className="space-y-0.5">
+                          {grp.items.map((item) => {
+                            const isSelected = effectiveSelectedKey === item.key;
+                            return (
+                              <div
+                                key={item.key}
+                                role="listitem"
+                                aria-current={isSelected ? 'true' : undefined}
+                                onClick={() => handleSelectActivityItem(item)}
+                                className={`group relative flex w-full flex-col gap-1 rounded-lg border px-1.5 py-1.5 text-left transition-[background-color,border-color,opacity,box-shadow] duration-200 cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#f0f0f0]/10 border-white/[0.22] shadow-[0_1px_2px_rgba(240,240,240,0.03)]'
+                                    : 'border-transparent hover:bg-[#353535]/40'
+                                }`}
+                              >
+                                <div className="flex min-w-0 items-start gap-1.5">
+                                  <span className="mt-0.5 inline-flex shrink-0">
+                                    <span className="inline-flex size-4 shrink-0 items-center justify-center">
+                                      <AgentStateDot state={grp.dot} size="md" />
+                                    </span>
+                                  </span>
+                                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                                    <div className="flex min-w-0 items-start gap-2">
+                                      <span
+                                        className={`min-w-0 flex-1 text-[13px] leading-5 line-clamp-2 break-words ${
+                                          item.unread
+                                            ? 'font-semibold text-[#f0f0f0]'
+                                            : 'font-medium text-[#f0f0f0]'
+                                        }`}
+                                      >
+                                        {item.title}
+                                      </span>
+                                      <span className="shrink-0 whitespace-nowrap py-0.5 text-xs font-medium text-[#f0f0f0]/60 tabular-nums">
+                                        {formatShortTimeAgo(item.timestamp)}
+                                      </span>
+                                    </div>
+
+                                    {item.preview && (
+                                      <div className="min-w-0 break-words text-[13px] leading-5 text-[#f0f0f0]/80 line-clamp-2">
+                                        {item.preview}
+                                      </div>
+                                    )}
+
+                                    <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5 text-[11px] text-[#acacac]">
+                                      <div className="flex min-w-0 items-center gap-1.5">
+                                        {item.provider === 'antigravity' ? (
+                                          <AntigravityIcon className="size-[13px] shrink-0" />
+                                        ) : (
+                                          <OpenAIIcon className="size-[13px] shrink-0 text-[#d4d4d4]" />
+                                        )}
+                                        <span className="inline-flex min-w-0 items-center gap-1 truncate rounded bg-white/[0.06] px-1.5 py-[1px] text-[11px] text-[#acacac]">
+                                          <Folder className="size-3 shrink-0 opacity-75" />
+                                          <span className="truncate">{item.workspaceName}</span>
+                                        </span>
+                                      </div>
+
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {(item.status === 'done' ||
+                                          item.status === 'failed' ||
+                                          item.status === 'interrupted') && (
+                                          <TakoTooltip
+                                            content={t('sidebar.clearNotification', 'Clear notification')}
+                                          >
+                                            <button
+                                              type="button"
+                                              onClick={(e) => {
+                                                e.stopPropagation();
+                                                markItemRead(item);
+                                                setClearedActivityKeys((prev) => ({
+                                                  ...prev,
+                                                  [item.key]: true,
+                                                }));
+                                              }}
+                                              className="flex size-4 items-center justify-center rounded text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+                                            >
+                                              <X className="size-[11px]" />
+                                            </button>
+                                          </TakoTooltip>
+                                        )}
+
+                                        <TakoTooltip
+                                          content={
+                                            item.unread
+                                              ? t('sidebar.markThreadRead', 'Mark as read')
+                                              : t('sidebar.markThreadUnread', 'Mark as unread')
+                                          }
+                                        >
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              if (item.unread) {
+                                                markItemRead(item);
+                                              } else {
+                                                markItemUnread(item);
+                                              }
+                                            }}
+                                            className={`flex size-4 items-center justify-center rounded hover:bg-white/[0.08] transition-opacity cursor-pointer ${
+                                              item.unread
+                                                ? 'opacity-100'
+                                                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[#acacac] hover:text-[#f0f0f0]'
+                                            }`}
+                                          >
+                                            {item.unread ? (
+                                              <FilledBellIcon className="size-3 shrink-0 text-amber-500 drop-shadow-sm" />
+                                            ) : (
+                                              <Bell className="size-[11px] shrink-0" />
+                                            )}
+                                          </button>
+                                        </TakoTooltip>
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
               )}
             </div>
-            {allSessions
-              .filter(
-                (s) =>
-                  !searchQuery.trim() ||
-                  s.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                  (s.project_name || '').toLowerCase().includes(searchQuery.toLowerCase()),
-              )
-              .slice(0, 30)
-              .map((sess) => {
-                const runningMatch = terminals.find(
-                  (t) =>
-                    t.status === 'running' &&
-                    (t.resumed_session_id === sess.id ||
-                      (sess.raw_cwd && pathsMatch(t.cwd, sess.raw_cwd))),
-                );
-                const st: AgentDotState =
-                  runningMatch?.activity_state === 'permission'
-                    ? 'permission'
-                    : runningMatch?.activity_state === 'working'
-                      ? 'working'
-                      : runningMatch?.activity_state === 'interrupted'
-                        ? 'interrupted'
-                        : 'done';
-                return (
-                  <div
-                    key={sess.id}
-                    onClick={() => {
-                      if (sess.project_id && sess.raw_cwd) {
-                        onSelectWorktree(sess.project_id, sess.raw_cwd);
-                      }
-                      setAgentsViewActive(false);
-                    }}
-                    className="flex flex-col gap-1 px-2.5 py-2 rounded-xl border border-white/[0.06] bg-white/[0.02] hover:bg-white/[0.05] cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <AgentStateDot state={st} size="sm" />
-                        {sess.provider === 'antigravity' ? (
-                          <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4] shrink-0" />
-                        )}
-                        <span className="truncate font-medium text-[#e5e5e5] text-xs">
-                          {sess.title}
-                        </span>
-                      </div>
-                      <span className="text-[10px] text-[#808080] tabular-nums shrink-0">
-                        {formatShortTimeAgo(sess.last_active_at)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between pl-5 text-[10px] text-[#808080] font-mono">
-                      <span className="truncate">{sess.project_name || sess.raw_cwd}</span>
-                      {sess.model && <span>{sess.model}</span>}
-                    </div>
-                  </div>
-                );
-              })}
-          </div>
-        ) : !projectsSectionCollapsed ? (
+          );
+        })() : !projectsSectionCollapsed ? (
           <>
             {groupedSections.groups.map(([groupName, groupProjects]) => (
               <div key={groupName} className="space-y-1.5 pb-1">

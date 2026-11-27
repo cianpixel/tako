@@ -7,8 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
+	"unicode/utf16"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -28,11 +30,17 @@ const (
 	wmLButtonDblClk  = 0x0203
 	wmRButtonUp      = 0x0205
 	wmContextMenu    = 0x007B
-	nimAdd           = 0x00000000
-	nimDelete        = 0x00000002
-	nifMessage       = 0x00000001
-	nifIcon          = 0x00000002
-	nifTip           = 0x00000004
+	nimAdd              = 0x00000000
+	nimModify           = 0x00000001
+	nimDelete           = 0x00000002
+	nifMessage          = 0x00000001
+	nifIcon             = 0x00000002
+	nifTip              = 0x00000004
+	nifInfo             = 0x00000010
+	niifUser            = 0x00000004
+	niifNoSound         = 0x00000010
+	niifLargeIcon       = 0x00000020
+	ninBalloonUserClick = 0x0405
 	imageIcon        = 1
 	lrLoadFromFile   = 0x00000010
 	lrDefaultSize    = 0x00000040
@@ -120,14 +128,16 @@ type notifyIconDataW struct {
 }
 
 type windowsTray struct {
-	mu          sync.Mutex
-	hwnd        uintptr
-	hIcon       uintptr
-	nid         notifyIconDataW
-	taskbarMsg  uint32
-	onShow      func()
-	onQuit      func()
-	closed      bool
+	mu             sync.Mutex
+	hwnd           uintptr
+	hIcon          uintptr
+	nid            notifyIconDataW
+	taskbarMsg     uint32
+	lastNotifID    string
+	onShow         func()
+	onBalloonClick func(notificationID string)
+	onQuit         func()
+	closed         bool
 }
 
 var (
@@ -135,10 +145,11 @@ var (
 	activeTray   *windowsTray
 )
 
-func startWindowsTray(onShow, onQuit func()) *windowsTray {
+func startWindowsTray(onShow func(), onBalloonClick func(string), onQuit func()) *windowsTray {
 	t := &windowsTray{
-		onShow: onShow,
-		onQuit: onQuit,
+		onShow:         onShow,
+		onBalloonClick: onBalloonClick,
+		onQuit:         onQuit,
 	}
 	activeTrayMu.Lock()
 	activeTray = t
@@ -161,6 +172,59 @@ func (t *windowsTray) Close() {
 	if hwnd != 0 {
 		procPostMessageW.Call(hwnd, wmClose, 0, 0)
 	}
+}
+
+func copyUTF16Fixed(dst []uint16, s string) {
+	for i := range dst {
+		dst[i] = 0
+	}
+	if len(dst) <= 1 || s == "" {
+		return
+	}
+	clean := strings.ReplaceAll(s, "\x00", "")
+	u16 := utf16.Encode([]rune(clean))
+	n := len(u16)
+	if n >= len(dst) {
+		n = len(dst) - 1
+		// Avoid splitting a UTF-16 surrogate pair at the truncation boundary
+		if n > 0 && u16[n-1] >= 0xD800 && u16[n-1] <= 0xDBFF {
+			n--
+		}
+	}
+	copy(dst[:n], u16[:n])
+	dst[n] = 0
+}
+
+// ShowNotification displays a native Windows 11 Notification Center toast via the tray icon.
+// Works even when the desktop window is hidden in the System Tray; clicking restores Tako and jumps to the target.
+func (t *windowsTray) ShowNotification(title, body string, silent bool, notificationID string) {
+	t.mu.Lock()
+	if t.closed || t.hwnd == 0 {
+		t.mu.Unlock()
+		return
+	}
+	// Win32 Shell_NotifyIconW treats an empty szInfo as a request to hide the balloon;
+	// ensure body is always non-empty so Windows never silently drops the notification.
+	if strings.TrimSpace(title) == "" {
+		title = "Tako"
+	}
+	if strings.TrimSpace(body) == "" {
+		body = title
+	}
+	t.lastNotifID = notificationID
+	nid := t.nid
+	nid.uFlags = nifInfo | nifIcon | nifMessage | nifTip
+	copyUTF16Fixed(nid.szInfoTitle[:], title)
+	copyUTF16Fixed(nid.szInfo[:], body)
+	flags := uint32(niifUser)
+	if silent {
+		flags |= niifNoSound
+	}
+	nid.dwInfoFlags = flags
+	nid.hBalloonIcon = t.hIcon
+	t.mu.Unlock()
+
+	procShellNotifyIconW.Call(nimModify, uintptr(unsafe.Pointer(&nid)))
 }
 
 func (t *windowsTray) runLoop() {
@@ -296,6 +360,17 @@ func trayWndProc(hwnd uintptr, message uint32, wParam, lParam uintptr) uintptr {
 		case wmLButtonUp, wmLButtonDblClk:
 			if t != nil && t.onShow != nil {
 				go t.onShow()
+			}
+		case ninBalloonUserClick:
+			if t != nil {
+				t.mu.Lock()
+				nid := t.lastNotifID
+				t.mu.Unlock()
+				if t.onBalloonClick != nil {
+					go t.onBalloonClick(nid)
+				} else if t.onShow != nil {
+					go t.onShow()
+				}
 			}
 		case wmRButtonUp, wmContextMenu:
 			if t != nil {

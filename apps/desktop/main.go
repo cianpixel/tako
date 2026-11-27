@@ -42,7 +42,20 @@ type App struct {
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
-	a.tray = startWindowsTray(a.showWindow, a.quitAll)
+	a.tray = startWindowsTray(a.showWindow, a.handleNotificationClick, a.quitAll)
+}
+
+func (a *App) handleNotificationClick(notificationID string) {
+	a.showWindow()
+	if a.ctx == nil || notificationID == "" {
+		return
+	}
+	payload, err := json.Marshal(map[string]string{"id": notificationID})
+	if err != nil {
+		return
+	}
+	js := fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-notification-click', { detail: %s }));", string(payload))
+	wailsRuntime.WindowExecJS(a.ctx, js)
 }
 
 func (a *App) domReady(ctx context.Context) {
@@ -97,6 +110,13 @@ func (a *App) PickFolder() (string, error) {
 	return wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
 		Title: "Select Workspace / Project Folder",
 	})
+}
+
+// ShowNotification displays a native Windows Notification Center toast via the system tray icon.
+func (a *App) ShowNotification(title, body string, silent bool, notificationID string) {
+	if a.tray != nil {
+		a.tray.ShowNotification(title, body, silent, notificationID)
+	}
 }
 
 // EnsureDaemonAndBootstrapURL ensures the standalone Tako Go daemon is running,
@@ -280,6 +300,10 @@ func isFlagPresent(args []string, flagName string) bool {
 func main() {
 	if isFlagPresent(os.Args[1:], "--hook") {
 		_ = daemonrun.RunHook()
+		return
+	}
+	if len(os.Args) >= 2 && (os.Args[1] == "notify-click" || os.Args[1] == "--notify-click") {
+		_ = daemonrun.RunNotifyClick(os.Args[2:])
 		return
 	}
 	if isFlagPresent(os.Args[1:], "--daemon") {

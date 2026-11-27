@@ -10,6 +10,7 @@ import {
   WorkspaceTreePanel,
   AgentStateDot,
   getWorktreeCodexAccountId,
+  clearWorktreeUnread,
   WORKTREE_META_UPDATED_EVENT,
 } from './components/WorkspaceTreePanel';
 import type { WorkspaceCreatedAction } from './components/CreateWorktreeModal';
@@ -17,6 +18,7 @@ import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import type { SettingsTabId } from './components/SettingsModal';
 import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
+import { notificationStore } from './utils/notifications';
 
 const ResumeAccountModal = lazy(() =>
   import('./components/ResumeAccountModal').then((m) => ({ default: m.ResumeAccountModal })),
@@ -229,7 +231,8 @@ export default function App() {
     staleTime: 30000,
   });
 
-  useGlobalEvents(isAuthed);
+  const activeTabIdRef = React.useRef<string | null>(null);
+  useGlobalEvents(isAuthed, () => activeTabIdRef.current);
 
   const activeProject = projectsQ.data?.items.find((p) => p.id === activeProjectId);
   const activeWorktreesQ = useQuery({
@@ -472,6 +475,51 @@ export default function App() {
     [workspaceKey, activeProjectId, effectiveWorktreePath, updateWorkspaceLayout, qc],
   );
 
+  useEffect(() => {
+    activeTabIdRef.current = activeTabId;
+    if (activeTabId) {
+      notificationStore.markReadForTerminal(activeTabId);
+    }
+  }, [activeTabId]);
+
+  useEffect(() => {
+    notificationStore.setJumpHandler((n) => {
+      if (n.cwd) {
+        clearWorktreeUnread(n.cwd);
+      }
+      const allProjects = projectsQ.data?.items ?? [];
+      const resolveProjectId = (pid?: string | null, cwd?: string): string | undefined => {
+        if (pid && allProjects.some((p) => p.id === pid)) return pid;
+        if (!cwd) return undefined;
+        const normCwd = normalizePathKey(cwd);
+        return allProjects.find((p) => {
+          const normP = normalizePathKey(p.display_path);
+          return normP && (normCwd === normP || normCwd.startsWith(normP + '/'));
+        })?.id;
+      };
+      const allTerms = terminalsQ.data?.items ?? [];
+      const target =
+        (n.terminalId &&
+          (allTerms.find((t) => t.id === n.terminalId) ||
+            openTabs.find((t) => t.id === n.terminalId))) ||
+        null;
+      if (target) {
+        if (target.cwd) clearWorktreeUnread(target.cwd);
+        const resolvedPid = resolveProjectId(target.project_id ?? n.projectId, target.cwd || n.cwd);
+        if (resolvedPid && resolvedPid !== activeProjectId) {
+          setActiveProjectId(resolvedPid);
+        }
+        attachTab(resolvedPid && !target.project_id ? { ...target, project_id: resolvedPid } : target);
+        return;
+      }
+      const resolvedPid = resolveProjectId(n.projectId, n.cwd);
+      if (resolvedPid && n.cwd) {
+        selectWorkspace(resolvedPid, n.cwd);
+      }
+    });
+    return () => notificationStore.setJumpHandler(null);
+  }, [activeProjectId, attachTab, openTabs, projectsQ.data?.items, selectWorkspace, terminalsQ.data?.items]);
+
   const [wtMetaVersion, setWtMetaVersion] = useState(0);
 
   useEffect(() => {
@@ -488,8 +536,13 @@ export default function App() {
 
   const effectiveWorkspaceCodexAccountId = useMemo(() => {
     void wtMetaVersion;
-    return getWorktreeCodexAccountId(effectiveWorktreePath) ?? activeProject?.default_codex_account_id ?? undefined;
-  }, [wtMetaVersion, effectiveWorktreePath, activeProject?.default_codex_account_id]);
+    const validIds = new Set(codexAccounts.map((a) => a.id));
+    const wtAcc = getWorktreeCodexAccountId(effectiveWorktreePath);
+    if (wtAcc && (validIds.size === 0 || validIds.has(wtAcc))) return wtAcc;
+    const prjAcc = activeProject?.default_codex_account_id;
+    if (prjAcc && (validIds.size === 0 || validIds.has(prjAcc))) return prjAcc;
+    return undefined;
+  }, [wtMetaVersion, effectiveWorktreePath, activeProject?.default_codex_account_id, codexAccounts]);
 
   const handleNewTerminal = useCallback(
     async (
@@ -504,7 +557,13 @@ export default function App() {
     ) => {
       const targetProjectId = projectOverride ?? activeProjectId;
       const targetCwd = cwdOverride ?? effectiveWorktreePath;
-      const effectiveAccountId = accountId ?? getWorktreeCodexAccountId(targetCwd);
+      const isCodexCommand = Boolean(command && /^codex(?:\s|$)/i.test(command.trim()));
+      const rawAccountId = accountId ?? (isCodexCommand ? getWorktreeCodexAccountId(targetCwd) : undefined);
+      const validCodexIds = new Set(codexAccounts.map((a) => a.id));
+      const effectiveAccountId =
+        rawAccountId && (validCodexIds.size === 0 || validCodexIds.has(rawAccountId))
+          ? rawAccountId
+          : undefined;
       if (targetProjectId && targetProjectId !== activeProjectId) {
         setActiveProjectId(targetProjectId);
       }
@@ -542,7 +601,7 @@ export default function App() {
         });
       }
     },
-    [activeProjectId, effectiveWorktreePath, attachTab, t],
+    [activeProjectId, effectiveWorktreePath, attachTab, codexAccounts, t],
   );
 
   // 1-Click Quick Create Workspace (Tako Shift+Click / Instant Worktree + Codex)

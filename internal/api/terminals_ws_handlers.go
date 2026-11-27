@@ -216,11 +216,14 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	if selectedAccID != nil && *selectedAccID != "" {
 		a, err := s.Accounts.Get(*selectedAccID)
 		if err != nil {
-			if explicitAccount {
-				writeErr(w, http.StatusBadRequest, "ACCOUNT_NOT_FOUND", "Selected account not found")
-				return
+			// Fall back gracefully to the global default Codex account if the saved/explicit
+			// account ID was deleted or replaced, instead of blocking terminal launch.
+			if defAcc, dErr := s.Accounts.GetGlobalDefault("codex"); dErr == nil && defAcc != nil {
+				a = defAcc
+				err = nil
 			}
-		} else {
+		}
+		if err == nil && a != nil {
 			if a.Provider == "codex" && a.HomePath != "" {
 				env = providers.FilteredEnvWithCodexHome(a.HomePath)
 			}
@@ -392,14 +395,20 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		HookEventName string `json:"hook_event_name"`
-		Event         string `json:"event"`
-		HookEventAlt  string `json:"hookEventName"`
-		Type          string `json:"type"`
-		ToolName      string `json:"tool_name"`
-		ToolNameAlt   string `json:"toolName"`
-		Prompt        string `json:"prompt"`
-		UserPrompt    string `json:"user_prompt"`
+		HookEventName        string `json:"hook_event_name"`
+		Event                string `json:"event"`
+		HookEventAlt         string `json:"hookEventName"`
+		Type                 string `json:"type"`
+		ToolName             string `json:"tool_name"`
+		ToolNameAlt          string `json:"toolName"`
+		Prompt               string `json:"prompt"`
+		UserPrompt           string `json:"user_prompt"`
+		LastAssistantMessage string `json:"last_assistant_message"`
+		AssistantMessage     string `json:"assistant_message"`
+		Message              string `json:"message"`
+		SessionID            string `json:"session_id"`
+		SessionIDAlt         string `json:"sessionId"`
+		ThreadID             string `json:"thread_id"`
 	}
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
@@ -422,8 +431,28 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	if prompt == "" {
 		prompt = body.UserPrompt
 	}
+	lastPreview := body.LastAssistantMessage
+	if lastPreview == "" {
+		lastPreview = body.AssistantMessage
+	}
+	if lastPreview == "" {
+		lastPreview = body.Message
+	}
+	nativeSessionID := body.SessionID
+	if nativeSessionID == "" {
+		nativeSessionID = body.SessionIDAlt
+	}
+	if nativeSessionID == "" {
+		nativeSessionID = body.ThreadID
+	}
 	if evName != "" {
-		s.Terminals.ApplyHookEvent(termID, evName, toolName, prompt)
+		s.Terminals.ApplyHookEvent(termID, evName, toolName, prompt, lastPreview, nativeSessionID)
+		evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(evName))
+		if (evNorm == "stop" || evNorm == "agentturncomplete") && s.History != nil {
+			go func() {
+				_ = s.History.ScanAllCodexAccounts(context.Background())
+			}()
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

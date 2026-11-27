@@ -7,6 +7,29 @@ export type CloseWindowBehavior = 'tray' | 'quit';
 export type CursorStyleType = 'block' | 'bar' | 'underline';
 export type AgentPermissionMode = 'default' | 'auto-edit' | 'full-access';
 export type AgentId = 'codex' | 'antigravity';
+export type NotificationSoundPreset =
+  | 'system'
+  | 'two-tone'
+  | 'bong'
+  | 'thump'
+  | 'blip'
+  | 'sonar'
+  | 'blop'
+  | 'ding'
+  | 'clack'
+  | 'beep'
+  | 'none';
+
+export interface NotificationSettings {
+  enabled: boolean;
+  agentTaskComplete: boolean;
+  agentNeedsInput: boolean;
+  agentFailed: boolean;
+  desktopNotifications: boolean;
+  suppressWhenFocused: boolean;
+  sound: NotificationSoundPreset;
+  soundVolume: number;
+}
 
 export interface AgentLaunchConfig {
   enabled: boolean;
@@ -41,9 +64,23 @@ export interface TakoSettings {
   cursorBlink: boolean;
   scrollbackDesktop: number;
   scrollbackMobile: number;
+
+  // Notifications
+  notifications: NotificationSettings;
 }
 
 const SETTINGS_STORAGE_KEY = 'tako_settings_v1';
+
+export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
+  enabled: true,
+  agentTaskComplete: true,
+  agentNeedsInput: true,
+  agentFailed: true,
+  desktopNotifications: true,
+  suppressWhenFocused: true,
+  sound: 'system',
+  soundVolume: 75,
+};
 
 export const DEFAULT_AGENT_CONFIGS: Record<AgentId, AgentLaunchConfig> = {
   codex: { enabled: true, permissionOverride: 'inherit', extraArgs: '' },
@@ -78,6 +115,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   cursorBlink: true,
   scrollbackDesktop: 5000,
   scrollbackMobile: 2500,
+  notifications: { ...DEFAULT_NOTIFICATION_SETTINGS },
 };
 
 export function loadSettings(): TakoSettings {
@@ -123,6 +161,37 @@ export function loadSettings(): TakoSettings {
         typeof parsed.syncTerminalZoomToGlobal === 'boolean'
           ? parsed.syncTerminalZoomToGlobal
           : DEFAULT_SETTINGS.syncTerminalZoomToGlobal,
+      notifications: {
+        ...DEFAULT_NOTIFICATION_SETTINGS,
+        ...(parsed.notifications && typeof parsed.notifications === 'object' ? parsed.notifications : {}),
+        sound: (() => {
+          const raw = parsed.notifications?.sound as string | undefined;
+          if (raw === 'chime') return 'two-tone';
+          if (raw === 'ping') return 'ding';
+          if (raw === 'subtle') return 'blip';
+          const valid: NotificationSoundPreset[] = [
+            'system',
+            'two-tone',
+            'bong',
+            'thump',
+            'blip',
+            'sonar',
+            'blop',
+            'ding',
+            'clack',
+            'beep',
+            'none',
+          ];
+          return raw && valid.includes(raw as NotificationSoundPreset)
+            ? (raw as NotificationSoundPreset)
+            : DEFAULT_NOTIFICATION_SETTINGS.sound;
+        })(),
+        soundVolume:
+          typeof parsed.notifications?.soundVolume === 'number' &&
+          Number.isFinite(parsed.notifications.soundVolume)
+            ? Math.max(0, Math.min(100, Math.round(parsed.notifications.soundVolume)))
+            : DEFAULT_NOTIFICATION_SETTINGS.soundVolume,
+      },
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

@@ -579,7 +579,17 @@ func parseCodexRolloutReadOnly(path string) (*parsedRollout, error) {
 
 	if res.Title == "" {
 		if res.FirstPrompt != "" {
-			res.Title = truncateStr(firstLine(res.FirstPrompt), 90)
+			fl := firstLine(res.FirstPrompt)
+			if strings.HasPrefix(fl, "[CONTEXT HANDOFF from session ") {
+				if openIdx := strings.Index(fl, "("); openIdx > 0 {
+					if closeIdx := strings.Index(fl[openIdx+1:], ")"); closeIdx > 0 {
+						if unwrapped := strings.TrimSpace(fl[openIdx+1 : openIdx+1+closeIdx]); unwrapped != "" {
+							fl = unwrapped
+						}
+					}
+				}
+			}
+			res.Title = truncateStr(fl, 90)
 		} else {
 			res.Title = filepath.Base(path)
 		}
@@ -785,7 +795,7 @@ func (s *Service) upsertSession(acc accounts.Account, p *parsedRollout, projID *
 		_, err = tx.Exec(`UPDATE native_sessions SET
 			project_id=COALESCE(?, project_id),
 			raw_cwd=CASE WHEN ? != '' THEN ? ELSE raw_cwd END,
-			title=CASE WHEN title LIKE '<%' OR title LIKE '# AGENTS.md%' OR title LIKE 'rollout-%' OR title = '' THEN ? ELSE title END,
+			title=CASE WHEN title LIKE '<%' OR title LIKE '# AGENTS.md%' OR title LIKE 'rollout-%' OR title LIKE '[CONTEXT HANDOFF from session%' OR title = '' THEN ? ELSE title END,
 			model=COALESCE(NULLIF(?,''), model),
 			turn_count=CASE WHEN ? > turn_count THEN ? ELSE turn_count END,
 			source_path=?, source_mtime_ns=?, availability=?, resumability=?, updated_at=?,

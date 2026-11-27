@@ -30,6 +30,8 @@ func main() {
 	switch os.Args[1] {
 	case "hook", "--hook":
 		_ = daemonrun.RunHook()
+	case "notify-click":
+		_ = daemonrun.RunNotifyClick(os.Args[2:])
 	case "daemon":
 		cmdDaemon(os.Args[2:])
 	case "ui", "desktop", "app":
