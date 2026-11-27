@@ -961,7 +961,9 @@ export default function App() {
                         : 'bg-transparent text-[#8a8a90] hover:text-[#e5e5e5] hover:bg-white/[0.04] border-transparent'
                   }`}
                 >
-                  {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
+                  {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'permission' ? (
+                    <AgentStateDot state="permission" size="md" />
+                  ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
                     <AgentStateDot state="working" size="md" />
                   ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
                     <AgentStateDot state="done" size="md" />

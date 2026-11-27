@@ -31,7 +31,7 @@ type Info struct {
 	Rows               int     `json:"rows"`
 	PID                int     `json:"pid"`
 	Status             string  `json:"status"`                       // running | exited
-	ActivityState      string  `json:"activity_state,omitempty"`     // working | done | idle | exited
+	ActivityState      string  `json:"activity_state,omitempty"`     // working | permission | done | idle | exited
 	LastActiveAt       string  `json:"last_active_at,omitempty"`
 	ExitCode           *int    `json:"exit_code,omitempty"`
 	ControllerClientID string  `json:"controller_client_id,omitempty"`
@@ -92,11 +92,12 @@ func (r *ringBuffer) Snapshot(afterSeq int64) ([]byte, int64) {
 }
 
 type ManagedTerminal struct {
-	mu   sync.Mutex
-	info Info
-	pty  PTYProcess
-	ring *ringBuffer
-	subs map[string]*Subscriber
+	mu       sync.Mutex
+	info     Info
+	pty      PTYProcess
+	ring     *ringBuffer
+	subs     map[string]*Subscriber
+	activity *activityTracker
 }
 
 type Manager struct {
@@ -154,10 +155,7 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 
 	id := "trm_" + uuid.NewString()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
-	initActivity := "idle"
-	if req.Command != "" {
-		initActivity = "working"
-	}
+	tracker := newActivityTracker(req.Command, req.Title)
 	info := Info{
 		ID:                 id,
 		ProjectID:          req.ProjectID,
@@ -172,17 +170,18 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 		Rows:               req.Rows,
 		PID:                ptyProc.Pid(),
 		Status:             "running",
-		ActivityState:      initActivity,
+		ActivityState:      tracker.state,
 		LastActiveAt:       now,
 		ControllerClientID: req.ClientID,
 		CreatedAt:          now,
 	}
 
 	mt := &ManagedTerminal{
-		info: info,
-		pty:  ptyProc,
-		ring: newRingBuffer(maxRingBufferBytes),
-		subs: make(map[string]*Subscriber),
+		info:     info,
+		pty:      ptyProc,
+		ring:     newRingBuffer(maxRingBufferBytes),
+		subs:     make(map[string]*Subscriber),
+		activity: tracker,
 	}
 
 	m.mu.Lock()
@@ -224,7 +223,8 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 	}()
 
 	var batch []byte
-	idleTimer := time.NewTimer(2400 * time.Millisecond)
+	idleTimer := time.NewTimer(time.Hour)
+	idleTimer.Stop()
 	defer idleTimer.Stop()
 
 	flush := func() {
@@ -233,19 +233,26 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 		}
 		out := batch
 		batch = nil
-		var changedToWorking bool
+		var stateChanged bool
 		var infoCopy Info
+		now := time.Now()
 		mt.mu.Lock()
 		mt.ring.Write(out)
-		// Substantial output chunk indicates the PTY/agent is actively generating or running a command
-		if len(out) > 24 && mt.info.Status == "running" {
-			mt.info.LastActiveAt = time.Now().UTC().Format(time.RFC3339)
-			if mt.info.ActivityState != "working" {
-				mt.info.ActivityState = "working"
-				changedToWorking = true
-				infoCopy = mt.info
+		if mt.info.Status == "running" && mt.activity != nil {
+			nextState, changed, resetAfter := mt.activity.OnOutput(out, now)
+			if resetAfter > 0 {
+				idleTimer.Reset(resetAfter)
+			} else if resetAfter < 0 {
+				idleTimer.Stop()
 			}
-			idleTimer.Reset(2400 * time.Millisecond)
+			if changed {
+				mt.info.ActivityState = nextState
+				mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
+				stateChanged = true
+				infoCopy = mt.info
+			} else if nextState == "working" {
+				mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
+			}
 		}
 		for _, sub := range mt.subs {
 			select {
@@ -255,7 +262,7 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			}
 		}
 		mt.mu.Unlock()
-		if changedToWorking && m.onEvent != nil {
+		if stateChanged && m.onEvent != nil {
 			m.onEvent("terminal.activity", infoCopy)
 		}
 	}
@@ -285,15 +292,13 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			var changedToDone bool
 			var infoCopy Info
 			mt.mu.Lock()
-			if mt.info.Status == "running" && mt.info.ActivityState == "working" {
-				if mt.info.Command != "" {
-					mt.info.ActivityState = "done"
-				} else {
-					mt.info.ActivityState = "idle"
+			if mt.info.Status == "running" && mt.activity != nil {
+				if nextState, changed := mt.activity.OnIdleTimeout(); changed {
+					mt.info.ActivityState = nextState
+					mt.info.LastActiveAt = time.Now().UTC().Format(time.RFC3339)
+					changedToDone = true
+					infoCopy = mt.info
 				}
-				mt.info.LastActiveAt = time.Now().UTC().Format(time.RFC3339)
-				changedToDone = true
-				infoCopy = mt.info
 			}
 			mt.mu.Unlock()
 			if changedToDone && m.onEvent != nil {
@@ -443,14 +448,28 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 	if !ok {
 		return ErrNotFound
 	}
+	var stateChanged bool
+	var infoCopy Info
+	now := time.Now()
 	mt.mu.Lock()
 	if mt.info.ControllerClientID != clientID {
 		mt.mu.Unlock()
 		return ErrNotController
 	}
+	if mt.activity != nil && mt.info.Status == "running" {
+		if nextState, changed := mt.activity.OnInput(data, now); changed {
+			mt.info.ActivityState = nextState
+			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
+			stateChanged = true
+			infoCopy = mt.info
+		}
+	}
 	ptyProc := mt.pty
 	mt.mu.Unlock()
 
+	if stateChanged && m.onEvent != nil {
+		m.onEvent("terminal.activity", infoCopy)
+	}
 	_, err := ptyProc.Write(data)
 	return err
 }
@@ -469,6 +488,9 @@ func (m *Manager) Resize(id, clientID string, cols, rows int) error {
 	defer mt.mu.Unlock()
 	if mt.info.ControllerClientID != clientID {
 		return ErrNotController
+	}
+	if mt.activity != nil {
+		mt.activity.OnResize(time.Now())
 	}
 	if err := mt.pty.Resize(cols, rows); err != nil {
 		return err

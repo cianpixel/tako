@@ -1205,11 +1205,13 @@ const ProjectWorkspacesGroup: React.FC<{
               }
 
               const dotState: AgentDotState =
-                term.activity_state === 'working'
-                  ? 'working'
-                  : term.activity_state === 'done'
-                    ? 'done'
-                    : 'idle';
+                term.activity_state === 'permission'
+                  ? 'permission'
+                  : term.activity_state === 'working'
+                    ? 'working'
+                    : term.activity_state === 'done'
+                      ? 'done'
+                      : 'idle';
 
               agentRows.push({
                 id: term.id,
@@ -1247,17 +1249,20 @@ const ProjectWorkspacesGroup: React.FC<{
             // Compute Tako rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
             // NOTE: In Tako, StatusIndicator in front of the workspace name NEVER renders CircleCheck (✓) —
             // 'done' and 'active' both render an emerald solid dot (bg-emerald-500).
+            const hasPermission = agentRows.some((r) => r.state === 'permission');
             const hasWorking = agentRows.some((r) => r.state === 'working');
             const hasFailed = wtTerminals.some(
               (t) => t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0,
             );
             const worktreeActivityStatus: WorktreeActivityStatus = hasFailed
               ? 'failed'
-              : hasWorking
-                ? 'working'
-                : runningTerms.length > 0 || agentRows.some((r) => r.state === 'done')
-                  ? 'done'
-                  : 'inactive';
+              : hasPermission
+                ? 'permission'
+                : hasWorking
+                  ? 'working'
+                  : runningTerms.length > 0 || agentRows.some((r) => r.state === 'done')
+                    ? 'done'
+                    : 'inactive';
 
             const statusDef = WORKSPACE_STATUS_OPTIONS.find((s) => s.key === (wm.status || ''));
             const cardTitle =
@@ -2556,9 +2561,34 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     window.addEventListener('pointercancel', onCancel);
   };
 
-  // Compute Tako SidebarActivityBadge counts (working + unread)
+  // Auto-mark background workspaces as unread when an agent finishes or requests approval
+  const prevTermStatesRef = useRef<Record<string, string>>({});
+  useEffect(() => {
+    const prev = prevTermStatesRef.current;
+    const nextMap: Record<string, string> = {};
+    for (const term of terminals) {
+      const curState = term.activity_state || 'idle';
+      nextMap[term.id] = curState;
+      const oldState = prev[term.id];
+      if (!oldState || oldState === curState) continue;
+      const becameAttention =
+        curState === 'permission' || (oldState === 'working' && curState === 'done');
+      if (!becameAttention || !term.cwd) continue;
+      if (activeWorktreePath && pathsMatch(term.cwd, activeWorktreePath)) continue;
+      const key = normalizePathKey(term.cwd);
+      if (!key) continue;
+      const curMeta = wtMetaMap[key];
+      if (curMeta?.muted || curMeta?.unread) continue;
+      updateWorktreeMeta(term.cwd, { unread: true });
+    }
+    prevTermStatesRef.current = nextMap;
+  }, [terminals, activeWorktreePath, wtMetaMap]);
+
+  // Compute Tako SidebarActivityBadge counts (working + permission + unread)
   const workingAgentCount = terminals.filter(
-    (t) => t.status === 'running' && t.activity_state === 'working',
+    (t) =>
+      t.status === 'running' &&
+      (t.activity_state === 'working' || t.activity_state === 'permission'),
   ).length;
   const unreadWorkspaceCount = Object.values(wtMetaMap).filter((m) => m.unread).length;
   const activityBadgeCount = workingAgentCount + unreadWorkspaceCount;
