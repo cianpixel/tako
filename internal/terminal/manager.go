@@ -268,12 +268,13 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 		out := batch
 		batch = nil
 		var stateChanged bool
+		var titleChanged bool
 		var infoCopy Info
 		now := time.Now()
 		mt.mu.Lock()
 		mt.ring.Write(out)
 		if mt.info.Status == "running" && mt.activity != nil {
-			nextState, changed, resetAfter := mt.activity.OnOutput(out, now)
+			nextState, changed, resetAfter, newTitle := mt.activity.OnOutput(out, now)
 			if resetAfter > 0 {
 				idleTimer.Reset(resetAfter)
 			} else if resetAfter < 0 {
@@ -283,9 +284,15 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 				mt.info.ActivityState = nextState
 				mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
 				stateChanged = true
-				infoCopy = mt.info
 			} else if nextState == "working" {
 				mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
+			}
+			if newTitle != "" && newTitle != mt.info.Title {
+				mt.info.Title = newTitle
+				titleChanged = true
+			}
+			if stateChanged || titleChanged {
+				infoCopy = mt.info
 			}
 		}
 		for _, sub := range mt.subs {
@@ -296,6 +303,14 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			}
 		}
 		mt.mu.Unlock()
+		if titleChanged {
+			if m.db != nil {
+				_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
+			}
+			if m.onEvent != nil {
+				m.onEvent("terminal.updated", infoCopy)
+			}
+		}
 		if stateChanged && m.onEvent != nil {
 			m.onEvent("terminal.activity", infoCopy)
 		}
@@ -649,6 +664,9 @@ func (m *Manager) Rename(id, title string) (*Info, error) {
 	}
 	mt.mu.Lock()
 	mt.info.Title = title
+	if mt.activity != nil {
+		mt.activity.OnManualRename()
+	}
 	cp := mt.info
 	mt.mu.Unlock()
 	if m.db != nil {

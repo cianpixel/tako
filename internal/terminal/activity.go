@@ -31,6 +31,8 @@ type activityTracker struct {
 	state             string
 	inputBuf          []byte
 	capturedTitle     string
+	oscTitle          string
+	manualTitle       bool
 }
 
 func newActivityTracker(command, title string) *activityTracker {
@@ -51,6 +53,11 @@ func newActivityTracker(command, title string) *activityTracker {
 // OnResize suppresses false "working" transitions caused by ConPTY redrawing on resize.
 func (a *activityTracker) OnResize(now time.Time) {
 	a.lastResizeAt = now
+}
+
+// OnManualRename locks the tab title so neither OSC sequences nor prompt capture overwrite it.
+func (a *activityTracker) OnManualRename() {
+	a.manualTitle = true
 }
 
 // OnInput records user keystrokes. Typing normal characters suppresses echo-induced
@@ -105,7 +112,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	if hasEnter {
 		a.promptSubmitted = true
 		a.lastSubmitAt = now
-		if a.isAgent && a.capturedTitle == "" {
+		if a.isAgent && !a.manualTitle && a.capturedTitle == "" {
 			candidate := strings.TrimSpace(string(a.inputBuf))
 			a.inputBuf = a.inputBuf[:0]
 			// Skip slash commands like /permissions or /status as session titles
@@ -164,7 +171,7 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 	case "UserPromptSubmit":
 		target = "working"
 		a.promptSubmitted = true
-		if p := strings.TrimSpace(prompt); p != "" && !strings.HasPrefix(p, "/") && a.capturedTitle == "" {
+		if p := strings.TrimSpace(prompt); p != "" && !strings.HasPrefix(p, "/") && !a.manualTitle && a.capturedTitle == "" {
 			if idx := strings.IndexAny(p, "\r\n"); idx >= 0 {
 				p = strings.TrimSpace(p[:idx])
 			}
@@ -205,14 +212,25 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 // - nextState: updated activity state
 // - changed: whether state transitioned
 // - resetIdleAfter: >0 to arm/reset the silence timer, 0 to leave unchanged, <0 to stop the timer
-func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string, changed bool, resetIdleAfter time.Duration) {
+// - newTitle: sanitized OSC title emitted by the running agent/CLI (empty if unchanged or ignored)
+func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string, changed bool, resetIdleAfter time.Duration, newTitle string) {
 	if len(raw) == 0 {
-		return a.state, false, 0
+		return a.state, false, 0, ""
+	}
+
+	// Capture agent/CLI OSC window titles (ESC ] 0;... BEL/ST or ESC ] 2;... BEL/ST)
+	// even when hookAuthoritative is true, unless the user manually renamed the tab.
+	if !a.manualTitle {
+		if osc := extractOSCTitle(raw); osc != "" && osc != a.oscTitle {
+			a.oscTitle = osc
+			a.capturedTitle = osc
+			newTitle = osc
+		}
 	}
 
 	// Non-agent plain shells stay "idle", and hook-authoritative agents ignore noisy PTY heuristics.
 	if !a.isAgent || a.hookAuthoritative {
-		return a.state, false, 0
+		return a.state, false, 0, newTitle
 	}
 
 	plain := stripANSI(raw)
@@ -222,9 +240,9 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	if hasPermissionPrompt(plainLower) {
 		if a.state != "permission" {
 			a.state = "permission"
-			return a.state, true, -1
+			return a.state, true, -1, newTitle
 		}
-		return a.state, false, -1
+		return a.state, false, -1, newTitle
 	}
 
 	// 2. Detect explicit turn-completion cues (instant 0ms transition to "done"!)
@@ -232,7 +250,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	activeCue := hasActiveWorkCue(plain, plainLower)
 	if a.state == "working" && !activeCue && hasTurnCompleteCue(plainLower) {
 		a.state = "done"
-		return a.state, true, -1
+		return a.state, true, -1, newTitle
 	}
 
 	// 3. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
@@ -241,20 +259,20 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		a.promptSubmitted = true
 		if a.state != "working" {
 			a.state = "working"
-			return a.state, true, activeIdleTimeout
+			return a.state, true, activeIdleTimeout, newTitle
 		}
-		return a.state, false, activeIdleTimeout
+		return a.state, false, activeIdleTimeout, newTitle
 	}
 
 	// 4. Ignore startup banner, resize redraw, and recent typing echo noise
 	if now.Sub(a.startedAt) < startupGraceWindow && !a.promptSubmitted {
-		return a.state, false, 0
+		return a.state, false, 0, newTitle
 	}
 	if !a.lastResizeAt.IsZero() && now.Sub(a.lastResizeAt) < resizeGraceWindow {
-		return a.state, false, 0
+		return a.state, false, 0, newTitle
 	}
 	if !a.lastKeyAt.IsZero() && now.Sub(a.lastKeyAt) < keyEchoGraceWindow && a.state != "working" {
-		return a.state, false, 0
+		return a.state, false, 0, newTitle
 	}
 
 	// 5. Substantial output after a prompt was submitted indicates active generation
@@ -265,12 +283,12 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		}
 		if a.state != "working" {
 			a.state = "working"
-			return a.state, true, timeout
+			return a.state, true, timeout, newTitle
 		}
-		return a.state, false, timeout
+		return a.state, false, timeout, newTitle
 	}
 
-	return a.state, false, 0
+	return a.state, false, 0, newTitle
 }
 
 // OnIdleTimeout is called when no qualifying output arrived within the active idle window.
@@ -400,4 +418,94 @@ func stripANSI(b []byte) string {
 		i += size
 	}
 	return out.String()
+}
+
+// extractOSCTitle scans raw PTY bytes for OSC 0 or OSC 2 window title sequences
+// (ESC ] 0;<title> BEL/ST or ESC ] 2;<title> BEL/ST) and returns the last
+// sanitized meaningful title found in the frame.
+func extractOSCTitle(b []byte) string {
+	var best string
+	n := len(b)
+	for i := 0; i+3 < n; i++ {
+		if b[i] != 0x1b || b[i+1] != ']' {
+			continue
+		}
+		code := b[i+2]
+		if (code != '0' && code != '2') || b[i+3] != ';' {
+			continue
+		}
+		start := i + 4
+		end := start
+		terminated := false
+		for end < n {
+			if b[end] == 0x07 {
+				terminated = true
+				break
+			}
+			if b[end] == 0x1b && end+1 < n && b[end+1] == '\\' {
+				terminated = true
+				break
+			}
+			// Guard against unterminated or absurdly long OSC payloads
+			if end-start > 256 {
+				break
+			}
+			end++
+		}
+		if terminated && end > start {
+			if clean := sanitizeOSCTitle(string(b[start:end])); clean != "" {
+				best = clean
+			}
+		}
+		i = end
+	}
+	return best
+}
+
+func sanitizeOSCTitle(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	// Strip leading spinner glyphs, bullets, sparkles, and whitespace
+	for len(s) > 0 {
+		r, size := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && size == 1 {
+			s = s[1:]
+			continue
+		}
+		if (r >= 0x2800 && r <= 0x28ff) ||
+			r == '✳' || r == '✻' || r == '✽' || r == '✢' ||
+			r == '·' || r == '•' || r == '●' || r == '○' ||
+			r == '◆' || r == '◇' || r == '▶' || r == '▸' ||
+			r == '⚡' || r == ' ' || r == '\t' || r == '-' {
+			s = s[size:]
+			continue
+		}
+		break
+	}
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	lower := strings.ToLower(s)
+	// Ignore noisy Windows executable paths and generic shell/app titles
+	if strings.HasSuffix(lower, ".exe") ||
+		strings.Contains(lower, `\windows\system32\`) ||
+		strings.Contains(lower, `/windows/system32/`) ||
+		strings.HasPrefix(lower, "administrator:") ||
+		strings.HasPrefix(lower, "select ") {
+		return ""
+	}
+	switch lower {
+	case "powershell", "windows powershell", "pwsh", "cmd", "command prompt",
+		"bash", "sh", "zsh", "fish", "terminal",
+		"codex", "openai codex", "claude", "claude code", "agy", "antigravity", "tako":
+		return ""
+	}
+	runes := []rune(s)
+	if len(runes) > 64 {
+		s = string(runes[:64]) + "…"
+	}
+	return s
 }
