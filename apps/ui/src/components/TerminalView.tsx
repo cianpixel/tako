@@ -13,7 +13,7 @@ import {
 } from '../utils/terminalGestures';
 import { loadSettings, saveSettings, TakoSettings } from '../utils/settings';
 import { useTranslation } from '../i18n';
-import { ArrowDown, Check, CornerDownLeft, Ellipsis, Eye, FileUp, Hand, ImagePlus, Keyboard, Loader2, Maximize2, Paperclip, RefreshCw, X } from 'lucide-react';
+import { ArrowDown, Check, ClipboardPaste, Copy, CornerDownLeft, Ellipsis, Eye, FileUp, Hand, ImagePlus, Keyboard, Loader2, Maximize2, Paperclip, RefreshCw, Trash2, X } from 'lucide-react';
 
 interface TerminalViewProps {
   terminalId: string;
@@ -434,13 +434,40 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const term = new Terminal({
       cursorBlink: initSettings.cursorBlink,
       cursorStyle: initSettings.cursorStyle,
+      cursorInactiveStyle: initSettings.cursorStyle === 'block' ? 'outline' : initSettings.cursorStyle,
       fontSize: fontSizeRef.current,
       fontFamily: initSettings.fontFamily,
+      fontWeight: '400',
+      fontWeightBold: '700',
+      drawBoldTextInBrightColors: true,
+      scrollSensitivity: 1.15,
+      fastScrollSensitivity: 5,
+      scrollOnUserInput: true,
+      allowTransparency: false,
+      minimumContrastRatio: 3,
       theme: {
-        background: '#0a0a0a',
-        foreground: '#f0f0f0',
-        cursor: '#f0f0f0',
-        selectionBackground: 'rgba(255, 255, 255, 0.18)',
+        background: '#282c34',
+        foreground: '#e6e8ec',
+        cursor: '#e6e8ec',
+        cursorAccent: '#282c34',
+        selectionBackground: '#5a7898',
+        selectionForeground: '#ffffff',
+        black: '#1d1f21',
+        red: '#cc6666',
+        green: '#b5bd68',
+        yellow: '#f0c674',
+        blue: '#81a2be',
+        magenta: '#b294bb',
+        cyan: '#8abeb7',
+        white: '#c5c8c6',
+        brightBlack: '#666666',
+        brightRed: '#d54e53',
+        brightGreen: '#b9ca4a',
+        brightYellow: '#e7c547',
+        brightBlue: '#7aa6da',
+        brightMagenta: '#c397d8',
+        brightCyan: '#70c0b1',
+        brightWhite: '#eaeaea',
       },
       scrollback: isMobile ? initSettings.scrollbackMobile : initSettings.scrollbackDesktop,
     });
@@ -473,9 +500,19 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       scrollLockRef.current.until = 0;
     };
     const onTrustedWheel = (ev: WheelEvent) => {
+      if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.deltaY !== 0) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const step = ev.deltaY < 0 ? 1 : -1;
+        const next = clampTerminalFontSize(Math.round((fontSizeRef.current + step) * 2) / 2);
+        if (next !== fontSizeRef.current) {
+          applyFontSize(next, true, loadSettings().syncTerminalZoomToGlobal);
+        }
+        return;
+      }
       if (ev.isTrusted) cancelScrollLock();
     };
-    el.addEventListener('wheel', onTrustedWheel, { capture: true, passive: true });
+    el.addEventListener('wheel', onTrustedWheel, { capture: true, passive: false });
     const frameFreezer = createTerminalFrameFreezer(term, () => enforceLockedScroll(term));
     const syncScrollBadge = () => {
       // Never fight xterm during a frozen multi-line parse (term.onScroll fires on every \n!)
@@ -512,6 +549,105 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     });
 
     const dataDisp = term.onData((data) => sendRawSequence(data));
+
+    // Smart copy/paste keybindings (Windows/Linux/macOS):
+    // - Ctrl+C / Cmd+C: copies when text is selected, otherwise sends normal SIGINT (^C)
+    // - Ctrl+Shift+C / Ctrl+Insert: always copies selection (never sends ^C)
+    // - Ctrl+V / Cmd+V: lets browser fire native `paste` event (intercepted below for text + images)
+    // - Ctrl+Shift+V / Shift+Insert: triggers clipboard paste directly (text + images)
+    term.attachCustomKeyEventHandler((ev: KeyboardEvent) => {
+      if (ev.type !== 'keydown') return true;
+      const key = ev.key.toLowerCase();
+      const ctrlOrMeta = (ev.ctrlKey || ev.metaKey) && !ev.altKey;
+
+      // Copy: Ctrl+Shift+C or Ctrl+Insert
+      if ((ctrlOrMeta && ev.shiftKey && key === 'c') || (ev.ctrlKey && !ev.shiftKey && !ev.altKey && ev.key === 'Insert')) {
+        if (term.hasSelection()) {
+          ev.preventDefault();
+          void clipboardActionsRef.current.copySelection();
+        }
+        return false;
+      }
+
+      // Smart Ctrl+C / Cmd+C: copy if selection exists, else pass ^C through to PTY
+      if (ctrlOrMeta && !ev.shiftKey && key === 'c') {
+        if (term.hasSelection()) {
+          ev.preventDefault();
+          void clipboardActionsRef.current.copySelection();
+          return false;
+        }
+        return true;
+      }
+
+      // Paste: Ctrl+V / Cmd+V — return false so xterm doesn't emit raw ^V;
+      // do NOT preventDefault so browser fires native `paste` event handled below (supports both text & images).
+      if (ctrlOrMeta && !ev.shiftKey && key === 'v') {
+        return false;
+      }
+
+      // Paste: Ctrl+Shift+V or Shift+Insert — trigger async clipboard read directly
+      if ((ctrlOrMeta && ev.shiftKey && key === 'v') || (!ev.ctrlKey && !ev.metaKey && ev.shiftKey && !ev.altKey && ev.key === 'Insert')) {
+        ev.preventDefault();
+        void clipboardActionsRef.current.pasteFromClipboard();
+        return false;
+      }
+
+      // Font size zoom: Ctrl/Cmd + (+/=), (-), (0 to reset to global setting or 14px)
+      if (ctrlOrMeta && (key === '+' || key === '=' || key === '-' || key === '_' || key === '0')) {
+        ev.preventDefault();
+        const curSettings = loadSettings();
+        const next =
+          key === '0'
+            ? clampTerminalFontSize(curSettings.syncTerminalZoomToGlobal ? 14 : curSettings.fontSize)
+            : clampTerminalFontSize(
+                Math.round((fontSizeRef.current + (key === '-' || key === '_' ? -1 : 1)) * 2) / 2,
+              );
+        applyFontSize(next, true, curSettings.syncTerminalZoomToGlobal);
+        return false;
+      }
+
+      return true;
+    });
+
+    // Capture-phase native `paste` handler on terminal container:
+    // handles both pasted clipboard images/files (uploaded + path injected) and text (via term.paste for bracketed paste).
+    const onNativePaste = (ev: ClipboardEvent) => {
+      const cd = ev.clipboardData;
+      if (!cd) return;
+      const files: File[] = [];
+      if (cd.items) {
+        for (let i = 0; i < cd.items.length; i++) {
+          const item = cd.items[i];
+          if (item.kind === 'file') {
+            const f = item.getAsFile();
+            if (f) files.push(f);
+          }
+        }
+      }
+      if (files.length > 0) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        void clipboardActionsRef.current.uploadFiles(files);
+        return;
+      }
+      const text = cd.getData('text/plain');
+      if (text) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        term.paste(text);
+      }
+    };
+    el.addEventListener('paste', onNativePaste, true);
+
+    const onContextMenu = (ev: MouseEvent) => {
+      ev.preventDefault();
+      setTermContextMenu({
+        x: Math.min(ev.clientX, window.innerWidth - 188),
+        y: Math.min(ev.clientY, window.innerHeight - 168),
+        hasSelection: term.hasSelection(),
+      });
+    };
+    el.addEventListener('contextmenu', onContextMenu);
 
     let cancelled = false;
     let exited = false;
@@ -684,7 +820,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       },
       onPinchEnd: (committedSize) => {
         if (committedSize !== null) {
-          applyFontSize(committedSize, true);
+          applyFontSize(committedSize, true, loadSettings().syncTerminalZoomToGlobal);
         } else {
           setPreviewTransform(fontSizeRef.current);
           if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
@@ -729,6 +865,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       detachTouch();
       clearPreviewTransform();
       el.removeEventListener('wheel', onTrustedWheel, { capture: true });
+      el.removeEventListener('paste', onNativePaste, true);
+      el.removeEventListener('contextmenu', onContextMenu);
       rafWriter.dispose();
       rafWriterRef.current = null;
       frameFreezer.dispose();
@@ -768,6 +906,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (!next || !term) return;
       term.options.fontFamily = next.fontFamily;
       term.options.cursorStyle = next.cursorStyle;
+      term.options.cursorInactiveStyle = next.cursorStyle === 'block' ? 'outline' : next.cursorStyle;
       term.options.cursorBlink = next.cursorBlink;
       term.options.scrollback = window.innerWidth < 768 ? next.scrollbackMobile : next.scrollbackDesktop;
       if (Math.abs(next.fontSize - fontSizeRef.current) >= 0.1) {
@@ -889,6 +1028,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [attachStatus, setAttachStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const attachStatusTimerRef = useRef<number | null>(null);
+  const [termContextMenu, setTermContextMenu] = useState<{
+    x: number;
+    y: number;
+    hasSelection: boolean;
+  } | null>(null);
 
   const showAttachNotice = (kind: 'ok' | 'err', text: string) => {
     setAttachStatus({ kind, text });
@@ -896,9 +1040,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     attachStatusTimerRef.current = window.setTimeout(() => setAttachStatus(null), 2600);
   };
 
-  const handleUploadFiles = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
-    const files = Array.from(fileList);
+  const uploadFilesArray = async (files: File[]) => {
+    if (files.length === 0) return;
     setAttachMenuOpen(false);
     setUploadingFiles(true);
     try {
@@ -924,16 +1067,101 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
-  const handleMobilePaste = async () => {
+  const handleUploadFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return;
+    await uploadFilesArray(Array.from(fileList));
+  };
+
+  const copySelectionToClipboard = async () => {
+    const term = termRef.current;
+    if (!term || !term.hasSelection()) return;
+    const text = term.getSelection();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      term.clearSelection();
+    } catch {
+      // Fallback for non-HTTPS contexts
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        term.clearSelection();
+      } catch {
+        // ignore fallback error
+      }
+    }
+  };
+
+  const pasteFromClipboard = async () => {
+    // Try rich clipboard first so pasted screenshots/images upload cleanly
+    if (navigator.clipboard && 'read' in navigator.clipboard) {
+      try {
+        const items = await navigator.clipboard.read();
+        const imageFiles: File[] = [];
+        for (const item of items) {
+          const imgType = item.types.find((tp) => tp.startsWith('image/'));
+          if (imgType) {
+            const blob = await item.getType(imgType);
+            const ext = imgType.split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+            imageFiles.push(new File([blob], `pasted-image.${ext}`, { type: imgType }));
+          }
+        }
+        if (imageFiles.length > 0) {
+          await uploadFilesArray(imageFiles);
+          return;
+        }
+      } catch {
+        // Fall back to plain text readText()
+      }
+    }
     try {
       const txt = await navigator.clipboard.readText();
       if (txt) {
         resetLiveInput();
-        sendRawSequence(txt);
+        if (termRef.current) {
+          termRef.current.paste(txt);
+        } else {
+          sendRawSequence(txt);
+        }
       }
     } catch {
-      // Clipboard API requires HTTPS (Tailscale)
+      // Clipboard API requires secure context (HTTPS / localhost)
     }
+  };
+
+  const clipboardActionsRef = useRef({
+    copySelection: copySelectionToClipboard,
+    pasteFromClipboard,
+    uploadFiles: uploadFilesArray,
+  });
+  clipboardActionsRef.current = {
+    copySelection: copySelectionToClipboard,
+    pasteFromClipboard,
+    uploadFiles: uploadFilesArray,
+  };
+
+  useEffect(() => {
+    if (!termContextMenu) return;
+    const close = () => setTermContextMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setTermContextMenu(null);
+    };
+    window.addEventListener('mousedown', close);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', close);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [termContextMenu]);
+
+  const handleMobilePaste = async () => {
+    await pasteFromClipboard();
   };
 
   const handleTakeControl = async (withFit: boolean) => {
@@ -947,7 +1175,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#0a0a0a]" style={{ display: active ? 'flex' : 'none' }}>
+    <div className="flex flex-col h-full w-full bg-[#282c34]" style={{ display: active ? 'flex' : 'none' }}>
       {role === 'viewer' && connState !== 'exited' && (
         <div
           className={`flex items-center justify-between px-3 py-1.5 text-xs border-b transition-colors ${
@@ -988,6 +1216,81 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             {zoomHudSize}px
           </div>
         )}
+        {attachStatus && (
+          <div
+            className={`pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium shadow-lg backdrop-blur-md max-w-[90%] ${
+              attachStatus.kind === 'ok'
+                ? 'bg-[#1f1f1f]/95 border-white/[0.12] text-[#f0f0f0]'
+                : 'bg-red-950/95 border-red-800/70 text-red-200'
+            }`}
+          >
+            {attachStatus.kind === 'ok' && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
+            <span className="truncate">{attachStatus.text}</span>
+          </div>
+        )}
+        {termContextMenu && (
+          <div
+            style={{ top: termContextMenu.y, left: termContextMenu.x }}
+            onMouseDown={(e) => e.stopPropagation()}
+            className="fixed z-50 w-44 rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5] space-y-0.5"
+          >
+            <button
+              type="button"
+              disabled={!termContextMenu.hasSelection}
+              onClick={() => {
+                setTermContextMenu(null);
+                void copySelectionToClipboard();
+                termRef.current?.focus();
+              }}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/14 disabled:opacity-40 disabled:hover:bg-transparent text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <Copy className="size-3.5 text-[#acacac]" />
+                <span>{t('terminal.copy', 'Copy')}</span>
+              </span>
+              <span className="text-[10px] text-[#737373] font-mono">Ctrl+C</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTermContextMenu(null);
+                void pasteFromClipboard();
+                termRef.current?.focus();
+              }}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/14 text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2">
+                <ClipboardPaste className="size-3.5 text-[#acacac]" />
+                <span>{t('terminal.paste', 'Paste')}</span>
+              </span>
+              <span className="text-[10px] text-[#737373] font-mono">Ctrl+V</span>
+            </button>
+            <div className="-mx-1 my-1 h-px bg-white/10" />
+            <button
+              type="button"
+              onClick={() => {
+                setTermContextMenu(null);
+                termRef.current?.selectAll();
+                termRef.current?.focus();
+              }}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-md hover:bg-white/14 text-left cursor-pointer"
+            >
+              <span>{t('terminal.selectAll', 'Select All')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTermContextMenu(null);
+                termRef.current?.clear();
+                termRef.current?.focus();
+              }}
+              className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md hover:bg-white/14 text-[#acacac] hover:text-[#f0f0f0] text-left cursor-pointer"
+            >
+              <Trash2 className="size-3.5" />
+              <span>{t('terminal.clear', 'Clear')}</span>
+            </button>
+          </div>
+        )}
         {showScrollBottom && (
           <button
             type="button"
@@ -1025,20 +1328,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           className="hidden"
           onChange={(e) => void handleUploadFiles(e.target.files)}
         />
-
-        {/* Upload Feedback Toast Pill */}
-        {attachStatus && (
-          <div
-            className={`absolute left-3 right-3 -top-10 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-medium shadow-lg backdrop-blur-md ${
-              attachStatus.kind === 'ok'
-                ? 'bg-[#1f1f1f]/95 border-white/[0.12] text-[#f0f0f0]'
-                : 'bg-red-950/95 border-red-800/70 text-red-200'
-            }`}
-          >
-            {attachStatus.kind === 'ok' && <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />}
-            <span className="truncate">{attachStatus.text}</span>
-          </div>
-        )}
 
         {/* Attach Popover (Photo / Image vs Any File) */}
         {attachMenuOpen && (

@@ -310,6 +310,8 @@ func (s *Service) CheckStatus(ctx context.Context, id string) (*Account, error) 
 	if acc.Provider != "codex" {
 		return acc, nil
 	}
+	// Proactively refresh expired OAuth access tokens before checking login status.
+	_, _, _ = providers.RefreshCodexOAuthToken(ctx, nil, acc.HomePath, "", false)
 	status, reason := providers.CheckCodexLoginStatus(ctx, acc.HomePath)
 	meta := providers.ReadCodexIdentity(acc.HomePath)
 	now := time.Now().UTC().Format(time.RFC3339)

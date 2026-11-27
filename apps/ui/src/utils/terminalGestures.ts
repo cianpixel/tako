@@ -393,7 +393,7 @@ export function createRafWriter(
 }
 
 export const MIN_TERMINAL_FONT = 9;
-export const MAX_TERMINAL_FONT = 22;
+export const MAX_TERMINAL_FONT = 32;
 
 export function clampTerminalFontSize(size: number): number {
   return Math.max(MIN_TERMINAL_FONT, Math.min(MAX_TERMINAL_FONT, Math.round(size * 2) / 2));

@@ -36,6 +36,7 @@ export interface TakoSettings {
   // Terminal Appearance & Behavior
   fontSize: number;
   fontFamily: string;
+  syncTerminalZoomToGlobal: boolean;
   cursorStyle: CursorStyleType;
   cursorBlink: boolean;
   scrollbackDesktop: number;
@@ -48,6 +49,8 @@ export const DEFAULT_AGENT_CONFIGS: Record<AgentId, AgentLaunchConfig> = {
   codex: { enabled: true, permissionOverride: 'inherit', extraArgs: '' },
   antigravity: { enabled: true, permissionOverride: 'inherit', extraArgs: '' },
 };
+
+const LEGACY_DEFAULT_FONT_FAMILY = '"Cascadia Code", "JetBrains Mono", Consolas, monospace';
 
 export const DEFAULT_SETTINGS: TakoSettings = {
   language: 'en',
@@ -67,8 +70,10 @@ export const DEFAULT_SETTINGS: TakoSettings = {
     codex: { ...DEFAULT_AGENT_CONFIGS.codex },
     antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity },
   },
-  fontSize: 13.5,
-  fontFamily: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+  fontSize: 14,
+  fontFamily:
+    '"Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Tako Nerd Font Symbols", monospace',
+  syncTerminalZoomToGlobal: true,
   cursorStyle: 'block',
   cursorBlink: true,
   scrollbackDesktop: 5000,
@@ -87,6 +92,12 @@ export function loadSettings(): TakoSettings {
         : 'default';
     const defAgent: AgentId = parsed.defaultAgentId === 'antigravity' ? 'antigravity' : 'codex';
     const parsedAgents = parsed.agentConfigs ?? {};
+    const fontFamily =
+      typeof parsed.fontFamily === 'string' &&
+      parsed.fontFamily.trim() !== '' &&
+      parsed.fontFamily !== LEGACY_DEFAULT_FONT_FAMILY
+        ? parsed.fontFamily
+        : DEFAULT_SETTINGS.fontFamily;
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
@@ -97,12 +108,21 @@ export function loadSettings(): TakoSettings {
         codex: { ...DEFAULT_AGENT_CONFIGS.codex, ...(parsedAgents.codex ?? {}) },
         antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity, ...(parsedAgents.antigravity ?? {}) },
       },
+      fontFamily,
       fontSize:
         typeof parsed.fontSize === 'number'
-          ? parsed.fontSize
-          : Number.isFinite(legacyFont) && legacyFont >= 8 && legacyFont <= 28
-            ? legacyFont
+          ? parsed.fontSize === 13.5
+            ? DEFAULT_SETTINGS.fontSize
+            : parsed.fontSize
+          : Number.isFinite(legacyFont) && legacyFont >= 8 && legacyFont <= 32
+            ? legacyFont === 13.5
+              ? DEFAULT_SETTINGS.fontSize
+              : legacyFont
             : DEFAULT_SETTINGS.fontSize,
+      syncTerminalZoomToGlobal:
+        typeof parsed.syncTerminalZoomToGlobal === 'boolean'
+          ? parsed.syncTerminalZoomToGlobal
+          : DEFAULT_SETTINGS.syncTerminalZoomToGlobal,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };

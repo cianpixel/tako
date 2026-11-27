@@ -359,8 +359,9 @@ func (s *Service) fetchCodexAccountQuota(ctx context.Context, acc accounts.Accou
 	var authFile struct {
 		OpenAIAPIKey string `json:"OPENAI_API_KEY"`
 		Tokens       *struct {
-			AccessToken string `json:"access_token"`
-			AccountID   string `json:"account_id"`
+			AccessToken  string `json:"access_token"`
+			RefreshToken string `json:"refresh_token"`
+			AccountID    string `json:"account_id"`
 		} `json:"tokens"`
 	}
 	if err := json.Unmarshal(b, &authFile); err != nil {
@@ -379,29 +380,73 @@ func (s *Service) fetchCodexAccountQuota(ctx context.Context, acc accounts.Accou
 		return q
 	}
 
-	reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, codexUsageURL, nil)
-	if err != nil {
-		q.Status = "error"
-		q.Error = err.Error()
-		return q
-	}
-	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(authFile.Tokens.AccessToken))
-	req.Header.Set("User-Agent", "codex-cli")
-	req.Header.Set("OpenAI-Beta", "codex-1")
-	req.Header.Set("originator", "Codex Desktop")
-	if strings.TrimSpace(authFile.Tokens.AccountID) != "" {
-		req.Header.Set("ChatGPT-Account-Id", strings.TrimSpace(authFile.Tokens.AccountID))
+	accessToken := strings.TrimSpace(authFile.Tokens.AccessToken)
+	accountID := strings.TrimSpace(authFile.Tokens.AccountID)
+	hasRefresh := strings.TrimSpace(authFile.Tokens.RefreshToken) != ""
+
+	// Proactively refresh expired/expiring OAuth access tokens before calling the usage API.
+	if hasRefresh {
+		if refreshed, didRefresh, rerr := providers.RefreshCodexOAuthToken(ctx, s.httpCli, acc.HomePath, accessToken, false); rerr == nil && didRefresh && refreshed != nil && refreshed.AccessToken != "" {
+			accessToken = refreshed.AccessToken
+			if refreshed.AccountID != "" {
+				accountID = refreshed.AccountID
+			}
+		}
 	}
 
-	resp, err := s.httpCli.Do(req)
+	doUsageReq := func(bearer string) (*http.Response, context.CancelFunc, error) {
+		reqCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, codexUsageURL, nil)
+		if err != nil {
+			cancel()
+			return nil, nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		req.Header.Set("User-Agent", "codex-cli")
+		req.Header.Set("OpenAI-Beta", "codex-1")
+		req.Header.Set("originator", "Codex Desktop")
+		if accountID != "" {
+			req.Header.Set("ChatGPT-Account-Id", accountID)
+		}
+		resp, err := s.httpCli.Do(req)
+		if err != nil {
+			cancel()
+			return nil, nil, err
+		}
+		return resp, cancel, nil
+	}
+
+	resp, cancelReq, err := doUsageReq(accessToken)
 	if err != nil {
 		q.Status = "error"
 		q.Error = err.Error()
 		return q
 	}
-	defer resp.Body.Close()
+
+	// On HTTP 401, attempt a forced OAuth refresh once and retry with the new access token.
+	if resp.StatusCode == http.StatusUnauthorized && hasRefresh {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+		cancelReq()
+		refreshed, _, rerr := providers.RefreshCodexOAuthToken(ctx, s.httpCli, acc.HomePath, accessToken, true)
+		if rerr == nil && refreshed != nil && refreshed.AccessToken != "" {
+			accessToken = refreshed.AccessToken
+			resp, cancelReq, err = doUsageReq(accessToken)
+			if err != nil {
+				q.Status = "error"
+				q.Error = err.Error()
+				return q
+			}
+		} else {
+			q.Status = "error"
+			q.Error = "Session token expired (401). Please sign in again."
+			return q
+		}
+	}
+	defer func() {
+		_ = resp.Body.Close()
+		cancelReq()
+	}()
 
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, resp.Body)

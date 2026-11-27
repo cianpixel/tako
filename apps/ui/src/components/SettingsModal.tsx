@@ -61,20 +61,25 @@ interface SettingsModalProps {
 
 const FONT_FAMILIES = [
   {
-    label: 'Cascadia Code / JetBrains Mono (Default)',
-    value: '"Cascadia Code", "JetBrains Mono", Consolas, monospace',
+    label: 'Cascadia Mono (Default)',
+    value:
+      '"Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Tako Nerd Font Symbols", monospace',
+  },
+  {
+    label: 'Cascadia Code',
+    value: '"Cascadia Code", "Cascadia Mono", Consolas, "Tako Nerd Font Symbols", monospace',
   },
   {
     label: 'JetBrains Mono',
-    value: '"JetBrains Mono", "Cascadia Code", Consolas, monospace',
+    value: '"JetBrains Mono", "Cascadia Mono", Consolas, "Tako Nerd Font Symbols", monospace',
   },
   {
     label: 'Fira Code',
-    value: '"Fira Code", "Cascadia Code", Consolas, monospace',
+    value: '"Fira Code", "Cascadia Mono", Consolas, "Tako Nerd Font Symbols", monospace',
   },
   {
     label: 'Consolas (Windows Classic)',
-    value: 'Consolas, "Courier New", monospace',
+    value: 'Consolas, "Courier New", "Tako Nerd Font Symbols", monospace',
   },
 ];
 
@@ -770,7 +775,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {t('settings.fontSizeLabel', 'Terminal Font Size')}
                       </div>
                       <div className="text-[11px] text-[#acacac] mt-0.5">
-                        {t('settings.fontSizeDesc', 'From 8px to 28px (supports 0.5px steps)')}
+                        {t('settings.fontSizeDesc', 'From 8px to 32px (supports 0.5px steps)')}
                       </div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
@@ -784,12 +789,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {settings.fontSize}px
                       </span>
                       <button
-                        onClick={() => updateField('fontSize', Math.min(28, settings.fontSize + 0.5))}
+                        onClick={() => updateField('fontSize', Math.min(32, settings.fontSize + 0.5))}
                         className="size-8 sm:size-auto sm:px-2.5 sm:py-1 flex items-center justify-center rounded-lg sm:rounded bg-white/[0.06] hover:bg-white/[0.11] text-[#e5e5e5] font-mono cursor-pointer"
                       >
                         +
                       </button>
                     </div>
+                  </div>
+
+                  {/* Sync Terminal Zoom to Global Settings */}
+                  <div className="pt-4 flex items-center justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="font-medium text-[#e5e5e5]">
+                        {t('settings.syncTerminalZoomLabel', 'Sync zoom to global setting')}
+                      </div>
+                      <div className="text-[11px] text-[#acacac] mt-0.5">
+                        {t(
+                          'settings.syncTerminalZoomDesc',
+                          'When enabled, Ctrl+Scroll / Ctrl+± zoom updates the default font size for all tabs. Turn off to zoom only the active terminal.',
+                        )}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateField('syncTerminalZoomToGlobal', !settings.syncTerminalZoomToGlobal)
+                      }
+                      className={`w-10 h-5 rounded-full transition-colors relative shrink-0 cursor-pointer ${
+                        settings.syncTerminalZoomToGlobal ? 'bg-[#f0f0f0]' : 'bg-white/[0.12]'
+                      }`}
+                    >
+                      <span
+                        className={`block w-4 h-4 rounded-full transition-transform absolute top-0.5 ${
+                          settings.syncTerminalZoomToGlobal
+                            ? 'translate-x-5 bg-[#0a0a0a]'
+                            : 'translate-x-0.5 bg-[#f0f0f0]'
+                        }`}
+                      />
+                    </button>
                   </div>
 
                   {/* Font Family */}

@@ -128,7 +128,10 @@ export const AccountQuotaCard: React.FC<{
               </span>
             )}
           </div>
-          {quota.email && <div className="text-[11px] text-[#acacac] truncate mt-0.5">{quota.email}</div>}
+          {quota.email &&
+            quota.email.trim().toLowerCase() !== quota.display_name.trim().toLowerCase() && (
+              <div className="text-[11px] text-[#acacac] truncate mt-0.5">{quota.email}</div>
+            )}
         </div>
       </div>
 

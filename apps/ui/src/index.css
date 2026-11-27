@@ -264,8 +264,52 @@ html, body, #root {
 }
 
 .xterm {
-  padding: 6px 8px;
+  padding: 4px;
   height: 100%;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.xterm:not(.allow-transparency) .xterm-viewport {
+  background-color: transparent;
+}
+
+.xterm .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(121, 121, 121, 0.4) transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar {
+  width: 14px;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb {
+  background: rgba(121, 121, 121, 0.4);
+  border: 3px solid transparent;
+  border-radius: 7px;
+  background-clip: padding-box;
+}
+
+.xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
+  background: rgba(121, 121, 121, 0.7);
+  border: 3px solid transparent;
+  background-clip: padding-box;
+}
+
+.xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider {
+  border-radius: 4px;
+}
+
+.xterm .xterm-helpers {
+  left: 0;
+}
+
+.xterm .xterm-helper-textarea {
+  caret-color: transparent;
 }
 
 .xterm-viewport,

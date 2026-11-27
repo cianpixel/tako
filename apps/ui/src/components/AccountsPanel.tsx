@@ -404,22 +404,32 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                     )}
                   </div>
 
-                  {/* Row 2: Subtitle with Email • Plan/Workspace • Home Path (Tako style) */}
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#acacac] min-w-0 pl-0 sm:pl-3.5 flex-wrap">
-                    {acc.email ? (
-                      <span className="text-[#c4c4c4] font-medium break-all sm:truncate">{acc.email}</span>
-                    ) : (
-                      <span className="shrink-0 text-[#a3a3a3]">{acc.status_reason || acc.status}</span>
-                    )}
-                    {acc.home_path && (
-                      <>
-                        <span className="opacity-40 shrink-0">•</span>
-                        <span className="font-mono text-[10px] text-[#737373] break-all sm:truncate" title={acc.home_path}>
-                          {acc.home_path}
-                        </span>
-                      </>
-                    )}
-                  </div>
+                  {/* Row 2: Subtitle with Email (only if distinct from display name) • Home Path */}
+                  {(() => {
+                    const showDistinctEmail =
+                      Boolean(acc.email) &&
+                      acc.email!.trim().toLowerCase() !== acc.display_name.trim().toLowerCase();
+                    const showStatus = !acc.email && Boolean(acc.status_reason || acc.status);
+                    const hasLeading = showDistinctEmail || showStatus;
+                    if (!hasLeading && !acc.home_path) return null;
+                    return (
+                      <div className="flex items-center gap-1.5 text-[11px] text-[#acacac] min-w-0 pl-0 sm:pl-3.5 flex-wrap">
+                        {showDistinctEmail ? (
+                          <span className="text-[#c4c4c4] font-medium break-all sm:truncate">{acc.email}</span>
+                        ) : showStatus ? (
+                          <span className="shrink-0 text-[#a3a3a3]">{acc.status_reason || acc.status}</span>
+                        ) : null}
+                        {acc.home_path && (
+                          <>
+                            {hasLeading && <span className="opacity-40 shrink-0">•</span>}
+                            <span className="font-mono text-[10px] text-[#737373] break-all sm:truncate" title={acc.home_path}>
+                              {acc.home_path}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Row 3: Live Rate Limit Windows (5h & Weekly) directly inside account card */}
                   {quota?.status === 'ok' && (quota.session_window || quota.weekly_window) && (
