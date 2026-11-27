@@ -213,6 +213,18 @@ func main() {
 		},
 		OnStartup:  app.startup,
 		OnDomReady: app.domReady,
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "com.tako.desktop.single-instance",
+			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
+				if app.ctx == nil {
+					return
+				}
+				wailsRuntime.WindowUnminimise(app.ctx)
+				wailsRuntime.WindowShow(app.ctx)
+				wailsRuntime.WindowSetAlwaysOnTop(app.ctx, true)
+				wailsRuntime.WindowSetAlwaysOnTop(app.ctx, false)
+			},
+		},
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop:     true,
 			DisableWebViewDrop: false,
