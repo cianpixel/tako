@@ -95,6 +95,15 @@ func Run(opts Options) error {
 	})
 	trmMgr := terminal.NewManager(db.SQL, func(evType string, payload any) {
 		events.Publish(evType, payload)
+		// Immediately index newly written Codex/AGY sessions when an agent turn completes
+		if evType == "terminal.activity" {
+			if info, ok := payload.(terminal.Info); ok && info.ActivityState == "done" {
+				go func() {
+					time.Sleep(200 * time.Millisecond)
+					_ = hisSvc.ScanAllCodexAccounts(ctx)
+				}()
+			}
+		}
 	})
 	remSvc := remote.NewService(db.SQL)
 

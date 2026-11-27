@@ -148,11 +148,14 @@ func (s *Service) StartWatcher(ctx context.Context) error {
 				if ev.Has(fsnotify.Create) {
 					if info, err := os.Stat(ev.Name); err == nil && info.IsDir() {
 						s.addWatchRecursive(ev.Name)
+						// New date dir (e.g. sessions/2026/11/27) may already have a rollout .jsonl inside
+						pending[ev.Name] = struct{}{}
+						debounce.Reset(250 * time.Millisecond)
 					}
 				}
 				if strings.HasSuffix(strings.ToLower(ev.Name), ".jsonl") {
 					pending[ev.Name] = struct{}{}
-					debounce.Reset(400 * time.Millisecond)
+					debounce.Reset(250 * time.Millisecond)
 				}
 			case <-debounce.C:
 				if len(pending) > 0 {
@@ -178,6 +181,10 @@ func (s *Service) addWatchRecursive(root string) {
 	s.mu.Unlock()
 	if w == nil {
 		return
+	}
+	// Resolve Windows NTFS Directory Junctions so WalkDir traverses inside shared sessions/
+	if realRoot, err := filepath.EvalSymlinks(root); err == nil && realRoot != "" {
+		root = realRoot
 	}
 	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || !d.IsDir() {
@@ -384,6 +391,9 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 }
 
 func (s *Service) scanCodexDir(ctx context.Context, acc accounts.Account, dir string, archived bool) error {
+	if realDir, err := filepath.EvalSymlinks(dir); err == nil && realDir != "" {
+		dir = realDir
+	}
 	return filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()

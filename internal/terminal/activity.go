@@ -18,7 +18,7 @@ const (
 // activityTracker implements a multi-signal state machine for AI coding agents
 // (Codex, Antigravity) running inside ConPTY. It filters out startup banners,
 // terminal resize repaints, and keystroke echo while recognizing active spinners,
-// thinking cues, permission/approval prompts, and turn completion.
+// thinking cues, permission/approval prompts, instant turn completion, and first prompt title.
 type activityTracker struct {
 	isAgent         bool
 	startedAt       time.Time
@@ -28,6 +28,8 @@ type activityTracker struct {
 	lastActiveCueAt time.Time
 	promptSubmitted bool
 	state           string
+	inputBuf        []byte
+	capturedTitle   string
 }
 
 func newActivityTracker(command, title string) *activityTracker {
@@ -51,50 +53,92 @@ func (a *activityTracker) OnResize(now time.Time) {
 }
 
 // OnInput records user keystrokes. Typing normal characters suppresses echo-induced
-// "working" transitions; pressing Enter arms prompt execution; answering a permission
-// prompt clears the "permission" state immediately.
-func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string, changed bool) {
+// "working" transitions; pressing Enter arms prompt execution and captures the first
+// prompt line as a live tab title; answering a permission prompt clears "permission".
+func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string, changed bool, newTitle string) {
 	if len(data) == 0 {
-		return a.state, false
+		return a.state, false, ""
 	}
 	hasEnter := bytes.IndexByte(data, '\r') >= 0 || bytes.IndexByte(data, '\n') >= 0
 	hasCtrlCOrEsc := bytes.IndexByte(data, 0x03) >= 0 || (len(data) == 1 && data[0] == 0x1b)
 
 	if hasCtrlCOrEsc {
 		a.promptSubmitted = false
+		a.inputBuf = a.inputBuf[:0]
 		if a.state == "working" || a.state == "permission" {
 			a.state = "idle"
-			return a.state, true
+			return a.state, true, ""
 		}
-		return a.state, false
+		return a.state, false, ""
+	}
+
+	// Accumulate typed text for instant first-prompt tab title capture (agent tabs only)
+	if a.isAgent && a.capturedTitle == "" && a.state != "permission" {
+		// Ignore ANSI escape sequences (arrow keys, paste brackets, etc.)
+		if !(len(data) > 1 && data[0] == 0x1b) {
+			for _, b := range data {
+				switch b {
+				case '\r', '\n':
+					// Handled below
+				case 0x7f, 0x08: // Backspace
+					if len(a.inputBuf) > 0 {
+						// Trim last UTF-8 rune
+						_, size := utf8.DecodeLastRune(a.inputBuf)
+						if size > 0 && size <= len(a.inputBuf) {
+							a.inputBuf = a.inputBuf[:len(a.inputBuf)-size]
+						} else {
+							a.inputBuf = a.inputBuf[:len(a.inputBuf)-1]
+						}
+					}
+				case 0x15: // Ctrl+U clear line
+					a.inputBuf = a.inputBuf[:0]
+				default:
+					if b >= 0x20 && len(a.inputBuf) < 256 {
+						a.inputBuf = append(a.inputBuf, b)
+					}
+				}
+			}
+		}
 	}
 
 	if hasEnter {
 		a.promptSubmitted = true
 		a.lastSubmitAt = now
+		if a.isAgent && a.capturedTitle == "" {
+			candidate := strings.TrimSpace(string(a.inputBuf))
+			a.inputBuf = a.inputBuf[:0]
+			// Skip slash commands like /permissions or /status as session titles
+			if candidate != "" && !strings.HasPrefix(candidate, "/") {
+				runes := []rune(candidate)
+				if len(runes) > 64 {
+					candidate = string(runes[:64]) + "…"
+				}
+				a.capturedTitle = candidate
+				newTitle = candidate
+			}
+		}
 		if a.state == "permission" {
 			a.state = "working"
-			return a.state, true
+			return a.state, true, newTitle
 		}
-		return a.state, false
+		return a.state, false, newTitle
 	}
 
 	a.lastKeyAt = now
 	if a.state == "permission" {
-		// Single-key approval/denial (e.g. 'y', 'n', 'a', '1', '2')
 		b := data[0]
 		if b == 'y' || b == 'Y' || b == 'a' || b == 'A' || b == '1' || b == '2' {
 			a.state = "working"
 			a.promptSubmitted = true
 			a.lastSubmitAt = now
-			return a.state, true
+			return a.state, true, ""
 		}
 		if b == 'n' || b == 'N' || b == '3' {
 			a.state = "idle"
-			return a.state, true
+			return a.state, true, ""
 		}
 	}
-	return a.state, false
+	return a.state, false, ""
 }
 
 // OnOutput analyzes a coalesced PTY output frame and returns:
@@ -123,8 +167,15 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, -1
 	}
 
-	// 2. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
+	// 2. Detect explicit turn-completion cues (instant 0ms transition to "done"!)
+	// Check before active cues if the chunk does NOT contain an active interrupt/spinner cue.
 	activeCue := hasActiveWorkCue(plain, plainLower)
+	if a.state == "working" && !activeCue && hasTurnCompleteCue(plainLower) {
+		a.state = "done"
+		return a.state, true, -1
+	}
+
+	// 3. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
 	if activeCue {
 		a.lastActiveCueAt = now
 		a.promptSubmitted = true
@@ -135,7 +186,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, activeIdleTimeout
 	}
 
-	// 3. Ignore startup banner, resize redraw, and recent typing echo noise
+	// 4. Ignore startup banner, resize redraw, and recent typing echo noise
 	if now.Sub(a.startedAt) < startupGraceWindow && !a.promptSubmitted {
 		return a.state, false, 0
 	}
@@ -146,7 +197,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, 0
 	}
 
-	// 4. Substantial output after a prompt was submitted indicates active generation
+	// 5. Substantial output after a prompt was submitted indicates active generation
 	if a.promptSubmitted && len(strings.TrimSpace(plain)) >= 20 {
 		timeout := normalIdleTimeout
 		if !a.lastActiveCueAt.IsZero() && now.Sub(a.lastActiveCueAt) < 15*time.Second {
@@ -169,6 +220,22 @@ func (a *activityTracker) OnIdleTimeout() (nextState string, changed bool) {
 	}
 	a.state = "done"
 	return a.state, true
+}
+
+func hasTurnCompleteCue(plainLower string) bool {
+	cues := []string{
+		"worked for ",
+		"ask codex to do anything",
+		"? for shortcuts",
+		"for agents · ? for shortcuts",
+		"for agents  ? for shortcuts",
+	}
+	for _, cue := range cues {
+		if strings.Contains(plainLower, cue) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasActiveWorkCue(plain, plainLower string) bool {

@@ -449,6 +449,7 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 		return ErrNotFound
 	}
 	var stateChanged bool
+	var titleChanged bool
 	var infoCopy Info
 	now := time.Now()
 	mt.mu.Lock()
@@ -457,16 +458,31 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 		return ErrNotController
 	}
 	if mt.activity != nil && mt.info.Status == "running" {
-		if nextState, changed := mt.activity.OnInput(data, now); changed {
+		nextState, changed, newTitle := mt.activity.OnInput(data, now)
+		if changed {
 			mt.info.ActivityState = nextState
 			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
 			stateChanged = true
+		}
+		if newTitle != "" && (mt.info.Title == "codex" || mt.info.Title == "agy" || mt.info.Title == "Antigravity") {
+			mt.info.Title = newTitle
+			titleChanged = true
+		}
+		if stateChanged || titleChanged {
 			infoCopy = mt.info
 		}
 	}
 	ptyProc := mt.pty
 	mt.mu.Unlock()
 
+	if titleChanged {
+		if m.db != nil {
+			_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
+		}
+		if m.onEvent != nil {
+			m.onEvent("terminal.updated", infoCopy)
+		}
+	}
 	if stateChanged && m.onEvent != nil {
 		m.onEvent("terminal.activity", infoCopy)
 	}
