@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 
@@ -101,10 +102,12 @@ type ManagedTerminal struct {
 }
 
 type Manager struct {
-	db       *sql.DB
-	onEvent  func(eventType string, payload any)
-	mu       sync.RWMutex
-	sessions map[string]*ManagedTerminal
+	db        *sql.DB
+	onEvent   func(eventType string, payload any)
+	mu        sync.RWMutex
+	sessions  map[string]*ManagedTerminal
+	hookURL   string
+	hookToken string
 }
 
 func NewManager(db *sql.DB, onEvent func(eventType string, payload any)) *Manager {
@@ -113,6 +116,15 @@ func NewManager(db *sql.DB, onEvent func(eventType string, payload any)) *Manage
 		onEvent:  onEvent,
 		sessions: make(map[string]*ManagedTerminal),
 	}
+}
+
+// SetHookEndpoint configures the daemon HTTP callback URL and Bearer token injected into
+// every spawned terminal so Codex lifecycle hooks can report instant state transitions.
+func (m *Manager) SetHookEndpoint(hookURL, hookToken string) {
+	m.mu.Lock()
+	m.hookURL = hookURL
+	m.hookToken = hookToken
+	m.mu.Unlock()
 }
 
 type CreateRequest struct {
@@ -148,12 +160,34 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 		}
 	}
 
-	ptyProc, err := startPlatformPTY(req.Shell, req.Command, req.CWD, req.Env, req.Cols, req.Rows)
+	id := "trm_" + uuid.NewString()[:8]
+
+	m.mu.RLock()
+	hookURL := m.hookURL
+	hookToken := m.hookToken
+	m.mu.RUnlock()
+
+	spawnEnv := req.Env
+	if hookURL != "" {
+		if len(spawnEnv) == 0 {
+			spawnEnv = os.Environ()
+		} else {
+			cp := make([]string, len(spawnEnv), len(spawnEnv)+3)
+			copy(cp, spawnEnv)
+			spawnEnv = cp
+		}
+		spawnEnv = append(spawnEnv,
+			"TAKO_TERMINAL_ID="+id,
+			"TAKO_HOOK_URL="+hookURL,
+			"TAKO_HOOK_TOKEN="+hookToken,
+		)
+	}
+
+	ptyProc, err := startPlatformPTY(req.Shell, req.Command, req.CWD, spawnEnv, req.Cols, req.Rows)
 	if err != nil {
 		return nil, err
 	}
 
-	id := "trm_" + uuid.NewString()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
 	tracker := newActivityTracker(req.Command, req.Title)
 	info := Info{
@@ -439,6 +473,50 @@ func (m *Manager) Detach(id, clientID string) {
 		}
 	}
 	mt.mu.Unlock()
+}
+
+// ApplyHookEvent updates a terminal's activity state and live title from an authoritative
+// agent lifecycle hook (e.g. Codex hooks.json UserPromptSubmit / PermissionRequest / Stop).
+func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt string) (Info, bool) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return Info{}, false
+	}
+
+	var stateChanged bool
+	var titleChanged bool
+	var infoCopy Info
+	now := time.Now()
+	mt.mu.Lock()
+	if mt.info.Status == "running" && mt.activity != nil {
+		nextState, changed, newTitle := mt.activity.OnHookEvent(eventName, toolName, prompt)
+		if changed {
+			mt.info.ActivityState = nextState
+			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
+			stateChanged = true
+		}
+		if newTitle != "" && (mt.info.Title == "codex" || mt.info.Title == "agy" || mt.info.Title == "Antigravity") {
+			mt.info.Title = newTitle
+			titleChanged = true
+		}
+		infoCopy = mt.info
+	}
+	mt.mu.Unlock()
+
+	if titleChanged {
+		if m.db != nil {
+			_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
+		}
+		if m.onEvent != nil {
+			m.onEvent("terminal.updated", infoCopy)
+		}
+	}
+	if stateChanged && m.onEvent != nil {
+		m.onEvent("terminal.activity", infoCopy)
+	}
+	return infoCopy, true
 }
 
 func (m *Manager) WriteInput(id, clientID string, data []byte) error {

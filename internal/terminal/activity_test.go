@@ -77,3 +77,32 @@ func TestActivityTrackerPlainShellNeverSpins(t *testing.T) {
 		t.Fatalf("plain shell must stay idle, got state=%q changed=%v", st, changed)
 	}
 }
+
+func TestActivityTrackerHookAuthoritative(t *testing.T) {
+	tr := newActivityTracker("codex", "codex")
+	t1 := tr.startedAt.Add(3 * time.Second)
+
+	// 1. UserPromptSubmit -> working + captures prompt title
+	st, changed, title := tr.OnHookEvent("UserPromptSubmit", "", "ping")
+	if !changed || st != "working" || title != "ping" {
+		t.Fatalf("expected working+ping, got state=%q changed=%v title=%q", st, changed, title)
+	}
+
+	// 2. PermissionRequest -> permission
+	st, changed, _ = tr.OnHookEvent("PermissionRequest", "Bash", "")
+	if !changed || st != "permission" {
+		t.Fatalf("expected permission, got state=%q changed=%v", st, changed)
+	}
+
+	// 3. Stop -> instant done
+	st, changed, _ = tr.OnHookEvent("Stop", "", "")
+	if !changed || st != "done" {
+		t.Fatalf("expected done on Stop, got state=%q changed=%v", st, changed)
+	}
+
+	// 4. Subsequent noisy PTY output must NOT flip hook-authoritative terminal back to working
+	st, changed, _ = tr.OnOutput([]byte("⠋ late terminal redraw frame"), t1.Add(50*time.Millisecond))
+	if changed || st != "done" {
+		t.Fatalf("expected PTY noise ignored after hook authority, got state=%q changed=%v", st, changed)
+	}
+}

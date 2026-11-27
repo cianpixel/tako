@@ -166,9 +166,9 @@ func startDetachedDaemon() error {
 	return cmd.Start()
 }
 
-func isDaemonMode(args []string) bool {
+func isFlagPresent(args []string, flagName string) bool {
 	for _, a := range args {
-		if a == "--daemon" {
+		if a == flagName {
 			return true
 		}
 	}
@@ -176,7 +176,11 @@ func isDaemonMode(args []string) bool {
 }
 
 func main() {
-	if isDaemonMode(os.Args[1:]) {
+	if isFlagPresent(os.Args[1:], "--hook") {
+		_ = daemonrun.RunHook()
+		return
+	}
+	if isFlagPresent(os.Args[1:], "--daemon") {
 		if err := daemonrun.Run(daemonrun.Options{
 			ListenAddr:     "127.0.0.1:47821",
 			TrustedOrigins: []string{"*.ts.net"},

@@ -20,16 +20,17 @@ const (
 // terminal resize repaints, and keystroke echo while recognizing active spinners,
 // thinking cues, permission/approval prompts, instant turn completion, and first prompt title.
 type activityTracker struct {
-	isAgent         bool
-	startedAt       time.Time
-	lastResizeAt    time.Time
-	lastKeyAt       time.Time
-	lastSubmitAt    time.Time
-	lastActiveCueAt time.Time
-	promptSubmitted bool
-	state           string
-	inputBuf        []byte
-	capturedTitle   string
+	isAgent           bool
+	hookAuthoritative bool
+	startedAt         time.Time
+	lastResizeAt      time.Time
+	lastKeyAt         time.Time
+	lastSubmitAt      time.Time
+	lastActiveCueAt   time.Time
+	promptSubmitted   bool
+	state             string
+	inputBuf          []byte
+	capturedTitle     string
 }
 
 func newActivityTracker(command, title string) *activityTracker {
@@ -141,6 +142,65 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	return a.state, false, ""
 }
 
+// OnHookEvent applies an authoritative lifecycle event reported directly by Codex hooks.json.
+// Once a hook event is received, PTY byte heuristics are suppressed for this terminal so
+// status transitions happen instantaneously (0ms) with zero false positives.
+func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextState string, changed bool, newTitle string) {
+	ev := strings.TrimSpace(eventName)
+	if ev == "" {
+		return a.state, false, ""
+	}
+	a.isAgent = true
+	a.hookAuthoritative = true
+
+	var target string
+	switch ev {
+	case "SessionStart":
+		if a.state == "" || a.state == "idle" {
+			target = "idle"
+		} else {
+			target = "done"
+		}
+	case "UserPromptSubmit":
+		target = "working"
+		a.promptSubmitted = true
+		if p := strings.TrimSpace(prompt); p != "" && !strings.HasPrefix(p, "/") && a.capturedTitle == "" {
+			if idx := strings.IndexAny(p, "\r\n"); idx >= 0 {
+				p = strings.TrimSpace(p[:idx])
+			}
+			runes := []rune(p)
+			if len(runes) > 64 {
+				p = string(runes[:64]) + "…"
+			}
+			if p != "" {
+				a.capturedTitle = p
+				newTitle = p
+			}
+		}
+	case "PreToolUse":
+		tl := strings.ToLower(strings.TrimSpace(toolName))
+		if strings.Contains(tl, "request_user_input") || strings.Contains(tl, "askuserquestion") || strings.Contains(tl, "ask_user_question") {
+			target = "permission"
+		} else {
+			target = "working"
+		}
+	case "PermissionRequest":
+		target = "permission"
+	case "PostToolUse":
+		target = "working"
+	case "Stop", "Interrupt":
+		target = "done"
+	default:
+		return a.state, false, ""
+	}
+
+	if target != "" && target != a.state {
+		a.state = target
+		return a.state, true, newTitle
+	}
+	return a.state, false, newTitle
+}
+
 // OnOutput analyzes a coalesced PTY output frame and returns:
 // - nextState: updated activity state
 // - changed: whether state transitioned
@@ -150,8 +210,8 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, 0
 	}
 
-	// Non-agent plain shells stay "idle" so shell output never triggers agent spinners.
-	if !a.isAgent {
+	// Non-agent plain shells stay "idle", and hook-authoritative agents ignore noisy PTY heuristics.
+	if !a.isAgent || a.hookAuthoritative {
 		return a.state, false, 0
 	}
 
@@ -215,7 +275,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 
 // OnIdleTimeout is called when no qualifying output arrived within the active idle window.
 func (a *activityTracker) OnIdleTimeout() (nextState string, changed bool) {
-	if !a.isAgent || a.state != "working" {
+	if !a.isAgent || a.hookAuthoritative || a.state != "working" {
 		return a.state, false
 	}
 	a.state = "done"

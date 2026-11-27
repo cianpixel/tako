@@ -264,6 +264,43 @@ func (s *Server) handleControlTerminal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
+	termID := strings.TrimSpace(r.Header.Get("X-Tako-Terminal-Id"))
+	if termID == "" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+		return
+	}
+	var body struct {
+		HookEventName string `json:"hook_event_name"`
+		Event         string `json:"event"`
+		HookEventAlt  string `json:"hookEventName"`
+		ToolName      string `json:"tool_name"`
+		ToolNameAlt   string `json:"toolName"`
+		Prompt        string `json:"prompt"`
+		UserPrompt    string `json:"user_prompt"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&body)
+	evName := body.HookEventName
+	if evName == "" {
+		evName = body.HookEventAlt
+	}
+	if evName == "" {
+		evName = body.Event
+	}
+	toolName := body.ToolName
+	if toolName == "" {
+		toolName = body.ToolNameAlt
+	}
+	prompt := body.Prompt
+	if prompt == "" {
+		prompt = body.UserPrompt
+	}
+	if evName != "" {
+		s.Terminals.ApplyHookEvent(termID, evName, toolName, prompt)
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
 func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // Origin already verified by Auth.GuardMiddleware
 	if err != nil {

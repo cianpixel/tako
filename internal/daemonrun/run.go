@@ -85,6 +85,10 @@ func Run(opts Options) error {
 	if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
 		_ = accSvc.EnableSharedCodexSessions(filepath.Join(homeDir, ".codex", "sessions"))
 	}
+	if exePath, err := os.Executable(); err == nil && exePath != "" {
+		hookCmd := fmt.Sprintf(`"%s" --hook`, filepath.ToSlash(exePath))
+		accSvc.InstallCodexHooksForAll(hookCmd)
+	}
 	_, _ = accSvc.SyncActiveAntigravityAccount(ctx)
 	prjSvc := projects.NewService(db.SQL)
 	hisSvc := history.NewService(db.SQL, accSvc, prjSvc, func(projectID, sessionID string) {
@@ -99,12 +103,13 @@ func Run(opts Options) error {
 		if evType == "terminal.activity" {
 			if info, ok := payload.(terminal.Info); ok && info.ActivityState == "done" {
 				go func() {
-					time.Sleep(200 * time.Millisecond)
+					time.Sleep(150 * time.Millisecond)
 					_ = hisSvc.ScanAllCodexAccounts(ctx)
 				}()
 			}
 		}
 	})
+	trmMgr.SetHookEndpoint("http://"+clientAddr+"/api/v1/hooks/agent", authMgr.LocalToken())
 	remSvc := remote.NewService(db.SQL)
 
 	// Start read-only history watcher in background
