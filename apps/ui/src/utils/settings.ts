@@ -26,6 +26,7 @@ export interface TakoSettings {
   // Agents & Permissions
   agentPermissionMode: AgentPermissionMode;
   defaultAgentId: AgentId;
+  agentStatusHooksEnabled: boolean;
   agentConfigs: Record<AgentId, AgentLaunchConfig>;
 
   // Terminal Appearance & Behavior
@@ -54,6 +55,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   defaultRightSidebarOpen: true,
   agentPermissionMode: 'default',
   defaultAgentId: 'codex',
+  agentStatusHooksEnabled: true,
   agentConfigs: {
     codex: { ...DEFAULT_AGENT_CONFIGS.codex },
     antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity },

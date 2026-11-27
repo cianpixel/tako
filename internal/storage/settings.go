@@ -149,3 +149,19 @@ func (d *DB) GetWorktreeCodexAccountID(cwd string) string {
 	}
 	return ""
 }
+
+// IsAgentStatusHooksEnabled returns whether managed Codex lifecycle hooks are enabled
+// in persisted app_settings (defaults to true when unset).
+func (d *DB) IsAgentStatusHooksEnabled() bool {
+	raw, ok, err := d.GetSetting("app_settings")
+	if err != nil || !ok || len(raw) == 0 {
+		return true
+	}
+	var parsed struct {
+		AgentStatusHooksEnabled *bool `json:"agentStatusHooksEnabled"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || parsed.AgentStatusHooksEnabled == nil {
+		return true
+	}
+	return *parsed.AgentStatusHooksEnabled
+}

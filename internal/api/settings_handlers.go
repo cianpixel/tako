@@ -5,6 +5,9 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/tako-dev/tako/internal/accounts"
+	"github.com/tako-dev/tako/internal/config"
 )
 
 const maxSettingPayloadBytes = 2 << 20 // 2 MiB safety cap per setting payload
@@ -56,6 +59,17 @@ func (s *Server) handlePutSetting(w http.ResponseWriter, r *http.Request) {
 	if err := s.DB.SetSetting(key, json.RawMessage(raw)); err != nil {
 		writeErr(w, http.StatusInternalServerError, "SETTINGS_WRITE_FAILED", err.Error())
 		return
+	}
+	if key == "app_settings" && s.Accounts != nil {
+		if s.DB.IsAgentStatusHooksEnabled() {
+			if paths, pErr := config.DefaultPaths(); pErr == nil {
+				if hookCmd, hErr := accounts.EnsureCodexHookScript(paths.DataDir); hErr == nil && hookCmd != "" {
+					go s.Accounts.InstallCodexHooksForAll(hookCmd)
+				}
+			}
+		} else {
+			go s.Accounts.UninstallCodexHooksForAll()
+		}
 	}
 	if s.Events != nil {
 		s.Events.Publish("settings.updated", map[string]string{"key": key})

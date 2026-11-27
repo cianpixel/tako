@@ -181,3 +181,86 @@ func (s *Service) InstallCodexHooksForAll(hookCommand string) {
 		_ = InstallCodexHooks(acc.HomePath, hookCommand)
 	}
 }
+
+// UninstallCodexHooks removes only Tako-managed entries from <codexHome>/hooks.json,
+// leaving all other hooks untouched.
+func UninstallCodexHooks(codexHome string) error {
+	codexHome = strings.TrimSpace(codexHome)
+	if codexHome == "" {
+		return nil
+	}
+	hooksPath := filepath.Join(codexHome, "hooks.json")
+	raw, err := os.ReadFile(hooksPath)
+	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
+		return nil
+	}
+	root := make(map[string]any)
+	if err := json.Unmarshal(raw, &root); err != nil {
+		return nil
+	}
+	hooksMap, ok := root["hooks"].(map[string]any)
+	if !ok || hooksMap == nil {
+		return nil
+	}
+	changed := false
+	for ev, rawList := range hooksMap {
+		arr, ok := rawList.([]any)
+		if !ok {
+			continue
+		}
+		filtered := make([]any, 0, len(arr))
+		for _, item := range arr {
+			obj, isObj := item.(map[string]any)
+			if !isObj {
+				filtered = append(filtered, item)
+				continue
+			}
+			innerHooks, _ := obj["hooks"].([]any)
+			isTakoGroup := false
+			for _, h := range innerHooks {
+				hObj, _ := h.(map[string]any)
+				cmdStr, _ := hObj["command"].(string)
+				if isTakoHookCommand(cmdStr) {
+					isTakoGroup = true
+					break
+				}
+			}
+			if isTakoGroup {
+				changed = true
+				continue
+			}
+			filtered = append(filtered, item)
+		}
+		hooksMap[ev] = filtered
+	}
+	if !changed {
+		return nil
+	}
+	root["hooks"] = hooksMap
+	out, err := json.MarshalIndent(root, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	return writeFileAtomic(hooksPath, out, 0o600)
+}
+
+// UninstallCodexHooksForAll removes Tako-managed hook entries across all registered Codex homes.
+func (s *Service) UninstallCodexHooksForAll() {
+	accs, err := s.List("codex")
+	if err != nil {
+		return
+	}
+	seen := make(map[string]struct{})
+	for _, acc := range accs {
+		if acc.HomePath == "" {
+			continue
+		}
+		key := strings.ToLower(filepath.Clean(acc.HomePath))
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		_ = UninstallCodexHooks(acc.HomePath)
+	}
+}
