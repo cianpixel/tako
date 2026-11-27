@@ -85,8 +85,7 @@ func Run(opts Options) error {
 	if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
 		_ = accSvc.EnableSharedCodexSessions(filepath.Join(homeDir, ".codex", "sessions"))
 	}
-	if exePath, err := os.Executable(); err == nil && exePath != "" {
-		hookCmd := fmt.Sprintf(`"%s" --hook`, filepath.ToSlash(exePath))
+	if hookCmd, err := accounts.EnsureCodexHookScript(paths.DataDir); err == nil && hookCmd != "" {
 		accSvc.InstallCodexHooksForAll(hookCmd)
 	}
 	_, _ = accSvc.SyncActiveAntigravityAccount(ctx)

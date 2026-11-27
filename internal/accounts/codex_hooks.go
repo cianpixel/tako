@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -18,8 +19,49 @@ var codexManagedHookEvents = []string{
 }
 
 func isTakoHookCommand(cmd string) bool {
-	lower := strings.ToLower(strings.TrimSpace(cmd))
+	lower := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(cmd), `\`, `/`))
+	if strings.Contains(lower, "/tako/hooks/codex-hook.") {
+		return true
+	}
 	return strings.Contains(lower, "tako") && (strings.Contains(lower, "--hook") || strings.HasSuffix(lower, " hook"))
+}
+
+// EnsureCodexHookScript writes a lightweight, permanent hook forwarder script inside Tako's
+// data directory (e.g. %LOCALAPPDATA%\tako\hooks\codex-hook.cmd) and returns the command path
+// for hooks.json. Because the path is stable, moving or rebuilding tako-desktop.exe never
+// invalidates Codex's hook trust entry.
+func EnsureCodexHookScript(dataDir string) (string, error) {
+	hooksDir := filepath.Join(dataDir, "hooks")
+	if err := os.MkdirAll(hooksDir, 0o700); err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		scriptPath := filepath.Join(hooksDir, "codex-hook.cmd")
+		content := "@echo off\r\n" +
+			"setlocal\r\n" +
+			"if \"%TAKO_HOOK_URL%\"==\"\" exit /b 0\r\n" +
+			"if \"%TAKO_TERMINAL_ID%\"==\"\" exit /b 0\r\n" +
+			"\"%SystemRoot%\\System32\\curl.exe\" -sS -X POST \"%TAKO_HOOK_URL%\" --connect-timeout 0.5 --max-time 1.5 -H \"Content-Type: application/json\" -H \"Authorization: Bearer %TAKO_HOOK_TOKEN%\" -H \"X-Tako-Terminal-Id: %TAKO_TERMINAL_ID%\" --data-binary @- >nul 2>&1\r\n" +
+			"exit /b 0\r\n"
+		if existing, err := os.ReadFile(scriptPath); err != nil || string(existing) != content {
+			if err := writeFileAtomic(scriptPath, []byte(content), 0o700); err != nil {
+				return "", err
+			}
+		}
+		return filepath.ToSlash(scriptPath), nil
+	}
+
+	scriptPath := filepath.Join(hooksDir, "codex-hook.sh")
+	content := "#!/bin/sh\n" +
+		"[ -n \"$TAKO_HOOK_URL\" ] && [ -n \"$TAKO_TERMINAL_ID\" ] || exit 0\n" +
+		"curl -sS -X POST \"$TAKO_HOOK_URL\" --connect-timeout 0.5 --max-time 1.5 -H \"Content-Type: application/json\" -H \"Authorization: Bearer $TAKO_HOOK_TOKEN\" -H \"X-Tako-Terminal-Id: $TAKO_TERMINAL_ID\" --data-binary @- >/dev/null 2>&1\n" +
+		"exit 0\n"
+	if existing, err := os.ReadFile(scriptPath); err != nil || string(existing) != content {
+		if err := writeFileAtomic(scriptPath, []byte(content), 0o700); err != nil {
+			return "", err
+		}
+	}
+	return scriptPath, nil
 }
 
 // InstallCodexHooks safely merges Tako's lifecycle hook command into <codexHome>/hooks.json

@@ -25,7 +25,14 @@ func TestInstallCodexHooksPreservesExistingAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cmd := `"C:/Users/Test/tako-desktop.exe" --hook`
+	cmd, err := EnsureCodexHookScript(filepath.Join(dir, "tako"))
+	if err != nil {
+		t.Fatalf("EnsureCodexHookScript: %v", err)
+	}
+	// First install an older --hook command, then upgrade to the fixed script path
+	if err := InstallCodexHooks(dir, `"C:/Users/Test/tako-desktop.exe" --hook`); err != nil {
+		t.Fatalf("InstallCodexHooks legacy: %v", err)
+	}
 	if err := InstallCodexHooks(dir, cmd); err != nil {
 		t.Fatalf("InstallCodexHooks first call: %v", err)
 	}
