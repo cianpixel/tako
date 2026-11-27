@@ -2,6 +2,9 @@ package accounts
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -24,6 +27,16 @@ func isTakoHookCommand(cmd string) bool {
 		return true
 	}
 	return strings.Contains(lower, "tako") && (strings.Contains(lower, "--hook") || strings.HasSuffix(lower, " hook"))
+}
+
+func installAndTrustCodexHooks(codexHome, hookCommand string) error {
+	if err := InstallCodexHooks(codexHome, hookCommand); err != nil {
+		return fmt.Errorf("install: %w", err)
+	}
+	if err := TrustInstalledCodexHooks(codexHome, hookCommand); err != nil {
+		return fmt.Errorf("trust: %w", err)
+	}
+	return nil
 }
 
 // EnsureCodexHookScript writes a lightweight, permanent hook forwarder script inside Tako's
@@ -78,12 +91,24 @@ func InstallCodexHooks(codexHome, hookCommand string) error {
 
 	hooksPath := filepath.Join(codexHome, "hooks.json")
 	root := make(map[string]any)
-	if raw, err := os.ReadFile(hooksPath); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
-		_ = json.Unmarshal(raw, &root)
+	if raw, err := os.ReadFile(hooksPath); err == nil {
+		if len(strings.TrimSpace(string(raw))) > 0 {
+			if err := json.Unmarshal(raw, &root); err != nil {
+				return fmt.Errorf("parse Codex hooks file %s: %w", hooksPath, err)
+			}
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read Codex hooks file %s: %w", hooksPath, err)
+	}
+	if root == nil {
+		root = make(map[string]any)
 	}
 
 	hooksMap, ok := root["hooks"].(map[string]any)
 	if !ok || hooksMap == nil {
+		if _, exists := root["hooks"]; exists {
+			return fmt.Errorf("invalid hooks value in %s", hooksPath)
+		}
 		hooksMap = make(map[string]any)
 	}
 
@@ -92,6 +117,8 @@ func InstallCodexHooks(codexHome, hookCommand string) error {
 		var existingList []any
 		if arr, ok := hooksMap[ev].([]any); ok {
 			existingList = arr
+		} else if _, exists := hooksMap[ev]; exists {
+			return fmt.Errorf("invalid %s hook list in %s", ev, hooksPath)
 		}
 
 		// Keep all non-Tako hook entries intact; check if exact Tako command already exists
@@ -178,28 +205,46 @@ func (s *Service) InstallCodexHooksForAll(hookCommand string) {
 			continue
 		}
 		seen[key] = struct{}{}
-		_ = InstallCodexHooks(acc.HomePath, hookCommand)
+		if err := installAndTrustCodexHooks(acc.HomePath, hookCommand); err != nil {
+			// Hook installation still works if Codex cannot grant trust; it shows its review prompt.
+			log.Printf("[codex-hooks] could not install/trust hooks in %s: %v", acc.HomePath, err)
+		}
 	}
 }
 
 // UninstallCodexHooks removes only Tako-managed entries from <codexHome>/hooks.json,
 // leaving all other hooks untouched.
-func UninstallCodexHooks(codexHome string) error {
+func UninstallCodexHooks(codexHome string, hookCommand ...string) (retErr error) {
 	codexHome = strings.TrimSpace(codexHome)
 	if codexHome == "" {
 		return nil
 	}
+	var legacyKeys []string
+	if len(hookCommand) > 0 && strings.TrimSpace(hookCommand[0]) != "" {
+		legacyKeys, _ = legacyCodexHookTrustKeys(codexHome, hookCommand[0])
+	}
+	defer func() {
+		if retErr == nil && len(hookCommand) > 0 && strings.TrimSpace(hookCommand[0]) != "" {
+			retErr = errors.Join(retErr, RevokeCodexHookTrust(codexHome, hookCommand[0], legacyKeys...))
+		}
+	}()
 	hooksPath := filepath.Join(codexHome, "hooks.json")
 	raw, err := os.ReadFile(hooksPath)
-	if err != nil || len(strings.TrimSpace(string(raw))) == 0 {
+	if os.IsNotExist(err) || (err == nil && len(strings.TrimSpace(string(raw))) == 0) {
 		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read Codex hooks file %s: %w", hooksPath, err)
 	}
 	root := make(map[string]any)
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return nil
+		return fmt.Errorf("parse Codex hooks file %s: %w", hooksPath, err)
 	}
 	hooksMap, ok := root["hooks"].(map[string]any)
 	if !ok || hooksMap == nil {
+		if _, exists := root["hooks"]; exists {
+			return fmt.Errorf("invalid hooks value in %s", hooksPath)
+		}
 		return nil
 	}
 	changed := false
@@ -246,7 +291,7 @@ func UninstallCodexHooks(codexHome string) error {
 }
 
 // UninstallCodexHooksForAll removes Tako-managed hook entries across all registered Codex homes.
-func (s *Service) UninstallCodexHooksForAll() {
+func (s *Service) UninstallCodexHooksForAll(hookCommand ...string) {
 	accs, err := s.List("codex")
 	if err != nil {
 		return
@@ -261,6 +306,8 @@ func (s *Service) UninstallCodexHooksForAll() {
 			continue
 		}
 		seen[key] = struct{}{}
-		_ = UninstallCodexHooks(acc.HomePath)
+		if err := UninstallCodexHooks(acc.HomePath, hookCommand...); err != nil {
+			log.Printf("[codex-hooks] could not uninstall/revoke trust in %s: %v", acc.HomePath, err)
+		}
 	}
 }

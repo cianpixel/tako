@@ -87,6 +87,7 @@ func Run(opts Options) error {
 	}
 	if db.IsAgentStatusHooksEnabled() {
 		if hookCmd, err := accounts.EnsureCodexHookScript(paths.DataDir); err == nil && hookCmd != "" {
+			accSvc.SetCodexHookCommand(hookCmd)
 			accSvc.InstallCodexHooksForAll(hookCmd)
 		}
 	}

@@ -8,6 +8,7 @@
     "desktop:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1",
     "ui:dev": "pnpm --filter @tako/ui dev --host 127.0.0.1",
     "build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1",
+    "build:go": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -SkipUI",
     "ui:build": "pnpm --filter @tako/ui build"
   }
 }

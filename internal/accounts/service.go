@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -37,10 +39,40 @@ type Service struct {
 	db                     *sql.DB
 	codexHomesDir          string
 	sharedCodexSessionsDir string
+	mu                     sync.RWMutex
+	codexHookCmd           string
 }
 
 func NewService(db *sql.DB, codexHomesDir string) *Service {
 	return &Service{db: db, codexHomesDir: codexHomesDir}
+}
+
+// SetCodexHookCommand configures the Codex hook command to install automatically
+// whenever a new Codex account is created or imported. Passing an empty string
+// disables automatic hook installation for new accounts.
+func (s *Service) SetCodexHookCommand(cmd string) {
+	s.mu.Lock()
+	s.codexHookCmd = strings.TrimSpace(cmd)
+	s.mu.Unlock()
+}
+
+func (s *Service) CodexHookCommand() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.codexHookCmd
+}
+
+func (s *Service) ensureCodexHooksForHome(homePath string) {
+	s.mu.RLock()
+	cmd := s.codexHookCmd
+	s.mu.RUnlock()
+	if cmd == "" || strings.TrimSpace(homePath) == "" {
+		return
+	}
+	if err := installAndTrustCodexHooks(homePath, cmd); err != nil {
+		// Hook installation still works if Codex cannot grant trust; it shows its review prompt.
+		log.Printf("[codex-hooks] could not install/trust hooks in %s: %v", homePath, err)
+	}
 }
 
 // EnsureDefaultCodexHome auto-registers ~/.codex if it exists and is not yet imported.
@@ -188,6 +220,7 @@ func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName str
 		return nil, fmt.Errorf("create managed CODEX_HOME: %w", err)
 	}
 	_ = s.ensureSharedSessionsForHome(homePath)
+	s.ensureCodexHooksForHome(homePath)
 	now := time.Now().UTC().Format(time.RFC3339)
 	status, reason := providers.CheckCodexLoginStatus(ctx, homePath)
 
@@ -234,6 +267,7 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 		return nil, err
 	}
 	_ = s.ensureSharedSessionsForHome(cleanPath)
+	s.ensureCodexHooksForHome(cleanPath)
 	return s.Get(id)
 }
 

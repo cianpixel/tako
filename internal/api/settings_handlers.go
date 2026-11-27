@@ -60,16 +60,8 @@ func (s *Server) handlePutSetting(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "SETTINGS_WRITE_FAILED", err.Error())
 		return
 	}
-	if key == "app_settings" && s.Accounts != nil {
-		if s.DB.IsAgentStatusHooksEnabled() {
-			if paths, pErr := config.DefaultPaths(); pErr == nil {
-				if hookCmd, hErr := accounts.EnsureCodexHookScript(paths.DataDir); hErr == nil && hookCmd != "" {
-					go s.Accounts.InstallCodexHooksForAll(hookCmd)
-				}
-			}
-		} else {
-			go s.Accounts.UninstallCodexHooksForAll()
-		}
+	if key == "app_settings" {
+		s.syncCodexHooksSetting()
 	}
 	if s.Events != nil {
 		s.Events.Publish("settings.updated", map[string]string{"key": key})
@@ -103,8 +95,13 @@ func (s *Server) handleBatchSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "SETTINGS_WRITE_FAILED", err.Error())
 		return
 	}
-	if written > 0 && s.Events != nil {
-		s.Events.Publish("settings.updated", map[string]any{"batch": true, "written": written})
+	if written > 0 {
+		if _, hasAppSettings := filtered["app_settings"]; hasAppSettings {
+			s.syncCodexHooksSetting()
+		}
+		if s.Events != nil {
+			s.Events.Publish("settings.updated", map[string]any{"batch": true, "written": written})
+		}
 	}
 	all, err := s.DB.ListSettings()
 	if err != nil {
@@ -115,4 +112,22 @@ func (s *Server) handleBatchSettings(w http.ResponseWriter, r *http.Request) {
 		"written": written,
 		"items":   all,
 	})
+}
+
+func (s *Server) syncCodexHooksSetting() {
+	if s.Accounts == nil {
+		return
+	}
+	if s.DB.IsAgentStatusHooksEnabled() {
+		if paths, pErr := config.DefaultPaths(); pErr == nil {
+			if hookCmd, hErr := accounts.EnsureCodexHookScript(paths.DataDir); hErr == nil && hookCmd != "" {
+				s.Accounts.SetCodexHookCommand(hookCmd)
+				go s.Accounts.InstallCodexHooksForAll(hookCmd)
+			}
+		}
+		return
+	}
+	hookCmd := s.Accounts.CodexHookCommand()
+	s.Accounts.SetCodexHookCommand("")
+	go s.Accounts.UninstallCodexHooksForAll(hookCmd)
 }
