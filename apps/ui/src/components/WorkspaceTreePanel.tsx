@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
@@ -649,6 +649,42 @@ interface WorkspaceTreePanelProps {
 
 type ActiveSubMenu = null | 'status' | 'open-in' | 'accounts' | 'copy' | 'parent' | 'group';
 
+const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }> = ({
+  className,
+  children,
+}) => {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [offsetY, setOffsetY] = useState(0);
+  const [flipLeft, setFlipLeft] = useState(false);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 8;
+    if (rect.bottom > window.innerHeight - pad) {
+      const overflow = rect.bottom - (window.innerHeight - pad);
+      const maxUp = Math.max(0, rect.top - pad);
+      setOffsetY(-Math.min(overflow, maxUp));
+    } else {
+      setOffsetY(0);
+    }
+    if (rect.right > window.innerWidth - pad) {
+      setFlipLeft(true);
+    }
+  }, []);
+
+  return (
+    <div
+      ref={ref}
+      style={{ top: offsetY }}
+      className={`absolute ${flipLeft ? 'right-full mr-1' : 'left-full ml-1'} max-h-[calc(100vh-16px)] overflow-y-auto rounded-[12px] tako-menu p-1.5 space-y-0.5 ${className}`}
+    >
+      {children}
+    </div>
+  );
+};
+
 const ProjectWorkspacesGroup: React.FC<{
   project: Project;
   meta: ProjectUIMeta;
@@ -754,6 +790,17 @@ const ProjectWorkspacesGroup: React.FC<{
       window.removeEventListener('mousedown', onDocDown);
       window.removeEventListener('keydown', onKey);
     };
+  }, [wtMenu]);
+
+  useLayoutEffect(() => {
+    if (!wtMenu || !wtMenuRef.current) return;
+    const rect = wtMenuRef.current.getBoundingClientRect();
+    const pad = 8;
+    const clampedY = Math.max(pad, Math.min(wtMenu.y, window.innerHeight - rect.height - pad));
+    const clampedX = Math.max(pad, Math.min(wtMenu.x, window.innerWidth - rect.width - pad));
+    if (clampedY !== wtMenu.y || clampedX !== wtMenu.x) {
+      setWtMenu((prev) => (prev ? { ...prev, x: clampedX, y: clampedY } : null));
+    }
   }, [wtMenu]);
 
   const wtQ = useQuery({
@@ -1361,8 +1408,8 @@ const ProjectWorkspacesGroup: React.FC<{
                 onContextMenu={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  const y = Math.min(e.clientY, Math.max(20, window.innerHeight - 440));
-                  const x = Math.min(e.clientX, Math.max(20, window.innerWidth - 260));
+                  const y = Math.min(e.clientY, Math.max(8, window.innerHeight - 520));
+                  const x = Math.min(e.clientX, Math.max(8, window.innerWidth - 260));
                   setWtMenu({ wt, x, y });
                   setSubMenu(null);
                 }}
@@ -1678,7 +1725,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'status' && (
-                    <div className="absolute left-full top-0 ml-1 w-44 rounded-[12px] tako-menu p-1.5 space-y-0.5">
+                    <ContextSubMenu className="w-44">
                       {WORKSPACE_STATUS_OPTIONS.map((st) => (
                         <button
                           key={st.label}
@@ -1695,7 +1742,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           {(wm.status || '') === st.key && <Check className="w-3 h-3 text-[#f0f0f0]" />}
                         </button>
                       ))}
-                    </div>
+                    </ContextSubMenu>
                   )}
                 </div>
 
@@ -1730,7 +1777,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'open-in' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] tako-menu p-1.5 space-y-0.5">
+                    <ContextSubMenu className="w-48">
                       {(
                         [
                           { app: 'explorer', label: 'File Explorer' },
@@ -1755,7 +1802,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           <span>{item.label}</span>
                         </button>
                       ))}
-                    </div>
+                    </ContextSubMenu>
                   )}
                 </div>
 
@@ -1772,7 +1819,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'accounts' && (
-                    <div className="absolute left-full top-0 ml-1 w-60 rounded-[12px] tako-menu p-1.5 space-y-0.5">
+                    <ContextSubMenu className="w-60">
                       <div className="px-2 py-1 text-[10px] uppercase text-[#73737a]">Codex Account for Workspace</div>
                       <button
                         onClick={() => {
@@ -1804,7 +1851,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           {wm.accountId === acc.id && <Check className="w-3 h-3 text-[#f0f0f0] shrink-0" />}
                         </button>
                       ))}
-                    </div>
+                    </ContextSubMenu>
                   )}
                 </div>
 
@@ -1821,7 +1868,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'copy' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] tako-menu p-1.5 space-y-0.5">
+                    <ContextSubMenu className="w-48">
                       <button
                         onClick={() => {
                           navigator.clipboard?.writeText(targetWt.path);
@@ -1851,7 +1898,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           Copy HEAD SHA ({targetWt.head})
                         </button>
                       )}
-                    </div>
+                    </ContextSubMenu>
                   )}
                 </div>
 
@@ -1868,7 +1915,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'parent' && (
-                    <div className="absolute left-full top-0 ml-1 w-52 rounded-[12px] tako-menu p-1.5 space-y-0.5">
+                    <ContextSubMenu className="w-52">
                       <button
                         onClick={() => {
                           setWtMenu(null);
@@ -1891,7 +1938,7 @@ const ProjectWorkspacesGroup: React.FC<{
                             : 'Hide Worktree'}
                         </button>
                       )}
-                    </div>
+                    </ContextSubMenu>
                   )}
                 </div>
 
@@ -1908,7 +1955,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <ChevronRight className="w-3.5 h-3.5 text-[#73737a]" />
                   </button>
                   {subMenu === 'group' && (
-                    <div className="absolute left-full top-0 ml-1 w-48 rounded-[12px] tako-menu p-1.5 space-y-0.5">
+                    <ContextSubMenu className="w-48">
                       <button
                         onClick={async () => {
                           setWtMenu(null);
@@ -1937,7 +1984,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           Remove from Group
                         </button>
                       )}
-                    </div>
+                    </ContextSubMenu>
                   )}
                 </div>
               </>
