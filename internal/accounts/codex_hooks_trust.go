@@ -81,7 +81,9 @@ func TrustInstalledCodexHooks(codexHome, hookCommand string) error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := codexCommand(ctx, codex, "app-server")
+	// Match Orca's short-lived probe: keep plugin startup from creating side effects
+	// and avoid depending on the caller's interactive approval policy.
+	cmd := codexCommand(ctx, codex, "-c", "approval_policy=never", "-c", "features.plugins=false", "app-server")
 	cmd.Dir = codexHome
 	cmd.Env = make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
@@ -191,12 +193,17 @@ func TrustInstalledCodexHooks(codexHome, hookCommand string) error {
 		key, _ := hook["key"].(string)
 		hash, _ := hook["currentHash"].(string)
 		if command == hookCommand && key != "" && hash != "" {
-			trust[key] = map[string]any{"trusted_hash": hash, "enabled": true}
+			// Codex's own Trust all action writes only trusted_hash. `enabled` is
+			// a separate runtime toggle and must not be changed by a trust grant.
+			trust[key] = map[string]any{"trusted_hash": hash}
 			trustEntries[key] = hash
 		}
 	}
 	if len(trust) == 0 {
 		return errors.New("Codex did not report hashable Tako hook entries")
+	}
+	if len(trust) != len(codexManagedHookEvents) {
+		return fmt.Errorf("Codex reported %d hashable Tako hook entries; expected %d", len(trust), len(codexManagedHookEvents))
 	}
 	if err := write(map[string]any{
 		"method": "config/batchWrite", "id": 3,
@@ -228,6 +235,9 @@ func TrustInstalledCodexHooks(codexHome, hookCommand string) error {
 		if !trusted[key] {
 			return fmt.Errorf("Codex did not confirm trust for Tako hook %q", key)
 		}
+	}
+	if len(trusted) != len(trust) {
+		return fmt.Errorf("Codex verified %d of %d Tako hook trust entries", len(trusted), len(trust))
 	}
 	finalHooksHash, err := hashFileOrMissing(filepath.Join(codexHome, "hooks.json"))
 	if err != nil {
@@ -621,8 +631,7 @@ func isEscaped(line string, index int) bool {
 
 func codexCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
 	if runtime.GOOS == "windows" && (strings.EqualFold(filepath.Ext(executable), ".cmd") || strings.EqualFold(filepath.Ext(executable), ".bat")) {
-		cmdLine := fmt.Sprintf(`""%s" %s"`, executable, strings.Join(args, " "))
-		return config.HideWindow(exec.CommandContext(ctx, "cmd.exe", "/d", "/s", "/c", cmdLine))
+		return config.HideWindow(newCodexBatchCommand(ctx, executable, args...))
 	}
 	return config.HideWindow(exec.CommandContext(ctx, executable, args...))
 }
