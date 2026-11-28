@@ -299,6 +299,21 @@ html, body, #root {
   background-clip: padding-box;
 }
 
+/* Reclaim the 14px desktop scrollbar gutter on mobile touch viewports so xterm fills edge-to-edge */
+@media (max-width: 767px) {
+  .xterm {
+    padding: 4px 2px;
+  }
+  .xterm .xterm-viewport {
+    scrollbar-width: none;
+  }
+  .xterm .xterm-viewport::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+    display: none;
+  }
+}
+
 .xterm .xterm-scrollable-element > .xterm-scrollbar > .xterm-slider {
   border-radius: 4px;
 }
