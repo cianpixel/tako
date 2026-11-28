@@ -740,12 +740,12 @@ export default function App() {
     ) => {
       const targetProjectId = projectOverride ?? activeProjectId;
       const targetCwd = cwdOverride ?? effectiveWorktreePath;
-      const isCodexCommand = Boolean(command && /^codex(?:\s|$)/i.test(command.trim()));
-      const rawAccountId = accountId ?? (isCodexCommand ? getWorktreeCodexAccountId(targetCwd) : undefined);
+      // Only send account_id when explicitly chosen by the user; otherwise let the Go backend
+      // resolve worktree -> project -> global default authoritatively from SQLite.
       const validCodexIds = new Set(codexAccounts.map((a) => a.id));
       const effectiveAccountId =
-        rawAccountId && (validCodexIds.size === 0 || validCodexIds.has(rawAccountId))
-          ? rawAccountId
+        accountId && (validCodexIds.size === 0 || validCodexIds.has(accountId))
+          ? accountId
           : undefined;
       if (targetProjectId && targetProjectId !== activeProjectId) {
         setActiveProjectId(targetProjectId);
@@ -755,7 +755,6 @@ export default function App() {
         if (branchOverride !== undefined) setActiveWorktreeBranch(branchOverride);
       }
 
-      const cfg = loadSettings();
       const inferredTitle =
         titleOverride ??
         (command
@@ -938,7 +937,6 @@ export default function App() {
     try {
       await api.openExternalTerminal(
         effectiveWorktreePath || activeProject?.display_path,
-        effectiveWorkspaceCodexAccountId,
       );
     } catch (err) {
       void showAlert({
