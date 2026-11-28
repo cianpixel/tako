@@ -1,10 +1,14 @@
 ﻿package api
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"io/fs"
+	"mime"
 	"net"
 	"net/http"
 	"os"
@@ -189,6 +193,24 @@ func (s *Server) Handler() http.Handler {
 	return root
 }
 
+func assetContentType(p string) string {
+	switch strings.ToLower(filepath.Ext(p)) {
+	case ".js", ".mjs":
+		return "application/javascript; charset=utf-8"
+	case ".css":
+		return "text/css; charset=utf-8"
+	case ".svg":
+		return "image/svg+xml"
+	case ".html":
+		return "text/html; charset=utf-8"
+	default:
+		if ct := mime.TypeByExtension(filepath.Ext(p)); ct != "" {
+			return ct
+		}
+		return "application/octet-stream"
+	}
+}
+
 func spaFileHandler(distFS fs.FS) http.Handler {
 	fileServer := http.FileServer(http.FS(distFS))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -202,6 +224,24 @@ func spaFileHandler(distFS fs.FS) http.Handler {
 		if _, err := fs.Stat(distFS, p); err == nil {
 			fileServer.ServeHTTP(w, r)
 			return
+		}
+		// Serve pre-gzipped embedded assets (.js.gz, .css.gz, .svg.gz) with zero runtime CPU
+		if gzBytes, err := fs.ReadFile(distFS, p+".gz"); err == nil {
+			w.Header().Set("Content-Type", assetContentType(p))
+			w.Header().Set("Vary", "Accept-Encoding")
+			if strings.HasPrefix(p, "assets/") {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+				_, _ = w.Write(gzBytes)
+				return
+			}
+			if gr, gerr := gzip.NewReader(bytes.NewReader(gzBytes)); gerr == nil {
+				defer gr.Close()
+				_, _ = io.Copy(w, gr)
+				return
+			}
 		}
 		// Fallback to index.html for client-side routing
 		indexBytes, err := fs.ReadFile(distFS, "index.html")

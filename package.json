@@ -8,7 +8,18 @@
     "desktop:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1",
     "ui:dev": "pnpm --filter @tako/ui dev --host 127.0.0.1",
     "build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1",
+    "build:all": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -IncludeCLI",
+    "build:ui": "pnpm --filter @tako/ui build",
+    "ui:build": "pnpm --filter @tako/ui build",
     "build:go": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -SkipUI",
-    "ui:build": "pnpm --filter @tako/ui build"
+    "build:desktop": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -SkipUI",
+    "build:cli": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -SkipUI -SkipDesktop -IncludeCLI",
+    "build:zip": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Release",
+    "build:nsis": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Installer",
+    "build:msi": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -MSI",
+    "build:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Clean",
+    "typecheck": "pnpm --filter @tako/ui exec tsc --noEmit",
+    "check": "go vet ./... && pnpm typecheck",
+    "test": "go test ./..."
   }
 }

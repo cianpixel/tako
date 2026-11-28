@@ -4,11 +4,12 @@ import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import zlib from 'zlib';
 
 function readDaemonInfo(): { addr: string; local_token: string } | null {
   try {
-    const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
-    const infoPath = path.join(localAppData, 'tako', 'daemon.json');
+    const takoHome = process.env.TAKO_HOME?.trim() || path.join(os.homedir(), '.tako');
+    const infoPath = path.join(takoHome, 'daemon.json');
     return JSON.parse(fs.readFileSync(infoPath, 'utf8'));
   } catch {
     return null;
@@ -17,18 +18,33 @@ function readDaemonInfo(): { addr: string; local_token: string } | null {
 
 const uiOutDir = path.resolve(__dirname, '../../internal/uiembed/dist');
 
-function preserveDistGitkeep() {
+function optimizeEmbeddedDist() {
   return {
-    name: 'preserve-dist-gitkeep',
+    name: 'optimize-embedded-dist',
     closeBundle() {
       fs.mkdirSync(uiOutDir, { recursive: true });
       fs.writeFileSync(path.join(uiOutDir, '.gitkeep'), '');
+      // Pre-gzip hashed JS/CSS/SVG assets so Go embeds compressed bytes (~1.1MB smaller binaries + faster LAN load)
+      const assetsDir = path.join(uiOutDir, 'assets');
+      if (!fs.existsSync(assetsDir)) return;
+      for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        if (!/\.(js|css|svg)$/i.test(entry.name)) continue;
+        const full = path.join(assetsDir, entry.name);
+        const raw = fs.readFileSync(full);
+        if (raw.length < 1024) continue;
+        const gz = zlib.gzipSync(raw, { level: 9 });
+        if (gz.length < raw.length) {
+          fs.writeFileSync(`${full}.gz`, gz);
+          fs.unlinkSync(full);
+        }
+      }
     },
   };
 }
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), preserveDistGitkeep()],
+  plugins: [react(), tailwindcss(), optimizeEmbeddedDist()],
   build: {
     outDir: uiOutDir,
     emptyOutDir: true,
