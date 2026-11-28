@@ -239,6 +239,7 @@ export default function App() {
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const didInitialRestoreRef = React.useRef(false);
+  const knownTerminalIdsRef = React.useRef<Set<string>>(new Set());
 
   const openSettings = useCallback((tab: SettingsTabId = 'general') => {
     setSettingsTab(tab);
@@ -378,12 +379,19 @@ export default function App() {
     }
   }, [projectsQ.isSuccess, projectsQ.data, activeProjectId, activeWorktreePath, activeWorktreeBranch]);
 
-  // Restore running daemon terminals once on initial load
+  // Restore running daemon terminals on initial load, and live-sync newly created / closed
+  // terminals across devices (Desktop <-> Mobile) whenever terminalsQ updates via WebSocket.
   useEffect(() => {
-    if (!didInitialRestoreRef.current && terminalsQ.data?.items) {
+    const items = terminalsQ.data?.items;
+    if (!items) return;
+
+    if (!didInitialRestoreRef.current) {
       didInitialRestoreRef.current = true;
+      for (const t of items) {
+        knownTerminalIdsRef.current.add(t.id);
+      }
       if (!loadSettings().restoreRunningTerminalsOnLoad) return;
-      const running = terminalsQ.data.items.filter((t) => t.status === 'running');
+      const running = items.filter((t) => t.status === 'running');
       if (running.length > 0) {
         setOpenTabs(running);
         const layouts: Record<string, WorkspaceLayoutState> = {};
@@ -405,7 +413,86 @@ export default function App() {
           if (first.cwd) setActiveWorktreePath(first.cwd);
         }
       }
+      return;
     }
+
+    const liveIdSet = new Set(items.map((t) => t.id));
+    const newlyCreatedRunning = items.filter(
+      (t) => t.status === 'running' && !knownTerminalIdsRef.current.has(t.id),
+    );
+    const previouslyKnown = new Set(knownTerminalIdsRef.current);
+    for (const t of items) {
+      knownTerminalIdsRef.current.add(t.id);
+    }
+
+    setOpenTabs((prev) => {
+      const removedIds = new Set<string>();
+      const kept = prev.filter((t) => {
+        if (previouslyKnown.has(t.id) && !liveIdSet.has(t.id)) {
+          removedIds.add(t.id);
+          return false;
+        }
+        return true;
+      });
+      const existingIds = new Set(kept.map((t) => t.id));
+      const toAdd = newlyCreatedRunning.filter((t) => !existingIds.has(t.id));
+      if (removedIds.size === 0 && toAdd.length === 0) {
+        return prev;
+      }
+      const nextTabs = [...kept, ...toAdd];
+
+      // Update workspaceLayouts for any workspace that gained a first tab or lost its active/split tab.
+      setWorkspaceLayouts((prevLayouts) => {
+        let changed = false;
+        const nextLayouts = { ...prevLayouts };
+
+        // 1. Clean up removed terminal IDs from split panes & activeTabId
+        if (removedIds.size > 0) {
+          for (const [k, lay] of Object.entries(nextLayouts)) {
+            const hadActive = lay.activeTabId ? removedIds.has(lay.activeTabId) : false;
+            const filteredSplits = lay.splitPaneIds.filter((pid) => !removedIds.has(pid));
+            if (hadActive || filteredSplits.length !== lay.splitPaneIds.length) {
+              changed = true;
+              const remainingInWs = nextTabs.filter(
+                (t) => (normalizePathKey(t.cwd) || '__global__') === k,
+              );
+              const nextActive = hadActive
+                ? (filteredSplits[0] ?? remainingInWs[remainingInWs.length - 1]?.id ?? null)
+                : lay.activeTabId;
+              const nextSplits =
+                filteredSplits.length > 0
+                  ? filteredSplits
+                  : nextActive
+                    ? [nextActive]
+                    : [];
+              nextLayouts[k] = {
+                ...lay,
+                activeTabId: nextActive,
+                splitPaneIds: nextSplits,
+              };
+            }
+          }
+        }
+
+        // 2. For newly created terminals, auto-activate only if that workspace has no active tab yet
+        for (const added of toAdd) {
+          const k = normalizePathKey(added.cwd) || '__global__';
+          const lay = nextLayouts[k];
+          if (!lay || !lay.activeTabId) {
+            changed = true;
+            nextLayouts[k] = {
+              activeTabId: added.id,
+              splitPaneIds: [added.id],
+              splitDir: lay?.splitDir ?? 'vertical',
+            };
+          }
+        }
+
+        return changed ? nextLayouts : prevLayouts;
+      });
+
+      return nextTabs;
+    });
   }, [terminalsQ.data, activeWorktreePath, activeProject]);
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];

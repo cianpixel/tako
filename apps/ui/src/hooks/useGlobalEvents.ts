@@ -244,7 +244,32 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 scheduleInvalidate('health', ['health'], 250);
                 break;
               }
-              case 'terminal.created':
+              case 'terminal.created': {
+                const created = msg.payload as TerminalInfo | undefined;
+                if (created && created.id) {
+                  qc.setQueryData<{ items: TerminalInfo[] }>(['terminals'], (prev) => {
+                    const items = prev?.items ?? [];
+                    if (items.some((t) => t.id === created.id)) return prev;
+                    return { items: [...items, created] };
+                  });
+                }
+                scheduleInvalidate('terminals', ['terminals'], 100);
+                scheduleInvalidate('health', ['health'], 250);
+                break;
+              }
+              case 'terminal.deleted': {
+                const deleted = msg.payload as { id?: string } | undefined;
+                if (deleted?.id) {
+                  qc.setQueryData<{ items: TerminalInfo[] }>(['terminals'], (prev) => {
+                    if (!prev || !Array.isArray(prev.items)) return prev;
+                    if (!prev.items.some((t) => t.id === deleted.id)) return prev;
+                    return { items: prev.items.filter((t) => t.id !== deleted.id) };
+                  });
+                }
+                scheduleInvalidate('terminals', ['terminals'], 100);
+                scheduleInvalidate('health', ['health'], 250);
+                break;
+              }
               case 'terminal.control_changed':
                 scheduleInvalidate('terminals', ['terminals'], 100);
                 scheduleInvalidate('health', ['health'], 250);

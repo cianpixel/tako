@@ -1106,6 +1106,9 @@ func (m *Manager) Kill(id string) error {
 	mt.mu.Lock()
 	err := mt.pty.Close()
 	mt.mu.Unlock()
+	if m.onEvent != nil {
+		m.onEvent("terminal.deleted", map[string]string{"id": id})
+	}
 	return err
 }
 
