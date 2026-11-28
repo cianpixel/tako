@@ -43,12 +43,47 @@ type gitGenerateCommitMessageResponse struct {
 	Model   string `json:"model,omitempty"`
 }
 
+type storedCommitAISettings struct {
+	DefaultAgentID  string `json:"defaultAgentId"`
+	SourceControlAi struct {
+		Agent        string `json:"agent"`
+		Model        string `json:"model"`
+		Effort       string `json:"effort"`
+		CustomPrompt string `json:"customPrompt"`
+	} `json:"sourceControlAi"`
+}
+
+func (s *Server) resolveCommitMessageSettings(req *gitGenerateCommitMessageRequest) {
+	if s.DB == nil {
+		return
+	}
+	raw, ok, err := s.DB.GetSetting("app_settings")
+	if err != nil || !ok || len(raw) == 0 {
+		return
+	}
+	var stored storedCommitAISettings
+	if json.Unmarshal(raw, &stored) != nil {
+		return
+	}
+	// SQLite app_settings is authoritative for Source Control AI settings.
+	if stored.SourceControlAi.Agent != "" {
+		req.Agent = stored.SourceControlAi.Agent
+	}
+	if stored.DefaultAgentID != "" {
+		req.PreferredAgent = stored.DefaultAgentID
+	}
+	req.Model = strings.TrimSpace(stored.SourceControlAi.Model)
+	req.Effort = strings.TrimSpace(stored.SourceControlAi.Effort)
+	req.CustomPrompt = strings.TrimSpace(stored.SourceControlAi.CustomPrompt)
+}
+
 func (s *Server) handleWorkspaceGitGenerateCommitMessage(w http.ResponseWriter, r *http.Request) {
 	var req gitGenerateCommitMessageRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "BAD_REQUEST", err.Error())
 		return
 	}
+	s.resolveCommitMessageSettings(&req)
 	absRoot, _, err := resolveSafeWorkspacePath(req.Cwd, "")
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, "INVALID_PATH", err.Error())

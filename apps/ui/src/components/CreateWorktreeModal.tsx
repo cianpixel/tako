@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, Worktree } from '../api/client';
 import { loadSettings } from '../utils/settings';
+import { pushSyncedPref } from '../utils/syncedPrefs';
 import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
 import { ChevronDown, Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, Wrench, X } from 'lucide-react';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
@@ -40,6 +41,7 @@ function saveProjectSetupScript(projectId: string, script: string): void {
       delete parsed[projectId];
     }
     localStorage.setItem(SETUP_SCRIPTS_STORAGE_KEY, JSON.stringify(parsed));
+    pushSyncedPref('worktree_setup_scripts', parsed);
   } catch {
     // ignore storage errors
   }

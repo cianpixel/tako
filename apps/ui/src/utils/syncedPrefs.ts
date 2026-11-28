@@ -5,7 +5,9 @@ export type SyncedPrefKey =
   | 'worktree_meta'
   | 'project_meta'
   | 'project_order'
-  | 'quick_commands';
+  | 'quick_commands'
+  | 'launcher_prefs'
+  | 'worktree_setup_scripts';
 
 interface SyncedPrefSpec {
   serverKey: SyncedPrefKey;
@@ -19,6 +21,8 @@ export const SYNCED_PREF_SPECS: readonly SyncedPrefSpec[] = [
   { serverKey: 'project_meta', storageKey: 'tako_project_ui_meta_v1', eventName: 'tako:project-meta-updated' },
   { serverKey: 'project_order', storageKey: 'tako_project_order_v1', eventName: 'tako:project-order-updated' },
   { serverKey: 'quick_commands', storageKey: 'tako_quick_commands_v1', eventName: 'tako:quick-commands-updated' },
+  { serverKey: 'launcher_prefs', storageKey: 'tako_launcher_prefs_v1', eventName: 'tako:launcher-prefs-updated' },
+  { serverKey: 'worktree_setup_scripts', storageKey: 'tako_project_setup_scripts_v1', eventName: 'tako:setup-scripts-updated' },
 ] as const;
 
 const pendingTimers = new Map<SyncedPrefKey, number>();

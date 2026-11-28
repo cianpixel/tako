@@ -6,6 +6,7 @@ import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
 import { buildAgentLaunchCommand, loadSettings } from '../utils/settings';
+import { pushSyncedPref } from '../utils/syncedPrefs';
 import { showAlert } from './AppDialog';
 import {
   ArrowLeft,
@@ -217,6 +218,7 @@ function loadLauncherPrefs(): Record<LauncherAgentId, AgentLauncherPref> {
 function saveLauncherPrefs(prefs: Record<LauncherAgentId, AgentLauncherPref>) {
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    pushSyncedPref('launcher_prefs', prefs);
   } catch {
     // ignore storage errors
   }

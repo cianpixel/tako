@@ -1688,18 +1688,9 @@ const SourceControlPanel: React.FC<{
     setGenerateError(null);
     setFeedback(null);
 
-    const appSettings = loadSettings();
-    const cfg = appSettings.sourceControlAi;
     try {
       const res = await api.workspaceGitGenerateCommitMessage(
-        {
-          cwd,
-          agent: cfg.agent,
-          preferred_agent: appSettings.defaultAgentId,
-          model: cfg.model.trim() || undefined,
-          effort: cfg.effort || undefined,
-          custom_prompt: cfg.customPrompt.trim() || undefined,
-        },
+        { cwd },
         controller.signal,
       );
       if (generateReqIdRef.current !== reqId || controller.signal.aborted) {
