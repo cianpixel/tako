@@ -132,23 +132,33 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     const buf = term.buffer.active;
     let activeScreenRow = buf.cursorY;
-    // Scan from bottom of visible grid upward for any non-empty line BELOW the cursor
-    // (e.g. Codex CLI bottom status/help bar or TUI footer) when scrolled to bottom,
-    // except on alternate screen where full-screen TUI handles its own footer.
+    // Scan below cursor (up to 12 rows) for the last visibly non-empty line
+    // (e.g. CLI bottom status bar or active slash-command menu) when scrolled to bottom.
     if (buf.type === 'normal' && buf.baseY - buf.viewportY <= 1) {
-      for (let r = term.rows - 1; r > activeScreenRow; r--) {
+      const maxScanRow = Math.min(term.rows - 1, activeScreenRow + 12);
+      for (let r = maxScanRow; r > activeScreenRow; r--) {
         const line = buf.getLine(buf.viewportY + r);
-        if (line && line.translateToString(true).trim().length > 0) {
+        if (line && line.translateToString(true).replace(/[\u200B-\u200D\uFEFF\u00AD\s]/g, '').length > 0) {
           activeScreenRow = r;
           break;
         }
       }
     }
 
-    const padTop = 6;
-    const padBottom = 10;
-    const rowHeight = Math.max(12, (fullH - padTop - padBottom) / Math.max(1, term.rows));
-    const activeBottomPx = Math.min(fullH, padTop + (activeScreenRow + 1) * rowHeight + padBottom);
+    const core = (term as unknown as {
+      _core?: {
+        _renderService?: {
+          dimensions?: { css?: { cell?: { height?: number } } };
+        };
+      };
+    })._core;
+    const measuredCellH = core?._renderService?.dimensions?.css?.cell?.height;
+    const rowHeight =
+      measuredCellH && measuredCellH >= 8
+        ? measuredCellH
+        : Math.max(12, fullH / Math.max(1, term.rows));
+    const padBottom = 8;
+    const activeBottomPx = Math.min(fullH, (activeScreenRow + 1) * rowHeight + padBottom);
     // Only push the canvas up by the exact amount needed to keep the active line visible above the keyboard!
     // If content only occupies the top half (activeBottomPx <= visH), autoShift is 0 -> top lines NEVER get pushed off-screen!
     const autoShift = Math.max(0, Math.min(maxShift, Math.round(activeBottomPx - visH)));
@@ -526,7 +536,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (ev.isTrusted) cancelScrollLock();
     };
     el.addEventListener('wheel', onTrustedWheel, { capture: true, passive: false });
-    const frameFreezer = createTerminalFrameFreezer(term, () => enforceLockedScroll(term));
+    const frameFreezer = createTerminalFrameFreezer(term, () => {
+      enforceLockedScroll(term);
+      syncMobileKeyboardShift();
+    });
     const syncScrollBadge = () => {
       // Never fight xterm during a frozen multi-line parse (term.onScroll fires on every \n!)
       if (frameFreezer.isFrozen()) return;
