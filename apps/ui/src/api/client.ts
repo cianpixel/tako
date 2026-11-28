@@ -714,6 +714,22 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ cwd, branch, create }),
     }),
+  workspaceGitGenerateCommitMessage: (
+    payload: {
+      cwd: string;
+      agent?: 'auto' | 'codex' | 'antigravity';
+      preferred_agent?: 'codex' | 'antigravity';
+      model?: string;
+      effort?: string;
+      custom_prompt?: string;
+    },
+    signal?: AbortSignal,
+  ) =>
+    request<{ message: string; agent: string; model?: string }>('/api/v1/workspace/git/generate-commit-message', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    }),
   workspaceChecks: (cwd?: string) => {
     const sp = new URLSearchParams();
     if (cwd) sp.set('cwd', cwd);

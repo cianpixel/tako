@@ -15,6 +15,7 @@ import { PullRequestPanel } from './inspector/PullRequestPanel';
 import { TakoTooltip } from './TakoTooltip';
 import { showConfirm } from './AppDialog';
 import { useTranslation } from '../i18n';
+import { loadSettings, TakoSettings } from '../utils/settings';
 import {
   AlertCircle,
   ArrowDownUp,
@@ -52,6 +53,7 @@ import {
   Regex,
   Search,
   Sparkles,
+  Square,
   Trash2,
   Undo2,
   WholeWord,
@@ -1320,6 +1322,11 @@ const SourceControlPanel: React.FC<{
   const [commitMsg, setCommitMsg] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+  const [sourceControlAi, setSourceControlAi] = useState(() => loadSettings().sourceControlAi);
+  const generateAbortRef = React.useRef<AbortController | null>(null);
+  const generateReqIdRef = React.useRef(0);
   const [diffTarget, setDiffTarget] = useState<{ path: string; staged: boolean; untracked: boolean; committed?: boolean } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [fileFilter, setFileFilter] = useState('');
@@ -1372,7 +1379,10 @@ const SourceControlPanel: React.FC<{
     queryKey: ['workspace-git-status', cwd],
     queryFn: () => api.workspaceGitStatus(cwd!),
     enabled: !!cwd,
-    refetchInterval: 8000,
+    // Real-time kernel FS watcher pushes updates via WebSocket in ~150ms;
+    // keep a lightweight 15s fallback poll and immediate window-focus refresh.
+    refetchInterval: 15000,
+    refetchOnWindowFocus: true,
   });
 
   const branchesQ = useQuery({
@@ -1465,8 +1475,29 @@ const SourceControlPanel: React.FC<{
     setBusyAction(label);
     setFeedback(null);
     try {
-      await fn();
-      refreshAll();
+      const result = await fn();
+      // Hydrate React Query cache directly when the git mutation already returned fresh status
+      // (avoids a redundant second HTTP round-trip).
+      const directStatus =
+        result && typeof result === 'object'
+          ? 'is_git' in result
+            ? result
+            : 'status' in result &&
+                (result as { status?: unknown }).status &&
+                typeof (result as { status?: unknown }).status === 'object' &&
+                'is_git' in ((result as { status?: Record<string, unknown> }).status ?? {})
+              ? (result as { status: unknown }).status
+              : null
+          : null;
+      if (directStatus && cwd) {
+        qc.setQueryData(['workspace-git-status', cwd], directStatus);
+      } else {
+        qc.invalidateQueries({ queryKey: ['workspace-git-status', cwd] });
+      }
+      if (label === 'commit' || label === 'push' || label === 'pull' || label === 'sync' || label === 'publish' || label === 'checkout' || label === 'checkout-new') {
+        qc.invalidateQueries({ queryKey: ['workspace-pr', cwd] });
+        qc.invalidateQueries({ queryKey: ['worktrees'] });
+      }
       if (okMsg) setFeedback({ kind: 'ok', text: okMsg });
     } catch (err) {
       setFeedback({ kind: 'err', text: (err as Error).message });
@@ -1476,18 +1507,20 @@ const SourceControlPanel: React.FC<{
   };
 
   const handleCommit = async (andPush = false, stageAllFirst = false) => {
-    if (!cwd || !commitMsg.trim()) return;
+    if (!cwd || !commitMsg.trim() || isGenerating) return;
+    setGenerateError(null);
     await runAction(
       'commit',
       async () => {
         if (stageAllFirst) {
           await api.workspaceGitStage(cwd, undefined, true);
         }
-        await api.workspaceGitCommit(cwd, commitMsg.trim());
+        const commitRes = await api.workspaceGitCommit(cwd, commitMsg.trim());
         setCommitMsg('');
         if (andPush) {
-          await api.workspaceGitSync(cwd, 'push');
+          return await api.workspaceGitSync(cwd, 'push');
         }
+        return commitRes;
       },
       andPush
         ? t('inspector.pushSuccess', 'Committed and pushed to remote.')
@@ -1529,15 +1562,85 @@ const SourceControlPanel: React.FC<{
     });
   };
 
-  const suggestCommitMessage = () => {
-    const names = [
-      ...(st?.staged ?? []).map((x) => splitFilePath(x.path).fileName),
-      ...(st?.unstaged ?? []).map((x) => splitFilePath(x.path).fileName),
-      ...(st?.untracked ?? []).map((x) => splitFilePath(x.path).fileName),
-    ];
-    const unique = Array.from(new Set(names)).slice(0, 3);
-    if (unique.length === 0) return;
-    setCommitMsg(`chore: update ${unique.join(', ')}${names.length > 3 ? ` (+${names.length - 3})` : ''}`);
+  React.useEffect(() => {
+    const onSettingsUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<TakoSettings>).detail;
+      if (detail?.sourceControlAi) {
+        setSourceControlAi(detail.sourceControlAi);
+      } else {
+        setSourceControlAi(loadSettings().sourceControlAi);
+      }
+    };
+    window.addEventListener('tako:settings-updated', onSettingsUpdated);
+    return () => window.removeEventListener('tako:settings-updated', onSettingsUpdated);
+  }, []);
+
+  React.useEffect(() => {
+    // Abort any in-flight commit message generation when switching workspace or unmounting.
+    return () => {
+      generateReqIdRef.current += 1;
+      generateAbortRef.current?.abort();
+      generateAbortRef.current = null;
+      setIsGenerating(false);
+      setGenerateError(null);
+    };
+  }, [cwd]);
+
+  const handleGenerateCommitMessage = async () => {
+    if (!cwd || isGenerating || busyAction || !hasStaged || commitMsg.trim().length > 0) return;
+    const reqId = ++generateReqIdRef.current;
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+    setIsGenerating(true);
+    setGenerateError(null);
+    setFeedback(null);
+
+    const appSettings = loadSettings();
+    const cfg = appSettings.sourceControlAi;
+    try {
+      const res = await api.workspaceGitGenerateCommitMessage(
+        {
+          cwd,
+          agent: cfg.agent,
+          preferred_agent: appSettings.defaultAgentId,
+          model: cfg.model.trim() || undefined,
+          effort: cfg.effort || undefined,
+          custom_prompt: cfg.customPrompt.trim() || undefined,
+        },
+        controller.signal,
+      );
+      if (generateReqIdRef.current !== reqId || controller.signal.aborted) {
+        return;
+      }
+      // Preserve typed edits if user somehow entered text; otherwise fill the generated message.
+      setCommitMsg((current) => (current.trim().length > 0 ? current : res.message));
+      setGenerateError(null);
+    } catch (err) {
+      if (
+        generateReqIdRef.current !== reqId ||
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError') ||
+        (err instanceof Error && err.name === 'AbortError')
+      ) {
+        // Cancellation is intentional and must not surface as failure.
+        return;
+      }
+      setGenerateError(err instanceof Error ? err.message : 'Failed to generate commit message.');
+    } finally {
+      if (generateReqIdRef.current === reqId) {
+        generateAbortRef.current = null;
+        setIsGenerating(false);
+      }
+    }
+  };
+
+  const handleCancelGenerate = () => {
+    if (!isGenerating) return;
+    generateReqIdRef.current += 1;
+    generateAbortRef.current?.abort();
+    generateAbortRef.current = null;
+    setIsGenerating(false);
+    setGenerateError(null);
   };
 
   const renderFileRow = (
@@ -1691,13 +1794,17 @@ const SourceControlPanel: React.FC<{
 
   // Exact Git commit eligibility & primary action state machine
   const hasMessage = commitMsg.trim().length > 0;
-  const isCommitFieldDisabled = !!busyAction || !hasStaged;
-  const isGenerateDisabled = !!busyAction || !hasStaged || hasMessage;
-  const generateTooltip = !hasStaged
-    ? t('inspector.stageToGenerateHint', 'Stage at least one file to generate a message.')
-    : hasMessage
-      ? t('inspector.clearToRegenerateHint', 'Clear the message to regenerate.')
-      : t('inspector.generateCommitMsg', 'Generate commit message');
+  const isCommitFieldDisabled = !!busyAction || !hasStaged || isGenerating;
+  const isGenerateDisabled = isGenerating || !!busyAction || !hasStaged || hasMessage;
+  const generateTooltip = isGenerating
+    ? t('inspector.generatingCommitMsgStop', 'Generating commit message. Click to stop.')
+    : busyAction === 'commit'
+      ? t('inspector.committing', 'Commit in progress…')
+      : !hasStaged
+        ? t('inspector.stageToGenerateHint', 'Stage at least one file to generate a message.')
+        : hasMessage
+          ? t('inspector.clearToRegenerateHint', 'Clear the message to regenerate.')
+          : t('inspector.generateCommitMsg', 'Generate commit message with AI');
 
   const hasUpstream = Boolean(st?.upstream);
   const ahead = st?.ahead ?? 0;
@@ -1726,7 +1833,7 @@ const SourceControlPanel: React.FC<{
         kind: 'commit',
         label: t('inspector.commitBtn', 'Commit'),
         tooltip: t('inspector.commitStagedTooltip', 'Commit staged changes (Ctrl+Enter)'),
-        disabled: !!busyAction,
+        disabled: !!busyAction || isGenerating,
         onClick: () => void handleCommit(false, false),
       };
     }
@@ -1734,7 +1841,9 @@ const SourceControlPanel: React.FC<{
       return {
         kind: 'commit',
         label: t('inspector.commitBtn', 'Commit'),
-        tooltip: t('inspector.enterCommitMsgTooltip', 'Enter a commit message to commit'),
+        tooltip: isGenerating
+          ? t('inspector.generatingCommitMsg', 'Generating commit message…')
+          : t('inspector.enterCommitMsgTooltip', 'Enter a commit message to commit'),
         disabled: true,
         onClick: () => {},
       };
@@ -1744,7 +1853,7 @@ const SourceControlPanel: React.FC<{
         kind: 'stage',
         label: t('inspector.stageAll', 'Stage All'),
         tooltip: t('inspector.stageAllTooltip', 'Stage all changes'),
-        disabled: !!busyAction,
+        disabled: !!busyAction || isGenerating,
         onClick: () => cwd && void runAction('stage-all', () => api.workspaceGitStage(cwd, undefined, true)),
       };
     }
@@ -1753,7 +1862,7 @@ const SourceControlPanel: React.FC<{
         kind: 'publish',
         label: t('inspector.publishBranch', 'Publish Branch'),
         tooltip: t('inspector.publishBranchTooltip', 'Publish branch to origin'),
-        disabled: !!busyAction,
+        disabled: !!busyAction || isGenerating,
         onClick: () =>
           cwd &&
           void runAction(
@@ -1768,7 +1877,7 @@ const SourceControlPanel: React.FC<{
         kind: 'sync',
         label: t('inspector.syncChanges', 'Sync Changes (↓{{behind}} ↑{{ahead}})', { behind, ahead }),
         tooltip: t('inspector.syncChangesTooltip', 'Pull {{behind}} and push {{ahead}} commits', { behind, ahead }),
-        disabled: !!busyAction,
+        disabled: !!busyAction || isGenerating,
         onClick: () =>
           cwd &&
           void runAction(
@@ -1783,7 +1892,7 @@ const SourceControlPanel: React.FC<{
         kind: 'pull',
         label: `${t('inspector.gitPull', 'Pull')} (${behind})`,
         tooltip: t('inspector.pullCountTooltip', 'Pull {{count}} incoming commits', { count: behind }),
-        disabled: !!busyAction,
+        disabled: !!busyAction || isGenerating,
         onClick: () =>
           cwd &&
           void runAction(
@@ -1798,7 +1907,7 @@ const SourceControlPanel: React.FC<{
         kind: 'push',
         label: `${t('inspector.gitPush', 'Push')} (${ahead})`,
         tooltip: t('inspector.pushCountTooltip', 'Push {{count}} outgoing commits', { count: ahead }),
-        disabled: !!busyAction,
+        disabled: !!busyAction || isGenerating,
         onClick: () =>
           cwd &&
           void runAction(
@@ -2319,12 +2428,16 @@ const SourceControlPanel: React.FC<{
                   {showComposer && (
                     <div className="relative">
                       <textarea
-                        rows={Math.min(5, Math.max(2, commitMsg.split('\n').length))}
+                        rows={Math.min(12, Math.max(2, commitMsg.split('\n').length))}
                         value={commitMsg}
                         disabled={isCommitFieldDisabled}
-                        onChange={(e) => setCommitMsg(e.target.value)}
+                        aria-describedby={generateError ? 'commit-area-generate-error' : undefined}
+                        onChange={(e) => {
+                          setCommitMsg(e.target.value);
+                          if (generateError) setGenerateError(null);
+                        }}
                         onKeyDown={(e) => {
-                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && hasStaged && hasMessage && !busyAction) {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && hasStaged && hasMessage && !busyAction && !isGenerating) {
                             e.preventDefault();
                             void handleCommit(false, false);
                           }
@@ -2332,26 +2445,41 @@ const SourceControlPanel: React.FC<{
                         placeholder={t('inspector.commitPlaceholder', 'Message')}
                         className="mt-0.5 min-h-14 w-full resize-none rounded-md bg-[#1f1f1f]/60 border border-white/[0.12] px-2 py-1.5 pr-8 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none focus:border-white/25 disabled:cursor-not-allowed disabled:border-white/[0.12] disabled:bg-[#1f1f1f]/60"
                       />
-                      <TakoTooltip content={generateTooltip} side="top">
-                        <button
-                          type="button"
-                          aria-disabled={isGenerateDisabled}
-                          onClick={(e) => {
-                            if (isGenerateDisabled) {
-                              e.preventDefault();
-                              return;
-                            }
-                            suggestCommitMessage();
-                          }}
-                          className={`absolute right-1.5 top-2 inline-flex size-5 items-center justify-center rounded transition-colors ${
-                            isGenerateDisabled
-                              ? 'text-[#acacac] opacity-40 cursor-not-allowed'
-                              : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer'
-                          }`}
-                        >
-                          <Sparkles className="size-3.5" />
-                        </button>
-                      </TakoTooltip>
+                      {sourceControlAi.enabled && (
+                        <TakoTooltip content={generateTooltip} side="top">
+                          {isGenerating ? (
+                            <button
+                              type="button"
+                              aria-label={t('inspector.stopGeneratingCommitMsg', 'Stop generating commit message')}
+                              onClick={handleCancelGenerate}
+                              className="group absolute right-1.5 top-2 inline-flex size-5 items-center justify-center rounded text-[#acacac] transition-colors hover:bg-rose-500/15 hover:text-[#f14c4c] cursor-pointer"
+                            >
+                              <RefreshCw className="size-3.5 animate-spin group-hover:hidden group-focus-visible:hidden" />
+                              <Square className="hidden size-3.5 fill-current group-hover:block group-focus-visible:block" />
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              aria-label={t('inspector.generateCommitMsg', 'Generate commit message with AI')}
+                              aria-disabled={isGenerateDisabled}
+                              onClick={(e) => {
+                                if (isGenerateDisabled) {
+                                  e.preventDefault();
+                                  return;
+                                }
+                                void handleGenerateCommitMessage();
+                              }}
+                              className={`absolute right-1.5 top-2 inline-flex size-5 items-center justify-center rounded transition-colors ${
+                                isGenerateDisabled
+                                  ? 'text-[#acacac] opacity-40 cursor-not-allowed'
+                                  : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer'
+                              }`}
+                            >
+                              <Sparkles className="size-3.5" />
+                            </button>
+                          )}
+                        </TakoTooltip>
+                      )}
                     </div>
                   )}
 
@@ -2381,7 +2509,7 @@ const SourceControlPanel: React.FC<{
               </TakoTooltip>
               <button
                 type="button"
-                disabled={!!busyAction}
+                disabled={!!busyAction || isGenerating}
                 onClick={() => setSplitMenuOpen((v) => !v)}
                 className={`h-6 px-1.5 rounded-r-md bg-[#1f1f1f] hover:bg-white/[0.08] border border-l-0 border-white/[0.12] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer ${
                   primaryAction.disabled ? 'opacity-50' : ''
@@ -2564,6 +2692,16 @@ const SourceControlPanel: React.FC<{
                 }`}
               >
                 {feedback.text}
+              </p>
+            )}
+            {generateError && (
+              <p
+                id="commit-area-generate-error"
+                role="alert"
+                aria-live="polite"
+                className="mt-1 text-[11px] leading-4 text-[#f14c4c] break-words [overflow-wrap:anywhere]"
+              >
+                {generateError}
               </p>
             )}
           </div>

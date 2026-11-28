@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, SessionSummary, TerminalInfo } from '../api/client';
+import { api, GitStatusResponse, SessionSummary, TerminalInfo } from '../api/client';
 import { notificationStore } from '../utils/notifications';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import { pathsMatch } from '../utils/workspaceNames';
@@ -86,6 +86,33 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'project.updated':
                 scheduleInvalidate('projects', ['projects'], 150);
                 break;
+              case 'workspace.git.changed': {
+                const payload = msg.payload as
+                  | { cwd?: string; status?: GitStatusResponse }
+                  | undefined;
+                if (isFreshLiveEvent && payload?.cwd && payload.status) {
+                  const watchedCwd = payload.cwd;
+                  const nextStatus = payload.status;
+                  // Directly hydrate matching React Query caches (zero extra HTTP round-trip!).
+                  const queries = qc.getQueryCache().findAll({ queryKey: ['workspace-git-status'] });
+                  let branchChanged = false;
+                  for (const q of queries) {
+                    const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
+                    if (qCwd && pathsMatch(qCwd, watchedCwd)) {
+                      const prev = q.state.data as GitStatusResponse | undefined;
+                      if (prev && prev.branch !== nextStatus.branch) {
+                        branchChanged = true;
+                      }
+                      qc.setQueryData(q.queryKey, nextStatus);
+                    }
+                  }
+                  if (branchChanged) {
+                    scheduleInvalidate('git-branches', ['workspace-git-branches'], 150);
+                    scheduleInvalidate('worktrees', ['worktrees'], 200);
+                  }
+                }
+                break;
+              }
               case 'settings.updated':
                 void pullSyncedPrefs();
                 break;

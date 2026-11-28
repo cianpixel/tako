@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -125,6 +126,43 @@ func resolveSafeWorkspacePath(cwd, rel string) (string, string, error) {
 
 func runGitCommand(ctx context.Context, cwd string, args ...string) (string, string, error) {
 	return runGitCommandWithTimeout(ctx, 15*time.Second, cwd, args...)
+}
+
+// runGitReadOnlyCommand passes --no-optional-locks so read-only status/diff probes never contend
+// with `.git/index.lock` held by concurrent agent or user git commands.
+func runGitReadOnlyCommand(ctx context.Context, cwd string, args ...string) (string, string, error) {
+	fullArgs := make([]string, 0, len(args)+1)
+	fullArgs = append(fullArgs, "--no-optional-locks")
+	fullArgs = append(fullArgs, args...)
+	return runGitCommandWithTimeout(ctx, 15*time.Second, cwd, fullArgs...)
+}
+
+type cachedRemoteURL struct {
+	url       string
+	fetchedAt time.Time
+}
+
+var (
+	gitRemoteCacheMu sync.RWMutex
+	gitRemoteCache   = map[string]cachedRemoteURL{}
+)
+
+func getGitRemoteURLCached(ctx context.Context, cwd string) string {
+	key := strings.ToLower(filepath.Clean(cwd))
+	gitRemoteCacheMu.RLock()
+	entry, ok := gitRemoteCache[key]
+	gitRemoteCacheMu.RUnlock()
+	if ok && time.Since(entry.fetchedAt) < 30*time.Second {
+		return entry.url
+	}
+	var url string
+	if remoteOut, _, rErr := runGitReadOnlyCommand(ctx, cwd, "remote", "get-url", "origin"); rErr == nil {
+		url = strings.TrimSpace(remoteOut)
+	}
+	gitRemoteCacheMu.Lock()
+	gitRemoteCache[key] = cachedRemoteURL{url: url, fetchedAt: time.Now()}
+	gitRemoteCacheMu.Unlock()
+	return url
 }
 
 func runGitCommandWithTimeout(ctx context.Context, timeout time.Duration, cwd string, args ...string) (string, string, error) {
@@ -280,7 +318,7 @@ func parseGitNumstat(ctx context.Context, cwd string, cached bool) map[string][2
 	if cached {
 		args = []string{"diff", "--cached", "--numstat"}
 	}
-	stdout, _, err := runGitCommand(ctx, cwd, args...)
+	stdout, _, err := runGitReadOnlyCommand(ctx, cwd, args...)
 	res := map[string][2]int{}
 	if err != nil {
 		return res
@@ -322,16 +360,14 @@ func parseGitPorcelainStatus(ctx context.Context, cwd string) gitStatusResponse 
 		Unstaged:  []gitFileChange{},
 		Untracked: []gitFileChange{},
 	}
-	stdout, _, err := runGitCommand(ctx, cwd, "status", "--porcelain=v1", "-b", "-uall")
+	stdout, _, err := runGitReadOnlyCommand(ctx, cwd, "status", "--porcelain=v1", "-b", "-uall")
 	if err != nil {
 		return res
 	}
 	res.IsGit = true
-	if remoteOut, _, rErr := runGitCommand(ctx, cwd, "remote", "get-url", "origin"); rErr == nil {
-		res.RemoteURL = strings.TrimSpace(remoteOut)
-	}
-	unstagedStats := parseGitNumstat(ctx, cwd, false)
-	stagedStats := parseGitNumstat(ctx, cwd, true)
+
+	// Pass 1: parse branch header and file lists first so we only spawn numstat/committed
+	// git subprocesses that are actually needed, and run all of them in parallel.
 	lines := strings.Split(strings.ReplaceAll(stdout, "\r\n", "\n"), "\n")
 	for _, line := range lines {
 		if line == "" {
@@ -375,45 +411,120 @@ func parseGitPorcelainStatus(ctx context.Context, cwd string) gitStatusResponse 
 		}
 		normPath := filepath.ToSlash(rawPath)
 		if x == '?' && y == '?' {
-			adds := countTextLinesQuick(filepath.Join(cwd, filepath.FromSlash(normPath)))
 			res.Untracked = append(res.Untracked, gitFileChange{
-				Path:      normPath,
-				Status:    "?",
-				Additions: adds,
+				Path:   normPath,
+				Status: "?",
 			})
 			continue
 		}
 		if x != ' ' && x != '?' {
-			st := stagedStats[normPath]
 			res.Staged = append(res.Staged, gitFileChange{
-				Path:      normPath,
-				Status:    string(x),
-				OrigPath:  origPath,
-				Additions: st[0],
-				Deletions: st[1],
+				Path:     normPath,
+				Status:   string(x),
+				OrigPath: origPath,
 			})
 		}
 		if y != ' ' && y != '?' {
-			st := unstagedStats[normPath]
 			res.Unstaged = append(res.Unstaged, gitFileChange{
-				Path:      normPath,
-				Status:    string(y),
-				OrigPath:  origPath,
-				Additions: st[0],
-				Deletions: st[1],
+				Path:     normPath,
+				Status:   string(y),
+				OrigPath: origPath,
 			})
 		}
 	}
+
+	// Pass 2: fan out only the needed secondary queries in parallel.
+	var (
+		wg            sync.WaitGroup
+		remoteURL     string
+		stagedStats   map[string][2]int
+		unstagedStats map[string][2]int
+		committed     []gitFileChange
+	)
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		remoteURL = getGitRemoteURLCached(ctx, cwd)
+	}()
+
+	if len(res.Staged) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			stagedStats = parseGitNumstat(ctx, cwd, true)
+		}()
+	}
+	if len(res.Unstaged) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			unstagedStats = parseGitNumstat(ctx, cwd, false)
+		}()
+	}
 	if res.Ahead > 0 && res.Upstream != "" {
-		res.Committed = parseGitCommittedOnBranch(ctx, cwd, res.Upstream)
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			committed = parseGitCommittedOnBranch(ctx, cwd, res.Upstream)
+		}()
+	}
+	if len(res.Untracked) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range res.Untracked {
+				res.Untracked[i].Additions = countTextLinesQuick(filepath.Join(cwd, filepath.FromSlash(res.Untracked[i].Path)))
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	res.RemoteURL = remoteURL
+	res.Committed = committed
+	if stagedStats != nil {
+		for i := range res.Staged {
+			st := stagedStats[res.Staged[i].Path]
+			res.Staged[i].Additions = st[0]
+			res.Staged[i].Deletions = st[1]
+		}
+	}
+	if unstagedStats != nil {
+		for i := range res.Unstaged {
+			st := unstagedStats[res.Unstaged[i].Path]
+			res.Unstaged[i].Additions = st[0]
+			res.Unstaged[i].Deletions = st[1]
+		}
 	}
 	return res
 }
 
 func parseGitCommittedOnBranch(ctx context.Context, cwd, upstream string) []gitFileChange {
 	rangeSpec := upstream + "...HEAD"
+	var (
+		wg      sync.WaitGroup
+		numOut  string
+		nErr    error
+		nameOut string
+		err     error
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		numOut, _, nErr = runGitReadOnlyCommand(ctx, cwd, "diff", "--numstat", rangeSpec)
+	}()
+	go func() {
+		defer wg.Done()
+		nameOut, _, err = runGitReadOnlyCommand(ctx, cwd, "diff", "--name-status", rangeSpec)
+	}()
+	wg.Wait()
+
+	if err != nil || strings.TrimSpace(nameOut) == "" {
+		return nil
+	}
 	numStats := map[string][2]int{}
-	if numOut, _, nErr := runGitCommand(ctx, cwd, "diff", "--numstat", rangeSpec); nErr == nil {
+	if nErr == nil {
 		for _, line := range strings.Split(strings.ReplaceAll(numOut, "\r\n", "\n"), "\n") {
 			if line == "" {
 				continue
@@ -437,10 +548,6 @@ func parseGitCommittedOnBranch(ctx context.Context, cwd, upstream string) []gitF
 			p := filepath.ToSlash(strings.ReplaceAll(rawP, "//", "/"))
 			numStats[p] = [2]int{add, del}
 		}
-	}
-	nameOut, _, err := runGitCommand(ctx, cwd, "diff", "--name-status", rangeSpec)
-	if err != nil || strings.TrimSpace(nameOut) == "" {
-		return nil
 	}
 	var out []gitFileChange
 	for _, line := range strings.Split(strings.ReplaceAll(nameOut, "\r\n", "\n"), "\n") {
@@ -482,6 +589,9 @@ func (s *Server) handleWorkspaceGitStatus(w http.ResponseWriter, r *http.Request
 		return
 	}
 	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	if status.IsGit {
+		s.gitWatcher.EnsureWatching(absRoot, &status)
+	}
 	writeJSON(w, 200, status)
 }
 
@@ -616,7 +726,9 @@ func (s *Server) handleWorkspaceGitStage(w http.ResponseWriter, r *http.Request)
 		writeErr(w, 400, "GIT_STAGE_FAILED", strings.TrimSpace(stderr))
 		return
 	}
-	writeJSON(w, 200, parseGitPorcelainStatus(r.Context(), absRoot))
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	s.gitWatcher.NotifyLocalMutation(absRoot, status)
+	writeJSON(w, 200, status)
 }
 
 func (s *Server) handleWorkspaceGitUnstage(w http.ResponseWriter, r *http.Request) {
@@ -651,7 +763,9 @@ func (s *Server) handleWorkspaceGitUnstage(w http.ResponseWriter, r *http.Reques
 		writeErr(w, 400, "GIT_UNSTAGE_FAILED", strings.TrimSpace(stderr))
 		return
 	}
-	writeJSON(w, 200, parseGitPorcelainStatus(r.Context(), absRoot))
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	s.gitWatcher.NotifyLocalMutation(absRoot, status)
+	writeJSON(w, 200, status)
 }
 
 func (s *Server) handleWorkspaceGitDiscard(w http.ResponseWriter, r *http.Request) {
@@ -688,7 +802,9 @@ func (s *Server) handleWorkspaceGitDiscard(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
-	writeJSON(w, 200, parseGitPorcelainStatus(r.Context(), absRoot))
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	s.gitWatcher.NotifyLocalMutation(absRoot, status)
+	writeJSON(w, 200, status)
 }
 
 func (s *Server) handleWorkspaceGitCommit(w http.ResponseWriter, r *http.Request) {
@@ -719,10 +835,12 @@ func (s *Server) handleWorkspaceGitCommit(w http.ResponseWriter, r *http.Request
 		writeErr(w, 400, "GIT_COMMIT_FAILED", errText)
 		return
 	}
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	s.gitWatcher.NotifyLocalMutation(absRoot, status)
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,
 		"output": strings.TrimSpace(stdout),
-		"status": parseGitPorcelainStatus(r.Context(), absRoot),
+		"status": status,
 	})
 }
 
@@ -771,10 +889,12 @@ func (s *Server) handleWorkspaceGitSync(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, 400, "GIT_SYNC_FAILED", errText)
 		return
 	}
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	s.gitWatcher.NotifyLocalMutation(absRoot, status)
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,
 		"output": strings.TrimSpace(stdout + "\n" + stderr),
-		"status": parseGitPorcelainStatus(r.Context(), absRoot),
+		"status": status,
 	})
 }
 
@@ -861,10 +981,12 @@ func (s *Server) handleWorkspaceGitCheckout(w http.ResponseWriter, r *http.Reque
 		writeErr(w, 400, "GIT_CHECKOUT_FAILED", errText)
 		return
 	}
+	status := parseGitPorcelainStatus(r.Context(), absRoot)
+	s.gitWatcher.NotifyLocalMutation(absRoot, status)
 	writeJSON(w, 200, map[string]any{
 		"ok":     true,
 		"branch": branch,
-		"status": parseGitPorcelainStatus(r.Context(), absRoot),
+		"status": status,
 	})
 }
 

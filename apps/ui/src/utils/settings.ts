@@ -37,6 +37,17 @@ export interface AgentLaunchConfig {
   extraArgs: string;
 }
 
+export type SourceControlAiAgent = 'auto' | 'codex' | 'antigravity';
+export type SourceControlAiEffort = '' | 'low' | 'medium' | 'high';
+
+export interface SourceControlAiSettings {
+  enabled: boolean;
+  agent: SourceControlAiAgent;
+  model: string;
+  effort: SourceControlAiEffort;
+  customPrompt: string;
+}
+
 export interface TakoSettings {
   // General & Workspace
   language: UILanguage;
@@ -55,6 +66,7 @@ export interface TakoSettings {
   agentStatusHooksEnabled: boolean;
   allowLanAccess: boolean;
   agentConfigs: Record<AgentId, AgentLaunchConfig>;
+  sourceControlAi: SourceControlAiSettings;
 
   // Terminal Appearance & Behavior
   fontSize: number;
@@ -87,6 +99,14 @@ export const DEFAULT_AGENT_CONFIGS: Record<AgentId, AgentLaunchConfig> = {
   antigravity: { enabled: true, permissionOverride: 'inherit', extraArgs: '' },
 };
 
+export const DEFAULT_SOURCE_CONTROL_AI_SETTINGS: SourceControlAiSettings = {
+  enabled: true,
+  agent: 'auto',
+  model: '',
+  effort: 'low',
+  customPrompt: '',
+};
+
 const LEGACY_DEFAULT_FONT_FAMILY = '"Cascadia Code", "JetBrains Mono", Consolas, monospace';
 
 export const DEFAULT_SETTINGS: TakoSettings = {
@@ -107,6 +127,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
     codex: { ...DEFAULT_AGENT_CONFIGS.codex },
     antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity },
   },
+  sourceControlAi: { ...DEFAULT_SOURCE_CONTROL_AI_SETTINGS },
   fontSize: 14,
   fontFamily:
     '"Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Tako Nerd Font Symbols", monospace',
@@ -145,6 +166,33 @@ export function loadSettings(): TakoSettings {
       agentConfigs: {
         codex: { ...DEFAULT_AGENT_CONFIGS.codex, ...(parsedAgents.codex ?? {}) },
         antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity, ...(parsedAgents.antigravity ?? {}) },
+      },
+      sourceControlAi: {
+        ...DEFAULT_SOURCE_CONTROL_AI_SETTINGS,
+        ...(parsed.sourceControlAi && typeof parsed.sourceControlAi === 'object' ? parsed.sourceControlAi : {}),
+        agent:
+          parsed.sourceControlAi?.agent === 'codex' || parsed.sourceControlAi?.agent === 'antigravity'
+            ? parsed.sourceControlAi.agent
+            : 'auto',
+        effort:
+          parsed.sourceControlAi?.effort === '' ||
+          parsed.sourceControlAi?.effort === 'low' ||
+          parsed.sourceControlAi?.effort === 'medium' ||
+          parsed.sourceControlAi?.effort === 'high'
+            ? parsed.sourceControlAi.effort
+            : DEFAULT_SOURCE_CONTROL_AI_SETTINGS.effort,
+        model:
+          typeof parsed.sourceControlAi?.model === 'string'
+            ? parsed.sourceControlAi.model
+            : DEFAULT_SOURCE_CONTROL_AI_SETTINGS.model,
+        customPrompt:
+          typeof parsed.sourceControlAi?.customPrompt === 'string'
+            ? parsed.sourceControlAi.customPrompt
+            : DEFAULT_SOURCE_CONTROL_AI_SETTINGS.customPrompt,
+        enabled:
+          typeof parsed.sourceControlAi?.enabled === 'boolean'
+            ? parsed.sourceControlAi.enabled
+            : DEFAULT_SOURCE_CONTROL_AI_SETTINGS.enabled,
       },
       fontFamily,
       fontSize:

@@ -20,6 +20,9 @@ import {
   NotificationSettings,
   NotificationSoundPreset,
   saveSettings,
+  SourceControlAiAgent,
+  SourceControlAiEffort,
+  SourceControlAiSettings,
   TakoSettings,
 } from '../utils/settings';
 import {
@@ -175,6 +178,7 @@ const SETTINGS_SEARCH_INDEX: readonly SettingsSearchItem[] = [
   { id: 'agent-perms', tab: 'agents', title: 'Agent Permissions', keywords: 'permissions auto-edit full-access approvals codex antigravity' },
   { id: 'agent-hooks', tab: 'agents', title: 'Agent status hooks', keywords: 'hooks status working done permission hooks.json' },
   { id: 'agent-list', tab: 'agents', title: 'Installed Agents', keywords: 'codex antigravity agy cli flags extra args' },
+  { id: 'source-control-ai', tab: 'agents', title: 'Source Control AI', keywords: 'source control ai commit message sparkles codex antigravity prompt effort model' },
   { id: 'font-size', tab: 'terminal', title: 'Terminal Font Size', keywords: 'font size zoom text scale' },
   { id: 'zoom-sync', tab: 'terminal', title: 'Sync zoom to global setting', keywords: 'zoom ctrl wheel sync font size' },
   { id: 'font-family', tab: 'terminal', title: 'Font Family', keywords: 'cascadia jetbrains fira consolas monospace typeface' },
@@ -491,6 +495,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const updateNotifications = (patch: Partial<NotificationSettings>) => {
     updateField('notifications', {
       ...settings.notifications,
+      ...patch,
+    });
+  };
+
+  const updateSourceControlAi = (patch: Partial<SourceControlAiSettings>) => {
+    updateField('sourceControlAi', {
+      ...settings.sourceControlAi,
       ...patch,
     });
   };
@@ -1123,6 +1134,118 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </div>
                         );
                       })}
+                    </SettingGroup>
+
+                    <SettingGroup label={t('settings.sourceControlAiTitle', 'Source Control AI')}>
+                      <SettingRow
+                        title={t('settings.sourceControlAiEnabled', 'AI commit message generation')}
+                        description={t(
+                          'settings.sourceControlAiEnabledDesc',
+                          'Show the Sparkles button in Source Control to draft commit messages from staged changes.',
+                        )}
+                        control={
+                          <SettingSwitch
+                            checked={settings.sourceControlAi.enabled}
+                            onChange={(v) => updateSourceControlAi({ enabled: v })}
+                            ariaLabel="Enable AI commit message generation"
+                          />
+                        }
+                      />
+
+                      {settings.sourceControlAi.enabled && (
+                        <>
+                          <SettingRow
+                            stackOnMobile
+                            title={t('settings.sourceControlAiAgent', 'Commit message agent')}
+                            description={t(
+                              'settings.sourceControlAiAgentDesc',
+                              'CLI agent used in read-only mode to generate commit messages from your staged diff.',
+                            )}
+                            control={
+                              <TakoSelect
+                                value={settings.sourceControlAi.agent}
+                                onChange={(v) =>
+                                  updateSourceControlAi({ agent: v as SourceControlAiAgent })
+                                }
+                                align="right"
+                                className="w-full sm:w-auto sm:min-w-[215px] rounded-lg bg-[#141414] border-white/[0.09]"
+                                options={[
+                                  {
+                                    value: 'auto',
+                                    label: t('settings.sourceControlAiAgentAuto', 'Auto (Detected CLI)'),
+                                  },
+                                  { value: 'codex', label: 'Codex' },
+                                  { value: 'antigravity', label: 'Antigravity (agy)' },
+                                ]}
+                              />
+                            }
+                          />
+
+                          <SettingRow
+                            stackOnMobile
+                            title={t('settings.sourceControlAiEffort', 'Reasoning effort')}
+                            description={t(
+                              'settings.sourceControlAiEffortDesc',
+                              'Lower effort generates commit messages faster.',
+                            )}
+                            control={
+                              <TakoSelect
+                                value={settings.sourceControlAi.effort}
+                                onChange={(v) =>
+                                  updateSourceControlAi({ effort: v as SourceControlAiEffort })
+                                }
+                                align="right"
+                                className="w-full sm:w-auto sm:min-w-[215px] rounded-lg bg-[#141414] border-white/[0.09]"
+                                options={[
+                                  { value: '', label: t('settings.sourceControlAiDefault', 'CLI default') },
+                                  { value: 'low', label: t('settings.sourceControlAiEffortLow', 'Low (Fast)') },
+                                  { value: 'medium', label: t('settings.sourceControlAiEffortMedium', 'Medium') },
+                                  { value: 'high', label: t('settings.sourceControlAiEffortHigh', 'High') },
+                                ]}
+                              />
+                            }
+                          />
+
+                          <SettingRow
+                            stackOnMobile
+                            title={t('settings.sourceControlAiModel', 'Model override')}
+                            description={t(
+                              'settings.sourceControlAiModelDesc',
+                              'Leave blank to use the CLI configured default model.',
+                            )}
+                            control={
+                              <input
+                                value={settings.sourceControlAi.model}
+                                onChange={(e) => updateSourceControlAi({ model: e.target.value })}
+                                placeholder={t('settings.sourceControlAiModelPlaceholder', 'Config default')}
+                                className="w-full sm:w-[215px] h-9 rounded-lg bg-[#141414] border border-white/[0.09] px-3 font-mono text-xs text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/25"
+                              />
+                            }
+                          />
+
+                          <div className="px-4 py-3.5 space-y-1.5">
+                            <label className="block text-[13px] font-medium text-[#f0f0f0]">
+                              {t('settings.sourceControlAiCustomPrompt', 'Custom instructions')}
+                            </label>
+                            <div className="text-[11.5px] text-[#737373]">
+                              {t(
+                                'settings.sourceControlAiCustomPromptDesc',
+                                'Optional rules appended to the commit message prompt (e.g. Conventional Commits, language, ticket prefixes).',
+                              )}
+                            </div>
+                            <textarea
+                              rows={3}
+                              value={settings.sourceControlAi.customPrompt}
+                              onChange={(e) => updateSourceControlAi({ customPrompt: e.target.value })}
+                              placeholder={t(
+                                'settings.sourceControlAiCustomPromptPlaceholder',
+                                'e.g. Use Conventional Commits (feat:, fix:, refactor:) and keep the subject under 60 chars.',
+                              )}
+                              className="w-full resize-none rounded-lg bg-[#141414] border border-white/[0.09] px-3 py-2 text-xs text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/25"
+                            />
+                          </div>
+                        </>
+                      )}
                     </SettingGroup>
                   </div>
                 );

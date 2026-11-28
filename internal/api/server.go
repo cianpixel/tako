@@ -46,6 +46,7 @@ type Server struct {
 
 	codexProbe  providers.ProviderProbe
 	agyProbe    providers.ProviderProbe
+	gitWatcher  *gitWatchManager
 	listenAddr  string
 	lanApplyFn  func(enabled bool) bool
 	lanStatusFn func() bool
@@ -58,6 +59,12 @@ func (s *Server) SetListenAddr(addr string) {
 func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func() bool) {
 	s.lanApplyFn = applyFn
 	s.lanStatusFn = statusFn
+}
+
+func (s *Server) Close() {
+	if s.gitWatcher != nil {
+		s.gitWatcher.Close()
+	}
 }
 
 func NewServer(
@@ -89,6 +96,7 @@ func NewServer(
 		Shutdown:   shutdown,
 		codexProbe: providers.ProbeCodex(ctx),
 		agyProbe:   providers.ProbeAntigravity(ctx),
+		gitWatcher: newGitWatchManager(events),
 	}
 }
 
@@ -153,6 +161,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("POST /api/v1/workspace/git/unstage", s.handleWorkspaceGitUnstage)
 	apiMux.HandleFunc("POST /api/v1/workspace/git/discard", s.handleWorkspaceGitDiscard)
 	apiMux.HandleFunc("POST /api/v1/workspace/git/commit", s.handleWorkspaceGitCommit)
+	apiMux.HandleFunc("POST /api/v1/workspace/git/generate-commit-message", s.handleWorkspaceGitGenerateCommitMessage)
 	apiMux.HandleFunc("POST /api/v1/workspace/git/sync", s.handleWorkspaceGitSync)
 	apiMux.HandleFunc("GET /api/v1/workspace/git/branches", s.handleWorkspaceGitBranches)
 	apiMux.HandleFunc("POST /api/v1/workspace/git/checkout", s.handleWorkspaceGitCheckout)

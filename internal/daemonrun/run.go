@@ -188,10 +188,14 @@ func Run(opts Options) error {
 		return len(lanListeners) > 0
 	}
 
+	var apiSrv *api.Server
 	var shutdownOnce sync.Once
 	shutdownFn := func() {
 		shutdownOnce.Do(func() {
 			cancel()
+			if apiSrv != nil {
+				apiSrv.Close()
+			}
 			lanMu.Lock()
 			closeAllLANLocked()
 			lanMu.Unlock()
@@ -204,7 +208,7 @@ func Run(opts Options) error {
 		})
 	}
 
-	apiSrv := api.NewServer(db, authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, shutdownFn)
+	apiSrv = api.NewServer(db, authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, shutdownFn)
 	apiSrv.SetListenAddr(actualAddr)
 	apiSrv.SetLANController(applyLANListeners, isLANListening)
 	httpSrv = &http.Server{
