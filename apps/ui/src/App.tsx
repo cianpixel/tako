@@ -1419,10 +1419,8 @@ function SidebarToggleIcon({
           )}
         </div>
 
-        {/* Center Chrome Zone: 4px Top Drag Strip + 32px Tab Row ("+" + "▷ Command" + Right Controls) */}
-        <div className="flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[#171717]">
-          <div className="h-[4px] shrink-0 bg-[#171717]" />
-          <div className="flex-1 min-h-0 flex items-stretch justify-between overflow-hidden shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]">
+        {/* Center Chrome Zone: Full 36px Tab Row ("+" + "▷ Command" + Right Controls) */}
+        <div className="flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]">
           <div className="flex items-stretch min-w-0 flex-1 h-full overflow-x-auto no-scrollbar">
             {/* Workspace-Scoped Terminal Tabs */}
             {workspaceTabs.map((tab, tabIdx) => {
@@ -1514,7 +1512,7 @@ function SidebarToggleIcon({
                           cwd: tab.cwd,
                         })
                   }
-                  className={`group relative h-full flex items-center px-1.5 border-t border-r border-white/[0.07] ${
+                  className={`group relative h-full flex items-center px-2 border-r border-white/[0.07] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)] ${
                     tabIdx === 0 && !leftSidebarOpen ? 'border-l' : ''
                   } text-xs font-normal cursor-pointer select-none transition-colors w-[300px] min-w-[144px] max-w-[300px] flex-initial ${
                     isFocused
@@ -1612,7 +1610,7 @@ function SidebarToggleIcon({
                       handleCloseEditorTab(etab.id);
                     }
                   }}
-                  className={`group relative h-full flex items-center px-2 border-t border-r border-white/[0.07] ${
+                  className={`group relative h-full flex items-center px-2 border-r border-white/[0.07] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)] ${
                     workspaceTabs.length === 0 && eIdx === 0 && !leftSidebarOpen ? 'border-l' : ''
                   } text-xs font-normal cursor-pointer select-none transition-colors w-[220px] min-w-[130px] max-w-[260px] flex-initial ${
                     isFocused
@@ -1799,7 +1797,6 @@ function SidebarToggleIcon({
                 <SidebarToggleIcon side="right" size={16} />
               </button>
             </TakoTooltip>
-          </div>
           </div>
         </div>
 
