@@ -7,6 +7,7 @@ import { RemotePanel } from './RemotePanel';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
+import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import {
   AgentId,
   AgentLaunchConfig,
@@ -317,6 +318,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (open) {
       setTab(initialTab);
       setSettings(loadSettings());
+      void pullSyncedPrefs().then(() => setSettings(loadSettings()));
       setNotifPerm(getDesktopNotificationPermission());
       setSearchQuery('');
     }

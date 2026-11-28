@@ -770,7 +770,7 @@ export default function App() {
           project_id: targetProjectId,
           account_id: effectiveAccountId,
           command,
-          shell: shellOverride ?? cfg.defaultShell,
+          shell: shellOverride || undefined,
           cwd: targetCwd,
           title: inferredTitle,
         });

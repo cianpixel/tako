@@ -191,6 +191,16 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if body.Shell == "" && s.DB != nil {
+		if raw, ok, err := s.DB.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
+			var stored struct {
+				DefaultShell string `json:"defaultShell"`
+			}
+			if json.Unmarshal(raw, &stored) == nil && strings.TrimSpace(stored.DefaultShell) != "" {
+				body.Shell = strings.TrimSpace(stored.DefaultShell)
+			}
+		}
+	}
 	if cwd == "" {
 		cwd, _ = os.UserHomeDir()
 	}
