@@ -278,8 +278,37 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
+  const applyDesktopParkedPhoneFont = (term: Terminal, cols: number, rows: number) => {
+    const wrapper = wrapperRef.current;
+    if (!wrapper || clientDeviceRef.current !== 'desktop' || cols <= 0 || rows <= 0) return;
+    const availW = Math.max(100, wrapper.clientWidth - 24);
+    const availH = Math.max(100, wrapper.clientHeight - 12);
+    const core = (term as unknown as {
+      _core?: {
+        _renderService?: {
+          dimensions?: { css?: { cell?: { width?: number; height?: number } } };
+        };
+      };
+    })._core;
+    const curFont = term.options.fontSize || fontSizeRef.current;
+    const cellW = core?._renderService?.dimensions?.css?.cell?.width ?? 0;
+    const cellH = core?._renderService?.dimensions?.css?.cell?.height ?? 0;
+    const wPerPx = cellW > 0 && curFont > 0 ? cellW / curFont : 0.6;
+    const hPerPx = cellH > 0 && curFont > 0 ? cellH / curFont : 1.25;
+    const maxByW = availW / (cols * wPerPx);
+    const maxByH = availH / (rows * hPerPx);
+    const baseFont = fontSizeRef.current;
+    const fitted = Math.max(baseFont, Math.min(22, Math.floor(Math.min(maxByW, maxByH) * 2) / 2));
+    if (Number.isFinite(fitted) && Math.abs((term.options.fontSize ?? baseFont) - fitted) >= 0.4) {
+      renderedFontSizeRef.current = fitted;
+      term.options.fontSize = fitted;
+    }
+  };
+
   const syncResizeIfController = () => {
-    if (!fitRef.current || !termRef.current) return;
+    const term = termRef.current;
+    const fitAddon = fitRef.current;
+    if (!fitAddon || !term) return;
     // Never un-park Desktop's xterm grid while a phone is driving or the PTY is held at phone fit.
     const isParkedAtPhoneGrid =
       clientDeviceRef.current === 'desktop' &&
@@ -296,28 +325,41 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         containerRef.current.style.height = `${mobileHeightRef.current}px`;
       }
     }
-    // If the terminal was mounted while hidden (display: none), xterm's _charSizeService measured 0x0 cells.
-    // Re-measure character size whenever visible so fitAddon.fit() and WebGL canvas never stay 0x0 (black)!
-    const core = (termRef.current as unknown as {
+    const core = (term as unknown as {
       _core?: {
         _charSizeService?: { measure?: () => void };
-        _renderService?: { dimensions?: unknown; handleCharSizeChanged?: () => void };
+        _renderService?: {
+          dimensions?: { css?: { cell?: { width?: number; height?: number } } };
+          handleCharSizeChanged?: () => void;
+        };
         viewport?: { syncScrollArea?: (immediate?: boolean) => void };
       };
     })._core;
     if (!core?._renderService?.dimensions) return;
     try {
-      core._charSizeService?.measure?.();
-      core._renderService?.handleCharSizeChanged?.();
-      if (!isParkedAtPhoneGrid) {
-        fitTerminalToContainer(termRef.current, fitRef.current);
+      // Only re-measure character cells if they were measured 0x0 while hidden (display: none).
+      // Calling handleCharSizeChanged() on normal resizes destroys the WebGL texture atlas and causes stutter.
+      const cellW = core._renderService.dimensions.css?.cell?.width ?? 0;
+      const cellH = core._renderService.dimensions.css?.cell?.height ?? 0;
+      if (cellW <= 0 || cellH <= 0) {
+        core._charSizeService?.measure?.();
+        core._renderService?.handleCharSizeChanged?.();
       }
-      core.viewport?.syncScrollArea?.(true);
-      if (termRef.current.rows > 0) {
-        termRef.current.refresh(0, termRef.current.rows - 1);
+      if (isParkedAtPhoneGrid) {
+        applyDesktopParkedPhoneFont(term, term.cols, term.rows);
+        return;
       }
-      if (roleRef.current === 'controller' && !isParkedAtPhoneGrid) {
-        sendPtyResize(termRef.current.cols, termRef.current.rows);
+      // Restore Desktop's configured font size when returning from parked phone-fit mode.
+      if (clientDeviceRef.current === 'desktop' && term.options.fontSize !== fontSizeRef.current) {
+        renderedFontSizeRef.current = fontSizeRef.current;
+        term.options.fontSize = fontSizeRef.current;
+      }
+      const proposed = proposeTerminalDims(term, fitAddon);
+      if (proposed && (proposed.cols !== term.cols || proposed.rows !== term.rows)) {
+        fitTerminalToContainer(term, fitAddon);
+      }
+      if (roleRef.current === 'controller') {
+        sendPtyResize(term.cols, term.rows);
       }
     } catch {
       // Guard against FitAddon reading _renderService.dimensions after teardown
@@ -786,6 +828,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
               if (term.cols !== cols || term.rows !== rows) {
                 term.resize(cols, rows);
               }
+              applyDesktopParkedPhoneFont(term, cols, rows);
             } catch {
               // ignore resize on disposed terminal
             }
@@ -955,6 +998,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
       lastW = rect.width;
       lastH = rect.height;
+      const isParkedDesktop =
+        clientDeviceRef.current === 'desktop' &&
+        (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+      if (isParkedDesktop && termRef.current) {
+        applyDesktopParkedPhoneFont(termRef.current, termRef.current.cols, termRef.current.rows);
+        return;
+      }
       if (roleRef.current !== 'controller') return;
 
       if (resizeTimer) clearTimeout(resizeTimer);
@@ -1094,7 +1144,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (window.innerWidth >= 768) {
         termRef.current.focus();
       }
-      syncResizeIfController();
       const raf = requestAnimationFrame(() => {
         syncResizeIfController();
       });
@@ -1471,6 +1520,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     let fitPayload: { cols: number; rows: number } | undefined;
     if (withFit && active && fitRef.current && termRef.current) {
       try {
+        if (clientDeviceRef.current === 'desktop' && termRef.current.options.fontSize !== fontSizeRef.current) {
+          renderedFontSizeRef.current = fontSizeRef.current;
+          termRef.current.options.fontSize = fontSizeRef.current;
+        }
         const proposed = proposeTerminalDims(termRef.current, fitRef.current);
         if (proposed && proposed.cols > 0 && proposed.rows > 0) {
           fitTerminalToContainer(termRef.current, fitRef.current);
