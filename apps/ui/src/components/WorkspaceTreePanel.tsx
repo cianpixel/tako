@@ -2380,8 +2380,17 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       dragDepthRef.current = 0;
       setIsSidebarDragOver(false);
     };
+    const onCustomNativeDrop = (ev: Event) => {
+      clearDrag();
+      const detail = (ev as CustomEvent<{ x?: number; y?: number; paths?: string[] }>).detail;
+      const paths = detail?.paths;
+      if (Array.isArray(paths) && paths.length > 0) {
+        void handleNativeDroppedPaths(paths);
+      }
+    };
     document.addEventListener('drop', clearDrag, true);
     document.addEventListener('dragend', clearDrag, true);
+    window.addEventListener('tako:native-file-drop', onCustomNativeDrop);
     const runtime = (window as any).runtime;
     let offNativeDrop: (() => void) | undefined;
     let offFileDrop: (() => void) | undefined;
@@ -2406,6 +2415,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     return () => {
       document.removeEventListener('drop', clearDrag, true);
       document.removeEventListener('dragend', clearDrag, true);
+      window.removeEventListener('tako:native-file-drop', onCustomNativeDrop);
       if (typeof offNativeDrop === 'function') offNativeDrop();
       if (typeof offFileDrop === 'function') offFileDrop();
     };
@@ -2478,9 +2488,32 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       return;
     }
 
-    // If running inside Wails desktop, give native OnFileDrop a brief window to deliver the exact OS path
-    // before falling back to browser webkitGetAsEntry heuristic.
-    if ((window as any).runtime?.EventsOn) {
+    // Capture webkitGetAsEntry synchronously before any await because browsers clear DataTransfer after the drop tick.
+    const firstItem = items[0] as (DataTransferItem & { webkitGetAsEntry?: () => any }) | undefined;
+    const entry: any = firstItem?.webkitGetAsEntry ? firstItem.webkitGetAsEntry() : null;
+
+    // If running inside WebView2 / Wails desktop, forward File objects via postMessageWithAdditionalObjects
+    // so Wails extracts the exact OS path via ICoreWebView2File.GetPath() and emits 'tako:native-file-drop'.
+    const webview = (window as any).chrome?.webview;
+    if (webview?.postMessageWithAdditionalObjects && files.length > 0) {
+      try {
+        webview.postMessageWithAdditionalObjects(
+          `file:drop:${Math.round(e.clientX)}:${Math.round(e.clientY)}`,
+          files,
+        );
+      } catch {
+        // Ignore and fall back to heuristic resolver below
+      }
+      const waitDeadline = Date.now() + 260;
+      while (Date.now() < waitDeadline) {
+        if (Date.now() - lastDropTimestampRef.current < 800) {
+          dragDepthRef.current = 0;
+          setIsSidebarDragOver(false);
+          return;
+        }
+        await new Promise((r) => window.setTimeout(r, 25));
+      }
+    } else if ((window as any).runtime?.EventsOn) {
       await new Promise((r) => window.setTimeout(r, 80));
       if (Date.now() - lastDropTimestampRef.current < 800) {
         dragDepthRef.current = 0;
@@ -2492,8 +2525,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     // 2. WebView2 / Browser fallback: inspect webkitGetAsEntry() directory name + child entries
     // IMPORTANT: Set isHandlingDrop(true) BEFORE clearing isSidebarDragOver(false) so the overlay
     // transitions seamlessly from "Drop folder to add project" -> "Checking folder" without unmounting!
-    const firstItem = items[0] as (DataTransferItem & { webkitGetAsEntry?: () => any }) | undefined;
-    const entry: any = firstItem?.webkitGetAsEntry ? firstItem.webkitGetAsEntry() : null;
     if (entry && !entry.isDirectory) {
       dragDepthRef.current = 0;
       setIsSidebarDragOver(false);

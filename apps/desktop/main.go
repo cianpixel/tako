@@ -65,11 +65,16 @@ func (a *App) domReady(ctx context.Context) {
 		if len(paths) == 0 {
 			return
 		}
-		wailsRuntime.EventsEmit(ctx, "tako:native-file-drop", map[string]any{
+		payload := map[string]any{
 			"x":     x,
 			"y":     y,
 			"paths": paths,
-		})
+		}
+		wailsRuntime.EventsEmit(ctx, "tako:native-file-drop", payload)
+		if b, err := json.Marshal(payload); err == nil {
+			js := fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-file-drop', { detail: %s }));", string(b))
+			wailsRuntime.WindowExecJS(ctx, js)
+		}
 	})
 }
 
@@ -382,6 +387,7 @@ func main() {
 			CSSDropProperty:    "--wails-drop-target",
 			CSSDropValue:       "drop",
 		},
+		BindingsAllowedOrigins: "http://127.0.0.1:47821,http://localhost:47821,http://127.0.0.1:5173,http://localhost:5173",
 		Debug: options.Debug{
 			OpenInspectorOnStartup: false,
 		},

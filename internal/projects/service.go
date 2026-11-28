@@ -376,23 +376,31 @@ func (s *Service) ResolveDroppedFolder(ctx context.Context, rawPath, folderName 
 		}
 	}
 
-	// 2. User Home, Desktop, Documents, Downloads, tako/projects
+	// 2. User Home, Desktop, OneDrive Desktop, Documents, Downloads, tako/projects
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		addRoot(filepath.Join(home, "Desktop"))
+		addRoot(filepath.Join(home, "OneDrive", "Desktop"))
 		addRoot(home)
 		addRoot(filepath.Join(home, "tako", "projects"))
-				addRoot(filepath.Join(home, "Projects"))
+		addRoot(filepath.Join(home, "Projects"))
 		addRoot(filepath.Join(home, "Repos"))
 		addRoot(filepath.Join(home, "source", "repos"))
 		addRoot(filepath.Join(home, "Documents"))
 		addRoot(filepath.Join(home, "Downloads"))
 	}
 
-	// 3. Root of active drives
-	for _, drv := range []string{`C:\`, `D:\`, `E:\`} {
+	// 3. Root of active drives (C:\ through Z:\)
+	for letter := 'C'; letter <= 'Z'; letter++ {
+		drv := fmt.Sprintf(`%c:\`, letter)
+		if info, err := os.Stat(drv); err != nil || !info.IsDir() {
+			continue
+		}
 		addRoot(drv)
 		addRoot(filepath.Join(drv, "Projects"))
 		addRoot(filepath.Join(drv, "Repos"))
+		addRoot(filepath.Join(drv, "Workspace"))
+		addRoot(filepath.Join(drv, "Work"))
+		addRoot(filepath.Join(drv, "Dev"))
 	}
 
 	var candidates []string
