@@ -162,11 +162,12 @@ func CheckCodexLoginStatus(ctx context.Context, codexHome string) (status string
 
 // CodexIdentityMetadata holds public non-secret identity & subscription plan claims extracted from CODEX_HOME/auth.json id_token JWT.
 type CodexIdentityMetadata struct {
-	Email          string `json:"email,omitempty"`
-	PlanLabel      string `json:"plan_label,omitempty"`
-	WorkspaceLabel string `json:"workspace_label,omitempty"`
-	AccountID      string `json:"account_id,omitempty"`
-	IdentityLabel  string `json:"identity_label,omitempty"`
+	Email              string `json:"email,omitempty"`
+	PlanLabel          string `json:"plan_label,omitempty"`
+	WorkspaceLabel     string `json:"workspace_label,omitempty"`
+	AccountID          string `json:"account_id,omitempty"`
+	IdentityLabel      string `json:"identity_label,omitempty"`
+	HasAuthCredentials bool   `json:"-"`
 }
 
 var codexPlanLabels = map[string]string{
@@ -200,12 +201,24 @@ func ReadCodexIdentity(codexHome string) CodexIdentityMetadata {
 		if apiKey, _ := raw["OPENAI_API_KEY"].(string); strings.TrimSpace(apiKey) != "" {
 			meta.PlanLabel = "API Key"
 			meta.IdentityLabel = "API Key"
+			meta.HasAuthCredentials = true
 		}
 		return meta
+	}
+	accessTok, _ := tokens["access_token"].(string)
+	if accessTok == "" {
+		accessTok, _ = tokens["accessToken"].(string)
+	}
+	refreshTok, _ := tokens["refresh_token"].(string)
+	if refreshTok == "" {
+		refreshTok, _ = tokens["refreshToken"].(string)
 	}
 	idToken, _ := tokens["id_token"].(string)
 	if idToken == "" {
 		idToken, _ = tokens["idToken"].(string)
+	}
+	if strings.TrimSpace(accessTok) != "" || strings.TrimSpace(refreshTok) != "" || strings.TrimSpace(idToken) != "" {
+		meta.HasAuthCredentials = true
 	}
 	parts := strings.Split(idToken, ".")
 	if len(parts) < 2 {

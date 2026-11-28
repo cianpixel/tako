@@ -192,6 +192,16 @@ func (s *Service) enrichCodexIdentity(a *Account) {
 		a.IdentityLabel = meta.IdentityLabel
 		_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)
 	}
+	// If auth.json on disk already has valid OAuth/API credentials, auto-upgrade stale non-ready status
+	// so Resume Session / account pickers never falsely report "Sign-in required".
+	if meta.HasAuthCredentials && a.Status != "ready" {
+		now := time.Now().UTC().Format(time.RFC3339)
+		a.Status = "ready"
+		a.StatusReason = "Signed in (credentials detected in auth.json)"
+		a.LastCheckedAt = now
+		_, _ = s.db.Exec(`UPDATE accounts SET status='ready', status_reason=?, last_checked_at=?, updated_at=? WHERE id=?`,
+			a.StatusReason, now, now, a.ID)
+	}
 	// If display_name is just a raw hex hash folder name (e.g. "3c5950cf099504fe" from Tako codex-homes)
 	// or "Codex Default", upgrade display_name to the real account email so it shows clearly everywhere!
 	if meta.Email != "" && (isRawHexFolderName(a.DisplayName) || a.DisplayName == "Codex Default") {
