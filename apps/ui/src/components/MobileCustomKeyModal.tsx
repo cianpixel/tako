@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -8,6 +8,129 @@ import {
   encodeKeyCombo,
   formatComboLabel,
 } from '../utils/mobileTerminalKeys';
+
+const SHEET_CURVE = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const SHEET_DURATION_MS = 320;
+const SHEET_CLOSE_MS = 240;
+
+/** Shared animated iOS-style bottom sheet shell (slide up/down on iOS sheet curve + drag handle to dismiss). */
+const AnimatedBottomSheet: React.FC<{
+  open: boolean;
+  onClose: () => void;
+  zIndexClass?: string;
+  maxWidthClass?: string;
+  children: React.ReactNode;
+}> = ({
+  open,
+  onClose,
+  zIndexClass = 'z-[120]',
+  maxWidthClass = 'sm:max-w-[420px]',
+  children,
+}) => {
+  const [mounted, setMounted] = useState(open);
+  const [entered, setEntered] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const dragStartYRef = useRef(0);
+
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      setDragY(0);
+      setDragging(false);
+      let raf2 = 0;
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => {
+          setEntered(true);
+        });
+      });
+      return () => {
+        cancelAnimationFrame(raf1);
+        if (raf2) cancelAnimationFrame(raf2);
+      };
+    }
+    setEntered(false);
+    const timer = window.setTimeout(() => {
+      setMounted(false);
+      setDragY(0);
+      setDragging(false);
+    }, SHEET_CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  if (!mounted) return null;
+
+  const handleDragStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    dragStartYRef.current = e.clientY;
+    setDragging(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleDragMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragging) return;
+    const delta = Math.max(0, e.clientY - dragStartYRef.current);
+    setDragY(delta);
+  };
+
+  const handleDragEnd = () => {
+    if (!dragging) return;
+    setDragging(false);
+    if (dragY > 72) {
+      onClose();
+    } else {
+      setDragY(0);
+    }
+  };
+
+  const sheetTransform = entered
+    ? dragY > 0
+      ? `translate3d(0, ${dragY}px, 0)`
+      : 'translate3d(0, 0, 0)'
+    : 'translate3d(0, 100%, 0)';
+
+  return createPortal(
+    <div
+      className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center`}
+      onClick={onClose}
+    >
+      {/* Backdrop */}
+      <div
+        className="absolute inset-0 bg-black/60"
+        style={{
+          opacity: entered ? Math.max(0, 1 - dragY / 320) : 0,
+          transition: dragging ? 'none' : `opacity ${entered ? 240 : SHEET_CLOSE_MS}ms ease-out`,
+        }}
+      />
+      {/* Sheet surface */}
+      <div
+        role="dialog"
+        aria-modal="true"
+        onClick={(e) => e.stopPropagation()}
+        style={{
+          transform: sheetTransform,
+          transition: dragging
+            ? 'none'
+            : `transform ${entered ? SHEET_DURATION_MS : SHEET_CLOSE_MS}ms ${SHEET_CURVE}`,
+          willChange: 'transform',
+        }}
+        className={`relative w-full ${maxWidthClass} max-h-[88dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[#171717] shadow-2xl overflow-hidden text-[#fafafa]`}
+      >
+        {/* Interactive drag handle */}
+        <div
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={handleDragEnd}
+          onPointerCancel={handleDragEnd}
+          className="flex justify-center pt-2.5 pb-1 shrink-0 touch-none cursor-grab active:cursor-grabbing"
+        >
+          <div className="w-9 h-1 rounded-full bg-white/[0.18]" />
+        </div>
+        {children}
+      </div>
+    </div>,
+    document.body,
+  );
+};
 
 type Step = 'choose-type' | 'shortcut-combo' | 'special-keys' | 'text-macro';
 
@@ -87,8 +210,6 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
     });
   }, [shortcutKey, shortcutModifiers]);
 
-  if (!open) return null;
-
   const toggleModifier = (mod: ShortcutModId) => {
     setShortcutModifiers((cur) =>
       cur.includes(mod) ? cur.filter((x) => x !== mod) : [...cur, mod],
@@ -126,22 +247,8 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
 
   const specialSelected = SPECIAL_KEY_BY_ID.get(shortcutKey);
 
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px]"
-      onClick={onClose}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[420px] max-h-[88dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[#171717] shadow-2xl overflow-hidden text-[#fafafa]"
-      >
-        {/* Drag handle */}
-        <div className="flex justify-center pt-2.5 pb-1 shrink-0">
-          <div className="w-9 h-1 rounded-full bg-white/[0.18]" />
-        </div>
-
+  return (
+    <AnimatedBottomSheet open={open} onClose={onClose} zIndexClass="z-[120]">
         {/* Header: Back (30x30) | Centered 15px semibold title | 30px spacer (no border, no X) */}
         <div className="flex items-center px-4 pb-2 pt-1 shrink-0">
           {showBack ? (
@@ -453,9 +560,7 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
             </div>
           )}
         </div>
-      </div>
-    </div>,
-    document.body,
+    </AnimatedBottomSheet>
   );
 };
 
@@ -471,6 +576,9 @@ export const MobileRemoveKeySheet: React.FC<MobileRemoveKeySheetProps> = ({
   onConfirm,
 }) => {
   const { t } = useTranslation();
+  const lastTargetRef = useRef<CustomTerminalKey | null>(target);
+  if (target) lastTargetRef.current = target;
+  const displayTarget = target ?? lastTargetRef.current;
 
   useEffect(() => {
     if (!target) return;
@@ -481,36 +589,30 @@ export const MobileRemoveKeySheet: React.FC<MobileRemoveKeySheetProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [target, onCancel]);
 
-  if (!target) return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[125] flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-[2px]"
-      onClick={onCancel}
+  return (
+    <AnimatedBottomSheet
+      open={Boolean(target)}
+      onClose={onCancel}
+      zIndexClass="z-[125]"
+      maxWidthClass="sm:max-w-[360px]"
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[360px] rounded-t-[24px] sm:rounded-[24px] bg-[#171717] shadow-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 text-[#fafafa]"
-      >
-        <div className="flex justify-center -mt-1 pb-1">
-          <div className="w-9 h-1 rounded-full bg-white/[0.18]" />
-        </div>
+      <div className="px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
         <div className="space-y-1 text-center">
           <div className="text-[15px] font-semibold">
             {t('mobileKeys.removeTitle', 'Remove shortcut?')}
           </div>
           <div className="text-[13px] text-[#898989]">
             {t('mobileKeys.removeDesc', 'Remove "{{label}}" from your mobile terminal bar.', {
-              label: target.label,
+              label: displayTarget?.label ?? '',
             })}
           </div>
         </div>
         <div className="flex flex-col sm:flex-row-reverse gap-2 pt-1">
           <button
             type="button"
-            onClick={() => onConfirm(target.id)}
+            onClick={() => {
+              if (displayTarget) onConfirm(displayTarget.id);
+            }}
             className="w-full sm:w-auto flex-1 py-3 rounded-[12px] bg-[#ff6568]/15 active:opacity-75 text-[#ff6568] text-[15px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <Trash2 size={15} />
@@ -525,7 +627,6 @@ export const MobileRemoveKeySheet: React.FC<MobileRemoveKeySheetProps> = ({
           </button>
         </div>
       </div>
-    </div>,
-    document.body,
+    </AnimatedBottomSheet>
   );
 };
