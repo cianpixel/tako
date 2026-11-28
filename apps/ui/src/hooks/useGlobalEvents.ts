@@ -106,6 +106,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       qc.setQueryData(q.queryKey, nextStatus);
                     }
                   }
+                  scheduleInvalidate(`git-file-diff:${watchedCwd.toLowerCase()}`, ['workspace-git-file-diff'], 220);
                   if (branchChanged) {
                     scheduleInvalidate('git-branches', ['workspace-git-branches'], 150);
                     scheduleInvalidate('worktrees', ['worktrees'], 200);
@@ -137,10 +138,13 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       }
                     }
                   }
-                  // Refresh open File Preview modal if its file was modified on disk.
+                  // Refresh open File / Diff views if their file was modified on disk.
                   if (Array.isArray(payload.modified_files) && payload.modified_files.length > 0) {
                     const fileSet = new Set(payload.modified_files.map((f) => f.replace(/\\/g, '/').toLowerCase()));
-                    const fileQueries = qc.getQueryCache().findAll({ queryKey: ['workspace-file'] });
+                    const fileQueries = [
+                      ...qc.getQueryCache().findAll({ queryKey: ['workspace-file'] }),
+                      ...qc.getQueryCache().findAll({ queryKey: ['workspace-git-file-diff'] }),
+                    ];
                     for (const q of fileQueries) {
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       const qPath = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';

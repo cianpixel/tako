@@ -627,10 +627,16 @@ const FileExplorerPanel: React.FC<{
   cwd?: string;
   focusContentsNonce?: number;
   onContentsFocused?: () => void;
+  onOpenFile?: (
+    cwd: string,
+    filePath: string,
+    opts?: { line?: number; preview?: boolean; splitRight?: boolean },
+  ) => void;
 }> = ({
   cwd,
   focusContentsNonce = 0,
   onContentsFocused,
+  onOpenFile,
 }) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
@@ -842,9 +848,16 @@ const FileExplorerPanel: React.FC<{
     }
   };
 
-  const handleOpenFile = React.useCallback((path: string) => {
-    setPreviewTarget({ path });
-  }, []);
+  const handleOpenFile = React.useCallback(
+    (path: string, opts?: { line?: number; preview?: boolean; splitRight?: boolean }) => {
+      if (onOpenFile && cwd) {
+        onOpenFile(cwd, path, opts);
+      } else {
+        setPreviewTarget({ path, line: opts?.line });
+      }
+    },
+    [onOpenFile, cwd],
+  );
 
   const handleRefresh = () => {
     if (viewMode === 'contents') {
@@ -1161,7 +1174,7 @@ const FileExplorerPanel: React.FC<{
                       title={m.path}
                       onClick={() => {
                         setSelectedPath(m.path);
-                        setPreviewTarget({ path: m.path });
+                        handleOpenFile(m.path, { preview: true });
                       }}
                       className={`w-full flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs text-left transition-colors cursor-pointer ${
                         isSel
@@ -1263,7 +1276,7 @@ const FileExplorerPanel: React.FC<{
                       [file.path]: !prev[file.path],
                     }))
                   }
-                  onOpenMatch={(path, line) => setPreviewTarget({ path, line })}
+                  onOpenMatch={(path, line) => handleOpenFile(path, { line, preview: false })}
                 />
               ))}
           </div>
@@ -1391,7 +1404,12 @@ function splitFilePath(fullPath: string): { fileName: string; dirPath: string } 
 const SourceControlPanel: React.FC<{
   cwd?: string;
   onOpenChecksTab: () => void;
-}> = ({ cwd, onOpenChecksTab }) => {
+  onOpenDiff?: (
+    cwd: string,
+    target: { path: string; staged: boolean; untracked: boolean; committed?: boolean },
+    opts?: { preview?: boolean; splitRight?: boolean },
+  ) => void;
+}> = ({ cwd, onOpenChecksTab, onOpenDiff }) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [commitMsg, setCommitMsg] = useState('');
@@ -1730,14 +1748,22 @@ const SourceControlPanel: React.FC<{
     return (
       <div
         key={`${opts.committed ? 'c' : opts.staged ? 's' : opts.untracked ? 'u' : 'm'}-${item.path}`}
-        onClick={() =>
-          setDiffTarget({
+        onClick={(e) => {
+          const target = {
             path: item.path,
             staged: opts.staged,
             untracked: opts.untracked,
             committed: opts.committed,
-          })
-        }
+          };
+          if (onOpenDiff && cwd) {
+            onOpenDiff(cwd, target, {
+              preview: true,
+              splitRight: e.ctrlKey || e.metaKey,
+            });
+          } else {
+            setDiffTarget(target);
+          }
+        }}
         style={opts.indentPx !== undefined ? { paddingLeft: opts.indentPx } : undefined}
         className={`group relative flex cursor-pointer items-center gap-1.5 ${opts.indentPx !== undefined ? '' : 'pl-3.5'} pr-3 py-1 transition-colors hover:bg-white/[0.06]`}
       >
@@ -2401,14 +2427,19 @@ const SourceControlPanel: React.FC<{
               <button
                 type="button"
                 disabled={lineTotals.files === 0}
-                onClick={() =>
-                  setDiffTarget({
+                onClick={() => {
+                  const target = {
                     path: '',
                     staged: scopeMode === 'staged',
                     untracked: false,
                     committed: scopeMode === 'all' && totalChanges === 0 && totalCommitted > 0,
-                  })
-                }
+                  };
+                  if (onOpenDiff && cwd) {
+                    onOpenDiff(cwd, target, { preview: false });
+                  } else {
+                    setDiffTarget(target);
+                  }
+                }}
                 className="inline-flex h-6 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs font-medium text-[#f0f0f0] cursor-pointer"
               >
                 <FileDiff className="size-3.5" />
@@ -2833,7 +2864,11 @@ const SourceControlPanel: React.FC<{
                   </TakoTooltip>
                   <button
                     type="button"
-                    onClick={() => setDiffTarget({ path: '', staged: true, untracked: false })}
+                    onClick={() => {
+                      const target = { path: '', staged: true, untracked: false };
+                      if (onOpenDiff && cwd) onOpenDiff(cwd, target, { preview: false });
+                      else setDiffTarget(target);
+                    }}
                     className="px-1.5 py-0.5 rounded hover:bg-white/[0.08] text-xs font-medium text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                   >
                     {t('inspector.viewAll', 'View all')}
@@ -2893,7 +2928,11 @@ const SourceControlPanel: React.FC<{
                   </TakoTooltip>
                   <button
                     type="button"
-                    onClick={() => setDiffTarget({ path: '', staged: false, untracked: false })}
+                    onClick={() => {
+                      const target = { path: '', staged: false, untracked: false };
+                      if (onOpenDiff && cwd) onOpenDiff(cwd, target, { preview: false });
+                      else setDiffTarget(target);
+                    }}
                     className="px-1.5 py-0.5 rounded hover:bg-white/[0.08] text-xs font-medium text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                   >
                     {t('inspector.viewAll', 'View all')}
@@ -2928,9 +2967,11 @@ const SourceControlPanel: React.FC<{
                 <div className="ml-auto flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={() =>
-                      setDiffTarget({ path: '', staged: false, untracked: false, committed: true })
-                    }
+                    onClick={() => {
+                      const target = { path: '', staged: false, untracked: false, committed: true };
+                      if (onOpenDiff && cwd) onOpenDiff(cwd, target, { preview: false });
+                      else setDiffTarget(target);
+                    }}
                     className="px-1.5 py-0.5 rounded hover:bg-white/[0.08] text-xs font-medium text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
                   >
                     {t('inspector.viewAll', 'View all')}
@@ -2975,6 +3016,16 @@ interface RightInspectorSidebarProps {
   focusExplorerSearchNonce?: number;
   onExplorerSearchFocused?: () => void;
   onSelectTab: (tabId: string) => void;
+  onOpenFile?: (
+    cwd: string,
+    filePath: string,
+    opts?: { line?: number; preview?: boolean; splitRight?: boolean },
+  ) => void;
+  onOpenDiff?: (
+    cwd: string,
+    target: { path: string; staged: boolean; untracked: boolean; committed?: boolean },
+    opts?: { preview?: boolean; splitRight?: boolean },
+  ) => void;
   onJumpToWorkspace?: (projectId?: string, cwd?: string) => void;
   onRequestResume: (sessionId: string) => void;
 }
@@ -2986,6 +3037,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   focusExplorerSearchNonce = 0,
   onExplorerSearchFocused,
   onSelectTab,
+  onOpenFile,
+  onOpenDiff,
   onJumpToWorkspace,
   onRequestResume,
 }) => {
@@ -3091,6 +3144,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             cwd={activeWorktreePath}
             focusContentsNonce={focusExplorerSearchNonce}
             onContentsFocused={onExplorerSearchFocused}
+            onOpenFile={onOpenFile}
           />
         )}
         {activeTab === 'sessions' && (
@@ -3107,6 +3161,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
           <SourceControlPanel
             cwd={activeWorktreePath}
             onOpenChecksTab={() => selectTab('checks')}
+            onOpenDiff={onOpenDiff}
           />
         )}
         {activeTab === 'checks' && <PullRequestPanel cwd={activeWorktreePath} />}

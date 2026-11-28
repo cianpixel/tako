@@ -293,6 +293,20 @@ export interface WorkspaceFileContent {
   truncated: boolean;
 }
 
+export interface GitFileDiffResponse {
+  path: string;
+  original: string;
+  modified: string;
+  is_binary: boolean;
+  is_image: boolean;
+  too_large: boolean;
+  original_ref?: string;
+  modified_ref?: string;
+  additions: number;
+  deletions: number;
+  unified_diff: string;
+}
+
 export interface GitFileChange {
   path: string;
   status: string;
@@ -641,6 +655,21 @@ export const api = {
     const sp = new URLSearchParams({ cwd, path: filePath });
     return request<WorkspaceFileContent>(`/api/v1/workspace/file?${sp.toString()}`);
   },
+  workspaceWriteFile: (cwd: string, filePath: string, content: string) =>
+    request<{ path: string; size: number }>('/api/v1/workspace/file', {
+      method: 'PUT',
+      body: JSON.stringify({ cwd, path: filePath, content }),
+    }),
+  workspaceFileRawUrl: (cwd: string, filePath: string, ref?: string) => {
+    const sp = new URLSearchParams({ cwd, path: filePath });
+    if (ref) sp.set('ref', ref);
+    return `/api/v1/workspace/file/raw?${sp.toString()}`;
+  },
+  workspaceReveal: (cwd: string, filePath: string) =>
+    request<{ ok: boolean }>('/api/v1/workspace/reveal', {
+      method: 'POST',
+      body: JSON.stringify({ cwd, path: filePath }),
+    }),
   workspaceFindFiles: (cwd: string, q: string, opts?: { showDotfiles?: boolean; limit?: number; signal?: AbortSignal }) => {
     const sp = new URLSearchParams({ cwd, q });
     if (opts?.showDotfiles === false) sp.set('show_dotfiles', '0');
@@ -685,6 +714,17 @@ export const api = {
     if (opts?.untracked) sp.set('untracked', 'true');
     if (opts?.committed) sp.set('committed', 'true');
     return request<{ path: string; diff: string }>(`/api/v1/workspace/git/diff?${sp.toString()}`);
+  },
+  workspaceGitFileDiff: (
+    cwd: string,
+    filePath: string,
+    opts?: { staged?: boolean; untracked?: boolean; committed?: boolean },
+  ) => {
+    const sp = new URLSearchParams({ cwd, path: filePath });
+    if (opts?.staged) sp.set('staged', 'true');
+    if (opts?.untracked) sp.set('untracked', 'true');
+    if (opts?.committed) sp.set('committed', 'true');
+    return request<GitFileDiffResponse>(`/api/v1/workspace/git/file-diff?${sp.toString()}`);
   },
   workspaceGitStage: (cwd: string, paths?: string[], all?: boolean) =>
     request<GitStatusResponse>('/api/v1/workspace/git/stage', {

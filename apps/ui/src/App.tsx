@@ -38,6 +38,21 @@ const SettingsModal = lazy(() =>
 const TabLauncherMenu = lazy(() =>
   import('./components/TabLauncherMenu').then((m) => ({ default: m.TabLauncherMenu })),
 );
+const FileViewerPane = lazy(() =>
+  import('./components/editor/FileViewerPane').then((m) => ({ default: m.FileViewerPane })),
+);
+const DiffViewerPane = lazy(() =>
+  import('./components/editor/DiffViewerPane').then((m) => ({ default: m.DiffViewerPane })),
+);
+const CombinedDiffPane = lazy(() =>
+  import('./components/editor/CombinedDiffPane').then((m) => ({ default: m.CombinedDiffPane })),
+);
+import {
+  makeEditorTabId,
+  type DiffSourceKind,
+  type WorkspaceEditorTab,
+} from './components/editor/types';
+import { splitPathDisplay } from './components/editor/syntax';
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
@@ -53,7 +68,9 @@ import {
   Columns2,
   Copy,
   ExternalLink,
+  FileText,
   GitBranch,
+  GitCompareArrows,
   Menu,
   Pencil,
   Pin,
@@ -147,6 +164,7 @@ export default function App() {
   );
   const [createWTProjectId, setCreateWTProjectId] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<TerminalInfo[]>([]);
+  const [openEditorTabs, setOpenEditorTabs] = useState<WorkspaceEditorTab[]>([]);
   const [tabCtxMenu, setTabCtxMenu] = useState<{ tab: TerminalInfo; x: number; y: number } | null>(null);
   const [tabCtxSub, setTabCtxSub] = useState<null | 'move-split' | 'split-term'>(null);
   const [tabSheet, setTabSheet] = useState<TerminalInfo | null>(null);
@@ -401,18 +419,34 @@ export default function App() {
     });
   }, [openTabs, liveTerminalMap, effectiveWorktreePath, tabMeta]);
 
+  const workspaceEditorTabs = useMemo(() => {
+    if (!effectiveWorktreePath) return openEditorTabs;
+    return openEditorTabs.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
+  }, [openEditorTabs, effectiveWorktreePath]);
+
+  const totalWorkspaceTabCount = workspaceTabs.length + workspaceEditorTabs.length;
+
+  const defaultLastTabId =
+    workspaceTabs[workspaceTabs.length - 1]?.id ??
+    workspaceEditorTabs[workspaceEditorTabs.length - 1]?.id ??
+    null;
+
   const currentLayout: WorkspaceLayoutState = workspaceLayouts[workspaceKey] ?? {
-    activeTabId: workspaceTabs[workspaceTabs.length - 1]?.id ?? null,
-    splitPaneIds: workspaceTabs[workspaceTabs.length - 1] ? [workspaceTabs[workspaceTabs.length - 1].id] : [],
+    activeTabId: defaultLastTabId,
+    splitPaneIds: defaultLastTabId ? [defaultLastTabId] : [],
     splitDir: 'vertical',
   };
 
-  const wsTabIdSet = useMemo(() => new Set(workspaceTabs.map((t) => t.id)), [workspaceTabs]);
+  const wsTabIdSet = useMemo(() => {
+    const s = new Set(workspaceTabs.map((t) => t.id));
+    for (const et of workspaceEditorTabs) s.add(et.id);
+    return s;
+  }, [workspaceTabs, workspaceEditorTabs]);
   const validSplitPanes = currentLayout.splitPaneIds.filter((id) => wsTabIdSet.has(id));
   const activeTabId =
     currentLayout.activeTabId && wsTabIdSet.has(currentLayout.activeTabId)
       ? currentLayout.activeTabId
-      : workspaceTabs[workspaceTabs.length - 1]?.id ?? null;
+      : defaultLastTabId;
   const visiblePanes =
     validSplitPanes.length > 0 ? validSplitPanes : activeTabId ? [activeTabId] : [];
   const splitDir = currentLayout.splitDir;
@@ -433,6 +467,154 @@ export default function App() {
     },
     [],
   );
+
+  const focusOrSplitTab = useCallback(
+    (tabId: string, splitRight?: boolean) => {
+      updateWorkspaceLayout(workspaceKey, (prev) => {
+        if (splitRight) {
+          const base = prev.splitPaneIds.length > 0 ? prev.splitPaneIds : prev.activeTabId ? [prev.activeTabId] : [];
+          const nextPanes = base.includes(tabId) ? base : [...base, tabId].slice(-4);
+          return {
+            ...prev,
+            activeTabId: tabId,
+            splitPaneIds: nextPanes,
+            splitDir: 'vertical',
+          };
+        }
+        return {
+          ...prev,
+          activeTabId: tabId,
+          splitPaneIds: prev.splitPaneIds.includes(tabId) ? prev.splitPaneIds : [tabId],
+        };
+      });
+    },
+    [workspaceKey, updateWorkspaceLayout],
+  );
+
+  const handleOpenFileTab = useCallback(
+    (
+      cwd: string,
+      filePath: string,
+      opts?: { line?: number; preview?: boolean; splitRight?: boolean },
+    ) => {
+      const id = makeEditorTabId(cwd, 'edit', filePath);
+      const wantPreview = opts?.preview !== false && opts?.line === undefined;
+      setOpenEditorTabs((prev) => {
+        const existingIdx = prev.findIndex((t) => t.id === id);
+        if (existingIdx >= 0) {
+          const next = [...prev];
+          next[existingIdx] = {
+            ...next[existingIdx],
+            isPreview: wantPreview ? next[existingIdx].isPreview : false,
+            revealLine: opts?.line ?? next[existingIdx].revealLine,
+            revealNonce: opts?.line !== undefined ? Date.now() : next[existingIdx].revealNonce,
+          };
+          return next;
+        }
+        const newTab: WorkspaceEditorTab = {
+          id,
+          cwd,
+          mode: 'edit',
+          filePath,
+          isPreview: wantPreview,
+          revealLine: opts?.line,
+          revealNonce: opts?.line !== undefined ? Date.now() : undefined,
+        };
+        if (wantPreview) {
+          const previewIdx = prev.findIndex(
+            (t) => t.isPreview && pathsMatch(t.cwd, cwd) && !t.isDirty,
+          );
+          if (previewIdx >= 0) {
+            const next = [...prev];
+            next[previewIdx] = newTab;
+            return next;
+          }
+        }
+        return [...prev, newTab];
+      });
+      focusOrSplitTab(id, opts?.splitRight);
+    },
+    [focusOrSplitTab],
+  );
+
+  const handleOpenDiffTab = useCallback(
+    (
+      cwd: string,
+      target: { path: string; staged: boolean; untracked: boolean; committed?: boolean },
+      opts?: { preview?: boolean; splitRight?: boolean },
+    ) => {
+      const isCombined = !target.path;
+      const diffSource: DiffSourceKind = target.committed
+        ? 'committed'
+        : target.staged
+          ? 'staged'
+          : target.untracked
+            ? 'untracked'
+            : isCombined
+              ? 'all'
+              : 'unstaged';
+      const mode = isCombined ? 'combined-diff' : 'diff';
+      const id = makeEditorTabId(cwd, mode, target.path, diffSource);
+      const wantPreview = !isCombined && opts?.preview !== false;
+
+      setOpenEditorTabs((prev) => {
+        const existingIdx = prev.findIndex((t) => t.id === id);
+        if (existingIdx >= 0) {
+          if (!wantPreview && prev[existingIdx].isPreview) {
+            const next = [...prev];
+            next[existingIdx] = { ...next[existingIdx], isPreview: false };
+            return next;
+          }
+          return prev;
+        }
+        const newTab: WorkspaceEditorTab = {
+          id,
+          cwd,
+          mode,
+          filePath: target.path,
+          diffSource,
+          isPreview: wantPreview,
+        };
+        if (wantPreview) {
+          const previewIdx = prev.findIndex(
+            (t) => t.isPreview && pathsMatch(t.cwd, cwd) && !t.isDirty,
+          );
+          if (previewIdx >= 0) {
+            const next = [...prev];
+            next[previewIdx] = newTab;
+            return next;
+          }
+        }
+        return [...prev, newTab];
+      });
+      focusOrSplitTab(id, opts?.splitRight);
+    },
+    [focusOrSplitTab],
+  );
+
+  const handleCloseEditorTab = useCallback(
+    (tabId: string) => {
+      setOpenEditorTabs((prev) => prev.filter((t) => t.id !== tabId));
+      updateWorkspaceLayout(workspaceKey, (prev) => {
+        const nextSplit = prev.splitPaneIds.filter((id) => id !== tabId);
+        const nextActive = prev.activeTabId === tabId ? (nextSplit[0] ?? null) : prev.activeTabId;
+        return { ...prev, activeTabId: nextActive, splitPaneIds: nextSplit };
+      });
+    },
+    [workspaceKey, updateWorkspaceLayout],
+  );
+
+  const handlePromoteEditorTab = useCallback((tabId: string) => {
+    setOpenEditorTabs((prev) =>
+      prev.map((t) => (t.id === tabId && t.isPreview ? { ...t, isPreview: false } : t)),
+    );
+  }, []);
+
+  const handleEditorDirtyChange = useCallback((tabId: string, dirty: boolean) => {
+    setOpenEditorTabs((prev) =>
+      prev.map((t) => (t.id === tabId && Boolean(t.isDirty) !== dirty ? { ...t, isDirty: dirty } : t)),
+    );
+  }, []);
 
   const selectWorkspace = useCallback((projectId: string, wtPath: string, branch?: string) => {
     setActiveProjectId(projectId);
@@ -1299,6 +1481,91 @@ function SidebarToggleIcon({
               );
             })}
 
+            {/* Editor & Diff Tabs right alongside Terminal Tabs in the unified tab bar */}
+            {workspaceEditorTabs.map((etab, eIdx) => {
+              const isFocused = etab.id === activeTabId;
+              const inSplit = visiblePanes.includes(etab.id);
+              const label =
+                etab.mode === 'combined-diff'
+                  ? etab.diffSource === 'staged'
+                    ? 'Staged Changes'
+                    : etab.diffSource === 'unstaged'
+                      ? 'Unstaged Changes'
+                      : etab.diffSource === 'committed'
+                        ? 'Committed Changes'
+                        : 'All Changes'
+                  : splitPathDisplay(etab.filePath).fileName || etab.filePath;
+              const tabTooltip =
+                etab.mode === 'combined-diff'
+                  ? label
+                  : `${etab.filePath}${etab.mode === 'diff' ? ' (Diff)' : ''}`;
+
+              return (
+                <div
+                  key={etab.id}
+                  title={tabTooltip}
+                  onClick={() => handleSelectTab(etab.id)}
+                  onDoubleClick={() => handlePromoteEditorTab(etab.id)}
+                  onAuxClick={(e) => {
+                    if (e.button === 1) {
+                      e.preventDefault();
+                      handleCloseEditorTab(etab.id);
+                    }
+                  }}
+                  className={`group relative h-full flex items-center px-2 border-t border-r border-white/[0.07] ${
+                    workspaceTabs.length === 0 && eIdx === 0 && !leftSidebarOpen ? 'border-l' : ''
+                  } text-xs font-normal cursor-pointer select-none transition-colors w-[220px] min-w-[130px] max-w-[260px] flex-initial ${
+                    isFocused
+                      ? 'bg-[#2f2f2f] text-[#f0f0f0]'
+                      : inSplit
+                        ? 'bg-[#232323] text-[#d4d4d4]'
+                        : 'bg-[#171717] text-[#acacac] hover:text-[#f0f0f0]'
+                  }`}
+                >
+                  {isFocused && totalWorkspaceTabCount > 1 && (
+                    <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#f0f0f0] z-20" />
+                  )}
+                  <span className={`mr-1.5 inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
+                    {etab.mode === 'edit' ? (
+                      <FileText className="w-3 h-3 text-sky-400" />
+                    ) : (
+                      <GitCompareArrows className="w-3 h-3 text-amber-400" />
+                    )}
+                  </span>
+                  <span
+                    className={`flex-1 min-w-0 truncate mr-1 ${etab.isPreview ? 'italic' : ''}`}
+                  >
+                    {label}
+                  </span>
+                  {etab.mode === 'diff' && (
+                    <span className="mr-1 rounded bg-white/[0.07] px-1 text-[9px] font-medium text-[#a3a3a3] shrink-0">
+                      Diff
+                    </span>
+                  )}
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleCloseEditorTab(etab.id);
+                    }}
+                    className={`relative z-10 flex items-center justify-center w-4 h-4 rounded-sm shrink-0 cursor-pointer ${
+                      isFocused
+                        ? 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#262626]'
+                        : 'text-transparent group-hover:text-[#acacac] hover:!text-[#f0f0f0] hover:!bg-[#262626]'
+                    }`}
+                  >
+                    {etab.isDirty ? (
+                      <>
+                        <span className="size-1.5 rounded-full bg-amber-400 group-hover:hidden" />
+                        <X className="w-3 h-3 hidden group-hover:block" />
+                      </>
+                    ) : (
+                      <X className="w-3 h-3" />
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+
             {/* "+" Create Tab Menu flush next to the last tab */}
             <div className="relative flex items-stretch shrink-0">
               <TakoTooltip content={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}>
@@ -1500,10 +1767,10 @@ function SidebarToggleIcon({
           </aside>
         )}
 
-        {/* Column 2: Center Terminal Stage */}
+        {/* Column 2: Center Terminal & Editor Stage */}
         <main className="flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
           <div className="flex-1 min-h-0 relative">
-            {workspaceTabs.length === 0 && (
+            {totalWorkspaceTabCount === 0 && (
               <div className="absolute inset-0 z-10">
                 <WorkspaceLaunchpad
                   project={activeProject}
@@ -1527,10 +1794,10 @@ function SidebarToggleIcon({
               </div>
             )}
 
-            {/* Keep all openTabs mounted across workspaces so switching worktrees is 0ms instant */}
+            {/* Keep all openTabs & openEditorTabs mounted across workspaces so switching worktrees is 0ms instant */}
             <div
               className={`h-full w-full flex ${splitDir === 'vertical' ? 'flex-row' : 'flex-col'} gap-px bg-white/[0.08]`}
-              style={{ display: workspaceTabs.length > 0 ? 'flex' : 'none' }}
+              style={{ display: totalWorkspaceTabCount > 0 ? 'flex' : 'none' }}
             >
               {openTabs.map((tab) => {
                 const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(tab.cwd, effectiveWorktreePath);
@@ -1560,6 +1827,59 @@ function SidebarToggleIcon({
                   </div>
                 );
               })}
+
+              {openEditorTabs.map((etab) => {
+                const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(etab.cwd, effectiveWorktreePath);
+                const isVisible = inCurrentWorkspace && visiblePanes.includes(etab.id);
+                const isFocused = inCurrentWorkspace && etab.id === activeTabId;
+                return (
+                  <div
+                    key={etab.id}
+                    onMouseDown={() =>
+                      updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: etab.id }))
+                    }
+                    style={{ display: isVisible ? 'flex' : 'none' }}
+                    className={`flex-1 min-w-0 min-h-0 flex-col bg-[#141414] ${
+                      visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
+                    }`}
+                  >
+                    <Suspense
+                      fallback={
+                        <div className="flex-1 flex items-center justify-center text-xs text-[#737373]">
+                          Loading...
+                        </div>
+                      }
+                    >
+                      {etab.mode === 'edit' ? (
+                        <FileViewerPane
+                          cwd={etab.cwd}
+                          filePath={etab.filePath}
+                          active={isVisible && isFocused}
+                          revealLine={etab.revealLine}
+                          revealNonce={etab.revealNonce}
+                          onDirtyChange={(dirty) => handleEditorDirtyChange(etab.id, dirty)}
+                          onPromotePermanent={() => handlePromoteEditorTab(etab.id)}
+                        />
+                      ) : etab.mode === 'diff' ? (
+                        <DiffViewerPane
+                          cwd={etab.cwd}
+                          filePath={etab.filePath}
+                          diffSource={etab.diffSource || 'unstaged'}
+                          active={isVisible && isFocused}
+                          onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
+                        />
+                      ) : (
+                        <CombinedDiffPane
+                          cwd={etab.cwd}
+                          initialScope={etab.diffSource || 'all'}
+                          onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
+                          onOpenDiff={(c, target) => handleOpenDiffTab(c, target, { preview: false })}
+                        />
+                      )}
+                    </Suspense>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </main>
@@ -1585,6 +1905,8 @@ function SidebarToggleIcon({
               focusExplorerSearchNonce={focusExplorerSearchNonce}
               onExplorerSearchFocused={() => setFocusExplorerSearchNonce(0)}
               onSelectTab={handleSelectTab}
+              onOpenFile={handleOpenFileTab}
+              onOpenDiff={handleOpenDiffTab}
               onJumpToWorkspace={(projectId, cwd) => {
                 if (projectId) setActiveProjectId(projectId);
                 if (cwd) setActiveWorktreePath(cwd);
