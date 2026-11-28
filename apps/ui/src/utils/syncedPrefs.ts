@@ -28,7 +28,52 @@ export const SYNCED_PREF_SPECS: readonly SyncedPrefSpec[] = [
 const pendingTimers = new Map<SyncedPrefKey, number>();
 const pendingValues = new Map<SyncedPrefKey, unknown>();
 let hydratedOnce = false;
+let hydratedSuccessfully = false;
 let flushListenerRegistered = false;
+
+export function isSyncedPrefsHydrated(): boolean {
+  return hydratedSuccessfully;
+}
+
+/**
+ * Safe partial update for object-valued settings (e.g. app_settings):
+ * If the client has not finished hydrating from SQLite yet, fetches the authoritative
+ * server object first and merges only the changed fields so a fresh browser/mobile client
+ * can NEVER clobber Desktop settings (such as agentPermissionMode) with defaults.
+ */
+export function patchSyncedPref(
+  key: SyncedPrefKey,
+  partial: Record<string, unknown>,
+  fullLocalFallback: Record<string, unknown>,
+): void {
+  if (hydratedSuccessfully) {
+    pushSyncedPref(key, fullLocalFallback);
+    return;
+  }
+  void api
+    .listSettings()
+    .then(({ items }) => {
+      hydratedSuccessfully = true;
+      const serverObj =
+        items && typeof items[key] === 'object' && items[key] !== null
+          ? (items[key] as Record<string, unknown>)
+          : {};
+      const safeMerged = { ...fullLocalFallback, ...serverObj, ...partial };
+      const spec = SYNCED_PREF_SPECS.find((s) => s.serverKey === key);
+      if (spec) {
+        try {
+          localStorage.setItem(spec.storageKey, JSON.stringify(safeMerged));
+        } catch {
+          // ignore quota errors
+        }
+        window.dispatchEvent(new CustomEvent(spec.eventName, { detail: safeMerged }));
+      }
+      pushSyncedPref(key, safeMerged);
+    })
+    .catch(() => {
+      // Do not overwrite SQLite blindly if we couldn't reach the daemon to hydrate first.
+    });
+}
 
 function ensureFlushOnUnload(): void {
   if (flushListenerRegistered || typeof window === 'undefined') return;
@@ -102,6 +147,7 @@ export async function hydrateSyncedPrefs(): Promise<void> {
   hydratedOnce = true;
   try {
     const { items: serverItems } = await api.listSettings();
+    hydratedSuccessfully = true;
     applyServerItemsToCache(serverItems ?? {});
   } catch {
     // Allow retry on next mount/event if initial request failed

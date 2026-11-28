@@ -329,6 +329,11 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const [promptText, setPromptText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [prefs, setPrefs] = useState<Record<LauncherAgentId, AgentLauncherPref>>(() => loadLauncherPrefs());
+  useEffect(() => {
+    const onUpdated = () => setPrefs(loadLauncherPrefs());
+    window.addEventListener('tako:launcher-prefs-updated', onUpdated);
+    return () => window.removeEventListener('tako:launcher-prefs-updated', onUpdated);
+  }, []);
   const [quickConfig, setQuickConfig] = useState<QuickActionsConfig>(() => loadQuickConfig());
   const [customizeOverflowOpen, setCustomizeOverflowOpen] = useState(false);
   const [draggingActionId, setDraggingActionId] = useState<QuickActionId | null>(null);

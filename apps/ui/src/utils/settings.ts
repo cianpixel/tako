@@ -1,4 +1,4 @@
-import { pushSyncedPref } from './syncedPrefs';
+import { patchSyncedPref } from './syncedPrefs';
 
 export type UILanguage = 'en' | 'vi';
 export type DefaultLaunchAgent = 'codex' | 'shell' | 'none';
@@ -363,7 +363,11 @@ export function saveSettings(next: Partial<TakoSettings>): TakoSettings {
   if (typeof next.fontSize === 'number') {
     localStorage.setItem('tako_term_font_size', String(next.fontSize));
   }
-  pushSyncedPref('app_settings', merged);
+  patchSyncedPref(
+    'app_settings',
+    next as Record<string, unknown>,
+    merged as unknown as Record<string, unknown>,
+  );
   window.dispatchEvent(new CustomEvent<TakoSettings>('tako:settings-updated', { detail: merged }));
   return merged;
 }
