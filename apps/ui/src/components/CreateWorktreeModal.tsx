@@ -91,6 +91,24 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
     }
   }, [projectId, projects]);
 
+  useEffect(() => {
+    if (!projectId) return;
+    const onScriptsUpdated = () => {
+      const saved = loadProjectSetupScript(selectedProjectId || projectId);
+      setSetupScript(saved);
+      if (saved.trim()) setSetupScriptOpen(true);
+    };
+    const onSettingsUpdated = () => {
+      setLaunchMode(loadSettings().defaultLaunchAgent);
+    };
+    window.addEventListener('tako:setup-scripts-updated', onScriptsUpdated);
+    window.addEventListener('tako:settings-updated', onSettingsUpdated);
+    return () => {
+      window.removeEventListener('tako:setup-scripts-updated', onScriptsUpdated);
+      window.removeEventListener('tako:settings-updated', onSettingsUpdated);
+    };
+  }, [projectId, selectedProjectId]);
+
   const activeProject = projects.find((p) => p.id === selectedProjectId);
 
   const worktreesQ = useQuery({

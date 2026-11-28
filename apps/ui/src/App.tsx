@@ -56,11 +56,11 @@ import { splitPathDisplay } from './components/editor/syntax';
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
-import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
+import { formatCompactTokens, formatUSD, useUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
-import { hydrateSyncedPrefs } from './utils/syncedPrefs';
+import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
   Ban,
@@ -171,6 +171,7 @@ export default function App() {
   const tabLongPressRef = React.useRef<number | null>(null);
   const tabLongPressTriggeredRef = React.useRef(false);
   const [tabMeta, setTabMeta] = useState<Record<string, TabUIMeta>>(loadTabMeta);
+  const usagePercentMode = useUsagePercentMode();
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
 
   const updateTabMeta = useCallback((tabId: string, patch: Partial<TabUIMeta>) => {
@@ -186,11 +187,18 @@ export default function App() {
       }
       try {
         localStorage.setItem('tako_tab_meta_v1', JSON.stringify(next));
+        pushSyncedPref('tab_meta', next);
       } catch {
         // ignore
       }
       return next;
     });
+  }, []);
+
+  useEffect(() => {
+    const onTabMetaUpdated = () => setTabMeta(loadTabMeta());
+    window.addEventListener('tako:tab-meta-updated', onTabMetaUpdated);
+    return () => window.removeEventListener('tako:tab-meta-updated', onTabMetaUpdated);
   }, []);
 
   useEffect(() => {
@@ -2105,7 +2113,7 @@ function SidebarToggleIcon({
               'Default';
             const activeQuota = usageQ.data?.codex_accounts?.find((q) => q.account_id === activeAccId);
             const agyQuota = usageQ.data?.antigravity;
-            const mode = loadUsagePercentMode();
+            const mode = usagePercentMode;
             const c5h = activeQuota?.session_window;
             const c7d = activeQuota?.weekly_window;
             const agy7d = agyQuota?.weekly_window;

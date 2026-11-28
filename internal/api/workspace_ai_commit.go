@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -267,44 +266,15 @@ func stripBackgroundHookEnv(env []string) []string {
 }
 
 func (s *Server) resolveCodexHomeForWorkspace(cwd string) string {
-	if s.Accounts == nil {
-		return ""
+	if acc := s.resolveCodexAccountForCWD(cwd, nil, nil); acc != nil && acc.HomePath != "" {
+		return acc.HomePath
 	}
-	// Check if a project matches this workspace and specifies a default Codex account.
-	if s.Projects != nil {
-		if projs, err := s.Projects.List(); err == nil {
-			cleanCwd := strings.ToLower(filepath.Clean(cwd))
-			bestLen := -1
-			var bestAccID string
-			for _, p := range projs {
-				if p.DefaultCodexAccountID == nil || strings.TrimSpace(*p.DefaultCodexAccountID) == "" {
-					continue
-				}
-				cleanRoot := strings.ToLower(filepath.Clean(p.CanonicalPath))
-				if cleanCwd == cleanRoot || strings.HasPrefix(cleanCwd, cleanRoot+string(filepath.Separator)) {
-					if len(cleanRoot) > bestLen {
-						bestLen = len(cleanRoot)
-						bestAccID = *p.DefaultCodexAccountID
-					}
-				}
-			}
-			if bestAccID != "" {
-				if acc, err := s.Accounts.Get(bestAccID); err == nil && acc != nil && acc.HomePath != "" {
+	if s.Accounts != nil {
+		if accs, err := s.Accounts.List("codex"); err == nil {
+			for _, acc := range accs {
+				if acc.HomePath != "" {
 					return acc.HomePath
 				}
-			}
-		}
-	}
-	// Fallback to global default Codex account.
-	if accs, err := s.Accounts.List("codex"); err == nil {
-		for _, acc := range accs {
-			if acc.IsGlobalDefault && acc.HomePath != "" {
-				return acc.HomePath
-			}
-		}
-		for _, acc := range accs {
-			if acc.HomePath != "" {
-				return acc.HomePath
 			}
 		}
 	}

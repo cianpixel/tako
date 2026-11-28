@@ -61,6 +61,7 @@ func (s *Server) handleCreateCodexAccount(w http.ResponseWriter, r *http.Request
 		AccountID:   &acc.ID,
 		AccountName: acc.DisplayName,
 		Title:       "Login: " + acc.DisplayName,
+		Shell:       s.resolveDefaultShell(),
 		Command:     loginCmd,
 		CWD:         cwd,
 		Env:         providers.FilteredEnvWithCodexHome(acc.HomePath),
@@ -122,6 +123,7 @@ func (s *Server) handleAddAntigravityAccount(w http.ResponseWriter, r *http.Requ
 	cwd, _ := os.UserHomeDir()
 	trm, err := s.Terminals.Create(terminal.CreateRequest{
 		Title:    "Login: Antigravity",
+		Shell:    s.resolveDefaultShell(),
 		Command:  s.agentCommandPrefix("antigravity", body.AgentSettings),
 		CWD:      cwd,
 		Cols:     100,

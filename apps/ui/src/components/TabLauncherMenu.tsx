@@ -180,6 +180,7 @@ function loadQuickConfig(): QuickActionsConfig {
 function saveQuickConfig(cfg: QuickActionsConfig) {
   try {
     localStorage.setItem(QUICK_CONFIG_KEY, JSON.stringify(cfg));
+    pushSyncedPref('plus_menu_actions', cfg);
   } catch {
     // ignore storage errors
   }
@@ -329,10 +330,19 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const [promptText, setPromptText] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [prefs, setPrefs] = useState<Record<LauncherAgentId, AgentLauncherPref>>(() => loadLauncherPrefs());
+  const [settingsVersion, setSettingsVersion] = useState(0);
   useEffect(() => {
-    const onUpdated = () => setPrefs(loadLauncherPrefs());
-    window.addEventListener('tako:launcher-prefs-updated', onUpdated);
-    return () => window.removeEventListener('tako:launcher-prefs-updated', onUpdated);
+    const onLauncherUpdated = () => setPrefs(loadLauncherPrefs());
+    const onQuickUpdated = () => setQuickConfig(loadQuickConfig());
+    const onSettingsUpdated = () => setSettingsVersion((v) => v + 1);
+    window.addEventListener('tako:launcher-prefs-updated', onLauncherUpdated);
+    window.addEventListener('tako:plus-menu-actions-updated', onQuickUpdated);
+    window.addEventListener('tako:settings-updated', onSettingsUpdated);
+    return () => {
+      window.removeEventListener('tako:launcher-prefs-updated', onLauncherUpdated);
+      window.removeEventListener('tako:plus-menu-actions-updated', onQuickUpdated);
+      window.removeEventListener('tako:settings-updated', onSettingsUpdated);
+    };
   }, []);
   const [quickConfig, setQuickConfig] = useState<QuickActionsConfig>(() => loadQuickConfig());
   const [customizeOverflowOpen, setCustomizeOverflowOpen] = useState(false);
@@ -491,8 +501,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
     }
     const pref = prefs[agent];
     const cmd = buildAgentCommand(agent, pref, useCustomPrompt ? promptText : '');
-    const accountId =
-      agent === 'codex' ? (accountQuery.data || defaultCodexAccountId || undefined) : undefined;
+    // Only send an explicit launcher account override from SQLite; otherwise let Backend
+    // resolve worktree -> project -> global default authoritatively from SQLite.
+    const accountId = agent === 'codex' ? (accountQuery.data || undefined) : undefined;
     onClose();
     onLaunchTerminal({
       command: cmd,
@@ -540,6 +551,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
   }, [sessionsQ.data, trimmedQuery]);
 
   const visibleAgents: { id: LauncherAgentId; name: string }[] = useMemo(() => {
+    void settingsVersion;
     const cfg = loadSettings();
     const base: { id: LauncherAgentId; name: string }[] = [
       { id: 'codex', name: 'Codex' },
@@ -548,7 +560,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     const all = base.filter((a) => cfg.agentConfigs?.[a.id]?.enabled !== false);
     if (!trimmedQuery) return all;
     return all.filter((a) => a.name.toLowerCase().includes(trimmedQuery));
-  }, [trimmedQuery]);
+  }, [trimmedQuery, settingsVersion]);
 
   const activeAgent = submenu?.kind === 'agent' ? submenu.agent : null;
   const activePref = activeAgent ? prefs[activeAgent] : null;

@@ -161,6 +161,84 @@ func (s *Server) handleListTerminals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": s.Terminals.List()})
 }
 
+func (s *Server) resolveDefaultShell() string {
+	if s.DB == nil {
+		return ""
+	}
+	raw, ok, err := s.DB.GetSetting("app_settings")
+	if err != nil || !ok || len(raw) == 0 {
+		return ""
+	}
+	var stored struct {
+		DefaultShell string `json:"defaultShell"`
+	}
+	if json.Unmarshal(raw, &stored) == nil {
+		return strings.TrimSpace(stored.DefaultShell)
+	}
+	return ""
+}
+
+// resolveCodexAccountForCWD resolves the authoritative Codex account from SQLite in priority order:
+// explicit account -> worktree_meta account -> matching project default -> global default Codex account.
+// If a higher-priority ID points to a deleted account, it falls through gracefully to the next tier.
+func (s *Server) resolveCodexAccountForCWD(cwd string, explicitAccID *string, prjDefaultAccID *string) *accounts.Account {
+	if s.Accounts == nil {
+		return nil
+	}
+	tryGet := func(id string) *accounts.Account {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			return nil
+		}
+		if acc, err := s.Accounts.Get(id); err == nil && acc != nil {
+			return acc
+		}
+		return nil
+	}
+	if explicitAccID != nil {
+		if acc := tryGet(*explicitAccID); acc != nil {
+			return acc
+		}
+	}
+	if s.DB != nil && strings.TrimSpace(cwd) != "" {
+		if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
+			if acc := tryGet(wtAccID); acc != nil {
+				return acc
+			}
+		}
+	}
+	if prjDefaultAccID != nil {
+		if acc := tryGet(*prjDefaultAccID); acc != nil {
+			return acc
+		}
+	} else if s.Projects != nil && strings.TrimSpace(cwd) != "" {
+		if projs, err := s.Projects.List(); err == nil {
+			cleanCwd := strings.ToLower(filepath.Clean(cwd))
+			bestLen := -1
+			var bestAccID string
+			for _, p := range projs {
+				if p.DefaultCodexAccountID == nil || strings.TrimSpace(*p.DefaultCodexAccountID) == "" {
+					continue
+				}
+				cleanRoot := strings.ToLower(filepath.Clean(p.CanonicalPath))
+				if cleanCwd == cleanRoot || strings.HasPrefix(cleanCwd, cleanRoot+string(filepath.Separator)) {
+					if len(cleanRoot) > bestLen {
+						bestLen = len(cleanRoot)
+						bestAccID = *p.DefaultCodexAccountID
+					}
+				}
+			}
+			if acc := tryGet(bestAccID); acc != nil {
+				return acc
+			}
+		}
+	}
+	if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil {
+		return defAcc
+	}
+	return nil
+}
+
 func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ProjectID *string `json:"project_id"`
@@ -191,15 +269,8 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if body.Shell == "" && s.DB != nil {
-		if raw, ok, err := s.DB.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
-			var stored struct {
-				DefaultShell string `json:"defaultShell"`
-			}
-			if json.Unmarshal(raw, &stored) == nil && strings.TrimSpace(stored.DefaultShell) != "" {
-				body.Shell = strings.TrimSpace(stored.DefaultShell)
-			}
-		}
+	if body.Shell == "" {
+		body.Shell = s.resolveDefaultShell()
 	}
 	if cwd == "" {
 		cwd, _ = os.UserHomeDir()
@@ -210,38 +281,17 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	isCodexCmd := cmdLower == "codex" || strings.HasPrefix(cmdLower, "codex ")
 
 	var acc *accounts.Account
-	selectedAccID := body.AccountID
-	explicitAccount := selectedAccID != nil && *selectedAccID != ""
-	if !explicitAccount {
-		if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
-			selectedAccID = &wtAccID
-		} else if prjDefaultAccID != nil && *prjDefaultAccID != "" {
-			selectedAccID = prjDefaultAccID
-		} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil {
-			selectedAccID = &defAcc.ID
-		}
-	}
+	explicitAccount := body.AccountID != nil && *body.AccountID != ""
 	var env []string
 	var accName string
-	if selectedAccID != nil && *selectedAccID != "" {
-		a, err := s.Accounts.Get(*selectedAccID)
-		if err != nil {
-			// Fall back gracefully to the global default Codex account if the saved/explicit
-			// account ID was deleted or replaced, instead of blocking terminal launch.
-			if defAcc, dErr := s.Accounts.GetGlobalDefault("codex"); dErr == nil && defAcc != nil {
-				a = defAcc
-				err = nil
-			}
+	if a := s.resolveCodexAccountForCWD(cwd, body.AccountID, prjDefaultAccID); a != nil {
+		if a.Provider == "codex" && a.HomePath != "" {
+			env = providers.FilteredEnvWithCodexHome(a.HomePath)
 		}
-		if err == nil && a != nil {
-			if a.Provider == "codex" && a.HomePath != "" {
-				env = providers.FilteredEnvWithCodexHome(a.HomePath)
-			}
-			// Only attach account badge/owner metadata to the tab when explicitly requested or running Codex.
-			if explicitAccount || isCodexCmd {
-				acc = a
-				accName = a.DisplayName
-			}
+		// Only attach account badge/owner metadata to the tab when explicitly requested or running Codex.
+		if explicitAccount || isCodexCmd {
+			acc = a
+			accName = a.DisplayName
 		}
 	}
 	var accIDPtr *string
@@ -313,16 +363,8 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 		cwd, _ = os.UserHomeDir()
 	}
 	var env []string
-	if body.AccountID != nil && *body.AccountID != "" {
-		if acc, err := s.Accounts.Get(*body.AccountID); err == nil && acc.HomePath != "" {
-			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
-		}
-	} else if wtAccID := s.DB.GetWorktreeCodexAccountID(cwd); wtAccID != "" {
-		if acc, err := s.Accounts.Get(wtAccID); err == nil && acc.HomePath != "" {
-			env = providers.FilteredEnvWithCodexHome(acc.HomePath)
-		}
-	} else if defAcc, err := s.Accounts.GetGlobalDefault("codex"); err == nil && defAcc != nil && defAcc.HomePath != "" {
-		env = providers.FilteredEnvWithCodexHome(defAcc.HomePath)
+	if acc := s.resolveCodexAccountForCWD(cwd, body.AccountID, nil); acc != nil && acc.HomePath != "" {
+		env = providers.FilteredEnvWithCodexHome(acc.HomePath)
 	}
 	var cmd *exec.Cmd
 	switch strings.ToLower(strings.TrimSpace(body.App)) {

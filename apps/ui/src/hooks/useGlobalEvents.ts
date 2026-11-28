@@ -85,6 +85,8 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 break;
               case 'project.updated':
                 scheduleInvalidate('projects', ['projects'], 150);
+                scheduleInvalidate('worktrees', ['worktrees'], 200);
+                scheduleInvalidate('branches', ['branches'], 200);
                 break;
               case 'workspace.git.changed': {
                 const payload = msg.payload as
@@ -159,6 +161,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'settings.updated':
                 void pullSyncedPrefs();
                 void qc.invalidateQueries({ queryKey: ['launcher-account'] });
+                void qc.invalidateQueries({ queryKey: ['remote-network'] });
                 break;
               case 'notification.clicked': {
                 const payload = msg.payload as

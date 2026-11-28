@@ -4,7 +4,7 @@ import { Account, api, TerminalInfo } from '../api/client';
 import { showConfirm, showPrompt } from './AppDialog';
 import { FolderPickerModal } from './FolderPickerModal';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
-import { formatResetCountdown, loadUsagePercentMode, QuotaMeterRow } from './UsagePanel';
+import { formatResetCountdown, useUsagePercentMode, QuotaMeterRow } from './UsagePanel';
 import { useTranslation } from '../i18n';
 import { buildAgentLaunchCommand } from '../utils/settings';
 import {
@@ -34,7 +34,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
     queryFn: () => api.getUsage('30d', false),
     refetchInterval: 60_000,
   });
-  const usageMode = loadUsagePercentMode();
+  const usageMode = useUsagePercentMode();
 
   const [mode, setMode] = useState<'idle' | 'add' | 'import'>('idle');
   const [newName, setNewName] = useState('');

@@ -315,13 +315,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: open });
 
   useEffect(() => {
-    if (open) {
-      setTab(initialTab);
-      setSettings(loadSettings());
-      void pullSyncedPrefs().then(() => setSettings(loadSettings()));
-      setNotifPerm(getDesktopNotificationPermission());
-      setSearchQuery('');
-    }
+    if (!open) return;
+    setTab(initialTab);
+    setSettings(loadSettings());
+    void pullSyncedPrefs().then(() => setSettings(loadSettings()));
+    setNotifPerm(getDesktopNotificationPermission());
+    setSearchQuery('');
+    const onSettingsUpdated = () => setSettings(loadSettings());
+    window.addEventListener('tako:settings-updated', onSettingsUpdated);
+    return () => window.removeEventListener('tako:settings-updated', onSettingsUpdated);
   }, [open, initialTab]);
 
   useEffect(() => {

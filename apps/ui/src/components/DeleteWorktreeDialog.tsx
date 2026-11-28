@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, FolderGit2, Loader2, Trash2, X } from 'lucide-react';
 import { api, Worktree } from '../api/client';
 import { useTranslation } from '../i18n';
+import { pushSyncedPref } from '../utils/syncedPrefs';
 
 const SKIP_CLEAN_DELETE_KEY = 'tako_skip_clean_wt_delete_confirm_v1';
 
@@ -43,9 +44,16 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
   });
 
   useEffect(() => {
+    const onSkipUpdated = () => setDontAskClean(shouldSkipCleanWorktreeDeleteConfirm());
+    window.addEventListener('tako:skip-clean-delete-updated', onSkipUpdated);
+    return () => window.removeEventListener('tako:skip-clean-delete-updated', onSkipUpdated);
+  }, []);
+
+  useEffect(() => {
     if (worktree) {
       // Require explicit user opt-in to force-delete uncommitted changes.
       setForce(false);
+      setDontAskClean(shouldSkipCleanWorktreeDeleteConfirm());
       setError(null);
       setBusy(false);
     }
@@ -75,14 +83,18 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
     setBusy(true);
     setError(null);
     try {
-      try {
-        if (dontAskClean) {
-          localStorage.setItem(SKIP_CLEAN_DELETE_KEY, '1');
-        } else {
-          localStorage.removeItem(SKIP_CLEAN_DELETE_KEY);
+      if (!isDirty) {
+        try {
+          if (dontAskClean) {
+            localStorage.setItem(SKIP_CLEAN_DELETE_KEY, '1');
+            pushSyncedPref('skip_clean_wt_delete_confirm', '1');
+          } else {
+            localStorage.removeItem(SKIP_CLEAN_DELETE_KEY);
+            pushSyncedPref('skip_clean_wt_delete_confirm', '0');
+          }
+        } catch {
+          // ignore storage errors
         }
-      } catch {
-        // ignore storage errors
       }
       for (const tid of runningTerminalIds) {
         await api.killTerminal(tid).catch(() => {});

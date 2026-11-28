@@ -1558,7 +1558,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        onQuickStartCodex(project.id, wt.path, wt.branch, wm.accountId);
+                        onQuickStartCodex(project.id, wt.path, wt.branch);
                       }}
                       title="Start Codex CLI in this workspace"
                       className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#9e9e9e] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
@@ -1822,7 +1822,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 <button
                   onClick={() => {
                     setWtMenu(null);
-                    onQuickStartCodex(project.id, targetWt.path, targetWt.branch, wm.accountId);
+                    onQuickStartCodex(project.id, targetWt.path, targetWt.branch);
                   }}
                   onMouseEnter={() => setSubMenu(null)}
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
@@ -1863,7 +1863,7 @@ const ProjectWorkspacesGroup: React.FC<{
                             setWtMenu(null);
                             void api.openExternalTerminal(
                               targetWt.path,
-                              wm.accountId || project.default_codex_account_id || undefined,
+                              undefined,
                               item.app,
                             );
                           }}

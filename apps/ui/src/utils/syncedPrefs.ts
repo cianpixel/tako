@@ -7,7 +7,11 @@ export type SyncedPrefKey =
   | 'project_order'
   | 'quick_commands'
   | 'launcher_prefs'
-  | 'worktree_setup_scripts';
+  | 'worktree_setup_scripts'
+  | 'tab_meta'
+  | 'plus_menu_actions'
+  | 'usage_display_mode'
+  | 'skip_clean_wt_delete_confirm';
 
 interface SyncedPrefSpec {
   serverKey: SyncedPrefKey;
@@ -21,8 +25,12 @@ export const SYNCED_PREF_SPECS: readonly SyncedPrefSpec[] = [
   { serverKey: 'project_meta', storageKey: 'tako_project_ui_meta_v1', eventName: 'tako:project-meta-updated' },
   { serverKey: 'project_order', storageKey: 'tako_project_order_v1', eventName: 'tako:project-order-updated' },
   { serverKey: 'quick_commands', storageKey: 'tako_quick_commands_v1', eventName: 'tako:quick-commands-updated' },
-  { serverKey: 'launcher_prefs', storageKey: 'tako_launcher_prefs_v1', eventName: 'tako:launcher-prefs-updated' },
+  { serverKey: 'launcher_prefs', storageKey: 'tako_agent_launcher_prefs_v1', eventName: 'tako:launcher-prefs-updated' },
   { serverKey: 'worktree_setup_scripts', storageKey: 'tako_project_setup_scripts_v1', eventName: 'tako:setup-scripts-updated' },
+  { serverKey: 'tab_meta', storageKey: 'tako_tab_meta_v1', eventName: 'tako:tab-meta-updated' },
+  { serverKey: 'plus_menu_actions', storageKey: 'tako_plus_menu_actions_v1', eventName: 'tako:plus-menu-actions-updated' },
+  { serverKey: 'usage_display_mode', storageKey: 'tako_usage_display_mode_v1', eventName: 'tako:usage-mode-updated' },
+  { serverKey: 'skip_clean_wt_delete_confirm', storageKey: 'tako_skip_clean_wt_delete_confirm_v1', eventName: 'tako:skip-clean-delete-updated' },
 ] as const;
 
 const pendingTimers = new Map<SyncedPrefKey, number>();
@@ -31,48 +39,12 @@ let hydratedOnce = false;
 let hydratedSuccessfully = false;
 let flushListenerRegistered = false;
 
-export function isSyncedPrefsHydrated(): boolean {
-  return hydratedSuccessfully;
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/**
- * Safe partial update for object-valued settings (e.g. app_settings):
- * If the client has not finished hydrating from SQLite yet, fetches the authoritative
- * server object first and merges only the changed fields so a fresh browser/mobile client
- * can NEVER clobber Desktop settings (such as agentPermissionMode) with defaults.
- */
-export function patchSyncedPref(
-  key: SyncedPrefKey,
-  partial: Record<string, unknown>,
-  fullLocalFallback: Record<string, unknown>,
-): void {
-  if (hydratedSuccessfully) {
-    pushSyncedPref(key, fullLocalFallback);
-    return;
-  }
-  void api
-    .listSettings()
-    .then(({ items }) => {
-      hydratedSuccessfully = true;
-      const serverObj =
-        items && typeof items[key] === 'object' && items[key] !== null
-          ? (items[key] as Record<string, unknown>)
-          : {};
-      const safeMerged = { ...fullLocalFallback, ...serverObj, ...partial };
-      const spec = SYNCED_PREF_SPECS.find((s) => s.serverKey === key);
-      if (spec) {
-        try {
-          localStorage.setItem(spec.storageKey, JSON.stringify(safeMerged));
-        } catch {
-          // ignore quota errors
-        }
-        window.dispatchEvent(new CustomEvent(spec.eventName, { detail: safeMerged }));
-      }
-      pushSyncedPref(key, safeMerged);
-    })
-    .catch(() => {
-      // Do not overwrite SQLite blindly if we couldn't reach the daemon to hydrate first.
-    });
+export function isSyncedPrefsHydrated(): boolean {
+  return hydratedSuccessfully;
 }
 
 function ensureFlushOnUnload(): void {
@@ -93,11 +65,7 @@ function ensureFlushOnUnload(): void {
   window.addEventListener('beforeunload', flush);
 }
 
-/**
- * Persists a preference value to the Go daemon's SQLite settings table (debounced per key).
- * LocalStorage remains an immediate synchronous cache so the UI never flickers.
- */
-export function pushSyncedPref(key: SyncedPrefKey, value: unknown): void {
+function schedulePush(key: SyncedPrefKey, value: unknown): void {
   ensureFlushOnUnload();
   pendingValues.set(key, value);
   const existing = pendingTimers.get(key);
@@ -115,8 +83,28 @@ export function pushSyncedPref(key: SyncedPrefKey, value: unknown): void {
   pendingTimers.set(key, timer);
 }
 
-function applyServerItemsToCache(serverItems: Record<string, unknown>): void {
+function writeSpecLocalCache(key: SyncedPrefKey, value: unknown, dispatchEvent = true): void {
+  const spec = SYNCED_PREF_SPECS.find((s) => s.serverKey === key);
+  if (!spec) return;
+  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+  const current = localStorage.getItem(spec.storageKey);
+  if (current === serialized) return;
+  try {
+    localStorage.setItem(spec.storageKey, serialized);
+  } catch {
+    // ignore quota errors
+  }
+  if (dispatchEvent) {
+    window.dispatchEvent(new CustomEvent(spec.eventName, { detail: value }));
+  }
+}
+
+function applyServerItemsToCache(
+  serverItems: Record<string, unknown>,
+  skipKey?: SyncedPrefKey,
+): void {
   for (const spec of SYNCED_PREF_SPECS) {
+    if (skipKey && spec.serverKey === skipKey) continue;
     // Never clobber a key that has an unsaved local edit waiting in the debounce queue
     if (pendingTimers.has(spec.serverKey)) {
       continue;
@@ -126,16 +114,68 @@ function applyServerItemsToCache(serverItems: Record<string, unknown>): void {
     }
     const serverVal = serverItems[spec.serverKey];
     if (serverVal === undefined || serverVal === null) continue;
-    const serialized = JSON.stringify(serverVal);
-    const current = localStorage.getItem(spec.storageKey);
-    if (current === serialized) continue;
-    try {
-      localStorage.setItem(spec.storageKey, serialized);
-    } catch {
-      // ignore quota errors
-    }
-    window.dispatchEvent(new CustomEvent(spec.eventName, { detail: serverVal }));
+    writeSpecLocalCache(spec.serverKey, serverVal, true);
   }
+}
+
+/**
+ * Safe partial update for object-valued settings (e.g. app_settings):
+ * If the client has not finished hydrating from SQLite yet, fetches the authoritative
+ * server object first, hydrates all other keys, and merges only the changed fields so a
+ * fresh browser/mobile client can NEVER clobber Desktop settings with defaults.
+ */
+export function patchSyncedPref(
+  key: SyncedPrefKey,
+  partial: Record<string, unknown>,
+  fullLocalFallback: Record<string, unknown>,
+): void {
+  if (hydratedSuccessfully) {
+    schedulePush(key, fullLocalFallback);
+    return;
+  }
+  void api
+    .listSettings()
+    .then(({ items }) => {
+      hydratedSuccessfully = true;
+      const serverItems = items ?? {};
+      applyServerItemsToCache(serverItems, key);
+      const serverObj = isPlainObject(serverItems[key]) ? serverItems[key] : {};
+      const safeMerged = { ...fullLocalFallback, ...serverObj, ...partial };
+      writeSpecLocalCache(key, safeMerged, true);
+      schedulePush(key, safeMerged);
+    })
+    .catch(() => {
+      // Do not overwrite SQLite blindly if we couldn't reach the daemon to hydrate first.
+    });
+}
+
+/**
+ * Persists a preference value to the Go daemon's SQLite settings table (debounced per key).
+ * If the client has not yet hydrated from SQLite, fetches server state first and merges
+ * plain-object maps so a fresh device never wipes existing entries stored in SQLite.
+ */
+export function pushSyncedPref(key: SyncedPrefKey, value: unknown): void {
+  if (hydratedSuccessfully) {
+    schedulePush(key, value);
+    return;
+  }
+  void api
+    .listSettings()
+    .then(({ items }) => {
+      hydratedSuccessfully = true;
+      const serverItems = items ?? {};
+      applyServerItemsToCache(serverItems, key);
+      const serverVal = serverItems[key];
+      let nextVal = value;
+      if (isPlainObject(serverVal) && isPlainObject(value)) {
+        nextVal = { ...serverVal, ...value };
+        writeSpecLocalCache(key, nextVal, true);
+      }
+      schedulePush(key, nextVal);
+    })
+    .catch(() => {
+      // Do not overwrite SQLite blindly before initial hydration succeeds.
+    });
 }
 
 /**
@@ -162,6 +202,7 @@ export async function pullSyncedPrefs(): Promise<void> {
   try {
     const { items } = await api.listSettings();
     if (items) {
+      hydratedSuccessfully = true;
       applyServerItemsToCache(items);
     }
   } catch {

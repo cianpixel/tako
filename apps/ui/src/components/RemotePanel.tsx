@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { showConfirm } from './AppDialog';
@@ -20,15 +20,23 @@ export const RemotePanel: React.FC = () => {
   const [lanEnabled, setLanEnabled] = useState<boolean>(() => loadSettings().allowLanAccess);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
+  useEffect(() => {
+    const onSettingsUpdated = () => {
+      setLanEnabled(loadSettings().allowLanAccess);
+      void refetchNet();
+    };
+    window.addEventListener('tako:settings-updated', onSettingsUpdated);
+    return () => window.removeEventListener('tako:settings-updated', onSettingsUpdated);
+  }, [refetchNet]);
+
   const effectiveLanEnabled = netInfo ? netInfo.lan_enabled : lanEnabled;
   const listeningOnLan = Boolean(netInfo?.listening_on_lan);
 
   const handleToggleLan = async () => {
     const next = !effectiveLanEnabled;
     setLanEnabled(next);
-    const cur = loadSettings();
-    saveSettings({ ...cur, allowLanAccess: next });
-    setTimeout(() => void refetchNet(), 150);
+    saveSettings({ allowLanAccess: next });
+    setTimeout(() => void refetchNet(), 350);
   };
 
   const copyWithFeedback = (value: string) => {

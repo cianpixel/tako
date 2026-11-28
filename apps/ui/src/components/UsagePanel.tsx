@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AccountQuota, api, RateLimitWindow } from '../api/client';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { useTranslation } from '../i18n';
+import { pushSyncedPref } from '../utils/syncedPrefs';
 import {
   Activity,
   ArrowUpDown,
@@ -26,7 +27,18 @@ export function loadUsagePercentMode(): UsagePercentMode {
 
 export function saveUsagePercentMode(mode: UsagePercentMode) {
   localStorage.setItem(USAGE_DISPLAY_MODE_KEY, mode);
+  pushSyncedPref('usage_display_mode', mode);
   window.dispatchEvent(new CustomEvent('tako:usage-mode-updated', { detail: mode }));
+}
+
+export function useUsagePercentMode(): UsagePercentMode {
+  const [mode, setMode] = useState<UsagePercentMode>(() => loadUsagePercentMode());
+  useEffect(() => {
+    const onUpdated = () => setMode(loadUsagePercentMode());
+    window.addEventListener('tako:usage-mode-updated', onUpdated);
+    return () => window.removeEventListener('tako:usage-mode-updated', onUpdated);
+  }, []);
+  return mode;
 }
 
 export function formatResetCountdown(resetsAt?: number): string | null {
@@ -184,7 +196,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [range, setRange] = useState<'7d' | '30d' | '90d' | 'all'>('30d');
-  const [mode, setMode] = useState<UsagePercentMode>(() => loadUsagePercentMode());
+  const mode = useUsagePercentMode();
   const [refreshing, setRefreshing] = useState(false);
   const [subTab, setSubTab] = useState<'quotas' | 'analytics'>('quotas');
 
@@ -196,7 +208,6 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
 
   const handleToggleMode = () => {
     const next: UsagePercentMode = mode === 'remaining' ? 'used' : 'remaining';
-    setMode(next);
     saveUsagePercentMode(next);
   };
 
