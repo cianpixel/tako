@@ -56,9 +56,8 @@ type agentLaunchSettings struct {
 	} `json:"agentConfigs"`
 }
 
-func (s *Server) agentCommandPrefix(provider string, supplied *agentLaunchSettings) string {
-	permMode := "default"
-	extraArgs := ""
+func (s *Server) resolveAgentPermissionMode(provider string, supplied *agentLaunchSettings) (permMode string, extraArgs string) {
+	permMode = "default"
 	cfg := supplied
 	if cfg == nil && s.DB != nil {
 		if raw, ok, err := s.DB.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
@@ -79,6 +78,75 @@ func (s *Server) agentCommandPrefix(provider string, supplied *agentLaunchSettin
 			extraArgs = strings.TrimSpace(ac.ExtraArgs)
 		}
 	}
+	return permMode, extraArgs
+}
+
+// ensureAgentPermissionFlags authoritatively injects the configured permission flags from SQLite
+// app_settings into codex / agy launch commands whenever the client omitted explicit permission flags
+// (e.g. mobile/new browser before localStorage hydration completes).
+func (s *Server) ensureAgentPermissionFlags(cmd string) string {
+	trimmed := strings.TrimSpace(cmd)
+	if trimmed == "" {
+		return cmd
+	}
+	lower := strings.ToLower(trimmed)
+
+	if lower == "codex" || strings.HasPrefix(lower, "codex ") {
+		if strings.HasPrefix(lower, "codex login") || strings.Contains(lower, "--help") || strings.Contains(lower, "--version") {
+			return trimmed
+		}
+		if strings.Contains(lower, "--dangerously-bypass-approvals-and-sandbox") ||
+			strings.Contains(lower, "--sandbox") ||
+			strings.Contains(lower, "--ask-for-approval") ||
+			strings.Contains(lower, "--full-auto") {
+			return trimmed
+		}
+		permMode, _ := s.resolveAgentPermissionMode("codex", nil)
+		var flag string
+		switch permMode {
+		case "full-access":
+			flag = "--dangerously-bypass-approvals-and-sandbox"
+		case "auto-edit":
+			flag = "--sandbox workspace-write --ask-for-approval on-request"
+		default:
+			return trimmed
+		}
+		rest := strings.TrimSpace(trimmed[len("codex"):])
+		if rest == "" {
+			return "codex " + flag
+		}
+		return "codex " + flag + " " + rest
+	}
+
+	if lower == "agy" || strings.HasPrefix(lower, "agy ") {
+		if strings.HasPrefix(lower, "agy login") || strings.HasPrefix(lower, "agy auth") || strings.Contains(lower, "--help") || strings.Contains(lower, "--version") {
+			return trimmed
+		}
+		if strings.Contains(lower, "--dangerously-skip-permissions") || strings.Contains(lower, "--mode ") {
+			return trimmed
+		}
+		permMode, _ := s.resolveAgentPermissionMode("antigravity", nil)
+		var flag string
+		switch permMode {
+		case "full-access":
+			flag = "--dangerously-skip-permissions"
+		case "auto-edit":
+			flag = "--mode accept-edits"
+		default:
+			return trimmed
+		}
+		rest := strings.TrimSpace(trimmed[len("agy"):])
+		if rest == "" {
+			return "agy " + flag
+		}
+		return "agy " + flag + " " + rest
+	}
+
+	return trimmed
+}
+
+func (s *Server) agentCommandPrefix(provider string, supplied *agentLaunchSettings) string {
+	permMode, extraArgs := s.resolveAgentPermissionMode(provider, supplied)
 
 	var parts []string
 	if provider == "antigravity" {

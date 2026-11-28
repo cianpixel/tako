@@ -239,6 +239,12 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 		accIDPtr = &acc.ID
 	}
 
+	// Authoritatively apply configured agent permission flags from SQLite app_settings
+	// when a codex / agy command arrives without explicit permission flags.
+	body.Command = s.ensureAgentPermissionFlags(body.Command)
+	cmdTrimmed = strings.TrimSpace(body.Command)
+	cmdLower = strings.ToLower(cmdTrimmed)
+
 	// Preserve native terminal scrollback (essential for smooth desktop & mobile scrolling)
 	if isCodexCmd && !strings.HasPrefix(cmdLower, "codex login") && !strings.Contains(cmdLower, "--no-alt-screen") {
 		if cmdLower == "codex" {
