@@ -1700,17 +1700,47 @@ function SidebarToggleIcon({
             <span className={`w-1.5 h-1.5 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
             tako {healthQ.data ? `v${healthQ.data.version}` : 'offline'}
           </span>
-          {activeProject && (
-            <span className="text-[#c4c4c4] font-medium truncate" title={effectiveWorktreePath || activeProject.display_path}>
-              {activeProject.name}
-            </span>
-          )}
-          {effectiveWorktreeBranch && (
-            <span className="flex items-center gap-1 text-[#a3a3a3] font-mono shrink-0">
-              <GitBranch className="w-3 h-3 text-[#737373]" /> {effectiveWorktreeBranch}
-              {(activeWorktreeObj?.dirty_count ?? 0) > 0 ? ` (+${activeWorktreeObj?.dirty_count})` : ''}
-            </span>
-          )}
+          {(() => {
+            const activeTab = activeTabId ? workspaceTabs.find((t) => t.id === activeTabId) : undefined;
+            const activeWorktrees = activeWorktreesQ.data?.items ?? [];
+            const pathMatchesActiveProject = Boolean(
+              activeProject &&
+                effectiveWorktreePath &&
+                (pathsMatch(effectiveWorktreePath, activeProject.display_path) ||
+                  activeWorktrees.some((w) => pathsMatch(w.path, effectiveWorktreePath))),
+            );
+            const isStandaloneSession = Boolean(
+              (activeTab && !activeTab.project_id) ||
+                (effectiveWorktreePath && !pathMatchesActiveProject),
+            );
+            if (isStandaloneSession) {
+              const standalonePath = activeTab?.cwd || effectiveWorktreePath || '';
+              if (!standalonePath) return null;
+              return (
+                <span className="text-[#c4c4c4] font-mono text-[10.5px] truncate" title={standalonePath}>
+                  {standalonePath}
+                </span>
+              );
+            }
+            return (
+              <>
+                {activeProject && (
+                  <span
+                    className="text-[#c4c4c4] font-medium truncate"
+                    title={effectiveWorktreePath || activeProject.display_path}
+                  >
+                    {activeProject.name}
+                  </span>
+                )}
+                {effectiveWorktreeBranch && (
+                  <span className="flex items-center gap-1 text-[#a3a3a3] font-mono shrink-0">
+                    <GitBranch className="w-3 h-3 text-[#737373]" /> {effectiveWorktreeBranch}
+                    {(activeWorktreeObj?.dirty_count ?? 0) > 0 ? ` (+${activeWorktreeObj?.dirty_count})` : ''}
+                  </span>
+                )}
+              </>
+            );
+          })()}
         </div>
         <div className="flex items-center gap-2.5 shrink-0">
           {(() => {

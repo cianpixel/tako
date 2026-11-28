@@ -543,13 +543,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <AntigravityIcon className="w-4 h-4 shrink-0" />
               <span className="text-[13px] font-semibold text-[#f0f0f0]">Antigravity</span>
               {capData?.antigravity.version && (
-                <span className="text-[10px] font-mono text-[#737373]">{capData.antigravity.version}</span>
+                <span className="text-[10px] font-mono text-[#737373]">agy {capData.antigravity.version}</span>
               )}
-              <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
-                {capData?.antigravity.installed
-                  ? t('accounts.installed', 'Installed')
-                  : t('accounts.notFound', 'Not found')}
-              </span>
+              {!capData?.antigravity.installed && (
+                <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#9e9e9e] border border-white/[0.06]">
+                  {t('accounts.notFound', 'Not found')}
+                </span>
+              )}
             </div>
             <p className="text-[11px] text-[#acacac] leading-relaxed">
               {t(
@@ -643,23 +643,27 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   }`}
                 >
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                    {/* Row 1: Status dot + Display Name + Workspace badge + Source badge + Active badge (matching Codex) */}
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
                       <span
                         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                          isActive ? 'bg-emerald-400' : 'bg-[#737373]'
+                          agyQuota?.status === 'error' ? 'bg-amber-400' : 'bg-emerald-400'
                         }`}
                       />
                       <span className="font-medium text-xs text-[#f0f0f0] break-all sm:truncate">
                         {acc.display_name}
                       </span>
                       {acc.workspace_label && (
-                        <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#c4c4c4] border border-white/[0.07]">
+                        <span className="px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.08] text-[#e5e5e5] border border-white/[0.11]">
                           {acc.workspace_label}
                         </span>
                       )}
+                      <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#acacac] border border-white/[0.06]">
+                        {t('accounts.sourceManaged', 'Managed')}
+                      </span>
                       {isActive && (
-                        <span className="px-1.5 py-0 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-                          {t('accounts.activeBadge', 'Active')}
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.1] text-[#f0f0f0] border border-white/[0.12]">
+                          <Check className="w-2.5 h-2.5 text-emerald-400" /> {t('common.active', 'Active')}
                         </span>
                       )}
                       {isSwitching && (
@@ -670,28 +674,78 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       )}
                     </div>
 
-                    {agyQuota?.status === 'ok' && (agyQuota.buckets?.length ?? 0) > 0 && (
-                        <div className="pl-0 sm:pl-3.5 pt-1.5 grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-1.5 max-w-md">
-                          {agyQuota.buckets!.map((b) => (
-                            <QuotaMeterRow
-                              key={b.id}
-                              label={b.name}
-                              mode={usageMode}
-                              compact
-                              window={{
-                                used_percent: b.used_percent,
-                                remaining_percent: b.remaining_percent,
-                                window_minutes: b.window_minutes,
-                                resets_at: b.resets_at,
-                              }}
-                            />
-                          ))}
+                    {/* Row 2: Subtitle with Email (if distinct) • Home Path (matching Codex) */}
+                    {(() => {
+                      const showDistinctEmail =
+                        Boolean(acc.email) &&
+                        acc.email!.trim().toLowerCase() !== acc.display_name.trim().toLowerCase();
+                      if (!showDistinctEmail && !acc.home_path) return null;
+                      return (
+                        <div className="flex items-center gap-1.5 text-[11px] text-[#acacac] min-w-0 pl-0 sm:pl-3.5 flex-wrap">
+                          {showDistinctEmail && (
+                            <span className="text-[#c4c4c4] font-medium break-all sm:truncate">{acc.email}</span>
+                          )}
+                          {acc.home_path && (
+                            <>
+                              {showDistinctEmail && <span className="opacity-40 shrink-0">•</span>}
+                              <span className="font-mono text-[10px] text-[#737373] break-all sm:truncate" title={acc.home_path}>
+                                {acc.home_path}
+                              </span>
+                            </>
+                          )}
                         </div>
-                      )}
+                      );
+                    })()}
+
+                    {/* Row 3: Compact inline quota bars matching Codex (5h / 7d pills) */}
+                    {agyQuota?.status === 'ok' && (agyQuota.buckets?.length ?? 0) > 0 && (() => {
+                      const orderedBuckets = [...agyQuota.buckets!].sort((a, b) => {
+                        const groupRank = (g?: string) => (/gemini/i.test(g || '') ? 0 : 1);
+                        const ga = groupRank(a.group || a.name);
+                        const gb = groupRank(b.group || b.name);
+                        if (ga !== gb) return ga - gb;
+                        return (a.window_minutes || 99999) - (b.window_minutes || 99999);
+                      });
+                      const shortBucketLabel = (b: { name: string; group?: string; window_minutes: number }) => {
+                        const grp = /gemini/i.test(b.group || b.name)
+                          ? 'Gemini'
+                          : /claude|gpt/i.test(b.group || b.name)
+                            ? 'Claude/GPT'
+                            : (b.group || b.name);
+                        const win = b.window_minutes === 300 ? '5h' : b.window_minutes === 10080 ? '7d' : '';
+                        return win ? `${grp} ${win}:` : `${grp}:`;
+                      };
+                      return (
+                        <div className="pl-0 sm:pl-3.5 pt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[10px] text-[#acacac] font-mono">
+                          {orderedBuckets.map((b) => {
+                            const pct = usageMode === 'remaining' ? b.remaining_percent : b.used_percent;
+                            const resetTip = b.resets_at
+                              ? `${b.name} · Resets in ${formatResetCountdown(b.resets_at)}`
+                              : b.name;
+                            return (
+                              <div key={b.id} className="flex items-center gap-1.5" title={resetTip}>
+                                <span className="text-[#737373]">{shortBucketLabel(b)}</span>
+                                <div className="w-10 h-1.5 rounded-full bg-white/[0.08] overflow-hidden">
+                                  <div
+                                    className="h-full rounded-full bg-[#e5e5e5]"
+                                    style={{ width: `${Math.max(0, Math.min(100, pct))}%` }}
+                                  />
+                                </div>
+                                <span className="text-[#e5e5e5]">
+                                  {Math.round(pct)}%{' '}
+                                  {usageMode === 'remaining' ? t('accounts.left', 'left') : t('accounts.used', 'used')}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      );
+                    })()}
                   </div>
 
+                  {/* Right Maintenance Actions (compact icon buttons matching Codex) */}
                   <div
-                    className="flex items-center justify-end gap-1.5 sm:gap-1 pt-2 sm:pt-0 border-t border-white/[0.06] sm:border-t-0 shrink-0"
+                    className="flex items-center justify-end gap-1.5 sm:gap-0.5 pt-2 sm:pt-0 border-t border-white/[0.06] sm:border-t-0 shrink-0 opacity-90 sm:opacity-75 sm:group-hover:opacity-100 transition-opacity"
                     onClick={(e) => e.stopPropagation()}
                   >
                     {isActive && capData?.antigravity.installed && (
@@ -704,25 +758,25 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           });
                           onOpenTerminal(trm);
                         }}
-                        className="mr-auto sm:mr-0 px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-md bg-white/[0.06] hover:bg-white/[0.11] border border-white/[0.08] text-[#e5e5e5] text-[11px] sm:text-[10.5px] font-medium flex items-center gap-1.5 sm:gap-1 transition-colors cursor-pointer"
+                        title={t('accounts.launchAgy', 'Launch agy')}
+                        className="p-2 sm:p-1.5 rounded-md text-[#c4c4c4] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
                       >
-                        <TerminalIcon className="w-3 h-3 text-[#a3a3a3] shrink-0" />
-                        <span>{t('accounts.launchAgy', 'Launch agy')}</span>
+                        <TerminalIcon className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       </button>
                     )}
                     <button
                       type="button"
                       onClick={(e) => handleRename(e, acc)}
-                      title={t('common.rename', 'Rename')}
-                      className="p-2 sm:p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                      title={t('accounts.renameTooltip', 'Rename display label')}
+                      className="p-2 sm:p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     </button>
                     <button
                       type="button"
                       onClick={(e) => handleDelete(e, acc.id, acc.display_name)}
-                      title={t('common.delete', 'Delete')}
-                      className="p-2 sm:p-1.5 rounded-md text-[#acacac] hover:text-rose-400 hover:bg-white/[0.08] opacity-80 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity cursor-pointer"
+                      title={t('accounts.removeTooltip', 'Remove account from Tako')}
+                      className="p-2 sm:p-1.5 rounded-md text-[#acacac] hover:text-red-400 hover:bg-red-500/10 cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                     </button>

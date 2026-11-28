@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tako-dev/tako/internal/config"
@@ -258,15 +259,21 @@ func ReadCodexIdentity(codexHome string) CodexIdentityMetadata {
 	return meta
 }
 
+// AntigravityKeyringMu serializes all reads/writes/swaps of the host Antigravity
+// credential (OS keyring + ~/.gemini/jetski-standalone-oauth-token) across account
+// switching, syncing, and multi-account quota probing.
+var AntigravityKeyringMu sync.Mutex
+
 // AntigravityIdentityMetadata holds public non-secret identity claims extracted from
-// ~/.gemini/jetski-standalone-oauth-token id_token JWT. Never exposes tokens or secrets.
+// an Antigravity OAuth token (OS keyring or ~/.gemini/jetski-standalone-oauth-token).
+// Never exposes tokens or secrets.
 type AntigravityIdentityMetadata struct {
 	Email         string `json:"email,omitempty"`
 	Name          string `json:"name,omitempty"`
 	IdentityLabel string `json:"identity_label,omitempty"`
 }
 
-// AntigravityTokenFilePath returns the host path where Antigravity CLI stores its active OAuth token.
+// AntigravityTokenFilePath returns the host path where Antigravity CLI stores its fallback OAuth token file.
 func AntigravityTokenFilePath() string {
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -275,45 +282,108 @@ func AntigravityTokenFilePath() string {
 	return filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
 }
 
-// ReadAntigravityIdentity reads public identity claims (email, name) from
-// ~/.gemini/jetski-standalone-oauth-token. Never exposes or returns tokens or secret keys.
+// ReadActiveAntigravityToken reads the currently active Antigravity OAuth token
+// matching the CLI's ChainedAuth precedence: OS keyring first, then file fallback.
+// Returns (rawBytes, source, err) where source is "keyring" or "file".
+func ReadActiveAntigravityToken() ([]byte, string, error) {
+	if raw, err := ReadAntigravityKeyringToken(); err == nil && len(raw) > 0 {
+		return raw, "keyring", nil
+	}
+	p := AntigravityTokenFilePath()
+	if p == "" {
+		return nil, "", os.ErrNotExist
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil || len(raw) == 0 {
+		return nil, "", os.ErrNotExist
+	}
+	return raw, "file", nil
+}
+
+// CompactAntigravityKeyringToken converts a full jetski-standalone-oauth-token JSON
+// payload into the compact keyring format ({token, auth_method, id_token_email}) so
+// it always fits comfortably under Windows Credential Manager's 2,560-byte limit.
+func CompactAntigravityKeyringToken(raw []byte) []byte {
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return raw
+	}
+	email := readStrClaim(m, "id_token_email")
+	if email == "" {
+		email = ReadAntigravityIdentityFromBytes(raw).Email
+	}
+	compact := make(map[string]any, 3)
+	if tok, ok := m["token"]; ok {
+		compact["token"] = tok
+	}
+	if am, ok := m["auth_method"]; ok {
+		compact["auth_method"] = am
+	}
+	if email != "" {
+		compact["id_token_email"] = email
+	}
+	b, err := json.Marshal(compact)
+	if err != nil || len(b) == 0 {
+		return raw
+	}
+	return b
+}
+
+// ReadAntigravityIdentity reads public identity claims (email, name) from the
+// currently active Antigravity credential (OS keyring first, then token file).
+// Never exposes or returns tokens or secret keys.
 func ReadAntigravityIdentity() AntigravityIdentityMetadata {
-	return ReadAntigravityIdentityFromFile(AntigravityTokenFilePath())
+	raw, _, err := ReadActiveAntigravityToken()
+	if err != nil || len(raw) == 0 {
+		return AntigravityIdentityMetadata{}
+	}
+	return ReadAntigravityIdentityFromBytes(raw)
 }
 
 // ReadAntigravityIdentityFromFile reads public identity claims (email, name) from a specific
 // jetski-standalone-oauth-token file path. Never exposes or returns tokens or secret keys.
 func ReadAntigravityIdentityFromFile(tokenPath string) AntigravityIdentityMetadata {
-	var meta AntigravityIdentityMetadata
 	if strings.TrimSpace(tokenPath) == "" {
-		return meta
+		return AntigravityIdentityMetadata{}
 	}
 	b, err := os.ReadFile(tokenPath)
 	if err != nil {
+		return AntigravityIdentityMetadata{}
+	}
+	return ReadAntigravityIdentityFromBytes(b)
+}
+
+// ReadAntigravityIdentityFromBytes reads public identity claims (email, name) from raw
+// Antigravity OAuth JSON bytes (supporting both keyring id_token_email and file id_token JWT).
+// Never exposes or returns tokens or secret keys.
+func ReadAntigravityIdentityFromBytes(b []byte) AntigravityIdentityMetadata {
+	var meta AntigravityIdentityMetadata
+	if len(b) == 0 {
 		return meta
 	}
 	var raw map[string]any
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return meta
 	}
+	// Keyring compact format stores plain id_token_email directly.
+	if email := readStrClaim(raw, "id_token_email"); email != "" {
+		meta.Email = email
+	}
 	idToken, _ := raw["id_token"].(string)
 	if idToken == "" {
 		idToken, _ = raw["idToken"].(string)
 	}
-	parts := strings.Split(idToken, ".")
-	if len(parts) < 2 {
-		return meta
+	if parts := strings.Split(idToken, "."); len(parts) >= 2 {
+		if payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {
+			var payload map[string]any
+			if json.Unmarshal(payloadBytes, &payload) == nil {
+				if e := readStrClaim(payload, "email"); e != "" {
+					meta.Email = e
+				}
+				meta.Name = readStrClaim(payload, "name")
+			}
+		}
 	}
-	payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return meta
-	}
-	var payload map[string]any
-	if err := json.Unmarshal(payloadBytes, &payload); err != nil {
-		return meta
-	}
-	meta.Email = readStrClaim(payload, "email")
-	meta.Name = readStrClaim(payload, "name")
 	if meta.Email != "" && meta.Name != "" {
 		meta.IdentityLabel = meta.Email + " · " + meta.Name
 	} else if meta.Email != "" {

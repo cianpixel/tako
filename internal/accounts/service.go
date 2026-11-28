@@ -336,18 +336,43 @@ func (s *Service) Delete(id string) error {
 	return nil
 }
 
-// SyncActiveAntigravityAccount snapshots the currently signed-in ~/.gemini/jetski-standalone-oauth-token
+// AntigravityKeyringRecoveryPath returns the path used to back up the host keyring
+// credential during temporary multi-account quota probes so a hard crash can recover it.
+func (s *Service) AntigravityKeyringRecoveryPath() string {
+	return filepath.Join(s.antigravityHomesDir(), ".keyring-restore.tmp")
+}
+
+// recoverAntigravityKeyringLocked restores the host OS keyring if a previous process
+// crashed mid-probe while a temporary keyring backup file existed.
+// Caller must hold providers.AntigravityKeyringMu.
+func (s *Service) recoverAntigravityKeyringLocked() {
+	recoveryPath := s.AntigravityKeyringRecoveryPath()
+	raw, err := os.ReadFile(recoveryPath)
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	if werr := providers.WriteAntigravityKeyringToken(raw); werr == nil {
+		_ = os.Remove(recoveryPath)
+	}
+}
+
+// SyncActiveAntigravityAccount snapshots the currently signed-in Antigravity token
+// (OS keyring first, matching the CLI's ChainedAuth precedence, then ~/.gemini file fallback)
 // into Tako's managed Antigravity profile directory and marks that profile as active.
 func (s *Service) SyncActiveAntigravityAccount(ctx context.Context) (*Account, error) {
-	activePath := providers.AntigravityTokenFilePath()
-	if activePath == "" {
-		return nil, nil
-	}
-	rawBytes, err := os.ReadFile(activePath)
+	providers.AntigravityKeyringMu.Lock()
+	defer providers.AntigravityKeyringMu.Unlock()
+	return s.syncActiveAntigravityLocked(ctx)
+}
+
+func (s *Service) syncActiveAntigravityLocked(ctx context.Context) (*Account, error) {
+	s.recoverAntigravityKeyringLocked()
+
+	rawBytes, _, err := providers.ReadActiveAntigravityToken()
 	if err != nil || len(rawBytes) == 0 {
 		return nil, nil
 	}
-	meta := providers.ReadAntigravityIdentityFromFile(activePath)
+	meta := providers.ReadAntigravityIdentityFromBytes(rawBytes)
 	if meta.Email == "" {
 		return nil, nil
 	}
@@ -376,6 +401,11 @@ func (s *Service) SyncActiveAntigravityAccount(ctx context.Context) (*Account, e
 		return nil, fmt.Errorf("create antigravity profile dir: %w", err)
 	}
 	profileTokenPath := filepath.Join(homePath, "jetski-standalone-oauth-token")
+	// Preserve existing identity_label (e.g. "email · Name") if keyring compact format lacks full Name.
+	identityLabel := meta.IdentityLabel
+	if matched != nil && meta.Name == "" && matched.IdentityLabel != "" {
+		identityLabel = matched.IdentityLabel
+	}
 	if err := writeFileAtomic(profileTokenPath, rawBytes, 0o600); err != nil {
 		return nil, fmt.Errorf("save antigravity token snapshot: %w", err)
 	}
@@ -383,13 +413,13 @@ func (s *Service) SyncActiveAntigravityAccount(ctx context.Context) (*Account, e
 	if matched == nil {
 		_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
 			VALUES (?, 'antigravity', ?, ?, 'managed', ?, 'ready', 'Signed in via Antigravity CLI', 0, ?, ?, ?)`,
-			targetID, meta.Email, config.CleanDisplayPath(homePath), meta.IdentityLabel, now, now, now)
+			targetID, meta.Email, config.CleanDisplayPath(homePath), identityLabel, now, now, now)
 		if err != nil {
 			return nil, err
 		}
 	} else {
 		_, _ = s.db.Exec(`UPDATE accounts SET identity_label=?, status='ready', status_reason='Signed in via Antigravity CLI', last_checked_at=?, updated_at=? WHERE id=?`,
-			meta.IdentityLabel, now, now, targetID)
+			identityLabel, now, now, targetID)
 	}
 
 	if tx, txErr := s.db.Begin(); txErr == nil {
@@ -405,9 +435,16 @@ func (s *Service) SyncActiveAntigravityAccount(ctx context.Context) (*Account, e
 }
 
 // PrepareNewAntigravityLogin backs up the currently active Antigravity token (if any)
-// and clears the active host token file so launching `agy` triggers a fresh Google OAuth sign-in.
+// and clears both the OS keyring entry and host token file so launching `agy` triggers
+// a fresh Google OAuth sign-in.
 func (s *Service) PrepareNewAntigravityLogin(ctx context.Context) error {
-	_, _ = s.SyncActiveAntigravityAccount(ctx)
+	providers.AntigravityKeyringMu.Lock()
+	defer providers.AntigravityKeyringMu.Unlock()
+
+	_, _ = s.syncActiveAntigravityLocked(ctx)
+	if err := providers.DeleteAntigravityKeyringToken(); err != nil {
+		return fmt.Errorf("clear active antigravity keyring token: %w", err)
+	}
 	activePath := providers.AntigravityTokenFilePath()
 	if activePath == "" {
 		return fmt.Errorf("unable to resolve home directory")
@@ -419,10 +456,13 @@ func (s *Service) PrepareNewAntigravityLogin(ctx context.Context) error {
 }
 
 // SwitchAntigravityAccount saves the currently active host token back to its managed profile,
-// then restores the target profile's token to ~/.gemini/jetski-standalone-oauth-token.
+// then restores the target profile's token to both the OS keyring and ~/.gemini/jetski-standalone-oauth-token.
 func (s *Service) SwitchAntigravityAccount(ctx context.Context, id string) (*Account, error) {
+	providers.AntigravityKeyringMu.Lock()
+	defer providers.AntigravityKeyringMu.Unlock()
+
 	// Always snapshot current active token first so refreshed tokens are preserved.
-	_, _ = s.SyncActiveAntigravityAccount(ctx)
+	_, _ = s.syncActiveAntigravityLocked(ctx)
 
 	target, err := s.Get(id)
 	if err != nil {
@@ -437,15 +477,16 @@ func (s *Service) SwitchAntigravityAccount(ctx context.Context, id string) (*Acc
 		return nil, fmt.Errorf("saved Antigravity token not found for %s — sign in again", target.DisplayName)
 	}
 
+	// Update OS keyring first (primary auth source for agy CLI on Windows).
+	if err := providers.WriteAntigravityKeyringToken(rawBytes); err != nil {
+		return nil, fmt.Errorf("restore antigravity keyring token: %w", err)
+	}
+
 	activePath := providers.AntigravityTokenFilePath()
-	if activePath == "" {
-		return nil, fmt.Errorf("unable to resolve home directory")
-	}
-	if err := os.MkdirAll(filepath.Dir(activePath), 0o700); err != nil {
-		return nil, err
-	}
-	if err := writeFileAtomic(activePath, rawBytes, 0o600); err != nil {
-		return nil, fmt.Errorf("restore antigravity token: %w", err)
+	if activePath != "" {
+		if err := os.MkdirAll(filepath.Dir(activePath), 0o700); err == nil {
+			_ = writeFileAtomic(activePath, rawBytes, 0o600)
+		}
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339)
