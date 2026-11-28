@@ -16,6 +16,7 @@ import type { SettingsTabId } from './components/SettingsModal';
 import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
 import { MobileRightDrawer } from './components/MobileRightDrawer';
+import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSessionTabBar';
 import { notificationStore } from './utils/notifications';
 
 const ResumeAccountModal = lazy(() =>
@@ -1420,9 +1421,17 @@ function SidebarToggleIcon({
           )}
         </div>
 
-        {/* Center Chrome Zone: Full 36px Tab Row ("+" + "▷ Command" + Right Controls) */}
+        {/* Center Chrome Zone: Desktop 36px Tab Row | Mobile Clean Workspace Title + Right Controls */}
         <div className="flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]">
-          <div className="flex items-stretch min-w-0 flex-1 h-full overflow-x-auto no-scrollbar">
+          {/* Mobile Header Center: Workspace name (tabs live in dedicated 44px MobileSessionTabBar below) */}
+          <div className="md:hidden flex-1 min-w-0 flex items-center px-2">
+            {activeProject && (
+              <span className="truncate text-[13px] font-medium text-[#acacac]">
+                {activeWorktreeBranch || activeProject.name}
+              </span>
+            )}
+          </div>
+          <div className="hidden md:flex items-stretch min-w-0 flex-1 h-full overflow-x-auto no-scrollbar">
             {/* Workspace-Scoped Terminal Tabs */}
             {workspaceTabs.map((tab, tabIdx) => {
               const inSplit = visiblePanes.includes(tab.id);
@@ -1681,41 +1690,6 @@ function SidebarToggleIcon({
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               </TakoTooltip>
-
-              {plusMenuOpen && plusMenuPos && (
-                <Suspense fallback={null}>
-                  <TabLauncherMenu
-                    anchorPos={plusMenuPos}
-                    workspaceTabs={workspaceTabs}
-                    codexAccounts={codexAccounts}
-                    defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
-                    activeProjectId={activeProjectId}
-                    onClose={() => setPlusMenuOpen(false)}
-                    onSelectTab={handleSelectTab}
-                    onResumeSession={(sid) => setResumeSessionId(sid)}
-                    onLaunchTerminal={({ command, accountId, inNewSplit, shellOverride, titleOverride }) => {
-                      handleNewTerminal(
-                        command,
-                        accountId,
-                        inNewSplit ?? false,
-                        undefined,
-                        undefined,
-                        undefined,
-                        shellOverride,
-                        titleOverride,
-                      );
-                    }}
-                    onOpenRightPanel={(tab) => {
-                      if (tab === 'history') {
-                        setRightSidebarOpen(true);
-                      } else {
-                        openSettings(tab);
-                      }
-                    }}
-                    onOpenSettings={(tab) => openSettings(tab ?? 'general')}
-                  />
-                </Suspense>
-              )}
             </div>
           </div>
 
@@ -1826,6 +1800,150 @@ function SidebarToggleIcon({
           </div>
         )}
       </header>
+
+      {/* Shared "+" Tab Launcher Menu (accessible from both Desktop tab strip and Mobile tab bar) */}
+      {plusMenuOpen && plusMenuPos && (
+        <Suspense fallback={null}>
+          <TabLauncherMenu
+            anchorPos={plusMenuPos}
+            workspaceTabs={workspaceTabs}
+            codexAccounts={codexAccounts}
+            defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
+            activeProjectId={activeProjectId}
+            onClose={() => setPlusMenuOpen(false)}
+            onSelectTab={handleSelectTab}
+            onResumeSession={(sid) => setResumeSessionId(sid)}
+            onLaunchTerminal={({ command, accountId, inNewSplit, shellOverride, titleOverride }) => {
+              handleNewTerminal(
+                command,
+                accountId,
+                inNewSplit ?? false,
+                undefined,
+                undefined,
+                undefined,
+                shellOverride,
+                titleOverride,
+              );
+            }}
+            onOpenRightPanel={(tab) => {
+              if (tab === 'history') {
+                if (window.innerWidth < 768) {
+                  setMobileRightDrawerOpen(true);
+                } else {
+                  setRightSidebarOpen(true);
+                }
+              } else {
+                openSettings(tab);
+              }
+            }}
+            onOpenSettings={(tab) => openSettings(tab ?? 'general')}
+          />
+        </Suspense>
+      )}
+
+      {/* Mobile Dedicated 44px Tab Bar (Active Tab Cell + Swipe Switch + Tab Count Sheet + "+") */}
+      {(() => {
+        const mobileTabItems: MobileTabItem[] = [
+          ...workspaceTabs.map((tab): MobileTabItem => {
+            const cmdLower = (tab.command ?? '').toLowerCase();
+            const titleLower = tab.title.toLowerCase();
+            const isAgent =
+              cmdLower.includes('codex') ||
+              cmdLower.includes('agy') ||
+              titleLower.includes('codex') ||
+              titleLower.includes('agy') ||
+              titleLower.includes('antigravity');
+            let dotState: MobileTabItem['dotState'] = 'idle';
+            let stateWord: string | undefined;
+            if (tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0) {
+              dotState = 'failed';
+              stateWord = t('mobileTabs.stateFailed', 'Failed');
+            } else if (tab.status === 'running' && isAgent) {
+              if (tab.activity_state === 'permission') {
+                dotState = 'permission';
+                stateWord = t('mobileTabs.stateNeedsApproval', 'Needs approval');
+              } else if (tab.activity_state === 'working') {
+                dotState = 'working';
+                stateWord = t('mobileTabs.stateWorking', 'Working');
+              } else if (tab.activity_state === 'failed') {
+                dotState = 'failed';
+                stateWord = t('mobileTabs.stateFailed', 'Failed');
+              } else if (tab.activity_state === 'done') {
+                dotState = 'done';
+              } else if (tab.activity_state === 'interrupted') {
+                dotState = 'interrupted';
+              }
+            }
+            const group: MobileTabItem['group'] =
+              dotState === 'permission' || dotState === 'failed'
+                ? 'needs-you'
+                : dotState === 'working'
+                  ? 'working'
+                  : 'other';
+            return {
+              id: tab.id,
+              kind: 'terminal',
+              title: tab.title,
+              detail: tab.account_name || tab.shell || undefined,
+              terminal: tab,
+              dotState,
+              group,
+              stateWord,
+            };
+          }),
+          ...workspaceEditorTabs.map((etab): MobileTabItem => {
+            const label =
+              etab.mode === 'combined-diff'
+                ? etab.diffSource === 'staged'
+                  ? 'Staged Changes'
+                  : etab.diffSource === 'unstaged'
+                    ? 'Unstaged Changes'
+                    : etab.diffSource === 'committed'
+                      ? 'Committed Changes'
+                      : 'All Changes'
+                : splitPathDisplay(etab.filePath).fileName || etab.filePath;
+            return {
+              id: etab.id,
+              kind: 'editor',
+              title: label,
+              detail: etab.filePath,
+              editorMode: etab.mode,
+              isDirty: etab.isDirty,
+              dotState: 'idle',
+              group: 'other',
+            };
+          }),
+        ];
+        return (
+          <MobileSessionTabBar
+            items={mobileTabItems}
+            activeTabId={activeTabId}
+            workspaceName={activeWorktreeBranch || activeProject?.name}
+            onSelectTab={handleSelectTab}
+            onOpenTabActions={(item) => {
+              if (item.kind === 'terminal' && item.terminal) {
+                setTabSheet(item.terminal);
+              }
+            }}
+            onCloseTab={(item) => {
+              if (item.kind === 'terminal' && item.terminal) {
+                requestCloseTab(item.terminal);
+              } else if (item.kind === 'editor') {
+                handleCloseEditorTab(item.id);
+              }
+            }}
+            onNewTab={(anchorEl) => {
+              if (anchorEl) {
+                const rect = anchorEl.getBoundingClientRect();
+                setPlusMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.right - 220) });
+                setPlusMenuOpen((v) => !v);
+              } else {
+                togglePlusMenu();
+              }
+            }}
+          />
+        );
+      })()}
 
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">

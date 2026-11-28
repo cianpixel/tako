@@ -767,6 +767,14 @@ const VI_DICTIONARY: Record<string, string> = {
   'smartKeys.edit': 'Sửa',
   'smartKeys.confirm': 'Xác nhận',
   'smartKeys.reject': 'Hủy',
+  'mobileTabs.oneTab': '1 tab',
+  'mobileTabs.tabCount': '{{count}} tab',
+  'mobileTabs.needsYou': 'Cần bạn xử lý',
+  'mobileTabs.working': 'Đang chạy',
+  'mobileTabs.everythingElse': 'Khác',
+  'mobileTabs.stateNeedsApproval': 'Cần phê duyệt',
+  'mobileTabs.stateWorking': 'Đang chạy',
+  'mobileTabs.stateFailed': 'Lỗi',
 };
 
 export function getCurrentLanguage(): UILanguage {
