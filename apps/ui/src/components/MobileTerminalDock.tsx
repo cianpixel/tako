@@ -35,6 +35,7 @@ interface MobileTerminalDockProps {
   onDismissKeyboard: () => void;
   displayMode: 'phone' | 'desktop';
   onToggleDisplayMode: () => void;
+  onZoom: (step: number) => void;
   agentCommand?: string;
   agentTitle?: string;
   activityState?: string;
@@ -65,6 +66,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   onDismissKeyboard,
   displayMode,
   onToggleDisplayMode,
+  onZoom,
   agentCommand,
   agentTitle,
   activityState,
@@ -224,6 +226,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [showZoom, setShowZoom] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<CustomTerminalKey | null>(null);
   const [showPaste, setShowPaste] = useState(true);
@@ -494,6 +497,22 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         }}
       />
 
+      {showZoom && (
+        <div className="absolute bottom-full right-2 z-30 mb-1 flex rounded-xl border border-white/15 bg-[#262626] p-1 text-white shadow-lg">
+          {[
+            { step: -1, label: t('terminal.zoomOut', 'Zoom out'), text: '−' },
+            { step: 0, label: t('terminal.resetZoom', 'Reset zoom'), text: t('terminal.resetZoom', 'Reset zoom') },
+            { step: 1, label: t('terminal.zoomIn', 'Zoom in'), text: '+' },
+          ].map(({ step, label, text }) => (
+            <button key={step} type="button" aria-label={label}
+              className="min-h-11 min-w-11 rounded-lg px-2 text-sm active:bg-white/10"
+              onMouseDown={(e) => e.preventDefault()} onClick={() => onZoom(step)}>
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Row 1: Accessory Key Bar (46px, exact tokens: bgPanel #171717, key bgRaised #262626, height 32, radius 12) */}
       <div
         className="h-[46px] flex items-center gap-2 px-2 border-t border-white/[0.07] bg-[#171717]"
@@ -646,6 +665,14 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             ) : (
               <Smartphone size={15} strokeWidth={2} className="text-[#fafafa]" />
             )}
+          </button>
+
+          <button type="button" aria-label={t('terminal.zoom', 'Terminal zoom')} aria-expanded={showZoom}
+            className="h-11 min-w-11 shrink-0 rounded-lg text-sm text-white active:bg-white/10"
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={() => armRowKey('zoom')}
+            onClick={(e) => fireRowKey('zoom', e, () => setShowZoom((shown) => !shown))}>
+            Aa
           </button>
 
           {/* 2. Conditional Paste pill */}

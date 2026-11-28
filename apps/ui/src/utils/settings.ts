@@ -73,6 +73,8 @@ export interface TakoSettings {
   fontSize: number;
   fontSizeMobile: number;
   fontFamily: string;
+  sharedTerminalZoom: number | null;
+  sharedTerminalZoomMobile: number | null;
   syncTerminalZoomToGlobal: boolean;
   cursorStyle: CursorStyleType;
   cursorBlink: boolean;
@@ -135,7 +137,9 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   fontSizeMobile: 13,
   fontFamily:
     '"Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Tako Nerd Font Symbols", monospace',
-  syncTerminalZoomToGlobal: true,
+  sharedTerminalZoom: null,
+  sharedTerminalZoomMobile: null,
+  syncTerminalZoomToGlobal: false,
   cursorStyle: 'block',
   cursorBlink: true,
   scrollbackDesktop: 5000,
@@ -206,14 +210,10 @@ export function loadSettings(): TakoSettings {
       },
       fontFamily,
       fontSize:
-        typeof parsed.fontSize === 'number'
-          ? parsed.fontSize === 13.5
-            ? DEFAULT_SETTINGS.fontSize
-            : parsed.fontSize
+        Number.isFinite(parsed.fontSize) && parsed.fontSize >= 8 && parsed.fontSize <= 32
+          ? parsed.fontSize
           : Number.isFinite(legacyFont) && legacyFont >= 8 && legacyFont <= 32
-            ? legacyFont === 13.5
-              ? DEFAULT_SETTINGS.fontSize
-              : legacyFont
+            ? legacyFont
             : DEFAULT_SETTINGS.fontSize,
       fontSizeMobile:
         typeof parsed.fontSizeMobile === 'number' &&
@@ -378,7 +378,13 @@ export function buildEffectiveAgentCommand(
   return parts.join(' ');
 }
 
+export function usesMobileTerminalFont(): boolean {
+  return window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
 export function saveSettings(next: Partial<TakoSettings>): TakoSettings {
+  if (next.fontSize !== undefined) next = { ...next, sharedTerminalZoom: null };
+  if (next.fontSizeMobile !== undefined) next = { ...next, sharedTerminalZoomMobile: null };
   const merged: TakoSettings = {
     ...loadSettings(),
     ...next,

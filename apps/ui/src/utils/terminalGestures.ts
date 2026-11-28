@@ -33,10 +33,10 @@ function matchSeqAt(buf: Uint8Array, idx: number, seq: readonly number[]): boole
 
 // Resize-hold timing. Codex CLI answers a resize with a quick viewport redraw, then ~160-400ms later
 // wipes scrollback (ESC[3J) and reprints the transcript; plain shells send one short repaint.
-const HOLD_IDLE_AFTER_ERASE_MS = 160;
-const HOLD_IDLE_TUI_MS = 450;
-const HOLD_IDLE_SHELL_MS = 120;
-const HOLD_MAX_MS = 1800;
+const HOLD_IDLE_AFTER_ERASE_MS = 80;
+const HOLD_IDLE_TUI_MS = 160;
+const HOLD_IDLE_SHELL_MS = 60;
+const HOLD_MAX_MS = 900;
 
 export interface RafWriter {
   write(chunk: Uint8Array): void;
@@ -392,7 +392,7 @@ export function createRafWriter(
   };
 }
 
-export const MIN_TERMINAL_FONT = 9;
+export const MIN_TERMINAL_FONT = 8;
 export const MAX_TERMINAL_FONT = 32;
 
 export function clampTerminalFontSize(size: number): number {
@@ -409,9 +409,11 @@ export function attachTerminalTouchGestures(
   opts: {
     getTerminal: () => Terminal | null;
     getFontSize: () => number;
+    onPinchStart: (clientX: number, clientY: number) => void;
     onPinchPreview: (size: number) => void;
     onPinchEnd: (committedSize: number | null) => void;
     onUserScroll?: () => void;
+    onHorizontalPan?: (dx: number) => void;
     onVerticalPan?: (dy: number) => number;
     onTap?: () => void;
   },
@@ -485,6 +487,8 @@ export function attachTerminalTouchGestures(
       pinchPreviewSize = pinchStartFontSize;
       lastTouchY = null;
       isDragging = false;
+      const [first, second] = Array.from(e.touches);
+      opts.onPinchStart((first.clientX + second.clientX) / 2, (first.clientY + second.clientY) / 2);
       opts.onPinchPreview(pinchStartFontSize);
       return;
     }
@@ -516,18 +520,25 @@ export function attachTerminalTouchGestures(
     const now = performance.now();
     const curX = e.touches[0].clientX;
     const curY = e.touches[0].clientY;
+    const dx = curX - lastTouchX;
     const dy = curY - lastTouchY;
     const dt = Math.max(now - lastTouchTime, 1);
     lastTouchX = curX;
     lastTouchY = curY;
     lastTouchTime = now;
 
-    if (isHorizontalPan) return;
+    if (isHorizontalPan) {
+      if (e.cancelable) e.preventDefault();
+      opts.onHorizontalPan?.(dx);
+      return;
+    }
     if (!isDragging) {
       const dxTotal = Math.abs(curX - startTouchX);
       const dyTotal = Math.abs(curY - startTouchY);
       if (dxTotal > 8 && dxTotal > dyTotal * 1.2) {
         isHorizontalPan = true;
+        if (e.cancelable) e.preventDefault();
+        opts.onHorizontalPan?.(curX - startTouchX);
         return;
       }
       if (dyTotal > 6) {
@@ -586,6 +597,16 @@ export function attachTerminalTouchGestures(
     momentumRafId = requestAnimationFrame(tick);
   };
 
+  const onTouchCancel = () => {
+    stopMotion();
+    if (pinchStartDist !== null) opts.onPinchEnd(null);
+    pinchStartDist = null;
+    isDragging = false;
+    lastTouchY = null;
+    velocityPxPerMs = 0;
+    lastDragEndTime = performance.now();
+  };
+
   // Focus on click (after synthetic click finishes) so browser never blurs textarea immediately after touchend
   const onClick = () => {
     if (performance.now() - lastDragEndTime < 250) return;
@@ -595,7 +616,7 @@ export function attachTerminalTouchGestures(
   el.addEventListener('touchstart', onTouchStart, { capture: true, passive: true });
   el.addEventListener('touchmove', onTouchMove, { capture: true, passive: false });
   el.addEventListener('touchend', onTouchEnd, { capture: true, passive: true });
-  el.addEventListener('touchcancel', onTouchEnd, { capture: true, passive: true });
+  el.addEventListener('touchcancel', onTouchCancel, { capture: true, passive: true });
   el.addEventListener('click', onClick);
 
   return () => {
@@ -603,7 +624,7 @@ export function attachTerminalTouchGestures(
     el.removeEventListener('touchstart', onTouchStart, { capture: true });
     el.removeEventListener('touchmove', onTouchMove, { capture: true });
     el.removeEventListener('touchend', onTouchEnd, { capture: true });
-    el.removeEventListener('touchcancel', onTouchEnd, { capture: true });
+    el.removeEventListener('touchcancel', onTouchCancel, { capture: true });
     el.removeEventListener('click', onClick);
   };
 }

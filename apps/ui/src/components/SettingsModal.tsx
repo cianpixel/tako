@@ -19,6 +19,7 @@ import {
   DefaultLaunchAgent,
   DefaultShellType,
   loadSettings,
+  usesMobileTerminalFont,
   NotificationSettings,
   NotificationSoundPreset,
   saveSettings,
@@ -301,6 +302,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
+  const terminalFontKey = usesMobileTerminalFont() ? 'fontSizeMobile' : 'fontSize';
   const [settings, setSettings] = useState<TakoSettings>(() => loadSettings());
   const [savedToast, setSavedToast] = useState(false);
   const [expandedAgentId, setExpandedAgentId] = useState<AgentId | null>(null);
@@ -1286,17 +1288,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#141414] overflow-hidden">
                         <button
                           type="button"
-                          onClick={() => updateField('fontSize', Math.max(8, settings.fontSize - 0.5))}
+                          onClick={() => updateField(terminalFontKey, Math.max(8, settings[terminalFontKey] - 0.5))}
                           className="h-8 w-8 flex items-center justify-center text-[#d4d4d4] hover:bg-white/[0.07] font-mono cursor-pointer"
                         >
                           −
                         </button>
                         <span className="w-14 text-center font-mono text-xs font-semibold text-[#f0f0f0] tabular-nums border-x border-white/[0.07]">
-                          {settings.fontSize}px
+                          {settings[terminalFontKey]}px
                         </span>
                         <button
                           type="button"
-                          onClick={() => updateField('fontSize', Math.min(32, settings.fontSize + 0.5))}
+                          onClick={() => updateField(terminalFontKey, Math.min(32, settings[terminalFontKey] + 0.5))}
                           className="h-8 w-8 flex items-center justify-center text-[#d4d4d4] hover:bg-white/[0.07] font-mono cursor-pointer"
                         >
                           +
@@ -1309,7 +1311,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     title={t('settings.syncTerminalZoomLabel', 'Sync zoom to global setting')}
                     description={t(
                       'settings.syncTerminalZoomDesc',
-                      'When enabled, Ctrl+Scroll / Ctrl+± zoom updates the default font size for all tabs. Turn off to zoom only the active terminal.',
+                      'When enabled, Ctrl+Scroll / Ctrl+± zoom applies to all tabs. Reset restores the configured font size. Turn off to zoom only the active terminal.',
                     )}
                     control={
                       <SettingSwitch

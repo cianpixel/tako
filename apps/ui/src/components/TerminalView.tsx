@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Terminal } from '@xterm/xterm';
+import { Terminal, type IMarker } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { api, CLIENT_ID } from '../api/client';
@@ -11,7 +11,7 @@ import {
   createTerminalFrameFreezer,
   type RafWriter,
 } from '../utils/terminalGestures';
-import { loadSettings, resolveTerminalFontFamily, saveSettings, TakoSettings } from '../utils/settings';
+import { loadSettings, resolveTerminalFontFamily, saveSettings, TakoSettings, usesMobileTerminalFont } from '../utils/settings';
 import { MobileDriverOverlay } from './MobileDriverOverlay';
 import { MobileTerminalDock } from './MobileTerminalDock';
 import {
@@ -20,7 +20,7 @@ import {
   type ModifierName,
 } from '../utils/mobileTerminalKeys';
 import { useTranslation } from '../i18n';
-import { ArrowDown, Check, ClipboardPaste, Copy, Eye, Hand, Maximize2, RefreshCw, Trash2 } from 'lucide-react';
+import { ArrowDown, Check, ClipboardPaste, Copy, Eye, Maximize2, RefreshCw, Trash2 } from 'lucide-react';
 
 interface TerminalViewProps {
   terminalId: string;
@@ -36,9 +36,15 @@ interface TerminalViewProps {
 
 const TEXT_ENCODER = new TextEncoder();
 
-function loadSavedFontSize(isMobile = window.innerWidth < 768): number {
-  const s = loadSettings();
-  return clampTerminalFontSize(isMobile ? s.fontSizeMobile : s.fontSize);
+function zoomPreference(terminalId: string, settings: TakoSettings) {
+  const mobile = usesMobileTerminalFont();
+  const base = mobile ? settings.fontSizeMobile : settings.fontSize;
+  const sharedKey = mobile ? 'sharedTerminalZoomMobile' : 'sharedTerminalZoom';
+  const localKey = `tako:terminal-zoom:${mobile ? 'mobile' : 'desktop'}:${terminalId}`;
+  const local = sessionStorage.getItem(localKey);
+  const override = settings.syncTerminalZoomToGlobal ? settings[sharedKey] : local === null ? null : Number(local);
+  const size = typeof override === 'number' && Number.isFinite(override) ? override : base;
+  return { size: clampTerminalFontSize(size), base, localKey, sharedKey, hasOverride: override != null } as const;
 }
 
 /**
@@ -68,14 +74,13 @@ function proposeTerminalDims(
   const cellH = core?._renderService?.dimensions?.css?.cell?.height ?? 0;
   if (cellW <= 0 || cellH <= 0) return undefined;
 
-  const parentRect = parent.getBoundingClientRect();
   const elStyle = window.getComputedStyle(el);
   const padX = (parseFloat(elStyle.paddingLeft) || 0) + (parseFloat(elStyle.paddingRight) || 0);
   const padY = (parseFloat(elStyle.paddingTop) || 0) + (parseFloat(elStyle.paddingBottom) || 0);
   const vp = el.querySelector('.xterm-viewport') as HTMLElement | null;
   const actualScrollbarW = vp ? Math.max(0, vp.offsetWidth - vp.clientWidth) : 0;
-  const availW = Math.max(0, parentRect.width - padX - actualScrollbarW);
-  const availH = Math.max(0, parentRect.height - padY);
+  const availW = Math.max(0, parent.clientWidth - padX - actualScrollbarW);
+  const availH = Math.max(0, parent.clientHeight - padY);
   if (availW <= 0 || availH <= 0) return undefined;
 
   return {
@@ -114,20 +119,25 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const seqRef = useRef<number>(0);
-  const fontSizeRef = useRef<number>(loadSavedFontSize());
+  const fontSizeRef = useRef<number>(14);
   const renderedFontSizeRef = useRef<number>(fontSizeRef.current);
   const lastSentSizeRef = useRef<{ cols: number; rows: number }>({ cols: 0, rows: 0 });
   const mobileHeightRef = useRef<number>(0);
   const mobileVisibleHeightRef = useRef<number>(0);
   const mobileUserPanPxRef = useRef<number>(0);
   const rafWriterRef = useRef<RafWriter | null>(null);
+  const pinchOrigin = useRef<{ x: number; y: number; clientY: number; rowFraction: number } | null>(null);
+  const pendingZoom = useRef(0);
+  const zoomRevision = useRef(0);
+  const markerRef = useRef<IMarker | undefined>(undefined);
   const scrollLockRef = useRef<{
     until: number;
     toBottom: boolean;
     distanceFromBottom: number;
     anchorText: string;
-    anchorOffset: number;
-  }>({ until: 0, toBottom: true, distanceFromBottom: 0, anchorText: '', anchorOffset: 0 });
+    rowFraction: number;
+    clientY?: number;
+  }>({ until: 0, toBottom: true, distanceFromBottom: 0, anchorText: '', rowFraction: 0 });
 
   const [role, setRole] = useState<'controller' | 'viewer'>('controller');
   const [controllerClientId, setControllerClientId] = useState<string>('');
@@ -149,9 +159,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const liveInputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const clientDeviceRef = useRef<'desktop' | 'mobile'>(
-    window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
-      ? 'mobile'
-      : 'desktop',
+    usesMobileTerminalFont() ? 'mobile' : 'desktop',
   );
   const roleRef = useRef(role);
   roleRef.current = role;
@@ -234,14 +242,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
-  const applyMobileDesktopModeLayout = () => {
+  const layoutFixedGrid = () => {
     const el = containerRef.current;
     const wrapper = wrapperRef.current;
     const term = termRef.current;
-    if (!el || !wrapper || !term || window.innerWidth >= 768) return;
+    if (!el || !wrapper || !term) return;
+    const viewer = roleRef.current === 'viewer';
+    if (window.innerWidth >= 768 && !viewer) return;
 
-    if (mobileDisplayModeRef.current === 'desktop') {
-      const targetCols = Math.max(100, desktopDimsRef.current.cols);
+    if (viewer || mobileDisplayModeRef.current === 'desktop') {
+      const targetCols = viewer ? term.cols : Math.max(100, desktopDimsRef.current.cols);
       const core = (term as unknown as {
         _core?: {
           _renderService?: {
@@ -251,15 +261,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       })._core;
       const cellW = core?._renderService?.dimensions?.css?.cell?.width || fontSizeRef.current * 0.6;
       const cellH = core?._renderService?.dimensions?.css?.cell?.height || fontSizeRef.current * 1.35;
-      const availH = Math.max(100, mobileHeightRef.current || wrapper.clientHeight);
+      const availH = Math.max(100, window.innerWidth < 768 ? mobileHeightRef.current || wrapper.clientHeight : wrapper.clientHeight);
       const neededW = Math.max(wrapper.clientWidth, Math.ceil(targetCols * cellW + 12));
-      const targetRows = Math.max(20, Math.floor((availH - 8) / cellH));
+      const targetRows = viewer ? term.rows : Math.max(20, Math.floor((availH - 8) / cellH));
 
       // Native 1:1 desktop-width layout with smooth horizontal panning (zero CSS scale blur or blank bottom gap)
       wrapper.style.overflowX = 'auto';
+      wrapper.style.overflowY = viewer && window.innerWidth >= 768 ? 'auto' : 'hidden';
       el.style.right = 'auto';
       el.style.width = `${neededW}px`;
-      el.style.height = `${availH}px`;
+      el.style.height = `${viewer ? Math.max(availH, Math.ceil(targetRows * cellH + 8)) : availH}px`;
       el.style.transform = '';
       el.style.transformOrigin = '';
 
@@ -269,10 +280,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (roleRef.current === 'controller') {
         sendPtyResize(targetCols, targetRows);
       }
-      requestAnimationFrame(() => {
-        term.scrollToBottom();
-        syncMobileKeyboardShift();
-      });
+      syncMobileKeyboardShift();
     } else {
       wrapper.style.overflowX = 'hidden';
       wrapper.scrollLeft = 0;
@@ -306,7 +314,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const maxByW = availW / (cols * wPerPx);
     const maxByH = availH / (rows * hPerPx);
     const baseFont = fontSizeRef.current;
-    const fitted = Math.max(baseFont, Math.min(22, Math.floor(Math.min(maxByW, maxByH) * 2) / 2));
+    const fitted = zoomPreference(terminalId, loadSettings()).hasOverride ? baseFont : Math.max(baseFont, Math.min(22, Math.floor(Math.min(maxByW, maxByH) * 2) / 2));
     if (Number.isFinite(fitted) && Math.abs((term.options.fontSize ?? baseFont) - fitted) >= 0.4) {
       renderedFontSizeRef.current = fitted;
       term.options.fontSize = fitted;
@@ -321,8 +329,19 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const isParkedAtPhoneGrid =
       clientDeviceRef.current === 'desktop' &&
       (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+    if (roleRef.current === 'viewer') {
+      layoutFixedGrid();
+      return;
+    }
+    if (mobileDisplayModeRef.current === 'phone' && containerRef.current && wrapperRef.current) {
+      containerRef.current.style.width = '';
+      containerRef.current.style.right = '0';
+      wrapperRef.current.style.overflowX = '';
+      wrapperRef.current.style.overflowY = '';
+      containerRef.current.style.height = window.innerWidth >= 768 ? '100%' : `${mobileHeightRef.current || wrapperRef.current.clientHeight}px`;
+    }
     if (window.innerWidth < 768 && mobileDisplayModeRef.current === 'desktop') {
-      applyMobileDesktopModeLayout();
+      layoutFixedGrid();
       return;
     }
     if (window.innerWidth < 768 && mobileHeightRef.current === 0 && wrapperRef.current && containerRef.current) {
@@ -415,9 +434,18 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
     if (buf.type !== 'normal') return;
     const fallbackLine = Math.max(0, buf.baseY - lock.distanceFromBottom);
-    const found = lock.anchorText ? findAnchorLine(term, lock.anchorText, fallbackLine) : -1;
-    const target = found >= 0 ? Math.max(0, found - lock.anchorOffset) : fallbackLine;
-    if (Math.abs(buf.viewportY - target) > 1) {
+    const marker = markerRef.current;
+    const found = marker && !marker.isDisposed ? marker.line : findAnchorLine(term, lock.anchorText, fallbackLine);
+    let rowOffset = Math.floor(lock.rowFraction * term.rows);
+    if (lock.clientY !== undefined) {
+      const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+      if (screen && screen.height > 0) {
+        rowOffset = Math.floor((lock.clientY - screen.top) * term.rows / screen.height);
+      }
+    }
+    rowOffset = Math.max(0, Math.min(term.rows - 1, rowOffset));
+    const target = Math.max(0, Math.min(buf.baseY, found >= 0 ? found - rowOffset : fallbackLine));
+    if (buf.viewportY !== target) {
       term.scrollToLine(target);
     }
     if (buf.baseY - buf.viewportY <= 1 && bufSvc) {
@@ -442,7 +470,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       return;
     }
     const scale = targetFontSize / baseFont;
-    el.style.transformOrigin = '0% 100%';
+    const origin = pinchOrigin.current;
+    el.style.transformOrigin = origin ? `${origin.x}px ${origin.y}px` : '50% 50%';
     el.style.willChange = 'transform';
     el.style.transform = `scale(${scale.toFixed(4)})`;
   };
@@ -451,65 +480,65 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   // 1) Synchronously probe exact proposed {cols, rows} via FitAddon without painting a stretched intermediate frame.
   // 2) Keep the smooth CSS scale preview on screen while ConPTY/Codex streams its ESC[3J repaint into rafWriter's hold buffer.
   // 3) Once the repaint has arrived, swap fontSize + fit() + write(payload) + restore scroll in ONE single render!
-  const applyFontSize = (nextSize: number, showHud = true, persist = true) => {
+  const applyFontSize = (nextSize: number, showHud = true) => {
     const clamped = clampTerminalFontSize(nextSize);
+    const previousFont = renderedFontSizeRef.current;
     if (showHud) flashZoomHud(clamped);
-    if (clamped === fontSizeRef.current) {
+    if (clamped === fontSizeRef.current && (roleRef.current !== 'viewer' || renderedFontSizeRef.current === clamped)) {
       setPreviewTransform(clamped);
       return;
     }
     fontSizeRef.current = clamped;
-    if (persist) {
-      if (window.innerWidth < 768) {
-        saveSettings({ fontSizeMobile: clamped });
-      } else {
-        saveSettings({ fontSize: clamped });
-      }
-    }
     const term = termRef.current;
     const fitAddon = fitRef.current;
     if (!term || !fitAddon) return;
 
+    const revision = ++zoomRevision.current;
     const now = performance.now();
     // Latch scroll state ONLY if not already mid-zoom (prevents rapid 2nd zoom from sampling a half-wiped buffer at line 0!)
-    if (now >= scrollLockRef.current.until) {
+    if (!pendingZoom.current || now >= scrollLockRef.current.until) {
       const buf = term.buffer.active;
       const isNormal = buf.type === 'normal';
-      const wasAtBottom = !isNormal || buf.viewportY >= buf.baseY - 2;
+      const wasAtBottom = !isNormal || buf.viewportY === buf.baseY;
       const distanceFromBottom = isNormal ? Math.max(0, buf.baseY - buf.viewportY) : 0;
 
       let anchorText = '';
-      let anchorOffset = 0;
+      const rowFraction = pinchOrigin.current?.rowFraction ?? 0.5;
+      markerRef.current?.dispose();
+      markerRef.current = undefined;
       if (!wasAtBottom && isNormal) {
-        let bestScore = 0;
-        for (let row = 0; row < term.rows; row++) {
-          const txt = buf.getLine(buf.viewportY + row)?.translateToString(true).trim() ?? '';
-          const alnum = txt.replace(/[^a-zA-Z0-9\u00C0-\u024F\u1E00-\u1EFF]/g, '').length;
-          if (alnum >= 10 && alnum > bestScore) {
-            bestScore = alnum;
-            anchorText = txt.slice(0, 14);
-            anchorOffset = row;
-          }
-        }
+        const anchorOffset = Math.min(term.rows - 1, Math.floor(rowFraction * term.rows));
+        const line = buf.viewportY + anchorOffset;
+        markerRef.current = term.registerMarker(line - buf.baseY - buf.cursorY);
+        anchorText = buf.getLine(line)?.translateToString(true).trim().slice(0, 80) ?? '';
       }
       scrollLockRef.current = {
         until: now + 2200,
         toBottom: wasAtBottom,
         distanceFromBottom,
         anchorText,
-        anchorOffset,
+        rowFraction,
+        clientY: pinchOrigin.current?.clientY,
       };
     } else {
       scrollLockRef.current.until = now + 2200;
     }
 
+    pendingZoom.current = 0;
+
     // If Desktop is parked at phone grid, update fontSize visually without un-parking cols/rows.
     const isParkedAtPhoneGrid =
       clientDeviceRef.current === 'desktop' &&
       (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
-    if (isParkedAtPhoneGrid) {
+    if (isParkedAtPhoneGrid || roleRef.current === 'viewer') {
+      clearPreviewTransform();
       renderedFontSizeRef.current = clamped;
       term.options.fontSize = clamped;
+      layoutFixedGrid();
+      if (pinchOrigin.current && wrapperRef.current) {
+        wrapperRef.current.scrollLeft += pinchOrigin.current.x * (clamped / previousFont - 1);
+      }
+      enforceLockedScroll(term);
       return;
     }
 
@@ -518,9 +547,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       renderedFontSizeRef.current = clamped;
       clearPreviewTransform();
       term.options.fontSize = clamped;
-      applyMobileDesktopModeLayout();
+      layoutFixedGrid();
+      if (pinchOrigin.current && wrapperRef.current) {
+        wrapperRef.current.scrollLeft += pinchOrigin.current.x * (clamped / previousFont - 1);
+      }
+      enforceLockedScroll(term);
       return;
     }
+
+    pendingZoom.current = revision;
 
     // Probe exact target dimensions synchronously and restore rendered fontSize in the same tick
     // so WebGL never paints an intermediate "stretched" local reflow before PTY repaint arrives.
@@ -563,7 +598,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // resize the internal buffer grid to (targetCols, targetRows) so incoming cursor positions
     // and line wraps in payload match the new dimensions without clearing the WebGL canvas yet.
     const prepareBufferForParse = () => {
-      if (!termRef.current) return;
+      if (revision !== zoomRevision.current || !termRef.current || roleRef.current !== 'controller') return;
       if (termRef.current.cols !== targetCols || termRef.current.rows !== targetRows) {
         termRef.current.resize(targetCols, targetRows);
       }
@@ -573,7 +608,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // remove CSS scale preview, apply the new fontSize + fresh cell measurement + fit, and sync PTY
     // if true measured dimensions differ from the pre-probe estimate (prevents stale narrow cols).
     const commitFontAndScrollAfterParse = () => {
-      if (!termRef.current || !fitRef.current) return;
+      if (revision !== zoomRevision.current || !termRef.current || !fitRef.current) return;
+      pendingZoom.current = 0;
       const targetFont = fontSizeRef.current;
       renderedFontSizeRef.current = targetFont;
       clearPreviewTransform();
@@ -586,8 +622,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       })._core;
       commitCore?._charSizeService?.measure?.();
       commitCore?._renderService?.handleCharSizeChanged?.();
-      fitTerminalToContainer(termRef.current, fitRef.current);
       if (roleRef.current === 'controller') {
+        fitTerminalToContainer(termRef.current, fitRef.current);
         sendPtyResize(termRef.current.cols, termRef.current.rows);
       }
       enforceLockedScroll(termRef.current);
@@ -601,13 +637,27 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
+  const changeZoom = (size: number | null) => {
+    const settings = loadSettings();
+    const pref = zoomPreference(terminalId, settings);
+    const override = size === null ? null : clampTerminalFontSize(size);
+    if (settings.syncTerminalZoomToGlobal) {
+      applyFontSize(override ?? pref.base);
+      if (settings[pref.sharedKey] !== override) saveSettings({ [pref.sharedKey]: override });
+    } else {
+      if (override === null) sessionStorage.removeItem(pref.localKey);
+      else sessionStorage.setItem(pref.localKey, String(override));
+      applyFontSize(override ?? pref.base);
+    }
+  };
+
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const isMobile = window.innerWidth < 768;
     const initSettings = loadSettings();
-    fontSizeRef.current = clampTerminalFontSize(isMobile ? initSettings.fontSizeMobile : initSettings.fontSize);
+    fontSizeRef.current = zoomPreference(terminalId, initSettings).size;
     renderedFontSizeRef.current = fontSizeRef.current;
     const term = new Terminal({
       cursorBlink: initSettings.cursorBlink,
@@ -677,14 +727,28 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const cancelScrollLock = () => {
       scrollLockRef.current.until = 0;
     };
+    let wheelDelta = 0;
+    let wheelSteps = 0;
+    let lastWheelTime = 0;
+    let wheelFrame = 0;
     const onTrustedWheel = (ev: WheelEvent) => {
       if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.deltaY !== 0) {
         ev.preventDefault();
         ev.stopPropagation();
-        const step = ev.deltaY < 0 ? 1 : -1;
-        const next = clampTerminalFontSize(Math.round((fontSizeRef.current + step) * 2) / 2);
-        if (next !== fontSizeRef.current) {
-          applyFontSize(next, true, loadSettings().syncTerminalZoomToGlobal);
+        const now = performance.now();
+        if (now - lastWheelTime > 200 || Math.sign(wheelDelta) !== Math.sign(ev.deltaY)) wheelDelta = 0;
+        lastWheelTime = now;
+        const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? el.clientHeight : 1;
+        wheelDelta += ev.deltaY * unit;
+        const steps = Math.trunc(wheelDelta / 40);
+        wheelDelta -= steps * 40;
+        wheelSteps -= Math.sign(steps);
+        if (steps && !wheelFrame) {
+          wheelFrame = requestAnimationFrame(() => {
+            wheelFrame = 0;
+            changeZoom(fontSizeRef.current + wheelSteps);
+            wheelSteps = 0;
+          });
         }
         return;
       }
@@ -779,16 +843,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       }
 
       // Font size zoom: Ctrl/Cmd + (+/=), (-), (0 to reset to global setting or 14px)
-      if (ctrlOrMeta && (key === '+' || key === '=' || key === '-' || key === '_' || key === '0')) {
+      if (ctrlOrMeta && !ev.altKey && (key === '+' || key === '=' || key === '-' || key === '_' || key === '0')) {
         ev.preventDefault();
-        const curSettings = loadSettings();
-        const next =
-          key === '0'
-            ? clampTerminalFontSize(curSettings.syncTerminalZoomToGlobal ? 14 : curSettings.fontSize)
-            : clampTerminalFontSize(
-                Math.round((fontSizeRef.current + (key === '-' || key === '_' ? -1 : 1)) * 2) / 2,
-              );
-        applyFontSize(next, true, curSettings.syncTerminalZoomToGlobal);
+        changeZoom(key === '0' ? null : fontSizeRef.current + (key === '-' || key === '_' ? -1 : 1));
         return false;
       }
 
@@ -873,14 +930,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         ws.binaryType = 'arraybuffer';
         wsRef.current = ws;
 
-        const parkGridAtPhoneDims = (cols?: number, rows?: number, devKind?: string, held?: boolean) => {
-          if (clientDeviceRef.current !== 'desktop') return;
-          if ((devKind === 'mobile' || held) && cols && rows && cols > 0 && rows > 0) {
+        const applyViewerGrid = (cols?: number, rows?: number) => {
+          if (cols && rows && cols > 0 && rows > 0) {
             try {
               if (term.cols !== cols || term.rows !== rows) {
                 term.resize(cols, rows);
               }
-              applyDesktopParkedPhoneFont(term, cols, rows);
+              layoutFixedGrid();
             } catch {
               // ignore resize on disposed terminal
             }
@@ -915,18 +971,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 }
                 onStatusChangeRef.current?.(msg.status, msg.role);
                 if (msg.role === 'controller') {
-                  try {
-                    fitTerminalToContainer(term, fitAddon);
-                  } catch {
-                    // ignore fit on disposed or hidden terminal
-                  }
-                  lastSentSizeRef.current = { cols: term.cols, rows: term.rows };
-                  ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+                  lastSentSizeRef.current = { cols: 0, rows: 0 };
+                  syncResizeIfController();
                 } else {
-                  parkGridAtPhoneDims(msg.cols, msg.rows, msg.controller_device, Boolean(msg.held_at_phone_fit));
+                  applyViewerGrid(msg.cols, msg.rows);
                 }
                 break;
-              case 'control_changed':
+              case 'control_changed': {
+                const desktopReclaimed = roleRef.current === 'viewer' && msg.role === 'controller' &&
+                  clientDeviceRef.current === 'desktop';
                 roleRef.current = msg.role;
                 controllerDeviceRef.current = msg.controller_device || '';
                 heldAtPhoneFitRef.current = Boolean(msg.held_at_phone_fit);
@@ -937,14 +990,25 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 if (msg.cols && msg.rows) setDims({ cols: msg.cols, rows: msg.rows });
                 onStatusChangeRef.current?.('running', msg.role);
                 if (msg.role === 'controller') {
-                  lastSentSizeRef.current = { cols: 0, rows: 0 };
+                  lastSentSizeRef.current = { cols: msg.cols ?? 0, rows: msg.rows ?? 0 };
+                  if (desktopReclaimed) {
+                    // A reclaim resumes input at the live prompt, including after a delayed PTY redraw.
+                    scrollLockRef.current = {
+                      until: performance.now() + 2200,
+                      toBottom: true, distanceFromBottom: 0, anchorText: '', rowFraction: 0,
+                    };
+                  }
                   requestAnimationFrame(() => {
-                    if (!cancelled) syncResizeIfController();
+                    if (cancelled || roleRef.current !== 'controller') return;
+                    if (!el.clientWidth || !el.clientHeight) return;
+                    syncResizeIfController();
+                    if (desktopReclaimed) enforceLockedScroll(term);
                   });
                 } else {
-                  parkGridAtPhoneDims(msg.cols, msg.rows, msg.controller_device, Boolean(msg.held_at_phone_fit));
+                  applyViewerGrid(msg.cols, msg.rows);
                 }
                 break;
+              }
               case 'replay_end':
                 requestAnimationFrame(() => {
                   if (cancelled) return;
@@ -963,12 +1027,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                   desktopDimsRef.current = { cols: msg.cols, rows: msg.rows };
                 }
                 if (roleRef.current !== 'controller') {
-                  parkGridAtPhoneDims(
-                    msg.cols,
-                    msg.rows,
-                    controllerDeviceRef.current,
-                    heldAtPhoneFitRef.current,
-                  );
+                  const cols = msg.cols;
+                  const rows = msg.rows;
+                  rafWriter.beginResizeHold(true, () => {
+                    if (!cancelled && roleRef.current !== 'controller') {
+                      applyViewerGrid(cols, rows);
+                    }
+                  }, () => {});
                 }
                 break;
               case 'exited':
@@ -1032,8 +1097,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           mobileUserPanPxRef.current = 0;
         }
         setMobileKbOpen((prev) => (prev === kbOpen ? prev : kbOpen));
-        if (mobileDisplayModeRef.current === 'desktop') {
-          if (widthChanged) applyMobileDesktopModeLayout();
+        if (mobileDisplayModeRef.current === 'desktop' || roleRef.current === 'viewer') {
+          if (widthChanged) layoutFixedGrid();
         } else {
           syncMobileKeyboardShift();
         }
@@ -1054,10 +1119,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         clientDeviceRef.current === 'desktop' &&
         (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
       if (isParkedDesktop && termRef.current) {
-        applyDesktopParkedPhoneFont(termRef.current, termRef.current.cols, termRef.current.rows);
+        layoutFixedGrid();
         return;
       }
-      if (roleRef.current !== 'controller') return;
+      if (roleRef.current !== 'controller') {
+        layoutFixedGrid();
+        return;
+      }
 
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
@@ -1083,6 +1151,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const detachTouch = attachTerminalTouchGestures(el, {
       getTerminal: () => termRef.current,
       getFontSize: () => fontSizeRef.current,
+      onPinchStart: (x, y) => {
+        const rect = el.getBoundingClientRect();
+        const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect() ?? rect;
+        pinchOrigin.current = {
+          x: (x - rect.left) * el.offsetWidth / Math.max(1, rect.width),
+          y: (y - rect.top) * el.offsetHeight / Math.max(1, rect.height),
+          clientY: y,
+          rowFraction: Math.max(0, Math.min(1, (y - screen.top) / Math.max(1, screen.height))),
+        };
+      },
       onPinchPreview: (previewSize) => {
         setPreviewTransform(previewSize);
         if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
@@ -1090,15 +1168,26 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       },
       onPinchEnd: (committedSize) => {
         if (committedSize !== null) {
-          applyFontSize(committedSize, true, loadSettings().syncTerminalZoomToGlobal);
+          changeZoom(committedSize);
         } else {
           setPreviewTransform(fontSizeRef.current);
           if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
           zoomHudTimerRef.current = window.setTimeout(() => setZoomHudSize(null), 500);
         }
+        pinchOrigin.current = null;
       },
       onUserScroll: cancelScrollLock,
+      onHorizontalPan: (dx) => {
+        const wrapper = wrapperRef.current;
+        if (wrapper && wrapper.scrollWidth > wrapper.clientWidth) wrapper.scrollLeft -= dx;
+      },
       onVerticalPan: (dy: number) => {
+        const wrapper = wrapperRef.current;
+        if (roleRef.current === 'viewer' && wrapper && wrapper.scrollHeight > wrapper.clientHeight) {
+          const before = wrapper.scrollTop;
+          wrapper.scrollTop -= dy;
+          return before - wrapper.scrollTop;
+        }
         // When mobile keyboard is open and the fixed-height canvas is taller than the visible window,
         // let 1-finger vertical drag pan the visible window over the canvas before scrolling xterm buffer!
         const fullH = mobileHeightRef.current;
@@ -1132,6 +1221,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
       if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+      cancelAnimationFrame(wheelFrame);
+      zoomRevision.current++;
+      pendingZoom.current = 0;
+      markerRef.current?.dispose();
+      scrollLockRef.current.until = 0;
       detachTouch();
       clearPreviewTransform();
       el.removeEventListener('wheel', onTrustedWheel, { capture: true });
@@ -1180,16 +1274,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       term.options.cursorInactiveStyle = next.cursorStyle === 'block' ? 'outline' : next.cursorStyle;
       term.options.cursorBlink = next.cursorBlink;
       term.options.scrollback = isMobileNow ? next.scrollbackMobile : next.scrollbackDesktop;
-      const targetFont = isMobileNow ? next.fontSizeMobile : next.fontSize;
+      const targetFont = zoomPreference(terminalId, next).size;
       if (Math.abs(targetFont - fontSizeRef.current) >= 0.1) {
-        applyFontSize(targetFont, false, false);
-      } else {
+        applyFontSize(targetFont, false);
+      } else if (!containerRef.current?.style.transform) {
         syncResizeIfController();
       }
     };
     window.addEventListener('tako:settings-updated', onSettingsUpdated);
     return () => window.removeEventListener('tako:settings-updated', onSettingsUpdated);
-  }, []);
+  }, [terminalId]);
 
   useEffect(() => {
     if (active && termRef.current) {
@@ -1306,15 +1400,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const nextMode: 'phone' | 'desktop' = mobileDisplayModeRef.current === 'phone' ? 'desktop' : 'phone';
     mobileDisplayModeRef.current = nextMode;
     setMobileDisplayMode(nextMode);
-    if (nextMode === 'desktop') {
-      applyMobileDesktopModeLayout();
-      const targetCols = termRef.current?.cols || Math.max(100, desktopDimsRef.current.cols);
-      const targetRows = termRef.current?.rows || Math.max(30, desktopDimsRef.current.rows);
-      if (roleRef.current !== 'controller') {
-        void api.takeControl(terminalId, { cols: targetCols, rows: targetRows }, 'mobile');
-      }
-    } else {
-      applyMobileDesktopModeLayout();
+    layoutFixedGrid();
+    if (nextMode === 'phone') {
       requestAnimationFrame(() => {
         syncResizeIfController();
       });
@@ -1359,6 +1446,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   const handleLiveKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && ['+', '=', '-', '_', '0'].includes(e.key)) {
+      e.preventDefault();
+      changeZoom(e.key === '0' ? null : fontSizeRef.current + (['-', '_'].includes(e.key) ? -1 : 1));
+      return;
+    }
     const mods = modifiersRef.current;
     const anyMod = mods.shift !== 'off' || mods.ctrl !== 'off' || mods.alt !== 'off';
     if (e.key === 'Enter') {
@@ -1570,35 +1662,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const handleTakeControl = async (withFit: boolean) => {
     let fitPayload: { cols: number; rows: number } | undefined;
-    if (withFit && active && fitRef.current && termRef.current) {
-      try {
-        if (clientDeviceRef.current === 'desktop' && termRef.current.options.fontSize !== fontSizeRef.current) {
-          renderedFontSizeRef.current = fontSizeRef.current;
-          termRef.current.options.fontSize = fontSizeRef.current;
-        }
-        const proposed = proposeTerminalDims(termRef.current, fitRef.current);
-        if (proposed && proposed.cols > 0 && proposed.rows > 0) {
-          fitTerminalToContainer(termRef.current, fitRef.current);
-          fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
-          lastSentSizeRef.current = { cols: fitPayload.cols, rows: fitPayload.rows };
-        }
-      } catch {
-        // ignore fit on hidden or disposed terminal
-      }
-    } else if (withFit) {
-      // Tab is currently hidden: force a fresh desktop resize when it becomes active next.
-      lastSentSizeRef.current = { cols: 0, rows: 0 };
+    // The desktop viewer still has phone geometry. Let the server restore the last
+    // desktop grid, then fit the visible desktop pane once ownership is confirmed.
+    if (withFit && clientDeviceRef.current === 'mobile' && active && fitRef.current && termRef.current) {
+      fitPayload = proposeTerminalDims(termRef.current, fitRef.current);
     }
     await api.takeControl(terminalId, fitPayload, clientDeviceRef.current);
-    setHeldAtPhoneFit(false);
-    if (active) {
-      requestAnimationFrame(() => {
-        syncResizeIfController();
-        // Never focus xterm's hidden textarea on mobile — it pops the virtual keyboard unexpectedly.
-        if (window.innerWidth >= 768) {
-          termRef.current?.focus();
-        }
-      });
+    if (active && clientDeviceRef.current === 'desktop') {
+      termRef.current?.focus();
     }
   };
 
@@ -1630,27 +1701,34 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   return (
     <div className="flex flex-col h-full w-full bg-[#282c34]" style={{ display: active ? 'flex' : 'none' }}>
       {role === 'viewer' && !showMobileDriverOverlay && connState !== 'exited' && (
-        <div
-          className={`flex items-center justify-between px-3 py-1.5 text-xs border-b transition-colors ${
-            flashTakeControl ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-zinc-900/90 border-zinc-800 text-zinc-300'
-          }`}
-        >
-          <span className="flex items-center gap-2">
-            <Eye className="w-3.5 h-3.5 text-amber-400" />
-            {t('terminal.viewOnly', 'View only ({{cols}}×{{rows}})', { cols: dims.cols, rows: dims.rows })}
-          </span>
-          <div className="flex items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-white/[0.07] bg-[#171717] px-2 text-xs">
+          <div className="flex min-h-8 items-center gap-1.5 pl-1 text-[#d4d4d4]">
+            <Eye aria-hidden="true" className="size-3.5 text-[#a3a3a3]" />
+            <span>{t('terminal.viewOnlyLabel', 'View only')}</span>
+            <span className="ml-0.5 font-mono text-[11px] tabular-nums text-[#a3a3a3]">
+              {dims.cols}×{dims.rows}
+            </span>
+          </div>
+          <div className="ml-auto flex items-center gap-1">
             <button
+              type="button"
               onClick={() => handleTakeControl(false)}
-              className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-500 text-white font-medium flex items-center gap-1 cursor-pointer"
+              className="group inline-flex h-11 items-center rounded-lg focus-visible:outline-2 focus-visible:outline-white md:h-9"
             >
-              <Hand className="w-3 h-3" /> {t('terminal.takeControl', 'Take Control')}
+              <span className={`inline-flex h-7 items-center rounded-lg px-2.5 font-medium transition-colors motion-reduce:transition-none ${flashTakeControl
+                ? 'bg-[#f0f0f0] text-[#171717]'
+                : 'bg-[#262626] text-[#f0f0f0] group-hover:bg-[#333] group-active:bg-[#404040]'}`}>
+                {t('terminal.takeControl', 'Take control')}
+              </span>
             </button>
             <button
+              type="button"
+              title={t('terminal.fitControl', 'Take control and fit to this screen')}
+              aria-label={t('terminal.fitControl', 'Take control and fit to this screen')}
               onClick={() => handleTakeControl(true)}
-              className="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 flex items-center gap-1 cursor-pointer"
+              className="inline-flex size-11 items-center justify-center rounded-lg text-[#bdbdbd] hover:bg-white/[0.06] hover:text-white active:bg-white/10 focus-visible:outline-2 focus-visible:outline-white md:size-9"
             >
-              <Maximize2 className="w-3 h-3" /> {t('terminal.fit', 'Fit')}
+              <Maximize2 aria-hidden="true" className="size-4" />
             </button>
           </div>
         </div>
@@ -1766,6 +1844,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           <button
             type="button"
             onClick={() => {
+              scrollLockRef.current.until = 0;
               termRef.current?.scrollToBottom();
               setShowScrollBottom(false);
             }}
@@ -1785,6 +1864,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         onDismissKeyboard={dismissMobileKeyboard}
         displayMode={mobileDisplayMode}
         onToggleDisplayMode={handleToggleMobileDisplayMode}
+        onZoom={(step) => changeZoom(step === 0 ? null : fontSizeRef.current + step)}
         agentCommand={agentCommand}
         agentTitle={agentTitle}
         activityState={activityState}

@@ -150,6 +150,10 @@ const VI_DICTIONARY: Record<string, string> = {
   'settings.terminalTitle': 'Terminal & Giao diện',
   'settings.terminalSubtitle':
     'Tùy chỉnh cỡ chữ, phông chữ, kiểu con trỏ và bộ đệm cuộn (áp dụng tức thì cho các terminal đang mở).',
+  'terminal.zoom': 'Cỡ chữ terminal',
+  'terminal.zoomIn': 'Phóng to',
+  'terminal.zoomOut': 'Thu nhỏ',
+  'terminal.resetZoom': 'Đặt lại',
   'settings.fontSizeLabel': 'Cỡ chữ Terminal (Font Size)',
   'settings.fontSizeDesc': 'Từ 8px đến 28px (hỗ trợ bước nhảy 0.5px)',
   'settings.fontFamilyLabel': 'Phông chữ (Font Family)',
@@ -411,8 +415,9 @@ const VI_DICTIONARY: Record<string, string> = {
   'usage.recentSessionsTitle': 'Phiên làm việc gần đây',
 
   // Terminal View
-  'terminal.viewOnly': 'Chỉ xem ({{cols}}×{{rows}})',
-  'terminal.takeControl': 'Lấy quyền điều khiển',
+  'terminal.viewOnlyLabel': 'Chỉ xem',
+  'terminal.fitControl': 'Lấy quyền điều khiển và vừa màn hình',
+  'terminal.takeControl': 'Điều khiển',
   'terminal.fit': 'Khớp khung',
   'terminal.reconnecting': 'Đang kết nối lại terminal...',
   'terminal.scrollToBottomTooltip': 'Cuộn xuống cuối terminal',
