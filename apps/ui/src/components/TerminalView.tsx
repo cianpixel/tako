@@ -27,6 +27,9 @@ interface TerminalViewProps {
   cwd?: string;
   accountName?: string;
   pid?: number;
+  agentCommand?: string;
+  agentTitle?: string;
+  activityState?: string;
   active: boolean;
   onStatusChange?: (status: 'running' | 'exited', role: 'controller' | 'viewer') => void;
 }
@@ -39,6 +42,9 @@ function loadSavedFontSize(): number {
 
 export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   terminalId,
+  agentCommand,
+  agentTitle,
+  activityState,
   active,
   onStatusChange,
 }) => {
@@ -1596,6 +1602,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         onDismissKeyboard={dismissMobileKeyboard}
         displayMode={mobileDisplayMode}
         onToggleDisplayMode={handleToggleMobileDisplayMode}
+        agentCommand={agentCommand}
+        agentTitle={agentTitle}
+        activityState={activityState}
         modifiers={modifiers}
         onToggleModifier={handleToggleModifier}
         onClearOnceModifiers={clearOnceModifiers}

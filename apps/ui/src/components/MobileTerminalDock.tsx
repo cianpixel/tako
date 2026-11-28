@@ -9,15 +9,21 @@ import {
   Monitor,
   Plus,
   Smartphone,
+  Sparkles,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import {
   type ActiveModifiers,
+  AGENT_SMART_KEY_STEP_MS,
+  type AgentSmartKey,
   BUILTIN_KEY_MAP,
   type BuiltinTerminalKey,
   type CustomTerminalKey,
   encodeKeyCombo,
   type ModifierName,
+  resolveAgentSmartKeys,
+  type SmartRailKeyName,
   useMobileTerminalKeyConfig,
 } from '../utils/mobileTerminalKeys';
 import { MobileCustomKeyModal, MobileRemoveKeySheet } from './MobileCustomKeyModal';
@@ -50,6 +56,9 @@ interface MobileTerminalDockProps {
   onDismissKeyboard: () => void;
   displayMode: 'phone' | 'desktop';
   onToggleDisplayMode: () => void;
+  agentCommand?: string;
+  agentTitle?: string;
+  activityState?: string;
   modifiers: ActiveModifiers;
   onToggleModifier: (name: ModifierName) => void;
   onClearOnceModifiers: () => void;
@@ -75,6 +84,9 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   onDismissKeyboard,
   displayMode,
   onToggleDisplayMode,
+  agentCommand,
+  agentTitle,
+  activityState,
   modifiers,
   onToggleModifier,
   onClearOnceModifiers,
@@ -89,7 +101,60 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   onNotify,
 }) => {
   const { t } = useTranslation();
-  const { config, addCustomKey, removeCustomKey } = useMobileTerminalKeyConfig();
+  const { config, addCustomKey, removeCustomKey, setSmartRailEnabled } = useMobileTerminalKeyConfig();
+
+  const smartKeySet = useMemo(
+    () =>
+      config.smartRailEnabled
+        ? resolveAgentSmartKeys(agentCommand, agentTitle, activityState)
+        : null,
+    [config.smartRailEnabled, agentCommand, agentTitle, activityState],
+  );
+
+  const sendSmartKey = useCallback(
+    (key: AgentSmartKey) => {
+      void (async () => {
+        for (let i = 0; i < key.writes.length; i++) {
+          if (i > 0) {
+            await new Promise((resolve) => window.setTimeout(resolve, AGENT_SMART_KEY_STEP_MS));
+          }
+          onSendSequence(key.writes[i], key.writes[i] === '\x1b' || key.writes[i] === '\r');
+        }
+      })();
+    },
+    [onSendSequence],
+  );
+
+  const smartKeyWord = (name: SmartRailKeyName): string => {
+    switch (name) {
+      case 'stop':
+        return t('smartKeys.stop', 'Stop');
+      case 'sendNow':
+        return t('smartKeys.sendNow', 'Send now');
+      case 'background':
+        return t('smartKeys.background', 'Background');
+      case 'mode':
+        return t('smartKeys.mode', 'Mode');
+      case 'yes':
+        return t('smartKeys.yes', 'Yes');
+      case 'always':
+        return t('smartKeys.always', 'Always');
+      case 'no':
+        return t('smartKeys.no', 'No');
+      case 'history':
+        return t('smartKeys.history', 'History');
+      case 'rewind':
+        return t('smartKeys.rewind', 'Rewind');
+      case 'queue':
+        return t('smartKeys.queue', 'Queue');
+      case 'edit':
+        return t('smartKeys.edit', 'Edit');
+      case 'confirm':
+        return t('smartKeys.confirm', 'Confirm');
+      case 'reject':
+        return t('smartKeys.reject', 'Reject');
+    }
+  };
 
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -472,6 +537,61 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
 
         {/* Horizontally scrollable strip */}
         <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-[7px]">
+          {/* 0. Smart Rail Capsule (when enabled and an AI agent is running in this tab) */}
+          {smartKeySet && (
+            <>
+              <div className="h-10 flex items-center gap-1 pl-2 pr-1 rounded-[16px] border border-[#fafafa]/[0.09] bg-[#1f1f1f] shrink-0">
+                <span className="inline-flex items-center justify-center text-[#acacac] mr-0.5 shrink-0">
+                  {smartKeySet.agent === 'codex' ? (
+                    <OpenAIIcon className="w-[13px] h-[13px]" />
+                  ) : smartKeySet.agent === 'antigravity' ? (
+                    <AntigravityIcon className="w-[13px] h-[13px]" />
+                  ) : (
+                    <Sparkles size={13} strokeWidth={2} />
+                  )}
+                </span>
+                {smartKeySet.keys.map((sk) => {
+                  const word = sk.name ? smartKeyWord(sk.name) : null;
+                  return (
+                    <button
+                      key={sk.id}
+                      type="button"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => sendSmartKey(sk)}
+                      className={`h-8 min-w-[34px] px-[9px] rounded-[12px] shrink-0 select-none inline-flex items-center justify-center transition-opacity active:opacity-70 ${
+                        sk.primary
+                          ? 'bg-[#e5e5e5] text-[#0a0a0a]'
+                          : 'bg-[#262626] text-[#fafafa]'
+                      }`}
+                    >
+                      {word ? (
+                        <span className="flex flex-col items-center justify-center leading-none">
+                          <span
+                            className={`text-[12px] font-semibold leading-[13px] ${
+                              sk.primary ? 'text-[#0a0a0a]' : 'text-[#fafafa]'
+                            }`}
+                          >
+                            {word}
+                          </span>
+                          <span
+                            className={`font-mono text-[10px] leading-[11px] mt-[1px] ${
+                              sk.primary ? 'text-[#0a0a0a]' : 'text-[#acacac]'
+                            }`}
+                          >
+                            {sk.combo}
+                          </span>
+                        </span>
+                      ) : (
+                        <span className="font-mono text-[13px] font-medium">{sk.combo}</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="w-px h-6 bg-[rgba(120,120,128,0.36)] shrink-0" />
+            </>
+          )}
+
           {/* 1. Phone / Desktop Display Mode Toggle */}
           <button
             type="button"
@@ -644,7 +764,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         </button>
       </div>
 
-      {/* Add Shortcut Modal (Shortcut Combo / Text Macro / Manage Shortcuts) */}
+      {/* Add Shortcut Modal (Shortcut Combo / Text Macro / Manage Shortcuts / Smart Rail) */}
       <MobileCustomKeyModal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
@@ -653,6 +773,10 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           window.dispatchEvent(
             new CustomEvent('tako:open-settings', { detail: { tab: 'terminal' } }),
           );
+        }}
+        smartRail={{
+          enabled: config.smartRailEnabled,
+          onChange: setSmartRailEnabled,
         }}
       />
 

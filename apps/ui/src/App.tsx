@@ -1835,6 +1835,16 @@ function SidebarToggleIcon({
                       cwd={tab.cwd}
                       accountName={tab.account_name}
                       pid={tab.pid}
+                      agentCommand={
+                        terminalsQ.data?.items.find((x) => x.id === tab.id)?.command ?? tab.command
+                      }
+                      agentTitle={
+                        terminalsQ.data?.items.find((x) => x.id === tab.id)?.title ?? tab.title
+                      }
+                      activityState={
+                        terminalsQ.data?.items.find((x) => x.id === tab.id)?.activity_state ??
+                        tab.activity_state
+                      }
                       active={isVisible}
                       onStatusChange={(st) => {
                         setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));

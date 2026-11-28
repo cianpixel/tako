@@ -752,6 +752,21 @@ const VI_DICTIONARY: Record<string, string> = {
   'mobileKeys.voiceInput': 'Nhập bằng giọng nói',
   'mobileKeys.voiceUnsupported': 'Trình duyệt này chưa hỗ trợ nhập giọng nói',
   'mobileKeys.voiceFailed': 'Không thể bật nhập giọng nói',
+  'mobileKeys.smartRailTitle': 'Thanh thông minh (Smart rail)',
+  'mobileKeys.smartRailDesc': 'Hiển thị phím nhanh theo trạng thái agent đang chạy',
+  'smartKeys.stop': 'Dừng',
+  'smartKeys.sendNow': 'Gửi ngay',
+  'smartKeys.background': 'Chạy nền',
+  'smartKeys.mode': 'Chế độ',
+  'smartKeys.yes': 'Đồng ý',
+  'smartKeys.always': 'Luôn cho phép',
+  'smartKeys.no': 'Từ chối',
+  'smartKeys.history': 'Lịch sử',
+  'smartKeys.rewind': 'Quay lại',
+  'smartKeys.queue': 'Xếp hàng',
+  'smartKeys.edit': 'Sửa',
+  'smartKeys.confirm': 'Xác nhận',
+  'smartKeys.reject': 'Hủy',
 };
 
 export function getCurrentLanguage(): UILanguage {

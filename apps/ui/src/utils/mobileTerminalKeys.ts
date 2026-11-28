@@ -34,6 +34,146 @@ export interface MobileTerminalKeyConfig {
   builtinOrder: string[];
   hiddenBuiltins: string[];
   customKeys: CustomTerminalKey[];
+  smartRailEnabled: boolean;
+}
+
+export const AGENT_SMART_KEY_STEP_MS = 120;
+
+export type SmartRailAgent = 'codex' | 'antigravity' | 'claude' | 'opencode';
+
+export type SmartRailKeyName =
+  | 'stop'
+  | 'sendNow'
+  | 'background'
+  | 'mode'
+  | 'yes'
+  | 'always'
+  | 'no'
+  | 'history'
+  | 'rewind'
+  | 'queue'
+  | 'edit'
+  | 'confirm'
+  | 'reject';
+
+export interface AgentSmartKey {
+  id: string;
+  name: SmartRailKeyName | null;
+  combo: string;
+  writes: readonly string[];
+  primary?: true;
+}
+
+export interface AgentSmartKeySet {
+  agent: SmartRailAgent;
+  state: 'working' | 'permission' | 'idle';
+  keys: readonly AgentSmartKey[];
+}
+
+const smartWord = (
+  name: SmartRailKeyName,
+  combo: string,
+  writes: readonly string[],
+  primary?: true,
+): AgentSmartKey => ({ id: name, name, combo, writes, ...(primary ? { primary } : {}) });
+
+const smartPlain = (id: string, combo: string, write: string): AgentSmartKey => ({
+  id,
+  name: null,
+  combo,
+  writes: [write],
+});
+
+const SMART_RAIL_KEYS: Record<
+  SmartRailAgent,
+  Record<'working' | 'permission' | 'idle', readonly AgentSmartKey[]>
+> = {
+  codex: {
+    working: [
+      smartWord('stop', 'Esc', ['\x1b']),
+      smartWord('queue', 'Tab', ['\t']),
+      smartWord('edit', '⇧←', ['\x1b[1;2D']),
+    ],
+    permission: [
+      smartWord('yes', 'y', ['y'], true),
+      smartWord('no', 'n', ['n']),
+    ],
+    idle: [
+      smartWord('history', '↑', ['\x1b[A']),
+      smartWord('mode', '⇧Tab', ['\x1b[Z']),
+    ],
+  },
+  antigravity: {
+    working: [
+      smartWord('stop', 'Esc', ['\x1b']),
+      smartWord('mode', '⇧Tab', ['\x1b[Z']),
+    ],
+    permission: [
+      smartWord('yes', 'y', ['y'], true),
+      smartWord('no', 'n', ['n']),
+    ],
+    idle: [
+      smartWord('history', '↑', ['\x1b[A']),
+      smartWord('mode', '⇧Tab', ['\x1b[Z']),
+    ],
+  },
+  claude: {
+    working: [
+      smartWord('stop', 'Esc', ['\x1b']),
+      smartWord('sendNow', '⌃X ⌃S', ['\x18\x13']),
+      smartWord('background', '⌃B', ['\x02']),
+      smartWord('mode', '⇧Tab', ['\x1b[Z']),
+    ],
+    permission: [
+      smartWord('yes', '1', ['1'], true),
+      smartWord('always', '2', ['2']),
+      smartWord('no', 'Esc', ['\x1b']),
+    ],
+    idle: [
+      smartWord('mode', '⇧Tab', ['\x1b[Z']),
+      smartWord('history', '↑', ['\x1b[A']),
+      smartWord('rewind', 'Esc Esc', ['\x1b', '\x1b']),
+    ],
+  },
+  opencode: {
+    working: [smartWord('stop', 'Esc Esc', ['\x1b', '\x1b'])],
+    permission: [
+      smartPlain('left', '←', '\x1b[D'),
+      smartPlain('right', '→', '\x1b[C'),
+      smartWord('confirm', 'Enter', ['\r'], true),
+      smartWord('reject', 'Esc', ['\x1b']),
+    ],
+    idle: [smartWord('history', '↑', ['\x1b[A'])],
+  },
+};
+
+export function detectSmartRailAgent(command?: string, title?: string): SmartRailAgent | null {
+  const haystack = `${command ?? ''} ${title ?? ''}`.toLowerCase();
+  if (!haystack.trim()) return null;
+  if (/\bcodex\b/.test(haystack)) return 'codex';
+  if (/\b(agy|antigravity)\b/.test(haystack)) return 'antigravity';
+  if (/\bclaude\b/.test(haystack)) return 'claude';
+  if (/\bopencode\b/.test(haystack)) return 'opencode';
+  return null;
+}
+
+export function resolveAgentSmartKeys(
+  command?: string,
+  title?: string,
+  activityState?: string,
+): AgentSmartKeySet | null {
+  if (activityState === 'exited') return null;
+  const agent = detectSmartRailAgent(command, title);
+  if (!agent) return null;
+  const phase: 'working' | 'permission' | 'idle' =
+    activityState === 'working'
+      ? 'working'
+      : activityState === 'permission'
+        ? 'permission'
+        : 'idle';
+  const keys = SMART_RAIL_KEYS[agent][phase];
+  if (!keys || keys.length === 0) return null;
+  return { agent, state: phase, keys };
 }
 
 export const BUILTIN_TERMINAL_KEYS: readonly BuiltinTerminalKey[] = [
@@ -263,6 +403,7 @@ export function getDefaultMobileKeyConfig(): MobileTerminalKeyConfig {
     builtinOrder: [...DEFAULT_BUILTIN_ORDER],
     hiddenBuiltins: [],
     customKeys: [],
+    smartRailEnabled: true,
   };
 }
 
@@ -321,7 +462,10 @@ export function normalizeMobileKeyConfig(raw: unknown): MobileTerminalKeyConfig 
     }
   }
 
-  return { builtinOrder, hiddenBuiltins, customKeys };
+  const smartRailEnabled =
+    typeof obj.smartRailEnabled === 'boolean' ? obj.smartRailEnabled : true;
+
+  return { builtinOrder, hiddenBuiltins, customKeys, smartRailEnabled };
 }
 
 export function loadMobileKeyConfig(): MobileTerminalKeyConfig {
@@ -466,6 +610,16 @@ export function useMobileTerminalKeyConfig() {
     }));
   }, [updateConfig]);
 
+  const setSmartRailEnabled = useCallback(
+    (enabled: boolean) => {
+      updateConfig((prev) => ({
+        ...prev,
+        smartRailEnabled: enabled,
+      }));
+    },
+    [updateConfig],
+  );
+
   return {
     config,
     addCustomKey,
@@ -475,5 +629,6 @@ export function useMobileTerminalKeyConfig() {
     toggleCustomHidden,
     reorderCustomKeys,
     resetDefaults,
+    setSmartRailEnabled,
   };
 }

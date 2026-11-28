@@ -155,6 +155,7 @@ interface MobileCustomKeyModalProps {
   onClose: () => void;
   onAdd: (item: Omit<CustomTerminalKey, 'id'>) => void;
   onManageShortcuts?: () => void;
+  smartRail?: { enabled: boolean; onChange: (enabled: boolean) => void };
 }
 
 export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
@@ -162,6 +163,7 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
   onClose,
   onAdd,
   onManageShortcuts,
+  smartRail,
 }) => {
   const { t } = useTranslation();
   const [step, setStep] = useState<Step>('choose-type');
@@ -333,6 +335,37 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
                   <ChevronRight size={16} className="text-[#898989] shrink-0" />
                 </button>
               )}
+            </div>
+          )}
+
+          {step === 'choose-type' && smartRail && (
+            <div className="mt-3 rounded-[16px] bg-[#262626] overflow-hidden">
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium text-[#fafafa]">
+                    {t('mobileKeys.smartRailTitle', 'Smart rail')}
+                  </div>
+                  <div className="text-[12px] text-[#898989] mt-0.5">
+                    {t('mobileKeys.smartRailDesc', 'Shows keys for what your agent is doing')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={smartRail.enabled}
+                  aria-label={t('mobileKeys.smartRailTitle', 'Smart rail')}
+                  onClick={() => smartRail.onChange(!smartRail.enabled)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    smartRail.enabled ? 'bg-[#3276f2]' : 'bg-[rgba(120,120,128,0.36)]'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                      smartRail.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
           )}
 

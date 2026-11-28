@@ -18,6 +18,7 @@ export const MobileShortcutSettingsSection: React.FC = () => {
     toggleCustomHidden,
     reorderCustomKeys,
     resetDefaults,
+    setSmartRailEnabled,
   } = useMobileTerminalKeyConfig();
 
   const [addModalOpen, setAddModalOpen] = useState(false);
@@ -26,6 +27,36 @@ export const MobileShortcutSettingsSection: React.FC = () => {
 
   return (
     <div className="space-y-4">
+      {/* Smart Rail toggle */}
+      <div className="rounded-xl border border-white/[0.07] bg-[#1c1c1c] px-4 py-3 flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <div className="text-[13px] font-medium text-[#f0f0f0]">
+            {t('mobileKeys.smartRailTitle', 'Smart rail')}
+          </div>
+          <div className="text-[11.5px] text-[#737373] mt-0.5">
+            {t('mobileKeys.smartRailDesc', 'Shows keys for what your agent is doing')}
+          </div>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={config.smartRailEnabled}
+          aria-label={t('mobileKeys.smartRailTitle', 'Smart rail')}
+          onClick={() => setSmartRailEnabled(!config.smartRailEnabled)}
+          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+            config.smartRailEnabled
+              ? 'bg-[#f0f0f0] border-[#f0f0f0]'
+              : 'bg-[#2a2a2a] border-white/[0.12]'
+          }`}
+        >
+          <span
+            className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+              config.smartRailEnabled ? 'translate-x-4.5 bg-[#0a0a0a]' : 'translate-x-0.5 bg-[#a3a3a3]'
+            }`}
+          />
+        </button>
+      </div>
+
       {/* Custom Shortcuts */}
       <div className="space-y-1.5">
         <div className="flex items-center justify-between px-1">
