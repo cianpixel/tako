@@ -3314,7 +3314,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
                       {/* Host Submenu (AddProjectHostSubmenu.tsx) */}
                       {addProjectHostSubOpen && (
-                        <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5]">
+                        <div className="absolute right-0 top-full mt-1.5 md:right-auto md:left-full md:top-0 md:mt-0 md:ml-1.5 z-50 w-60 md:w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5]">
                           <div className="px-2.5 py-1 text-[11px] font-semibold text-[#acacac]">
                             {t('addProject.projectHostHeader', 'Project host')}
                           </div>
@@ -3360,7 +3360,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                             </button>
 
                             {addRemoteHostSubOpen && (
-                              <div className="absolute left-full top-0 ml-1.5 z-50 w-64 rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5] space-y-0.5">
+                              <div className="absolute right-0 top-full mt-1.5 md:right-auto md:left-full md:top-0 md:mt-0 md:ml-1.5 z-50 w-60 md:w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5] space-y-0.5">
                                 <button
                                   type="button"
                                   onClick={() => {
