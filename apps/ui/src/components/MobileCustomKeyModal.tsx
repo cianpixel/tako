@@ -32,22 +32,14 @@ const AnimatedBottomSheet: React.FC<{
   const [dragY, setDragY] = useState(0);
   const [dragging, setDragging] = useState(false);
   const dragStartYRef = useRef(0);
+  const sheetRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
       setMounted(true);
       setDragY(0);
       setDragging(false);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => {
-          setEntered(true);
-        });
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        if (raf2) cancelAnimationFrame(raf2);
-      };
+      return;
     }
     setEntered(false);
     const timer = window.setTimeout(() => {
@@ -57,6 +49,17 @@ const AnimatedBottomSheet: React.FC<{
     }, SHEET_HIDE_MS);
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  // Run only AFTER `mounted` has committed to the DOM; force layout flush at translate3d(0,100%,0)
+  // so 60Hz/120Hz browsers NEVER skip the initial frame and pop in instantaneously.
+  useEffect(() => {
+    if (!open || !mounted) return;
+    sheetRef.current?.getBoundingClientRect();
+    const raf = requestAnimationFrame(() => {
+      setEntered(true);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, mounted]);
 
   if (!mounted) return null;
 
@@ -106,6 +109,7 @@ const AnimatedBottomSheet: React.FC<{
       />
       {/* Sheet surface */}
       <div
+        ref={sheetRef}
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}

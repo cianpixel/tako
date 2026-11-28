@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Settings, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -29,20 +29,12 @@ export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
   const { t } = useTranslation();
   const [mounted, setMounted] = useState(open);
   const [entered, setEntered] = useState(false);
+  const panelRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (open) {
       setMounted(true);
-      let raf2 = 0;
-      const raf1 = requestAnimationFrame(() => {
-        raf2 = requestAnimationFrame(() => {
-          setEntered(true);
-        });
-      });
-      return () => {
-        cancelAnimationFrame(raf1);
-        if (raf2) cancelAnimationFrame(raf2);
-      };
+      return;
     }
     setEntered(false);
     const timer = window.setTimeout(() => {
@@ -50,6 +42,17 @@ export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
     }, DRAWER_HIDE_MS);
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  // Run only AFTER `mounted` has committed to the DOM; force layout flush at closed transform
+  // so 60Hz/120Hz browsers NEVER skip the initial frame and pop in instantaneously.
+  useEffect(() => {
+    if (!open || !mounted) return;
+    panelRef.current?.getBoundingClientRect();
+    const raf = requestAnimationFrame(() => {
+      setEntered(true);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [open, mounted]);
 
   useEffect(() => {
     if (!open) return;
@@ -83,6 +86,7 @@ export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
 
       {/* Slide-Over Panel */}
       <div
+        ref={panelRef}
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
