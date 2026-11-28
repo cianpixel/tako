@@ -44,6 +44,23 @@ func EnsureAntigravityHookScripts(dataDir string) (map[string]string, error) {
 	commands := make(map[string]string, len(antigravityManagedHookEvents))
 
 	if runtime.GOOS == "windows" {
+		// Prefer invoking the native Windows GUI binary (tako.exe) directly so Windows
+		// NEVER flashes a black cmd.exe console window when agy fires hooks.
+		if exePath, exeErr := os.Executable(); exeErr == nil && strings.TrimSpace(exePath) != "" {
+			cleanExe := filepath.Clean(exePath)
+			lowerExe := strings.ToLower(cleanExe)
+			if strings.HasSuffix(lowerExe, ".exe") && !strings.Contains(lowerExe, `\go-build`) && !strings.Contains(lowerExe, `\temp\`) {
+				quoted := cleanExe
+				if strings.Contains(quoted, " ") {
+					quoted = `"` + quoted + `"`
+				}
+				for _, ev := range antigravityManagedHookEvents {
+					commands[ev.EventName] = fmt.Sprintf("%s hook --agy-event %s", quoted, ev.EventName)
+				}
+				return commands, nil
+			}
+		}
+
 		corePath := filepath.Join(hooksDir, "antigravity-hook.cmd")
 		// Antigravity stdout contract:
 		// - Stop must emit {"decision":""} so agy is never blocked.

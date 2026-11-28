@@ -49,6 +49,20 @@ func EnsureCodexHookScript(dataDir string) (string, error) {
 		return "", err
 	}
 	if runtime.GOOS == "windows" {
+		// Prefer invoking the native Windows GUI binary (tako.exe) directly so Windows
+		// NEVER flashes a black cmd.exe console window when Codex fires lifecycle hooks.
+		if exePath, exeErr := os.Executable(); exeErr == nil && strings.TrimSpace(exePath) != "" {
+			cleanExe := filepath.Clean(exePath)
+			lowerExe := strings.ToLower(cleanExe)
+			if strings.HasSuffix(lowerExe, ".exe") && !strings.Contains(lowerExe, `\go-build`) && !strings.Contains(lowerExe, `\temp\`) {
+				quoted := cleanExe
+				if strings.Contains(quoted, " ") {
+					quoted = `"` + quoted + `"`
+				}
+				return quoted + " hook", nil
+			}
+		}
+
 		scriptPath := filepath.Join(hooksDir, "codex-hook.cmd")
 		content := "@echo off\r\n" +
 			"setlocal\r\n" +

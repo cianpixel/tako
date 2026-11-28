@@ -297,7 +297,7 @@ func isFlagPresent(args []string, flagName string) bool {
 }
 
 func main() {
-	if isFlagPresent(os.Args[1:], "--hook") {
+	if isFlagPresent(os.Args[1:], "--hook") || (len(os.Args) >= 2 && os.Args[1] == "hook") {
 		_ = daemonrun.RunHook()
 		return
 	}
