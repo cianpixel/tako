@@ -55,11 +55,12 @@ func EnsureCodexHookScript(dataDir string) (string, error) {
 			cleanExe := filepath.Clean(exePath)
 			lowerExe := strings.ToLower(cleanExe)
 			if strings.HasSuffix(lowerExe, ".exe") && !strings.Contains(lowerExe, `\go-build`) && !strings.Contains(lowerExe, `\temp\`) {
-				quoted := cleanExe
-				if strings.Contains(quoted, " ") {
-					quoted = `"` + quoted + `"`
+				resolved := resolveWindowsHookExePath(cleanExe)
+				if strings.Contains(resolved, " ") {
+					// Codex executes Windows hooks via PowerShell, which requires `&` before a quoted path.
+					return `& "` + resolved + `" hook`, nil
 				}
-				return quoted + " hook", nil
+				return resolved + " hook", nil
 			}
 		}
 

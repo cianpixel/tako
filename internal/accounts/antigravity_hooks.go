@@ -50,12 +50,12 @@ func EnsureAntigravityHookScripts(dataDir string) (map[string]string, error) {
 			cleanExe := filepath.Clean(exePath)
 			lowerExe := strings.ToLower(cleanExe)
 			if strings.HasSuffix(lowerExe, ".exe") && !strings.Contains(lowerExe, `\go-build`) && !strings.Contains(lowerExe, `\temp\`) {
-				quoted := cleanExe
-				if strings.Contains(quoted, " ") {
-					quoted = `"` + quoted + `"`
+				resolved := resolveWindowsHookExePath(cleanExe)
+				if strings.Contains(resolved, " ") {
+					resolved = `"` + resolved + `"`
 				}
 				for _, ev := range antigravityManagedHookEvents {
-					commands[ev.EventName] = fmt.Sprintf("%s hook --agy-event %s", quoted, ev.EventName)
+					commands[ev.EventName] = fmt.Sprintf("%s hook --agy-event %s", resolved, ev.EventName)
 				}
 				return commands, nil
 			}
