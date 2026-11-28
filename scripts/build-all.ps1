@@ -113,8 +113,11 @@ if ($MSI -and (Test-Path "$root\tako.exe")) {
     $wxsPath = Join-Path $root "apps\desktop\build\windows\installer\tako.wxs"
     $icoPath = Join-Path $root "apps\desktop\build\windows\icon.ico"
     Write-Host "[Tako Build] Building Windows MSI installer ($msiPath)..." -ForegroundColor Cyan
-    & $wixCmd.Source build $wxsPath -arch x64 -d "ProductVersion=$ver" -d "BinPath=$root\tako.exe" -d "IconPath=$icoPath" -o $msiPath
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $wixCmd.Source build $wxsPath -ext WixToolset.UI.wixext -arch x64 -d "ProductVersion=$ver" -d "BinPath=$root\tako.exe" -d "IconPath=$icoPath" -o $msiPath
+    if ($LASTEXITCODE -ne 0) {
+      Write-Host "Hint: If using WiX UI extension for the first time, run: wix extension add -g WixToolset.UI.wixext" -ForegroundColor Yellow
+      exit $LASTEXITCODE
+    }
     $msiMb = [math]::Round((Get-Item $msiPath).Length / 1MB, 2)
     Write-Host ("  - {0} ({1} MB)" -f $msiPath, $msiMb) -ForegroundColor Green
   }

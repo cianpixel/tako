@@ -10,5 +10,12 @@
   "author": {
     "name": "Cian",
     "email": "351001355+cianpixel@users.noreply.github.com"
+  },
+  "info": {
+    "companyName": "Cian",
+    "productName": "Tako",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright (c) Cian",
+    "comments": "Terminal-first AI Workspace"
   }
 }
