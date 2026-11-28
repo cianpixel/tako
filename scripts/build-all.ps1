@@ -94,10 +94,19 @@ foreach ($bin in $outputs) {
     Write-Host ("  - {0} ({1} MB)" -f $fi.Name, $mb) -ForegroundColor White
   }
 }
+if ($Installer -or $MSI -or $Release) {
+  $pkg = Get-Content "$root\package.json" -Raw | ConvertFrom-Json
+  $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
+  $distDir = Join-Path $root "dist"
+  New-Item -ItemType Directory -Force $distDir | Out-Null
+}
 if ($Installer) {
-  Get-ChildItem "$root\apps\desktop\build\bin" -Filter "*-installer.exe" -ErrorAction SilentlyContinue | ForEach-Object {
-    $mb = [math]::Round($_.Length / 1MB, 2)
-    Write-Host ("  - {0} ({1} MB)" -f $_.FullName, $mb) -ForegroundColor White
+  $nsisSrc = Get-ChildItem "$root\apps\desktop\build\bin" -Filter "*-installer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($nsisSrc) {
+    $nsisDst = Join-Path $distDir "Tako-$ver-amd64-setup.exe"
+    Move-Item -Path $nsisSrc.FullName -Destination $nsisDst -Force
+    $mb = [math]::Round((Get-Item $nsisDst).Length / 1MB, 2)
+    Write-Host ("  - {0} ({1} MB)" -f $nsisDst, $mb) -ForegroundColor Green
   }
 }
 if ($MSI -and (Test-Path "$root\tako.exe")) {
@@ -105,27 +114,22 @@ if ($MSI -and (Test-Path "$root\tako.exe")) {
   if (-not $wixCmd) {
     Write-Warning "WiX CLI (wix.exe) not found. Install with: winget install -e --id WiXToolset.WiXCLI"
   } else {
-    $pkg = Get-Content "$root\package.json" -Raw | ConvertFrom-Json
-    $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
-    $distDir = Join-Path $root "dist"
-    New-Item -ItemType Directory -Force $distDir | Out-Null
     $msiPath = Join-Path $distDir "Tako-$ver-amd64.msi"
     $wxsPath = Join-Path $root "apps\desktop\build\windows\installer\tako.wxs"
     $icoPath = Join-Path $root "apps\desktop\build\windows\icon.ico"
     Write-Host "[Tako Build] Building Windows MSI installer ($msiPath)..." -ForegroundColor Cyan
-    & $wixCmd.Source build $wxsPath -ext WixToolset.UI.wixext -arch x64 -d "ProductVersion=$ver" -d "BinPath=$root\tako.exe" -d "IconPath=$icoPath" -o $msiPath
+    & $wixCmd.Source build $wxsPath -ext WixToolset.UI.wixext -pdbtype none -arch x64 -d "ProductVersion=$ver" -d "BinPath=$root\tako.exe" -d "IconPath=$icoPath" -o $msiPath
     if ($LASTEXITCODE -ne 0) {
       Write-Host "Hint: If using WiX UI extension for the first time, run: wix extension add -g WixToolset.UI.wixext" -ForegroundColor Yellow
       exit $LASTEXITCODE
     }
+    Remove-Item (Join-Path $distDir "*.wixpdb") -Force -ErrorAction SilentlyContinue
     $msiMb = [math]::Round((Get-Item $msiPath).Length / 1MB, 2)
     Write-Host ("  - {0} ({1} MB)" -f $msiPath, $msiMb) -ForegroundColor Green
   }
 }
 if ($Release -and (Test-Path "$root\tako.exe")) {
-  $distDir = Join-Path $root "dist"
-  New-Item -ItemType Directory -Force $distDir | Out-Null
-  $zipPath = Join-Path $distDir "Tako-windows-amd64.zip"
+  $zipPath = Join-Path $distDir "Tako-$ver-amd64-portable.zip"
   Remove-Item $zipPath -Force -ErrorAction SilentlyContinue
   Compress-Archive -Path "$root\tako.exe" -DestinationPath $zipPath -CompressionLevel Optimal
   $zipMb = [math]::Round((Get-Item $zipPath).Length / 1MB, 2)

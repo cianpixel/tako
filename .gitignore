@@ -1,6 +1,7 @@
 # Binaries & build outputs
 tako.exe
 /tako
+/dist/
 *.exe
 *.db
 *.db-wal
