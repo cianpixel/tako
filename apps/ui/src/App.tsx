@@ -2,10 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, TerminalInfo } from './api/client';
 import { TerminalView } from './components/TerminalView';
-import { HistoryPanel } from './components/HistoryPanel';
-import { AccountsPanel } from './components/AccountsPanel';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
-import { RemotePanel } from './components/RemotePanel';
 import {
   WorkspaceTreePanel,
   AgentStateDot,
@@ -57,7 +54,7 @@ import { splitPathDisplay } from './components/editor/syntax';
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
-import { formatCompactTokens, formatUSD, useUsagePercentMode, UsagePanel } from './components/UsagePanel';
+import { formatCompactTokens, formatUSD, useUsagePercentMode } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
@@ -84,8 +81,6 @@ import {
   X,
   XSquare,
 } from 'lucide-react';
-
-type RightPanelTab = 'history' | 'accounts' | 'usage' | 'remote';
 
 interface WorkspaceLayoutState {
   activeTabId: string | null;
@@ -148,7 +143,6 @@ export default function App() {
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
-  const [mobileTab, setMobileTab] = useState<'projects' | RightPanelTab>('projects');
   const [pairCodeInput, setPairCodeInput] = useState('');
   const [pairDeviceName, setPairDeviceName] = useState(() =>
     /iPhone|iPad|Android/i.test(navigator.userAgent) ? 'My Phone' : 'Remote Browser',
@@ -2064,131 +2058,68 @@ function SidebarToggleIcon({
         />
       </MobileRightDrawer>
 
-      {/* Mobile Slide-Over Drawer */}
-      {mobileDrawerOpen && (
-        <div
-          className="md:hidden fixed inset-0 z-50 flex bg-black/70 backdrop-blur-xs"
-          onClick={() => setMobileDrawerOpen(false)}
-        >
-          <div
-            className="w-[88vw] max-w-[340px] h-full bg-[#171717] border-r border-white/[0.08] flex flex-col overflow-hidden shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Mobile Drawer Top Bar: Brand + Clean In-Bounds Close Button */}
-            <div className="shrink-0 flex items-center justify-between px-3.5 py-2.5 border-b border-white/[0.07] bg-[#171717]">
-              <div className="flex items-center gap-2">
-                <TakoLogo className="w-4 h-4 shrink-0" />
-                <span className="text-xs font-semibold tracking-tight text-[#f0f0f0]">tako</span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setMobileDrawerOpen(false)}
-                aria-label={t('common.close', 'Close')}
-                className="flex size-8 items-center justify-center rounded-lg bg-white/[0.06] text-[#d4d4d4] hover:text-[#f0f0f0] active:bg-white/[0.12] transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            {/* Mobile Drawer Tab Strip */}
-            <div className="shrink-0 flex items-center gap-1 px-2.5 py-2 border-b border-white/[0.07] bg-[#141414] overflow-x-auto no-scrollbar">
-              {(
-                [
-                  { id: 'projects', label: 'Workspaces' },
-                  { id: 'history', label: 'History' },
-                  { id: 'accounts', label: 'Accounts' },
-                  { id: 'usage', label: 'Usage' },
-                  { id: 'remote', label: 'Remote' },
-                ] as const
-              ).map((tabItem) => (
-                <button
-                  key={tabItem.id}
-                  type="button"
-                  onClick={() => setMobileTab(tabItem.id)}
-                  className={`px-2.5 py-1.5 rounded-md text-[11.5px] font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    mobileTab === tabItem.id
-                      ? 'bg-[#262626] text-[#f0f0f0] border border-white/[0.1]'
-                      : 'text-[#acacac] hover:text-[#e5e5e5] border border-transparent'
-                  }`}
-                >
-                  {tabItem.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex-1 min-h-0">
-              {mobileTab === 'projects' && (
-                <WorkspaceTreePanel
-                  projects={projectsQ.data?.items ?? []}
-                  activeProjectId={activeProjectId}
-                  activeWorktreePath={effectiveWorktreePath}
-                  openTabIds={openTabIdSet}
-                  terminals={terminalsQ.data?.items ?? []}
-                  hasNativePicker={hasNativePicker}
-                  onSelectWorktree={(pid, wtPath, branch) => {
-                    selectWorkspace(pid, wtPath, branch);
-                    setMobileDrawerOpen(false);
-                  }}
-                  onRequestCreateWorktree={(pid) => {
-                    setMobileDrawerOpen(false);
-                    setCreateWTProjectId(pid);
-                  }}
-                  onQuickCreateWorkspace={async (pid) => {
-                    setMobileDrawerOpen(false);
-                    await handleQuickCreateWorkspace(pid);
-                  }}
-                  onQuickStartCodex={(pid, cwd, branch, accId) =>
-                    handleNewTerminal(
-                      buildAgentLaunchCommand('codex'),
-                      accId,
-                      false,
-                      cwd,
-                      pid,
-                      branch,
-                      undefined,
-                      'codex',
-                    )
-                  }
-                  onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
-                  onAttachTerminal={(t) => {
-                    attachTab(t);
-                    setMobileDrawerOpen(false);
-                  }}
-                  onRequestResume={(sid) => {
-                    setMobileDrawerOpen(false);
-                    setResumeSessionId(sid);
-                  }}
-                  onKillTerminal={killAndCloseTab}
-                  onAddProject={handleAddProject}
-                  onNativePickFolder={handleNativeFolderPick}
-                  onOpenSettings={(tab) => {
-                    setMobileDrawerOpen(false);
-                    openSettings(tab);
-                  }}
-                />
-              )}
-              {mobileTab === 'history' && (
-                <HistoryPanel
-                  activeProjectId={activeProjectId}
-                  activeWorktreePath={effectiveWorktreePath}
-                  onRequestResume={(sid) => {
-                    setMobileDrawerOpen(false);
-                    setResumeSessionId(sid);
-                  }}
-                />
-              )}
-              {mobileTab === 'accounts' && (
-                <AccountsPanel
-                  onOpenTerminal={(t) => {
-                    attachTab(t);
-                    setMobileDrawerOpen(false);
-                  }}
-                />
-              )}
-              {mobileTab === 'usage' && <UsagePanel compact />}
-              {mobileTab === 'remote' && <RemotePanel />}
-            </div>
+      {/* Mobile Left Slide-Over Drawer (Workspaces Sidebar — matches Desktop left sidebar) */}
+      <MobileRightDrawer
+        open={mobileDrawerOpen}
+        onClose={() => setMobileDrawerOpen(false)}
+        side="left"
+        surfaceClassName="bg-[#2a2a2a]"
+        headerLeft={
+          <div className="flex items-center gap-2">
+            <TakoLogo className="w-4 h-4 shrink-0" />
+            <span className="text-xs font-semibold tracking-tight text-[#f0f0f0]">tako</span>
           </div>
-        </div>
-      )}
+        }
+      >
+        <WorkspaceTreePanel
+          projects={projectsQ.data?.items ?? []}
+          activeProjectId={activeProjectId}
+          activeWorktreePath={effectiveWorktreePath}
+          openTabIds={openTabIdSet}
+          terminals={terminalsQ.data?.items ?? []}
+          hasNativePicker={hasNativePicker}
+          onSelectWorktree={(pid, wtPath, branch) => {
+            selectWorkspace(pid, wtPath, branch);
+            setMobileDrawerOpen(false);
+          }}
+          onRequestCreateWorktree={(pid) => {
+            setMobileDrawerOpen(false);
+            setCreateWTProjectId(pid);
+          }}
+          onQuickCreateWorkspace={async (pid) => {
+            setMobileDrawerOpen(false);
+            await handleQuickCreateWorkspace(pid);
+          }}
+          onQuickStartCodex={(pid, cwd, branch, accId) =>
+            handleNewTerminal(
+              buildAgentLaunchCommand('codex'),
+              accId,
+              false,
+              cwd,
+              pid,
+              branch,
+              undefined,
+              'codex',
+            )
+          }
+          onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
+          onAttachTerminal={(t) => {
+            attachTab(t);
+            setMobileDrawerOpen(false);
+          }}
+          onRequestResume={(sid) => {
+            setMobileDrawerOpen(false);
+            setResumeSessionId(sid);
+          }}
+          onKillTerminal={killAndCloseTab}
+          onAddProject={handleAddProject}
+          onNativePickFolder={handleNativeFolderPick}
+          onOpenSettings={(tab) => {
+            setMobileDrawerOpen(false);
+            openSettings(tab);
+          }}
+        />
+      </MobileRightDrawer>
 
       {/* Compact Bottom Status Bar (Desktop) */}
       <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#171717] text-[11px] text-[#acacac] select-none">
