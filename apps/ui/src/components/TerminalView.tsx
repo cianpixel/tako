@@ -72,7 +72,9 @@ function proposeTerminalDims(
   const elStyle = window.getComputedStyle(el);
   const padX = (parseFloat(elStyle.paddingLeft) || 0) + (parseFloat(elStyle.paddingRight) || 0);
   const padY = (parseFloat(elStyle.paddingTop) || 0) + (parseFloat(elStyle.paddingBottom) || 0);
-  const availW = Math.max(0, parentRect.width - padX);
+  const vp = el.querySelector('.xterm-viewport') as HTMLElement | null;
+  const actualScrollbarW = vp ? Math.max(0, vp.offsetWidth - vp.clientWidth) : 0;
+  const availW = Math.max(0, parentRect.width - padX - actualScrollbarW);
   const availH = Math.max(0, parentRect.height - padY);
   if (availW <= 0 || availH <= 0) return undefined;
 
@@ -240,7 +242,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     if (mobileDisplayModeRef.current === 'desktop') {
       const targetCols = Math.max(100, desktopDimsRef.current.cols);
-      const targetRows = Math.max(30, desktopDimsRef.current.rows);
       const core = (term as unknown as {
         _core?: {
           _renderService?: {
@@ -250,14 +251,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       })._core;
       const cellW = core?._renderService?.dimensions?.css?.cell?.width || fontSizeRef.current * 0.6;
       const cellH = core?._renderService?.dimensions?.css?.cell?.height || fontSizeRef.current * 1.35;
-      const neededW = Math.ceil(targetCols * cellW + 16);
-      const neededH = Math.ceil(targetRows * cellH + 16);
       const availW = Math.max(100, wrapper.clientWidth);
+      const availH = Math.max(100, mobileHeightRef.current || wrapper.clientHeight);
+      const neededW = Math.ceil(targetCols * cellW + 8);
       const scale = Math.min(1, availW / neededW);
+      const unscaledH = Math.ceil(availH / scale);
+      const targetRows = Math.max(30, Math.floor((unscaledH - 8) / cellH));
 
       el.style.right = 'auto';
       el.style.width = `${neededW}px`;
-      el.style.height = `${neededH}px`;
+      el.style.height = `${unscaledH}px`;
       el.style.transformOrigin = '0 0';
       el.style.transform = `scale(${scale.toFixed(4)})`;
 
@@ -1256,8 +1259,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     setMobileDisplayMode(nextMode);
     if (nextMode === 'desktop') {
       applyMobileDesktopModeLayout();
-      const targetCols = Math.max(100, desktopDimsRef.current.cols);
-      const targetRows = Math.max(30, desktopDimsRef.current.rows);
+      const targetCols = termRef.current?.cols || Math.max(100, desktopDimsRef.current.cols);
+      const targetRows = termRef.current?.rows || Math.max(30, desktopDimsRef.current.rows);
       if (roleRef.current !== 'controller') {
         void api.takeControl(terminalId, { cols: targetCols, rows: targetRows }, 'mobile');
       }
