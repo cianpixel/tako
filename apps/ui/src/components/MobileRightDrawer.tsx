@@ -71,7 +71,7 @@ export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
 
   return createPortal(
     <div
-      className={`md:hidden fixed inset-0 z-[110] flex ${isLeft ? 'justify-start' : 'justify-end'}`}
+      className={`md:hidden fixed inset-0 z-40 flex ${isLeft ? 'justify-start' : 'justify-end'}`}
       onClick={onClose}
     >
       {/* Backdrop: exact rgba(0,0,0,0.55) with no blur, synced to slide timing */}
