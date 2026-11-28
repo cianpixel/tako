@@ -69,7 +69,6 @@ import {
   FileText,
   GitBranch,
   GitCompareArrows,
-  Menu,
   Pencil,
   Pin,
   Play,
@@ -1382,13 +1381,15 @@ function SidebarToggleIcon({
           }`}
         >
           <div className="flex items-center">
-            {/* Mobile Hamburger */}
+            {/* Mobile Left Sidebar Toggle */}
             <button
+              type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              title={t('app.mobileMenuTooltip', 'Menu (Workspaces, History, Accounts, Remote)')}
-              className="md:hidden p-1.5 -ml-1 mr-1 rounded-md text-[#c4c4c4] hover:bg-white/[0.06]"
+              title={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar')}
+              aria-label={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar')}
+              className="md:hidden inline-flex items-center justify-center p-1.5 -ml-1 mr-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.08] cursor-pointer"
             >
-              <Menu className="w-4 h-4" />
+              <SidebarToggleIcon side="left" size={16} />
             </button>
 
             <div className="flex items-center gap-1.5 mr-1.5">
