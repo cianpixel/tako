@@ -140,3 +140,36 @@ func TestPhoneControlAllRestoreDoesNotCutActivePhone(t *testing.T) {
 	}
 	_ = time.Second
 }
+
+func TestDesktopMirrorFollowsHostGrid(t *testing.T) {
+	mgr := NewManager(nil, nil)
+	pty := &fakePTY{}
+	mt := &ManagedTerminal{info: Info{ID: "t", Status: "running"}, pty: pty, ring: newRingBuffer(4096), subs: map[string]*Subscriber{}}
+	mgr.sessions["t"] = mt
+	mgr.Attach("t", "host", "desktop", 0, false)
+	mgr.Resize("t", "host", 134, 41)
+	mgr.Attach("t", "phone", "mobile", 0, false)
+	mgr.Resize("t", "phone", 44, 29)
+	for i := 0; i < 2; i++ {
+		if err := mgr.SetDesktopMirror("t", "phone", true); err != nil || pty.cols != 134 || pty.rows != 41 {
+			t.Fatalf("restore desktop grid: %dx%d, %v", pty.cols, pty.rows, err)
+		}
+		if err := mgr.Resize("t", "phone", 50, 30); err != ErrNotController {
+			t.Fatalf("mirror phone resize: %v", err)
+		}
+		if err := mgr.SetDesktopMirror("t", "phone", false); err != nil {
+			t.Fatal(err)
+		}
+		if err := mgr.Resize("t", "phone", 44, 29); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mgr.SetDesktopMirror("t", "phone", true)
+	if err := mgr.Resize("t", "host", 160, 48); err != nil || pty.cols != 160 || pty.rows != 48 {
+		t.Fatalf("live desktop resize: %dx%d, %v", pty.cols, pty.rows, err)
+	}
+	mgr.Detach("t", "phone")
+	if mt.info.ControllerClientID != "host" || mt.info.HeldAtPhoneFit || mt.info.DesktopMirror {
+		t.Fatalf("mirror detach: %+v", mt.info)
+	}
+}

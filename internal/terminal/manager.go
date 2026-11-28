@@ -21,6 +21,8 @@ var (
 )
 
 type Info struct {
+	DesktopMirror      bool    `json:"desktop_mirror,omitempty"`
+	GeometryHost       string  `json:"geometry_host,omitempty"`
 	ID                 string  `json:"id"`
 	ProjectID          *string `json:"project_id,omitempty"`
 	AccountID          *string `json:"account_id,omitempty"`
@@ -56,6 +58,8 @@ type Subscriber struct {
 }
 
 type ControlEvent struct {
+	DesktopMirror      bool   `json:"desktop_mirror,omitempty"`
+	GeometryHost       string `json:"geometry_host,omitempty"`
 	Type               string `json:"type"`
 	ControllerClientID string `json:"controller_client_id,omitempty"`
 	ControllerDevice   string `json:"controller_device,omitempty"`
@@ -113,6 +117,7 @@ type ManagedTerminal struct {
 	activity           *activityTracker
 	resizedByMobile    bool
 	desktopReclaimed   bool
+	lastDesktopClient  string
 	lastDesktopCols    int
 	lastDesktopRows    int
 	restoreTimer       *time.Timer
@@ -279,11 +284,13 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 	}
 
 	mt := &ManagedTerminal{
-		info:     info,
-		pty:      ptyProc,
-		ring:     newRingBuffer(maxRingBufferBytes),
-		subs:     make(map[string]*Subscriber),
-		activity: tracker,
+		lastDesktopCols: req.Cols,
+		lastDesktopRows: req.Rows,
+		info:            info,
+		pty:             ptyProc,
+		ring:            newRingBuffer(maxRingBufferBytes),
+		subs:            make(map[string]*Subscriber),
+		activity:        tracker,
 	}
 
 	m.mu.Lock()
@@ -531,6 +538,7 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 				mt.restoreTimer.Stop()
 				mt.restoreTimer = nil
 			}
+			mt.info.DesktopMirror, mt.info.GeometryHost = false, ""
 			mt.info.ControllerClientID = clientID
 			mt.info.ControllerDevice = "mobile"
 			mt.info.HeldAtPhoneFit = false
@@ -562,6 +570,9 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 		}
 	}
 	mt.subs[clientID] = sub
+	if mt.info.DesktopMirror && devKind == "desktop" && mt.info.GeometryHost == "" {
+		mt.info.GeometryHost = clientID
+	}
 	if broadcastControl {
 		for cid, s := range mt.subs {
 			if cid == clientID {
@@ -625,8 +636,14 @@ func (m *Manager) Detach(id, clientID string) {
 	var infoCopy Info
 	mt.mu.Lock()
 	delete(mt.subs, clientID)
+	if mt.info.GeometryHost == clientID && mt.info.DesktopMirror {
+		mt.info.GeometryHost = mt.desktopSubscriber()
+		mt.broadcastGeometry()
+	}
 	if mt.info.ControllerClientID == clientID {
 		wasMobile := mt.info.ControllerDevice == "mobile"
+		mirrorHost := mt.info.GeometryHost
+		mt.info.DesktopMirror, mt.info.GeometryHost = false, ""
 		// Multi-mobile handoff: if another phone subscriber is still attached, hand control to it
 		// instead of dropping into held-fit.
 		var nextMobileID string
@@ -679,16 +696,23 @@ func (m *Manager) Detach(id, clientID string) {
 					})
 				}
 			}
+			if mirrorHost != "" {
+				mt.info.ControllerClientID, mt.info.ControllerDevice = mirrorHost, "desktop"
+			}
 			controlCleared = true
 			infoCopy = mt.info
-			for _, sub := range mt.subs {
+			for cid, sub := range mt.subs {
+				role := "viewer"
+				if cid == mirrorHost {
+					role = "controller"
+				}
 				select {
 				case sub.Ctrl <- ControlEvent{
 					Type:               "control_changed",
-					ControllerClientID: "",
-					ControllerDevice:   "",
+					ControllerClientID: mt.info.ControllerClientID,
+					ControllerDevice:   mt.info.ControllerDevice,
 					HeldAtPhoneFit:     mt.info.HeldAtPhoneFit,
-					Role:               "viewer",
+					Role:               role,
 					Cols:               mt.info.Cols,
 					Rows:               mt.info.Rows,
 				}:
@@ -908,6 +932,57 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 	return err
 }
 
+func (mt *ManagedTerminal) desktopSubscriber() string {
+	if sub := mt.subs[mt.lastDesktopClient]; sub != nil && sub.Device == "desktop" {
+		return mt.lastDesktopClient
+	}
+	for id, sub := range mt.subs {
+		if sub.Device == "desktop" {
+			return id
+		}
+	}
+	return ""
+}
+
+func (mt *ManagedTerminal) broadcastGeometry() {
+	for _, sub := range mt.subs {
+		select {
+		case sub.Ctrl <- ControlEvent{Type: "resized", DesktopMirror: mt.info.DesktopMirror, GeometryHost: mt.info.GeometryHost, Cols: mt.info.Cols, Rows: mt.info.Rows}:
+		default:
+		}
+	}
+}
+
+func (m *Manager) SetDesktopMirror(id, clientID string, enabled bool) error {
+	m.mu.RLock()
+	mt := m.sessions[id]
+	m.mu.RUnlock()
+	if mt == nil {
+		return ErrNotFound
+	}
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+	if mt.info.ControllerClientID != clientID || mt.info.ControllerDevice != "mobile" {
+		return ErrNotController
+	}
+	if enabled && !mt.info.DesktopMirror {
+		if mt.lastDesktopCols > 0 && mt.lastDesktopRows > 0 && (mt.info.Cols != mt.lastDesktopCols || mt.info.Rows != mt.lastDesktopRows) {
+			if err := mt.pty.Resize(mt.lastDesktopCols, mt.lastDesktopRows); err != nil {
+				return err
+			}
+			mt.info.Cols, mt.info.Rows = mt.lastDesktopCols, mt.lastDesktopRows
+		}
+		mt.info.GeometryHost = mt.desktopSubscriber()
+		mt.resizedByMobile = false
+	}
+	mt.info.DesktopMirror = enabled
+	if !enabled {
+		mt.info.GeometryHost = ""
+	}
+	mt.broadcastGeometry()
+	return nil
+}
+
 func (m *Manager) Resize(id, clientID string, cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
 		return fmt.Errorf("invalid dimensions %dx%d", cols, rows)
@@ -920,7 +995,11 @@ func (m *Manager) Resize(id, clientID string, cols, rows int) error {
 	}
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
-	if mt.info.ControllerClientID != clientID {
+	resizeOwner := mt.info.ControllerClientID
+	if mt.info.DesktopMirror {
+		resizeOwner = mt.info.GeometryHost
+	}
+	if resizeOwner == "" || resizeOwner != clientID {
 		return ErrNotController
 	}
 	if mt.activity != nil {
@@ -931,18 +1010,14 @@ func (m *Manager) Resize(id, clientID string, cols, rows int) error {
 	}
 	mt.info.Cols = cols
 	mt.info.Rows = rows
-	if mt.info.ControllerDevice == "mobile" {
+	if mt.info.ControllerDevice == "mobile" && !mt.info.DesktopMirror {
 		mt.resizedByMobile = true
 	} else {
+		mt.lastDesktopClient = clientID
 		mt.lastDesktopCols = cols
 		mt.lastDesktopRows = rows
 	}
-	for _, sub := range mt.subs {
-		select {
-		case sub.Ctrl <- ControlEvent{Type: "resized", Cols: cols, Rows: rows}:
-		default:
-		}
-	}
+	mt.broadcastGeometry()
 	return nil
 }
 
@@ -965,6 +1040,7 @@ func (m *Manager) TakeControl(id, clientID, device string, fitCols, fitRows int)
 		mt.restoreTimer.Stop()
 		mt.restoreTimer = nil
 	}
+	mt.info.DesktopMirror, mt.info.GeometryHost = false, ""
 	mt.info.ControllerClientID = clientID
 	mt.info.ControllerDevice = devKind
 	mt.info.HeldAtPhoneFit = false
@@ -981,6 +1057,7 @@ func (m *Manager) TakeControl(id, clientID, device string, fitCols, fitRows int)
 			if devKind == "mobile" {
 				mt.resizedByMobile = true
 			} else {
+				mt.lastDesktopClient = clientID
 				mt.lastDesktopCols = fitCols
 				mt.lastDesktopRows = fitRows
 			}
@@ -1051,6 +1128,7 @@ func (m *Manager) PhoneControlAll(clientID, mode string) []Info {
 		}
 		mt.info.ControllerClientID = clientID
 		mt.info.ControllerDevice = "desktop"
+		mt.info.DesktopMirror, mt.info.GeometryHost = false, ""
 		mt.info.HeldAtPhoneFit = false
 		mt.resizedByMobile = false
 		if mode == "take_back_all" {

@@ -126,7 +126,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const mobileVisibleHeightRef = useRef<number>(0);
   const mobileUserPanPxRef = useRef<number>(0);
   const rafWriterRef = useRef<RafWriter | null>(null);
-  const pinchOrigin = useRef<{ x: number; y: number; clientY: number; rowFraction: number } | null>(null);
+  const pinchOrigin = useRef<{ x: number; y: number; clientX: number; clientY: number; rowFraction: number } | null>(null);
+  const desktopZoomRef = useRef(1);
+  const desktopRenderZoomRef = useRef(1);
+  const desktopPinchStartRef = useRef(1);
+  const [desktopZoom, setDesktopZoom] = useState(1);
   const pendingZoom = useRef(0);
   const zoomRevision = useRef(0);
   const markerRef = useRef<IMarker | undefined>(undefined);
@@ -151,8 +155,17 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const [mobileDisplayMode, setMobileDisplayMode] = useState<'phone' | 'desktop'>('phone');
   const mobileDisplayModeRef = useRef<'phone' | 'desktop'>('phone');
   mobileDisplayModeRef.current = mobileDisplayMode;
-  const desktopDimsRef = useRef<{ cols: number; rows: number }>({ cols: 120, rows: 36 });
+  const geometryHostRef = useRef(false);
+  const adoptGeometry = (mirror: boolean, host?: string) => {
+    geometryHostRef.current = mirror && host === CLIENT_ID;
+  };
+  const requestDisplayMode = (mode: 'phone' | 'desktop') => {
+    if (roleRef.current === 'controller' && wsRef.current?.readyState === WebSocket.OPEN) {
+      wsRef.current.send(JSON.stringify({ type: mode === 'desktop' ? 'desktop_view' : 'phone_view' }));
+    }
+  };
   const [zoomHudSize, setZoomHudSize] = useState<number | null>(null);
+  const [zoomHudIsPercent, setZoomHudIsPercent] = useState(false);
   const zoomHudTimerRef = useRef<number | undefined>(undefined);
   const [liveValue, setLiveValue] = useState('');
   const livePrevRef = useRef('');
@@ -169,7 +182,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   heldAtPhoneFitRef.current = heldAtPhoneFit;
 
   const sendPtyResize = (cols: number, rows: number): boolean => {
-    if (roleRef.current !== 'controller') return false;
+    if (!geometryHostRef.current && (roleRef.current !== 'controller' || mobileDisplayModeRef.current === 'desktop')) return false;
     if (cols === lastSentSizeRef.current.cols && rows === lastSentSizeRef.current.rows) return false;
     lastSentSizeRef.current = { cols, rows };
     if (wsRef.current?.readyState === WebSocket.OPEN) {
@@ -183,6 +196,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const el = containerRef.current;
     const term = termRef.current;
     if (!el) return;
+    if (mobileDisplayModeRef.current === 'desktop' && window.innerWidth < 768) {
+      el.style.top = '0px';
+      return;
+    }
     const fullH = mobileHeightRef.current;
     const visH = mobileVisibleHeightRef.current;
     if (window.innerWidth >= 768 || fullH <= 0 || visH <= 0 || fullH - visH <= 4) {
@@ -247,11 +264,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const wrapper = wrapperRef.current;
     const term = termRef.current;
     if (!el || !wrapper || !term) return;
+    const surface = term.element;
+    if (!surface || wrapper.clientWidth < 1) return;
     const viewer = roleRef.current === 'viewer';
     if (window.innerWidth >= 768 && !viewer) return;
 
     if (viewer || mobileDisplayModeRef.current === 'desktop') {
-      const targetCols = viewer ? term.cols : Math.max(100, desktopDimsRef.current.cols);
+      const fitDesktop = mobileDisplayModeRef.current === 'desktop' && window.innerWidth < 768;
+      const targetCols = term.cols;
       const core = (term as unknown as {
         _core?: {
           _renderService?: {
@@ -263,27 +283,39 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       const cellH = core?._renderService?.dimensions?.css?.cell?.height || fontSizeRef.current * 1.35;
       const availH = Math.max(100, window.innerWidth < 768 ? mobileHeightRef.current || wrapper.clientHeight : wrapper.clientHeight);
       const neededW = Math.max(wrapper.clientWidth, Math.ceil(targetCols * cellW + 12));
-      const targetRows = viewer ? term.rows : Math.max(20, Math.floor((availH - 8) / cellH));
-
-      // Native 1:1 desktop-width layout with smooth horizontal panning (zero CSS scale blur or blank bottom gap)
+      const targetRows = term.rows;
+      // Keep the host grid intact. Fit it to the phone at entry, then let explicit font zoom magnify it.
+      // Use renderer geometry after resize. CSS zoom changes the character measurement
+      // itself in Chromium; a transform on the drawing surface keeps its cells stable.
+      const screen = surface.querySelector<HTMLElement>('.xterm-screen');
+      const width = Math.ceil((screen?.offsetWidth || targetCols * cellW) + 8);
+      const height = Math.ceil((screen?.offsetHeight || targetRows * cellH) + 8);
+      const renderZoom = desktopRenderZoomRef.current;
+      const scale = fitDesktop
+        ? Math.min(1, wrapper.clientWidth / (width / renderZoom)) * desktopZoomRef.current / renderZoom
+        : 1;
       wrapper.style.overflowX = 'auto';
-      wrapper.style.overflowY = viewer && window.innerWidth >= 768 ? 'auto' : 'hidden';
+      wrapper.style.overflowY = fitDesktop || (viewer && window.innerWidth >= 768) ? 'auto' : 'hidden';
       el.style.right = 'auto';
-      el.style.width = `${neededW}px`;
-      el.style.height = `${viewer ? Math.max(availH, Math.ceil(targetRows * cellH + 8)) : availH}px`;
+      el.style.width = `${fitDesktop ? Math.ceil(width * scale) : neededW}px`;
+      el.style.height = `${fitDesktop ? Math.ceil(height * scale) : Math.max(availH, height)}px`;
+      surface.style.width = fitDesktop ? `${width}px` : '';
+      surface.style.height = fitDesktop ? `${height}px` : '';
+      surface.style.transformOrigin = fitDesktop ? 'top left' : '';
+      surface.style.transform = fitDesktop ? `scale(${scale})` : '';
       el.style.transform = '';
       el.style.transformOrigin = '';
 
-      if (term.cols !== targetCols || term.rows !== targetRows) {
-        term.resize(targetCols, targetRows);
-      }
-      if (roleRef.current === 'controller') {
-        sendPtyResize(targetCols, targetRows);
-      }
       syncMobileKeyboardShift();
     } else {
+      surface.style.width = '';
+      surface.style.height = '';
+      surface.style.transform = '';
+      surface.style.transformOrigin = '';
       wrapper.style.overflowX = 'hidden';
+      wrapper.style.overflowY = '';
       wrapper.scrollLeft = 0;
+      wrapper.scrollTop = 0;
       el.style.right = '0';
       el.style.width = '';
       el.style.transform = '';
@@ -291,6 +323,33 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (mobileHeightRef.current > 0) {
         el.style.height = `${mobileHeightRef.current}px`;
       }
+    }
+  };
+
+  const setDesktopScale = (scale: number, clientX?: number, clientY?: number, render = true) => {
+    const wrapper = wrapperRef.current;
+    const term = termRef.current;
+    if (!wrapper || !term?.element) return;
+    const next = Math.max(1, Math.min(4, scale));
+    const rect = wrapper.getBoundingClientRect();
+    const x = (clientX ?? rect.left + rect.width / 2) - rect.left;
+    const y = (clientY ?? rect.top + rect.height / 2) - rect.top;
+    const previous = term.element.getBoundingClientRect();
+    const oldLeft = wrapper.scrollLeft;
+    const oldTop = wrapper.scrollTop;
+    desktopZoomRef.current = next;
+    setDesktopZoom(next);
+    if (render && desktopRenderZoomRef.current !== next) {
+      desktopRenderZoomRef.current = next;
+      term.options.fontSize = fontSizeRef.current * next;
+    }
+    layoutFixedGrid();
+    const current = term.element.getBoundingClientRect();
+    wrapper.scrollLeft = (oldLeft + x) * current.width / Math.max(1, previous.width) - x;
+    wrapper.scrollTop = (oldTop + y) * current.height / Math.max(1, previous.height) - y;
+    if (next === 1) {
+      wrapper.scrollLeft = 0;
+      wrapper.scrollTop = 0;
     }
   };
 
@@ -328,12 +387,19 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // Never un-park Desktop's xterm grid while a phone is driving or the PTY is held at phone fit.
     const isParkedAtPhoneGrid =
       clientDeviceRef.current === 'desktop' &&
-      (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
-    if (roleRef.current === 'viewer') {
+      !geometryHostRef.current && (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+    if (roleRef.current === 'viewer' && !geometryHostRef.current) {
       layoutFixedGrid();
       return;
     }
-    if (mobileDisplayModeRef.current === 'phone' && containerRef.current && wrapperRef.current) {
+    if ((window.innerWidth >= 768 || mobileDisplayModeRef.current === 'phone') && containerRef.current && wrapperRef.current) {
+      if (term.element) {
+        term.element.style.top = '';
+        term.element.style.width = '';
+        term.element.style.height = '';
+        term.element.style.transform = '';
+        term.element.style.transformOrigin = '';
+      }
       containerRef.current.style.width = '';
       containerRef.current.style.right = '0';
       wrapperRef.current.style.overflowX = '';
@@ -385,7 +451,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (proposed && (proposed.cols !== term.cols || proposed.rows !== term.rows)) {
         fitTerminalToContainer(term, fitAddon);
       }
-      if (roleRef.current === 'controller') {
+      if (geometryHostRef.current || roleRef.current === 'controller') {
         sendPtyResize(term.cols, term.rows);
       }
     } catch {
@@ -394,6 +460,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   const flashZoomHud = (size: number) => {
+    setZoomHudIsPercent(false);
     if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
     setZoomHudSize(size);
     zoomHudTimerRef.current = window.setTimeout(() => setZoomHudSize(null), 700);
@@ -419,6 +486,32 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       }
     }
     return -1;
+  };
+
+  const captureScroll = (term: Terminal, rowFraction: number, clientY?: number) => {
+    const buf = term.buffer.active;
+    const isNormal = buf.type === 'normal';
+    const wasAtBottom = !isNormal || buf.viewportY === buf.baseY;
+    const distanceFromBottom = isNormal ? Math.max(0, buf.baseY - buf.viewportY) : 0;
+
+    let anchorText = '';
+
+    markerRef.current?.dispose();
+    markerRef.current = undefined;
+    if (!wasAtBottom && isNormal) {
+      const anchorOffset = Math.min(term.rows - 1, Math.floor(rowFraction * term.rows));
+      const line = buf.viewportY + anchorOffset;
+      markerRef.current = term.registerMarker(line - buf.baseY - buf.cursorY);
+      anchorText = buf.getLine(line)?.translateToString(true).trim().slice(0, 80) ?? '';
+    }
+    scrollLockRef.current = {
+      until: performance.now() + 2200,
+      toBottom: wasAtBottom,
+      distanceFromBottom,
+      anchorText,
+      rowFraction,
+      clientY,
+    };
   };
 
   const enforceLockedScroll = (term: Terminal) => {
@@ -497,29 +590,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const now = performance.now();
     // Latch scroll state ONLY if not already mid-zoom (prevents rapid 2nd zoom from sampling a half-wiped buffer at line 0!)
     if (!pendingZoom.current || now >= scrollLockRef.current.until) {
-      const buf = term.buffer.active;
-      const isNormal = buf.type === 'normal';
-      const wasAtBottom = !isNormal || buf.viewportY === buf.baseY;
-      const distanceFromBottom = isNormal ? Math.max(0, buf.baseY - buf.viewportY) : 0;
-
-      let anchorText = '';
-      const rowFraction = pinchOrigin.current?.rowFraction ?? 0.5;
-      markerRef.current?.dispose();
-      markerRef.current = undefined;
-      if (!wasAtBottom && isNormal) {
-        const anchorOffset = Math.min(term.rows - 1, Math.floor(rowFraction * term.rows));
-        const line = buf.viewportY + anchorOffset;
-        markerRef.current = term.registerMarker(line - buf.baseY - buf.cursorY);
-        anchorText = buf.getLine(line)?.translateToString(true).trim().slice(0, 80) ?? '';
-      }
-      scrollLockRef.current = {
-        until: now + 2200,
-        toBottom: wasAtBottom,
-        distanceFromBottom,
-        anchorText,
-        rowFraction,
-        clientY: pinchOrigin.current?.clientY,
-      };
+      captureScroll(term, pinchOrigin.current?.rowFraction ?? 0.5, pinchOrigin.current?.clientY);
     } else {
       scrollLockRef.current.until = now + 2200;
     }
@@ -529,7 +600,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // If Desktop is parked at phone grid, update fontSize visually without un-parking cols/rows.
     const isParkedAtPhoneGrid =
       clientDeviceRef.current === 'desktop' &&
-      (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+      !geometryHostRef.current && (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+    if (geometryHostRef.current) {
+      clearPreviewTransform();
+      renderedFontSizeRef.current = clamped;
+      term.options.fontSize = clamped;
+      syncResizeIfController();
+      enforceLockedScroll(term);
+      return;
+    }
     if (isParkedAtPhoneGrid || roleRef.current === 'viewer') {
       clearPreviewTransform();
       renderedFontSizeRef.current = clamped;
@@ -824,13 +903,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         return true;
       }
 
-      // Paste: Ctrl+V / Cmd+V — return false so xterm doesn't emit raw ^V;
+      // Paste: Ctrl+V / Cmd+V â€” return false so xterm doesn't emit raw ^V;
       // do NOT preventDefault so browser fires native `paste` event handled below (supports both text & images).
       if (ctrlOrMeta && !ev.shiftKey && key === 'v') {
         return false;
       }
 
-      // Paste: Ctrl+Shift+V or Shift+Insert — trigger async clipboard read directly
+      // Paste: Ctrl+Shift+V or Shift+Insert â€” trigger async clipboard read directly
       if ((ctrlOrMeta && ev.shiftKey && key === 'v') || (!ev.ctrlKey && !ev.metaKey && ev.shiftKey && !ev.altKey && ev.key === 'Insert')) {
         ev.preventDefault();
         void clipboardActionsRef.current.pasteFromClipboard();
@@ -956,6 +1035,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             const msg = JSON.parse(ev.data);
             switch (msg.type) {
               case 'hello':
+                adoptGeometry(Boolean(msg.desktop_mirror), msg.geometry_host);
                 roleRef.current = msg.role;
                 controllerDeviceRef.current = msg.controller_device || '';
                 heldAtPhoneFitRef.current = Boolean(msg.held_at_phone_fit);
@@ -970,7 +1050,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                   setConnState('exited');
                 }
                 onStatusChangeRef.current?.(msg.status, msg.role);
-                if (msg.role === 'controller') {
+                if (msg.role === 'controller' || geometryHostRef.current) {
+                  if (mobileDisplayModeRef.current === 'desktop') {
+                    applyViewerGrid(msg.cols, msg.rows);
+                    requestDisplayMode('desktop');
+                  }
                   lastSentSizeRef.current = { cols: 0, rows: 0 };
                   syncResizeIfController();
                 } else {
@@ -978,6 +1062,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 }
                 break;
               case 'control_changed': {
+                adoptGeometry(Boolean(msg.desktop_mirror), msg.geometry_host);
                 const desktopReclaimed = roleRef.current === 'viewer' && msg.role === 'controller' &&
                   clientDeviceRef.current === 'desktop';
                 roleRef.current = msg.role;
@@ -989,7 +1074,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 setHeldAtPhoneFit(Boolean(msg.held_at_phone_fit));
                 if (msg.cols && msg.rows) setDims({ cols: msg.cols, rows: msg.rows });
                 onStatusChangeRef.current?.('running', msg.role);
-                if (msg.role === 'controller') {
+                if (msg.role === 'controller' || geometryHostRef.current) {
+                  if (mobileDisplayModeRef.current === 'desktop') {
+                    applyViewerGrid(msg.cols, msg.rows);
+                    requestDisplayMode('desktop');
+                  }
                   lastSentSizeRef.current = { cols: msg.cols ?? 0, rows: msg.rows ?? 0 };
                   if (desktopReclaimed) {
                     // A reclaim resumes input at the live prompt, including after a delayed PTY redraw.
@@ -1023,14 +1112,21 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 break;
               case 'resized':
                 setDims({ cols: msg.cols, rows: msg.rows });
-                if (msg.cols >= 90) {
-                  desktopDimsRef.current = { cols: msg.cols, rows: msg.rows };
+                adoptGeometry(Boolean(msg.desktop_mirror), msg.geometry_host);
+                if (geometryHostRef.current) {
+                  lastSentSizeRef.current = { cols: msg.cols, rows: msg.rows };
+                  if (el.clientWidth && el.clientHeight) syncResizeIfController();
+                  break;
+                }
+                if (msg.desktop_mirror && mobileDisplayModeRef.current === 'desktop') {
+                  applyViewerGrid(msg.cols, msg.rows);
+                  break;
                 }
                 if (roleRef.current !== 'controller') {
                   const cols = msg.cols;
                   const rows = msg.rows;
                   rafWriter.beginResizeHold(true, () => {
-                    if (!cancelled && roleRef.current !== 'controller') {
+                    if (!cancelled && !geometryHostRef.current && roleRef.current !== 'controller') {
                       applyViewerGrid(cols, rows);
                     }
                   }, () => {});
@@ -1098,7 +1194,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         }
         setMobileKbOpen((prev) => (prev === kbOpen ? prev : kbOpen));
         if (mobileDisplayModeRef.current === 'desktop' || roleRef.current === 'viewer') {
-          if (widthChanged) layoutFixedGrid();
+          if (widthChanged || heightChanged) layoutFixedGrid();
         } else {
           syncMobileKeyboardShift();
         }
@@ -1117,12 +1213,12 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       lastH = rect.height;
       const isParkedDesktop =
         clientDeviceRef.current === 'desktop' &&
-        (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+        !geometryHostRef.current && (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
       if (isParkedDesktop && termRef.current) {
         layoutFixedGrid();
         return;
       }
-      if (roleRef.current !== 'controller') {
+      if (roleRef.current !== 'controller' && !geometryHostRef.current) {
         layoutFixedGrid();
         return;
       }
@@ -1150,23 +1246,48 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     const detachTouch = attachTerminalTouchGestures(el, {
       getTerminal: () => termRef.current,
-      getFontSize: () => fontSizeRef.current,
+      getFontSize: () => mobileDisplayModeRef.current === 'desktop' ? desktopZoomRef.current * 100 : fontSizeRef.current,
+      clampPinchSize: (size) => mobileDisplayModeRef.current === 'desktop'
+        ? Math.max(100, Math.min(400, size))
+        : null,
       onPinchStart: (x, y) => {
+        desktopPinchStartRef.current = desktopZoomRef.current;
         const rect = el.getBoundingClientRect();
         const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect() ?? rect;
         pinchOrigin.current = {
           x: (x - rect.left) * el.offsetWidth / Math.max(1, rect.width),
           y: (y - rect.top) * el.offsetHeight / Math.max(1, rect.height),
+          clientX: x,
           clientY: y,
           rowFraction: Math.max(0, Math.min(1, (y - screen.top) / Math.max(1, screen.height))),
         };
       },
       onPinchPreview: (previewSize) => {
+        if (mobileDisplayModeRef.current === 'desktop') {
+          const origin = pinchOrigin.current;
+          setDesktopScale(previewSize / 100, origin?.clientX, origin?.clientY, false);
+          if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+          setZoomHudIsPercent(true);
+          setZoomHudSize(Math.round(previewSize));
+          return;
+        }
         setPreviewTransform(previewSize);
+        setZoomHudIsPercent(false);
         if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
         setZoomHudSize(clampTerminalFontSize(previewSize));
       },
       onPinchEnd: (committedSize) => {
+        if (mobileDisplayModeRef.current === 'desktop') {
+          if (committedSize === null) {
+            setDesktopScale(desktopPinchStartRef.current, pinchOrigin.current?.clientX, pinchOrigin.current?.clientY);
+          } else {
+            setDesktopScale(committedSize / 100, pinchOrigin.current?.clientX, pinchOrigin.current?.clientY);
+          }
+          if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);
+          zoomHudTimerRef.current = window.setTimeout(() => setZoomHudSize(null), 700);
+          pinchOrigin.current = null;
+          return;
+        }
         if (committedSize !== null) {
           changeZoom(committedSize);
         } else {
@@ -1183,7 +1304,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       },
       onVerticalPan: (dy: number) => {
         const wrapper = wrapperRef.current;
-        if (roleRef.current === 'viewer' && wrapper && wrapper.scrollHeight > wrapper.clientHeight) {
+        if ((roleRef.current === 'viewer' || mobileDisplayModeRef.current === 'desktop') && wrapper && wrapper.scrollHeight > wrapper.clientHeight) {
           const before = wrapper.scrollTop;
           wrapper.scrollTop -= dy;
           return before - wrapper.scrollTop;
@@ -1192,7 +1313,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         // let 1-finger vertical drag pan the visible window over the canvas before scrolling xterm buffer!
         const fullH = mobileHeightRef.current;
         const visH = mobileVisibleHeightRef.current;
-        if (window.innerWidth >= 768 || fullH - visH <= 4) return 0;
+        if (mobileDisplayModeRef.current === 'desktop' || window.innerWidth >= 768 || fullH - visH <= 4) return 0;
         const elNow = containerRef.current;
         const currentShift = elNow ? -parseFloat(elNow.style.top || '0') || 0 : 0;
         const maxShift = Math.max(0, fullH - visH);
@@ -1398,14 +1519,32 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const handleToggleMobileDisplayMode = () => {
     const nextMode: 'phone' | 'desktop' = mobileDisplayModeRef.current === 'phone' ? 'desktop' : 'phone';
+    const term = termRef.current;
+    if (!term) return;
+    // A mode change rewraps the same buffer and can trigger a delayed CLI transcript redraw.
+    if (!pendingZoom.current) {
+      const top = wrapperRef.current?.getBoundingClientRect().top;
+      const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
+      const fraction = top !== undefined && screen?.height
+        ? Math.max(0, Math.min(1, (top - screen.top) / screen.height))
+        : 0;
+      captureScroll(term, fraction, top);
+    }
+    zoomRevision.current++;
+    pendingZoom.current = 0;
+    clearPreviewTransform();
+    renderedFontSizeRef.current = fontSizeRef.current;
+    term.options.fontSize = fontSizeRef.current;
+    desktopZoomRef.current = 1;
+    desktopRenderZoomRef.current = 1;
+    setDesktopZoom(1);
     mobileDisplayModeRef.current = nextMode;
     setMobileDisplayMode(nextMode);
+    requestDisplayMode(nextMode);
+    lastSentSizeRef.current = { cols: 0, rows: 0 };
     layoutFixedGrid();
-    if (nextMode === 'phone') {
-      requestAnimationFrame(() => {
-        syncResizeIfController();
-      });
-    }
+    if (nextMode === 'phone') syncResizeIfController();
+    enforceLockedScroll(term);
   };
 
   const handleLiveChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -1664,7 +1803,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     let fitPayload: { cols: number; rows: number } | undefined;
     // The desktop viewer still has phone geometry. Let the server restore the last
     // desktop grid, then fit the visible desktop pane once ownership is confirmed.
-    if (withFit && clientDeviceRef.current === 'mobile' && active && fitRef.current && termRef.current) {
+    if (withFit && mobileDisplayModeRef.current === 'phone' && clientDeviceRef.current === 'mobile' && active && fitRef.current && termRef.current) {
       fitPayload = proposeTerminalDims(termRef.current, fitRef.current);
     }
     await api.takeControl(terminalId, fitPayload, clientDeviceRef.current);
@@ -1699,14 +1838,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     (controllerDevice === 'mobile' || heldAtPhoneFit);
 
   return (
-    <div className="flex flex-col h-full w-full bg-[#282c34]" style={{ display: active ? 'flex' : 'none' }}>
+    <div className="relative flex flex-col h-full w-full bg-[#282c34]" style={{ display: active ? 'flex' : 'none' }}>
       {role === 'viewer' && !showMobileDriverOverlay && connState !== 'exited' && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-white/[0.07] bg-[#171717] px-2 text-xs">
           <div className="flex min-h-8 items-center gap-1.5 pl-1 text-[#d4d4d4]">
             <Eye aria-hidden="true" className="size-3.5 text-[#a3a3a3]" />
             <span>{t('terminal.viewOnlyLabel', 'View only')}</span>
             <span className="ml-0.5 font-mono text-[11px] tabular-nums text-[#a3a3a3]">
-              {dims.cols}×{dims.rows}
+              {dims.cols}Ã—{dims.rows}
             </span>
           </div>
           <div className="ml-auto flex items-center gap-1">
@@ -1740,8 +1879,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         </div>
       )}
 
-      <div ref={wrapperRef} className="flex-1 min-h-0 w-full relative overflow-hidden">
-        <div ref={containerRef} className="absolute top-0 left-0 right-0 h-full overflow-hidden" />
+      <div className="flex-1 min-h-0 w-full relative overflow-hidden">
+        <div ref={wrapperRef} className="absolute inset-0 overflow-hidden">
+          <div ref={containerRef} className="absolute top-0 left-0 right-0 h-full overflow-hidden" style={{ touchAction: 'none' }} />
+        </div>
         {showMobileDriverOverlay && (
           <MobileDriverOverlay
             mode={controllerDevice === 'mobile' ? 'driving' : 'held'}
@@ -1762,8 +1903,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         )}
         {zoomHudSize !== null && (
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-zinc-100 text-xs font-mono shadow-lg backdrop-blur-xs">
-            {zoomHudSize}px
+            {zoomHudSize}{zoomHudIsPercent ? '%' : 'px'}
           </div>
+        )}
+        {mobileDisplayMode === 'desktop' && desktopZoom > 1.01 && (
+          <button type="button" onClick={() => setDesktopScale(1)} className="absolute right-3 top-3 z-20 rounded-md border border-white/10 bg-[#262626] px-3 py-1.5 text-xs text-white shadow-lg">
+            Fit
+          </button>
         )}
         {attachStatus && (
           <div
@@ -1864,7 +2010,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         onDismissKeyboard={dismissMobileKeyboard}
         displayMode={mobileDisplayMode}
         onToggleDisplayMode={handleToggleMobileDisplayMode}
-        onZoom={(step) => changeZoom(step === 0 ? null : fontSizeRef.current + step)}
+        onZoom={(step) => {
+          if (mobileDisplayModeRef.current === 'desktop') {
+            setDesktopScale(step === 0 ? 1 : desktopZoomRef.current * (step > 0 ? 1.15 : 1 / 1.15));
+          } else {
+            changeZoom(step === 0 ? null : fontSizeRef.current + step);
+          }
+        }}
         agentCommand={agentCommand}
         agentTitle={agentTitle}
         activityState={activityState}

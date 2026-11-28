@@ -663,6 +663,8 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 		"controller_client_id": info.ControllerClientID,
 		"controller_device":    info.ControllerDevice,
 		"held_at_phone_fit":    info.HeldAtPhoneFit,
+		"desktop_mirror":       info.DesktopMirror,
+		"geometry_host":        info.GeometryHost,
 		"cols":                 info.Cols,
 		"rows":                 info.Rows,
 		"seq":                  curSeq,
@@ -718,6 +720,8 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 			}
 			if json.Unmarshal(data, &ctrl) == nil {
 				switch ctrl.Type {
+				case "desktop_view", "phone_view":
+					_ = s.Terminals.SetDesktopMirror(id, clientID, ctrl.Type == "desktop_view")
 				case "resize":
 					_ = s.Terminals.Resize(id, clientID, ctrl.Cols, ctrl.Rows)
 				case "ping":

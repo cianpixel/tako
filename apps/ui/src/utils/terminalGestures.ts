@@ -409,6 +409,7 @@ export function attachTerminalTouchGestures(
   opts: {
     getTerminal: () => Terminal | null;
     getFontSize: () => number;
+    clampPinchSize?: (size: number) => number | null;
     onPinchStart: (clientX: number, clientY: number) => void;
     onPinchPreview: (size: number) => void;
     onPinchEnd: (committedSize: number | null) => void;
@@ -509,10 +510,9 @@ export function attachTerminalTouchGestures(
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
       const rawScale = touchDist(e.touches[0], e.touches[1]) / Math.max(pinchStartDist, 10);
-      pinchPreviewSize = Math.max(
-        MIN_TERMINAL_FONT,
-        Math.min(MAX_TERMINAL_FONT, pinchStartFontSize * rawScale),
-      );
+      const size = pinchStartFontSize * rawScale;
+      pinchPreviewSize = opts.clampPinchSize?.(size)
+        ?? Math.max(MIN_TERMINAL_FONT, Math.min(MAX_TERMINAL_FONT, size));
       opts.onPinchPreview(pinchPreviewSize);
       return;
     }
@@ -566,7 +566,7 @@ export function attachTerminalTouchGestures(
     const endX = lastTouchX;
     const endY = lastTouchY ?? startTouchY;
     if (pinchStartDist !== null && e.touches.length < 2) {
-      const committed = clampTerminalFontSize(pinchPreviewSize);
+      const committed = opts.clampPinchSize?.(pinchPreviewSize) ?? clampTerminalFontSize(pinchPreviewSize);
       const startSize = pinchStartFontSize;
       pinchStartDist = null;
       lastDragEndTime = performance.now();
