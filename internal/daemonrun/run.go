@@ -113,14 +113,12 @@ func Run(opts Options) error {
 	trmMgr := terminal.NewManager(db.SQL, func(evType string, payload any) {
 		events.Publish(evType, payload)
 		// Immediately index newly written Codex/AGY sessions when an agent turn completes
-		if evType == "terminal.activity" {
-			if info, ok := payload.(terminal.Info); ok && info.ActivityState == "done" {
-				go func() {
-					time.Sleep(150 * time.Millisecond)
-					_ = hisSvc.ScanAllCodexAccounts(ctx)
-					_ = hisSvc.ScanAntigravityHistory(ctx)
-				}()
-			}
+		if evType == "terminal.turn_completed" {
+			go func() {
+				time.Sleep(150 * time.Millisecond)
+				_ = hisSvc.ScanAllCodexAccounts(ctx)
+				_ = hisSvc.ScanAntigravityHistory(ctx)
+			}()
 		}
 	})
 	trmMgr.SetHookEndpoint("http://"+clientAddr+"/api/v1/hooks/agent", authMgr.LocalToken())

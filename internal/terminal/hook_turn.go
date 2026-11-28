@@ -1,0 +1,93 @@
+package terminal
+
+import (
+	"crypto/sha256"
+	"strings"
+
+	"github.com/google/uuid"
+)
+
+type AgentHook struct {
+	Event, Tool, Prompt, Reply, RolloutPrompt, SessionID, TurnID string
+	ProviderIdle                                                 bool
+}
+
+// acceptTurn serializes provider lifecycle events against the current root turn
+// under the terminal mutex. Its results distinguish a new turn from an accepted update.
+func (tr *activityTracker) acceptTurn(info *Info, h AgentHook, ev string) (bool, bool) {
+	start := ev == "userpromptsubmit" || ev == "preinvocation"
+	stop := ev == "stop" || ev == "agentturncomplete"
+	sid, tid := strings.TrimSpace(h.SessionID), strings.TrimSpace(h.TurnID)
+	// Provider session IDs scope native turn IDs. A retired turn cannot be
+	// reopened by a duplicate submit or a delayed tool/Stop hook.
+	key := ""
+	if tid != "" {
+		key = sid + "/" + tid
+	}
+	if (ev == "preinvocation" && sid != "" && info.NativeSessionID != "" && sid != info.NativeSessionID && h.Prompt == "") ||
+		tr.retiredTurns[key] ||
+		(!start && sid != "" && info.NativeSessionID != "" && sid != info.NativeSessionID) {
+		return false, false
+	}
+	if start {
+		if key != "" && key == info.ActivityTurnID {
+			return false, false
+		}
+		if info.ActivityTurnID != "" && !strings.HasPrefix(info.ActivityTurnID, "local/") {
+			if tr.retiredTurns == nil {
+				tr.retiredTurns = make(map[string]bool)
+			}
+			tr.retiredTurns[info.ActivityTurnID] = true
+		}
+		if key == "" {
+			key = "local/" + uuid.NewString()
+		}
+		info.ActivityTurnID = key
+		info.LastPreview = ""
+		tr.promptIdentity = strings.TrimSpace(h.Prompt)
+		if tr.seenPrompts == nil {
+			tr.seenPrompts = make(map[[sha256.Size]byte]bool)
+		}
+		digest := sha256.Sum256([]byte(sid + "\x00" + tr.promptIdentity))
+		tr.uniquePrompt = tr.promptIdentity != "" && !tr.seenPrompts[digest]
+		tr.seenPrompts[digest] = true
+		tr.turnClosed = false
+	} else if stop && key != "" && !tr.turnClosed && strings.HasPrefix(info.ActivityTurnID, "local/") &&
+		tr.uniquePrompt && strings.TrimSpace(h.RolloutPrompt) == tr.promptIdentity && sid == info.NativeSessionID {
+		// The submit arrived before its rollout row. The final transcript
+		// now links that exact user message and final reply to a native turn.
+		info.ActivityTurnID = key
+	} else if (key != "" && key != info.ActivityTurnID) ||
+		(tr.turnClosed && ev != "sessionstart") {
+		return false, false
+	}
+	if stop || ev == "turnfailed" {
+		identified := key != "" && sid != "" && info.ActivityTurnID == key
+		// Some Antigravity versions identify a final Stop by its idle
+		// conversation and last user input instead of a native turn ID.
+		matchedIdle := h.ProviderIdle && sid != "" && sid == info.NativeSessionID &&
+			tr.uniquePrompt && strings.TrimSpace(h.Prompt) == tr.promptIdentity
+		if !identified && !matchedIdle {
+			return false, false
+		}
+	}
+
+	return start, true
+}
+
+// ClaimCompletionToast arbitrates Windows delivery when multiple clients observe the same turn.
+func (m *Manager) ClaimCompletionToast(id, turn string) bool {
+	m.mu.RLock()
+	mt := m.sessions[id]
+	m.mu.RUnlock()
+	if mt == nil || turn == "" {
+		return false
+	}
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+	if mt.info.Status != "running" || mt.info.ActivityState != "done" || mt.info.ActivityTurnID != turn || mt.nativeNotifiedTurn == turn {
+		return false
+	}
+	mt.nativeNotifiedTurn = turn
+	return true
+}

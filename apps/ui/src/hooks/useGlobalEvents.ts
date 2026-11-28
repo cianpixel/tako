@@ -48,12 +48,11 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
         (term.resumed_session_id
           ? cachedSessions.find((s) => s.id === term.resumed_session_id)
           : undefined) ??
-        cachedSessions.find(
-          (s) => s.provider === termProvider && s.raw_cwd && pathsMatch(s.raw_cwd, term.cwd),
-        );
+        cachedSessions.find((s) => s.provider === termProvider && term.native_session_id &&
+          s.native_session_id === term.native_session_id);
       return {
         title: matchedSess?.title,
-        latestPreview: term.last_preview || matchedSess?.latest_preview,
+        latestPreview: term.last_preview,
       };
     };
 
@@ -176,6 +175,24 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 }
                 break;
               }
+              case 'terminal.turn_completed': {
+                const ended = msg.payload as TerminalInfo;
+                if (!msg.replay && isFreshLiveEvent && ended?.activity_turn_id) {
+                  // A newer prompt may have started while this event was in flight.
+                  void api.listTerminals().then(({ items }) => {
+                    if (cancelled) return;
+                    const current = items.find((item) => item.id === ended.id);
+                    if (current?.status === 'running' && current.activity_state === 'done' &&
+                      current.activity_turn_id === ended.activity_turn_id) {
+                      const cached = qc.getQueryData<{ items: TerminalInfo[] }>(['terminals'])
+                        ?.items.find((item) => item.id === ended.id);
+                      if ((cached?.activity_revision ?? 0) > (ended.activity_revision ?? 0)) return;
+                      notificationStore.handleTurnCompleted(current, getActiveIdRef.current?.() ?? null);
+                    }
+                  }).catch(() => {});
+                }
+                break;
+              }
               case 'terminal.activity':
               case 'terminal.updated': {
                 const updated = msg.payload as TerminalInfo | undefined;
@@ -188,13 +205,14 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                     const idx = prev.items.findIndex((t) => t.id === updated.id);
                     if (idx < 0) return prev;
                     patched = true;
+                    if ((updated.activity_revision ?? 0) < (prev.items[idx].activity_revision ?? 0)) return prev;
                     prevTerm = prev.items[idx];
                     mergedTerm = { ...prevTerm, ...updated };
                     const next = prev.items.slice();
                     next[idx] = mergedTerm;
                     return { ...prev, items: next };
                   });
-                  if (isFreshLiveEvent && prevTerm && mergedTerm) {
+                  if (!msg.replay && isFreshLiveEvent && prevTerm && mergedTerm) {
                     notificationStore.handleTerminalTransition(
                       prevTerm,
                       mergedTerm,
@@ -228,7 +246,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                     next[idx] = mergedTerm;
                     return { ...prev, items: next };
                   });
-                  if (isFreshLiveEvent && prevTerm && mergedTerm) {
+                  if (!msg.replay && isFreshLiveEvent && prevTerm && mergedTerm) {
                     notificationStore.handleTerminalTransition(
                       prevTerm,
                       mergedTerm,

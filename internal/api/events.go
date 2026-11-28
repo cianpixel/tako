@@ -8,6 +8,7 @@ import (
 )
 
 type EventEnvelope struct {
+	Replay    bool   `json:"replay,omitempty"`
 	EventID   string `json:"event_id"`
 	Sequence  int64  `json:"sequence"`
 	Timestamp string `json:"timestamp"`

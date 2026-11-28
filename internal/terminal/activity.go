@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,6 +23,11 @@ const (
 type activityTracker struct {
 	isAgent           bool
 	hookAuthoritative bool
+	retiredTurns      map[string]bool
+	turnClosed        bool
+	promptIdentity    string
+	seenPrompts       map[[sha256.Size]byte]bool
+	uniquePrompt      bool
 	startedAt         time.Time
 	lastResizeAt      time.Time
 	lastKeyAt         time.Time
@@ -125,6 +131,10 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 				newTitle = candidate
 			}
 		}
+		if a.state == "done" {
+			a.state = "idle"
+			return a.state, true, newTitle
+		}
 		if a.state == "permission" {
 			a.state = "working"
 			return a.state, true, newTitle
@@ -165,12 +175,7 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 	evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(ev))
 	switch evNorm {
 	case "sessionstart":
-		a.promptSubmitted = false
-		if a.state == "" || a.state == "idle" || a.state == "interrupted" {
-			target = "idle"
-		} else {
-			target = "done"
-		}
+		return a.state, false, ""
 	case "userpromptsubmit", "preinvocation":
 		target = "working"
 		a.promptSubmitted = true
@@ -198,6 +203,9 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 		target = "permission"
 	case "posttooluse", "postinvocation":
 		target = "working"
+	case "turnfailed":
+		target = "failed"
+		a.promptSubmitted = false
 	case "interrupt":
 		target = "interrupted"
 		a.promptSubmitted = false
@@ -276,15 +284,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, -1, newTitle
 	}
 
-	// 2. Detect explicit turn-completion cues (instant 0ms transition to "done"!)
-	// Check before active cues if the chunk does NOT contain an active interrupt/spinner cue.
 	activeCue := hasActiveWorkCue(plain, plainLower)
-	if a.state == "working" && !activeCue && hasTurnCompleteCue(plainLower) {
-		a.state = "done"
-		a.promptSubmitted = false
-		return a.state, true, -1, newTitle
-	}
-
 	// 3. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
 	if activeCue {
 		a.lastActiveCueAt = now
@@ -328,25 +328,10 @@ func (a *activityTracker) OnIdleTimeout() (nextState string, changed bool) {
 	if !a.isAgent || a.hookAuthoritative || a.state != "working" {
 		return a.state, false
 	}
-	a.state = "done"
-	a.promptSubmitted = false
+	// Silence is not evidence of a finished turn. Keep the submission armed
+	// so subsequent output can resume the working indicator.
+	a.state = "idle"
 	return a.state, true
-}
-
-func hasTurnCompleteCue(plainLower string) bool {
-	cues := []string{
-		"worked for ",
-		"ask codex to do anything",
-		"? for shortcuts",
-		"for agents · ? for shortcuts",
-		"for agents  ? for shortcuts",
-	}
-	for _, cue := range cues {
-		if strings.Contains(plainLower, cue) {
-			return true
-		}
-	}
-	return false
 }
 
 // hasFatalTurnAbortCue detects terminal turn-abort notices (usage/quota limits, model capacity,

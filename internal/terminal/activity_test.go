@@ -61,17 +61,16 @@ func TestActivityTrackerWorkingPermissionInstantDoneAndTitleCapture(t *testing.T
 		t.Fatalf("expected working after approval Enter, got state=%q changed=%v", st, changed)
 	}
 
-	// 5. Codex completion banner switches IMMEDIATELY to "done" (0ms, no waiting!)
-	st, changed, timeout, _ = tr.OnOutput([]byte("Worked for 2s • 10:39 AM\n› Ask Codex to do anything\n? for shortcuts"), t1.Add(3*time.Second))
-	if !changed || st != "done" || timeout >= 0 {
-		t.Fatalf("expected instant done with stop timer (<0), got state=%q changed=%v timeout=%v", st, changed, timeout)
+	// Repainting an old footer cannot complete the active turn.
+	st, changed, _, _ = tr.OnOutput([]byte("Worked for 2s\nAsk Codex to do anything\n? for shortcuts"), t1.Add(3*time.Second))
+	if changed || st != "working" {
+		t.Fatalf("footer completed an active turn: %q", st)
+	}
+	st, changed = tr.OnIdleTimeout()
+	if !changed || st != "idle" {
+		t.Fatalf("silence should only clear the working indicator: %q", st)
 	}
 
-	// 6. Trailing footer/status redraw after completion must NOT flip "done" back to "working"
-	st, changed, _, _ = tr.OnOutput([]byte("gpt-5.4 high · 98% left · C:\\Users\\Example\\Desktop\\tako"), t1.Add(3100*time.Millisecond))
-	if changed || st != "done" {
-		t.Fatalf("expected trailing footer redraw to stay done, got state=%q changed=%v", st, changed)
-	}
 }
 
 func TestActivityTrackerPlainShellNeverSpins(t *testing.T) {
@@ -227,5 +226,70 @@ func TestQuotaAndCapacityAbortTransitionsToFailed(t *testing.T) {
 	st, changed, _, _ = tr.OnOutput([]byte("■ Selected model is at capacity. Please try a different model.\r\n"), now.Add(3*time.Second))
 	if !changed || st != "failed" {
 		t.Fatalf("expected failed on capacity notice, got state=%q changed=%v", st, changed)
+	}
+}
+
+func TestTurnCompletionRequiresCurrentRootTurn(t *testing.T) {
+	var completed []Info
+	m := NewManager(nil, func(event string, payload any) {
+		if event == "terminal.turn_completed" {
+			completed = append(completed, payload.(Info))
+		}
+	})
+	mt := &ManagedTerminal{info: Info{ID: "t", Status: "running"}, activity: newActivityTracker("codex", "codex")}
+	m.sessions["t"] = mt
+	hook := func(event, turn, reply string) {
+		m.ApplyHookEvent("t", AgentHook{Event: event, SessionID: "session", TurnID: turn, Reply: reply})
+	}
+	hook("UserPromptSubmit", "a", "")
+	hook("Stop", "a", "reply A")
+	hook("UserPromptSubmit", "b", "")
+	if mt.info.LastPreview != "" {
+		t.Fatal("new prompt retained previous reply")
+	}
+	hook("SessionStart", "", "")
+	hook("UserPromptSubmit", "a", "")
+	hook("Stop", "a", "late A")
+	hook("Stop", "", "unknown")
+	hook("PreToolUse", "b", "interim commentary")
+	if mt.info.ActivityState != "working" || len(completed) != 1 || mt.info.LastPreview != "" {
+		t.Fatalf("stale hook changed B: %+v", mt.info)
+	}
+	hook("Stop", "b", "")
+	hook("Stop", "b", "duplicate")
+	hook("PostToolUse", "b", "late")
+	if len(completed) != 2 || completed[0].LastPreview != "reply A" || completed[1].LastPreview != "" || mt.info.ActivityState != "done" {
+		t.Fatalf("bad completions: %+v", completed)
+	}
+	if m.ClaimCompletionToast("t", "session/a") || !m.ClaimCompletionToast("t", "session/b") || m.ClaimCompletionToast("t", "session/b") {
+		t.Fatal("native notification must be claimed once, for B only")
+	}
+	hook("UserPromptSubmit", "c", "")
+	hook("Interrupt", "c", "")
+	hook("Stop", "c", "cancelled")
+	if len(completed) != 2 || mt.info.ActivityState != "interrupted" {
+		t.Fatal("cancelled turn completed")
+	}
+}
+
+func TestAnonymousTurnNeedsCorroboration(t *testing.T) {
+	tr := newActivityTracker("codex", "codex")
+	info := Info{NativeSessionID: "s"}
+	submit := AgentHook{SessionID: "s", Prompt: "prompt"}
+	tr.acceptTurn(&info, submit, "userpromptsubmit")
+	if _, ok := tr.acceptTurn(&info, AgentHook{SessionID: "s", TurnID: "A", RolloutPrompt: "different prompt"}, "stop"); ok {
+		t.Fatal("accepted unrelated rollout")
+	}
+	if _, ok := tr.acceptTurn(&info, AgentHook{SessionID: "s", TurnID: "A", RolloutPrompt: "prompt"}, "stop"); !ok || info.ActivityTurnID != "s/A" {
+		t.Fatal("missed verified rollout")
+	}
+	tr.acceptTurn(&info, AgentHook{SessionID: "s", Prompt: "another prompt"}, "preinvocation")
+	idle := AgentHook{SessionID: "s", Prompt: "another prompt", ProviderIdle: true}
+	if _, ok := tr.acceptTurn(&info, idle, "stop"); !ok {
+		t.Fatal("missed idle conversation with matching prompt")
+	}
+	tr.acceptTurn(&info, submit, "preinvocation")
+	if _, ok := tr.acceptTurn(&info, AgentHook{SessionID: "s", Prompt: "prompt", ProviderIdle: true}, "stop"); ok {
+		t.Fatal("repeated prompt is ambiguous without a turn ID")
 	}
 }

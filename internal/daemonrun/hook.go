@@ -69,6 +69,10 @@ func RunHook() error {
 		payload = []byte(`{}`)
 	}
 
+	if agyEvent == "" {
+		payload = identifyCodexHookTurn(payload)
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, hookURL, bytes.NewReader(payload))

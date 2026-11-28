@@ -39,13 +39,13 @@ var (
 	procSetForegroundWindow = notifUser32.NewProc("SetForegroundWindow")
 	procBringWindowToTop    = notifUser32.NewProc("BringWindowToTop")
 
-	modCombase               = windows.NewLazySystemDLL("combase.dll")
-	procRoInitialize         = modCombase.NewProc("RoInitialize")
-	procRoUninitialize       = modCombase.NewProc("RoUninitialize")
-	procRoGetActivationFact  = modCombase.NewProc("RoGetActivationFactory")
-	procRoActivateInstance   = modCombase.NewProc("RoActivateInstance")
-	procWindowsCreateString  = modCombase.NewProc("WindowsCreateString")
-	procWindowsDeleteString  = modCombase.NewProc("WindowsDeleteString")
+	modCombase              = windows.NewLazySystemDLL("combase.dll")
+	procRoInitialize        = modCombase.NewProc("RoInitialize")
+	procRoUninitialize      = modCombase.NewProc("RoUninitialize")
+	procRoGetActivationFact = modCombase.NewProc("RoGetActivationFactory")
+	procRoActivateInstance  = modCombase.NewProc("RoActivateInstance")
+	procWindowsCreateString = modCombase.NewProc("WindowsCreateString")
+	procWindowsDeleteString = modCombase.NewProc("WindowsDeleteString")
 )
 
 const (
@@ -204,16 +204,21 @@ var (
 
 func (s *Server) handleNativeNotification(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ID         string `json:"id"`
-		Title      string `json:"title"`
-		Body       string `json:"body"`
-		Silent     bool   `json:"silent"`
-		TerminalID string `json:"terminal_id"`
-		ProjectID  string `json:"project_id"`
-		CWD        string `json:"cwd"`
+		CompletedTurnID string `json:"completed_turn_id"`
+		ID              string `json:"id"`
+		Title           string `json:"title"`
+		Body            string `json:"body"`
+		Silent          bool   `json:"silent"`
+		TerminalID      string `json:"terminal_id"`
+		ProjectID       string `json:"project_id"`
+		CWD             string `json:"cwd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "invalid request body")
+		return
+	}
+	if body.CompletedTurnID != "" && !s.Terminals.ClaimCompletionToast(body.TerminalID, body.CompletedTurnID) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "skipped"})
 		return
 	}
 	title := strings.TrimSpace(strings.ReplaceAll(body.Title, "\x00", ""))

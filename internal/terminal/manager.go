@@ -34,9 +34,11 @@ type Info struct {
 	Cols               int     `json:"cols"`
 	Rows               int     `json:"rows"`
 	PID                int     `json:"pid"`
-	Status             string  `json:"status"`                       // running | exited
-	ActivityState      string  `json:"activity_state,omitempty"`     // working | permission | done | idle | exited
-	LastPreview        string  `json:"last_preview,omitempty"`       // latest assistant reply snippet from agent hook
+	Status             string  `json:"status"`                   // running | exited
+	ActivityState      string  `json:"activity_state,omitempty"` // working | permission | done | idle | exited
+	ActivityRevision   uint64  `json:"activity_revision"`
+	ActivityTurnID     string  `json:"activity_turn_id"`
+	LastPreview        string  `json:"last_preview"` // latest assistant reply snippet from agent hook
 	LastActiveAt       string  `json:"last_active_at,omitempty"`
 	ExitCode           *int    `json:"exit_code,omitempty"`
 	ControllerClientID string  `json:"controller_client_id,omitempty"`
@@ -102,17 +104,18 @@ func (r *ringBuffer) Snapshot(afterSeq int64) ([]byte, int64) {
 }
 
 type ManagedTerminal struct {
-	mu               sync.Mutex
-	info             Info
-	pty              PTYProcess
-	ring             *ringBuffer
-	subs             map[string]*Subscriber
-	activity         *activityTracker
-	resizedByMobile  bool
-	desktopReclaimed bool
-	lastDesktopCols  int
-	lastDesktopRows  int
-	restoreTimer     *time.Timer
+	nativeNotifiedTurn string
+	mu                 sync.Mutex
+	info               Info
+	pty                PTYProcess
+	ring               *ringBuffer
+	subs               map[string]*Subscriber
+	activity           *activityTracker
+	resizedByMobile    bool
+	desktopReclaimed   bool
+	lastDesktopCols    int
+	lastDesktopRows    int
+	restoreTimer       *time.Timer
 }
 
 type Manager struct {
@@ -346,6 +349,7 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 				idleTimer.Stop()
 			}
 			if changed {
+				mt.info.ActivityRevision++
 				mt.info.ActivityState = nextState
 				mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
 				stateChanged = true
@@ -404,19 +408,20 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 		case <-timer.C:
 			flush()
 		case <-idleTimer.C:
-			var changedToDone bool
+			var idleChanged bool
 			var infoCopy Info
 			mt.mu.Lock()
 			if mt.info.Status == "running" && mt.activity != nil {
 				if nextState, changed := mt.activity.OnIdleTimeout(); changed {
+					mt.info.ActivityRevision++
 					mt.info.ActivityState = nextState
 					mt.info.LastActiveAt = time.Now().UTC().Format(time.RFC3339)
-					changedToDone = true
+					idleChanged = true
 					infoCopy = mt.info
 				}
 			}
 			mt.mu.Unlock()
-			if changedToDone && m.onEvent != nil {
+			if idleChanged && m.onEvent != nil {
 				m.onEvent("terminal.activity", infoCopy)
 			}
 		}
@@ -433,6 +438,7 @@ exited:
 		mt.restoreTimer = nil
 	}
 	mt.info.Status = "exited"
+	mt.info.ActivityRevision++
 	mt.info.ActivityState = "exited"
 	mt.info.LastActiveAt = now
 	mt.info.ExitCode = &exitCode
@@ -777,9 +783,7 @@ func (m *Manager) syncNativeSessionTitle(nativeSessionID, title string) {
 	}
 }
 
-// ApplyHookEvent updates a terminal's activity state and live title from an authoritative
-// agent lifecycle hook (e.g. Codex hooks.json UserPromptSubmit / PermissionRequest / Stop).
-func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt, lastPreview, nativeSessionID string) (Info, bool) {
+func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 	m.mu.RLock()
 	mt, ok := m.sessions[id]
 	m.mu.RUnlock()
@@ -789,18 +793,34 @@ func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt, lastPreview, n
 
 	var stateChanged bool
 	var titleChanged bool
-	var previewChanged bool
+	var turnChanged, completed bool
 	var sessionIDChanged bool
 	var infoCopy Info
 	now := time.Now()
 	mt.mu.Lock()
 	if mt.info.Status == "running" && mt.activity != nil {
-		if sid := strings.TrimSpace(nativeSessionID); sid != "" && sid != mt.info.NativeSessionID {
+		tr := mt.activity
+		ev := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(h.Event))
+		var accepted bool
+		turnChanged, accepted = tr.acceptTurn(&mt.info, h, ev)
+		if !accepted {
+			mt.mu.Unlock()
+			return Info{}, false
+		}
+		sid := strings.TrimSpace(h.SessionID)
+		stop := ev == "stop" || ev == "agentturncomplete"
+		if sid != "" && sid != mt.info.NativeSessionID {
 			mt.info.NativeSessionID = sid
 			sessionIDChanged = true
 		}
-		nextState, changed, newTitle := mt.activity.OnHookEvent(eventName, toolName, prompt)
-		if changed {
+		nextState, changed, newTitle := tr.OnHookEvent(ev, h.Tool, h.Prompt)
+		if stop || ev == "interrupt" || ev == "turnfailed" {
+			tr.turnClosed = true
+			completed = stop && changed && nextState == "done"
+		}
+
+		if changed || turnChanged {
+			mt.info.ActivityRevision++
 			mt.info.ActivityState = nextState
 			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
 			stateChanged = true
@@ -809,15 +829,12 @@ func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt, lastPreview, n
 			mt.info.Title = newTitle
 			titleChanged = true
 		}
-		if trimmedPreview := strings.TrimSpace(lastPreview); trimmedPreview != "" {
+		if trimmedPreview := strings.TrimSpace(h.Reply); completed && trimmedPreview != "" {
 			runes := []rune(trimmedPreview)
 			if len(runes) > 320 {
 				trimmedPreview = string(runes[:320]) + "…"
 			}
-			if trimmedPreview != mt.info.LastPreview {
-				mt.info.LastPreview = trimmedPreview
-				previewChanged = true
-			}
+			mt.info.LastPreview = trimmedPreview
 		}
 		infoCopy = mt.info
 	}
@@ -832,8 +849,11 @@ func (m *Manager) ApplyHookEvent(id, eventName, toolName, prompt, lastPreview, n
 			m.onEvent("terminal.updated", infoCopy)
 		}
 	}
-	if (stateChanged || previewChanged) && m.onEvent != nil {
+	if stateChanged && m.onEvent != nil {
 		m.onEvent("terminal.activity", infoCopy)
+	}
+	if completed && m.onEvent != nil {
+		m.onEvent("terminal.turn_completed", infoCopy)
 	}
 	return infoCopy, true
 }
@@ -857,6 +877,7 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 	if mt.activity != nil && mt.info.Status == "running" {
 		nextState, changed, newTitle := mt.activity.OnInput(data, now)
 		if changed {
+			mt.info.ActivityRevision++
 			mt.info.ActivityState = nextState
 			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
 			stateChanged = true

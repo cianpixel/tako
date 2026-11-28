@@ -1,4 +1,4 @@
-﻿package api
+package api
 
 import (
 	"bytes"
@@ -155,7 +155,6 @@ func (s *Server) handleUploadTerminalFiles(w http.ResponseWriter, r *http.Reques
 
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
-
 
 func (s *Server) handleListTerminals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": s.Terminals.List()})
@@ -478,6 +477,15 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
+		TurnID               string `json:"turn_id"`
+		TurnIDAlt            string `json:"turnId"`
+		AgentID              string `json:"agent_id"`
+		FullyIdle            *bool  `json:"fullyIdle"`
+		FullyIdleAlt         *bool  `json:"fully_idle"`
+		Reason               string `json:"terminationReason"`
+		ReasonAlt            string `json:"termination_reason"`
+		RolloutPrompt        string `json:"tako_rollout_prompt"`
+		LastUserInput        string `json:"lastUserInput"`
 		HookEventName        string `json:"hook_event_name"`
 		Event                string `json:"event"`
 		HookEventAlt         string `json:"hookEventName"`
@@ -488,16 +496,19 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		UserPrompt           string `json:"user_prompt"`
 		LastAssistantMessage string `json:"last_assistant_message"`
 		AssistantMessage     string `json:"assistant_message"`
-		Message              string `json:"message"`
-		SessionID            string `json:"session_id"`
-		SessionIDAlt         string `json:"sessionId"`
-		ThreadID             string `json:"thread_id"`
-		ConversationID       string `json:"conversation_id"`
-		ConversationIDAlt    string `json:"conversationId"`
+
+		SessionID         string `json:"session_id"`
+		SessionIDAlt      string `json:"sessionId"`
+		ThreadID          string `json:"thread_id"`
+		ConversationID    string `json:"conversation_id"`
+		ConversationIDAlt string `json:"conversationId"`
 	}
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
-	_ = json.Unmarshal(raw, &body)
+	if json.Unmarshal(raw, &body) != nil || body.AgentID != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+		return
+	}
 	evName := body.HookEventName
 	if evName == "" {
 		evName = body.HookEventAlt
@@ -523,8 +534,26 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	if lastPreview == "" {
 		lastPreview = body.AssistantMessage
 	}
-	if lastPreview == "" {
-		lastPreview = body.Message
+	if prompt == "" {
+		prompt = body.LastUserInput
+	}
+	if body.TurnID == "" {
+		body.TurnID = body.TurnIDAlt
+	}
+	if body.FullyIdle == nil {
+		body.FullyIdle = body.FullyIdleAlt
+	}
+	if body.Reason == "" {
+		body.Reason = body.ReasonAlt
+	}
+	if strings.EqualFold(evName, "stop") {
+		if body.FullyIdle != nil && !*body.FullyIdle {
+			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
+			return
+		}
+		if strings.EqualFold(body.Reason, "error") {
+			evName = "turnfailed"
+		}
 	}
 	nativeSessionID := body.SessionID
 	if nativeSessionID == "" {
@@ -540,14 +569,11 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		nativeSessionID = body.ConversationIDAlt
 	}
 	if evName != "" {
-		s.Terminals.ApplyHookEvent(termID, evName, toolName, prompt, lastPreview, nativeSessionID)
-		evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(evName))
-		if (evNorm == "stop" || evNorm == "agentturncomplete") && s.History != nil {
-			go func() {
-				_ = s.History.ScanAllCodexAccounts(context.Background())
-				_ = s.History.ScanAntigravityHistory(context.Background())
-			}()
-		}
+		s.Terminals.ApplyHookEvent(termID, terminal.AgentHook{
+			Event: evName, Tool: toolName, Prompt: prompt, Reply: lastPreview,
+			RolloutPrompt: body.RolloutPrompt, SessionID: nativeSessionID, TurnID: body.TurnID,
+			ProviderIdle: body.FullyIdle != nil && *body.FullyIdle,
+		})
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
@@ -565,6 +591,7 @@ func (s *Server) handleEventsWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	for _, ev := range replay {
+		ev.Replay = true
 		b, _ := json.Marshal(ev)
 		if err := conn.Write(ctx, websocket.MessageText, b); err != nil {
 			return

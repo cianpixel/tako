@@ -347,6 +347,7 @@ class NotificationStore {
       projectId?: string;
       terminalId?: string;
       dedupeKey?: string;
+      completedTurnId?: string;
       forceDeliver?: boolean;
     },
     opts?: {
@@ -415,12 +416,13 @@ class NotificationStore {
           title: item.title,
           body: item.body,
           silent: osSilent,
+          completed_turn_id: input.completedTurnId,
           terminal_id: item.terminalId,
           project_id: item.projectId,
           cwd: item.cwd,
         })
         .then((res) => {
-          if (res?.status === 'ok') return;
+          if (res?.status === 'ok' || res?.status === 'skipped') return;
           const desktopNotify = getDesktopNotifyBridge();
           if (desktopNotify) {
             void desktopNotify(item.title, item.body, osSilent, item.id);
@@ -442,6 +444,7 @@ class NotificationStore {
           }
         })
         .catch(() => {
+          if (input.completedTurnId) return;
           const desktopNotify = getDesktopNotifyBridge();
           if (desktopNotify) {
             try {
@@ -454,6 +457,24 @@ class NotificationStore {
     }
 
     return item;
+  }
+
+  handleTurnCompleted(term: TerminalInfo, activeTerminalId: string | null): void {
+    if (!term.activity_turn_id || !loadSettings().notifications.agentTaskComplete || isWorkspaceMuted(term.cwd)) return;
+    const agent = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`) ? 'Antigravity' : 'Codex';
+    const workspace = term.cwd?.split(/[\\/]/).filter(Boolean).pop() || term.title || 'Workspace';
+    const reply = (term.last_preview || '').replace(/\s+/g, ' ').trim();
+    this.notify({
+      kind: 'done',
+      title: `${workspace} - ${agent} finished`,
+      body: reply.length > 180 ? `${reply.slice(0, 179)}…` : reply || `${agent} finished.`,
+      workspaceName: workspace,
+      cwd: term.cwd,
+      projectId: term.project_id ?? undefined,
+      terminalId: term.id,
+      completedTurnId: term.activity_turn_id,
+      dedupeKey: `${term.id}:done:${term.activity_turn_id}`,
+    }, { isViewingTarget: activeTerminalId === term.id });
   }
 
   /**
@@ -511,28 +532,6 @@ class NotificationStore {
           projectId,
           terminalId: next.id,
           dedupeKey: `${next.id}:permission`,
-        },
-        { isViewingTarget },
-      );
-      return;
-    }
-
-    // 2. Agent finished working and is ready for user reply
-    if (
-      nextState === 'done' &&
-      (prevState === 'working' || prevState === 'permission') &&
-      cfg.agentTaskComplete
-    ) {
-      this.notify(
-        {
-          kind: 'done',
-          title: `${wsName} - ${agentLabel} finished`,
-          body: shortPreview || `${agentLabel} finished.`,
-          workspaceName: wsName,
-          cwd: next.cwd,
-          projectId,
-          terminalId: next.id,
-          dedupeKey: `${next.id}:done`,
         },
         { isViewingTarget },
       );

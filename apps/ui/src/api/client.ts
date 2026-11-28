@@ -139,6 +139,8 @@ export interface TerminalInfo {
   pid: number;
   status: 'running' | 'exited';
   activity_state?: 'working' | 'permission' | 'failed' | 'done' | 'interrupted' | 'idle' | 'exited';
+  activity_turn_id?: string;
+  activity_revision?: number;
   last_preview?: string;
   last_active_at?: string;
   exit_code?: number | null;
@@ -824,6 +826,7 @@ export const api = {
     return data as { items: UploadedTerminalFile[] };
   },
   sendNativeNotification: (payload: {
+    completed_turn_id?: string;
     id?: string;
     title: string;
     body: string;
