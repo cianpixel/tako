@@ -6,7 +6,7 @@ import { FolderPickerModal } from './FolderPickerModal';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { formatResetCountdown, loadUsagePercentMode, QuotaMeterRow } from './UsagePanel';
 import { useTranslation } from '../i18n';
-import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
+import { buildAgentLaunchCommand } from '../utils/settings';
 import {
   AlertTriangle,
   Check,
@@ -166,8 +166,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
     setErr(null);
     setAgyNotice(null);
     try {
-      const { agentPermissionMode, agentConfigs } = loadSettings();
-      const res = await api.addAntigravityAccount({ agentPermissionMode, agentConfigs });
+      const res = await api.addAntigravityAccount();
       qc.invalidateQueries({ queryKey: ['accounts'] });
       setAgyNotice(
         t(
@@ -754,7 +753,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                         type="button"
                         onClick={async () => {
                           const trm = await api.createTerminal({
-                            command: buildEffectiveAgentCommand('antigravity', loadSettings()),
+                            command: buildAgentLaunchCommand('antigravity'),
                             title: 'agy',
                           });
                           onOpenTerminal(trm);

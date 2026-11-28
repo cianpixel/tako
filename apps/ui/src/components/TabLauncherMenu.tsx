@@ -5,7 +5,7 @@ import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } fro
 import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
-import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
+import { buildAgentLaunchCommand, loadSettings } from '../utils/settings';
 import { showAlert } from './AppDialog';
 import {
   ArrowLeft,
@@ -223,7 +223,7 @@ function saveLauncherPrefs(prefs: Record<LauncherAgentId, AgentLauncherPref>) {
 }
 
 function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prompt: string): string {
-  return buildEffectiveAgentCommand(agent, loadSettings(), {
+  return buildAgentLaunchCommand(agent, {
     model: pref.model || undefined,
     effort: pref.effort,
     fastMode: agent === 'codex' ? Boolean(pref.fastMode) : undefined,
@@ -306,16 +306,6 @@ export const TabLauncherMenu: React.FC<Props> = ({
     queryKey: ['launcher-account'],
     queryFn: async () => {
       const { items } = await api.listSettings();
-      if (items?.app_settings && typeof items.app_settings === 'object') {
-        try {
-          const serialized = JSON.stringify(items.app_settings);
-          if (localStorage.getItem('tako_settings_v1') !== serialized) {
-            localStorage.setItem('tako_settings_v1', serialized);
-          }
-        } catch {
-          // ignore storage quota errors
-        }
-      }
       const value = items.launcher_account as { accountId?: unknown } | undefined;
       return typeof value?.accountId === 'string' ? value.accountId : '';
     },

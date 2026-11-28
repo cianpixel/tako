@@ -59,7 +59,7 @@ import { TakoLogo } from './components/TakoLogo';
 import { formatCompactTokens, formatUSD, loadUsagePercentMode, UsagePanel } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
-import { buildEffectiveAgentCommand, loadSettings, saveSettings } from './utils/settings';
+import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
 import { hydrateSyncedPrefs } from './utils/syncedPrefs';
 import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
 import {
@@ -800,7 +800,7 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ['branches', projectId] });
       selectWorkspace(projectId, wt.path, wt.branch);
       await handleNewTerminal(
-        buildEffectiveAgentCommand('codex', loadSettings()),
+        buildAgentLaunchCommand('codex'),
         undefined,
         false,
         wt.path,
@@ -828,7 +828,7 @@ export default function App() {
       }
       if (launchMode === 'codex') {
         await handleNewTerminal(
-          buildEffectiveAgentCommand('codex', loadSettings()),
+          buildAgentLaunchCommand('codex'),
           accountId,
           false,
           worktree.path,
@@ -839,7 +839,7 @@ export default function App() {
         );
       } else if (launchMode === 'antigravity') {
         await handleNewTerminal(
-          buildEffectiveAgentCommand('antigravity', loadSettings()),
+          buildAgentLaunchCommand('antigravity'),
           accountId,
           false,
           worktree.path,
@@ -1107,7 +1107,7 @@ export default function App() {
         } else if (k === 'k') {
           e.preventDefault();
           handleNewTerminal(
-            buildEffectiveAgentCommand('codex', loadSettings()),
+            buildAgentLaunchCommand('codex'),
             undefined,
             false,
             undefined,
@@ -1755,7 +1755,7 @@ function SidebarToggleIcon({
               onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
               onQuickCreateWorkspace={handleQuickCreateWorkspace}
               onQuickStartCodex={(pid, cwd, branch, accId) =>
-                handleNewTerminal(buildEffectiveAgentCommand('codex', loadSettings()), accId, false, cwd, pid, branch, undefined, 'codex')
+                handleNewTerminal(buildAgentLaunchCommand('codex'), accId, false, cwd, pid, branch, undefined, 'codex')
               }
               onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
               onAttachTerminal={(t) => attachTab(t)}
@@ -1784,10 +1784,10 @@ function SidebarToggleIcon({
                   onAddProject={handleNativeFolderPick}
                   onNewShell={() => handleNewTerminal()}
                   onStartCodex={() =>
-                    handleNewTerminal(buildEffectiveAgentCommand('codex', loadSettings()), undefined, false, undefined, undefined, undefined, undefined, 'codex')
+                    handleNewTerminal(buildAgentLaunchCommand('codex'), undefined, false, undefined, undefined, undefined, undefined, 'codex')
                   }
                   onStartAntigravity={() =>
-                    handleNewTerminal(buildEffectiveAgentCommand('antigravity', loadSettings()), undefined, false, undefined, undefined, undefined, undefined, 'agy')
+                    handleNewTerminal(buildAgentLaunchCommand('antigravity'), undefined, false, undefined, undefined, undefined, undefined, 'agy')
                   }
                   onCreateWorktree={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
                   onResumeSession={(sid) => setResumeSessionId(sid)}
@@ -1991,7 +1991,7 @@ function SidebarToggleIcon({
                   }}
                   onQuickStartCodex={(pid, cwd, branch, accId) =>
                     handleNewTerminal(
-                      buildEffectiveAgentCommand('codex', loadSettings()),
+                      buildAgentLaunchCommand('codex'),
                       accId,
                       false,
                       cwd,
@@ -2206,7 +2206,7 @@ function SidebarToggleIcon({
             onNewShell={() => handleNewTerminal()}
             onStartCodex={(accId) =>
               handleNewTerminal(
-                buildEffectiveAgentCommand('codex', loadSettings()),
+                buildAgentLaunchCommand('codex'),
                 accId,
                 false,
                 undefined,

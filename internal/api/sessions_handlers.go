@@ -58,14 +58,18 @@ type agentLaunchSettings struct {
 
 func (s *Server) resolveAgentPermissionMode(provider string, supplied *agentLaunchSettings) (permMode string, extraArgs string) {
 	permMode = "default"
-	cfg := supplied
-	if cfg == nil && s.DB != nil {
+	var cfg *agentLaunchSettings
+	// SQLite app_settings is the authoritative source of truth for agent permissions and extraArgs.
+	if s.DB != nil {
 		if raw, ok, err := s.DB.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
 			var stored agentLaunchSettings
 			if json.Unmarshal(raw, &stored) == nil {
 				cfg = &stored
 			}
 		}
+	}
+	if cfg == nil {
+		cfg = supplied
 	}
 	if cfg != nil {
 		if cfg.AgentPermissionMode == "auto-edit" || cfg.AgentPermissionMode == "full-access" {
@@ -81,9 +85,8 @@ func (s *Server) resolveAgentPermissionMode(provider string, supplied *agentLaun
 	return permMode, extraArgs
 }
 
-// ensureAgentPermissionFlags authoritatively injects the configured permission flags from SQLite
-// app_settings into codex / agy launch commands whenever the client omitted explicit permission flags
-// (e.g. mobile/new browser before localStorage hydration completes).
+// ensureAgentPermissionFlags authoritatively injects the configured permission flags and extraArgs
+// from SQLite app_settings into codex / agy launch commands.
 func (s *Server) ensureAgentPermissionFlags(cmd string) string {
 	trimmed := strings.TrimSpace(cmd)
 	if trimmed == "" {
@@ -95,51 +98,59 @@ func (s *Server) ensureAgentPermissionFlags(cmd string) string {
 		if strings.HasPrefix(lower, "codex login") || strings.Contains(lower, "--help") || strings.Contains(lower, "--version") {
 			return trimmed
 		}
-		if strings.Contains(lower, "--dangerously-bypass-approvals-and-sandbox") ||
+		permMode, extraArgs := s.resolveAgentPermissionMode("codex", nil)
+		hasPermFlag := strings.Contains(lower, "--dangerously-bypass-approvals-and-sandbox") ||
 			strings.Contains(lower, "--sandbox") ||
 			strings.Contains(lower, "--ask-for-approval") ||
-			strings.Contains(lower, "--full-auto") {
-			return trimmed
+			strings.Contains(lower, "--full-auto")
+		var inject []string
+		if !hasPermFlag {
+			switch permMode {
+			case "full-access":
+				inject = append(inject, "--dangerously-bypass-approvals-and-sandbox")
+			case "auto-edit":
+				inject = append(inject, "--sandbox", "workspace-write", "--ask-for-approval", "on-request")
+			}
 		}
-		permMode, _ := s.resolveAgentPermissionMode("codex", nil)
-		var flag string
-		switch permMode {
-		case "full-access":
-			flag = "--dangerously-bypass-approvals-and-sandbox"
-		case "auto-edit":
-			flag = "--sandbox workspace-write --ask-for-approval on-request"
-		default:
+		if extraArgs != "" && !strings.Contains(lower, strings.ToLower(extraArgs)) {
+			inject = append(inject, extraArgs)
+		}
+		if len(inject) == 0 {
 			return trimmed
 		}
 		rest := strings.TrimSpace(trimmed[len("codex"):])
 		if rest == "" {
-			return "codex " + flag
+			return "codex " + strings.Join(inject, " ")
 		}
-		return "codex " + flag + " " + rest
+		return "codex " + strings.Join(inject, " ") + " " + rest
 	}
 
 	if lower == "agy" || strings.HasPrefix(lower, "agy ") {
 		if strings.HasPrefix(lower, "agy login") || strings.HasPrefix(lower, "agy auth") || strings.Contains(lower, "--help") || strings.Contains(lower, "--version") {
 			return trimmed
 		}
-		if strings.Contains(lower, "--dangerously-skip-permissions") || strings.Contains(lower, "--mode ") {
-			return trimmed
+		permMode, extraArgs := s.resolveAgentPermissionMode("antigravity", nil)
+		hasPermFlag := strings.Contains(lower, "--dangerously-skip-permissions") || strings.Contains(lower, "--mode ")
+		var inject []string
+		if !hasPermFlag {
+			switch permMode {
+			case "full-access":
+				inject = append(inject, "--dangerously-skip-permissions")
+			case "auto-edit":
+				inject = append(inject, "--mode", "accept-edits")
+			}
 		}
-		permMode, _ := s.resolveAgentPermissionMode("antigravity", nil)
-		var flag string
-		switch permMode {
-		case "full-access":
-			flag = "--dangerously-skip-permissions"
-		case "auto-edit":
-			flag = "--mode accept-edits"
-		default:
+		if extraArgs != "" && !strings.Contains(lower, strings.ToLower(extraArgs)) {
+			inject = append(inject, extraArgs)
+		}
+		if len(inject) == 0 {
 			return trimmed
 		}
 		rest := strings.TrimSpace(trimmed[len("agy"):])
 		if rest == "" {
-			return "agy " + flag
+			return "agy " + strings.Join(inject, " ")
 		}
-		return "agy " + flag + " " + rest
+		return "agy " + strings.Join(inject, " ") + " " + rest
 	}
 
 	return trimmed

@@ -28,18 +28,19 @@ func TestAgentCommandsHonorPermissionSettings(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", tc.provider, got, tc.want)
 		}
 	}
-	var current agentLaunchSettings
-	if err := json.Unmarshal([]byte(`{"agentPermissionMode":"auto-edit","agentConfigs":{"codex":{"permissionOverride":"inherit"}}}`), &current); err != nil {
+	// SQLite app_settings is authoritative even if a stale client supplies agent_settings
+	var stale agentLaunchSettings
+	if err := json.Unmarshal([]byte(`{"agentPermissionMode":"auto-edit","agentConfigs":{"codex":{"permissionOverride":"inherit"}}}`), &stale); err != nil {
 		t.Fatal(err)
 	}
-	want := "codex --sandbox workspace-write --ask-for-approval on-request"
-	if got := s.agentCommandPrefix("codex", &current); got != want {
-		t.Errorf("current settings: got %q, want %q", got, want)
+	if got := s.agentCommandPrefix("codex", &stale); got != "codex --model test" {
+		t.Errorf("sqlite authoritative over stale client: got %q, want %q", got, "codex --model test")
 	}
-	current.AgentPermissionMode = "full-access"
-	want = "codex --dangerously-bypass-approvals-and-sandbox"
-	if got := s.agentCommandPrefix("codex", &current); got != want {
-		t.Errorf("handoff prefix: got %q, want %q", got, want)
+	// When DB has no app_settings row, fallback to supplied settings works
+	sNoDB := &Server{}
+	want := "codex --sandbox workspace-write --ask-for-approval on-request"
+	if got := sNoDB.agentCommandPrefix("codex", &stale); got != want {
+		t.Errorf("fallback without db: got %q, want %q", got, want)
 	}
 }
 

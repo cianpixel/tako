@@ -255,6 +255,47 @@ export function resolveEffectiveAgentPermission(
   return settings.agentPermissionMode;
 }
 
+/**
+ * Builds the launch intent command (model, effort, fastMode, prompt) WITHOUT permission flags or extraArgs.
+ * The Go daemon authoritatively injects permission flags and extraArgs from SQLite app_settings.
+ */
+export function buildAgentLaunchCommand(
+  agent: AgentId,
+  opts?: { model?: string; effort?: string; fastMode?: boolean; prompt?: string },
+): string {
+  const quoteArg = (arg: string) => {
+    const clean = arg.replace(/\r?\n/g, ' ').trim().replace(/"/g, '\\"');
+    return `"${clean}"`;
+  };
+  if (agent === 'codex') {
+    const parts = ['codex'];
+    if (opts?.model) {
+      parts.push('-m', opts.model);
+    }
+    if (opts?.effort && opts.effort !== 'default') {
+      parts.push('-c', `model_reasoning_effort="${opts.effort}"`);
+    }
+    if (opts?.fastMode) {
+      parts.push('-c', 'service_tier="fast"');
+    }
+    if (opts?.prompt?.trim()) {
+      parts.push(quoteArg(opts.prompt));
+    }
+    return parts.join(' ');
+  }
+  const parts = ['agy'];
+  if (opts?.model) {
+    parts.push('--model', opts.model);
+  }
+  if (opts?.effort && opts.effort !== 'default') {
+    parts.push('--effort', opts.effort);
+  }
+  if (opts?.prompt?.trim()) {
+    parts.push(quoteArg(opts.prompt));
+  }
+  return parts.join(' ');
+}
+
 export function buildEffectiveAgentCommand(
   agent: AgentId,
   settings: TakoSettings,
