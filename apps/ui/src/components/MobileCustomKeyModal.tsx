@@ -1,16 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronUp,
-  Command,
-  SlidersHorizontal,
-  Terminal as TerminalIcon,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { useTranslation } from '../i18n';
 import {
   COMBO_PICKER_GROUPS,
@@ -19,7 +9,19 @@ import {
   formatComboLabel,
 } from '../utils/mobileTerminalKeys';
 
-type Step = 'choose' | 'combo' | 'macro';
+type Step = 'choose-type' | 'shortcut-combo' | 'special-keys' | 'text-macro';
+
+type ShortcutModId = 'ctrl' | 'alt' | 'shift';
+
+const SHORTCUT_MODIFIERS: readonly { id: ShortcutModId; label: string; glyph?: string }[] = [
+  { id: 'ctrl', label: 'Ctrl' },
+  { id: 'alt', label: 'Alt', glyph: '⌥' },
+  { id: 'shift', label: 'Shift' },
+];
+
+const SPECIAL_KEY_BY_ID = new Map<string, { id: string; label: string; displayLabel: string }>(
+  COMBO_PICKER_GROUPS.flatMap((g) => g.keys.map((k) => [k.id, k] as const)),
+);
 
 interface MobileCustomKeyModalProps {
   open: boolean;
@@ -35,33 +37,25 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
   onManageShortcuts,
 }) => {
   const { t } = useTranslation();
-  const [step, setStep] = useState<Step>('choose');
+  const [step, setStep] = useState<Step>('choose-type');
 
-  // Combo step state
-  const [ctrl, setCtrl] = useState(true);
-  const [alt, setAlt] = useState(false);
-  const [shift, setShift] = useState(false);
-  const [charInput, setCharInput] = useState('');
-  const [specialKey, setSpecialKey] = useState<{ id: string; displayLabel: string } | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  // Shortcut Combo draft (matches reference: defaults to Ctrl + C)
+  const [shortcutKey, setShortcutKey] = useState('c');
+  const [shortcutModifiers, setShortcutModifiers] = useState<ShortcutModId[]>(['ctrl']);
 
-  // Macro step state
+  // Text Macro draft
   const [macroLabel, setMacroLabel] = useState('');
-  const [macroCommand, setMacroCommand] = useState('');
-  const [pressEnter, setPressEnter] = useState(true);
+  const [macroText, setMacroText] = useState('');
+  const [macroEnter, setMacroEnter] = useState(true);
 
   useEffect(() => {
     if (!open) return;
-    setStep('choose');
-    setCtrl(true);
-    setAlt(false);
-    setShift(false);
-    setCharInput('');
-    setSpecialKey(null);
-    setMoreOpen(false);
+    setStep('choose-type');
+    setShortcutKey('c');
+    setShortcutModifiers(['ctrl']);
     setMacroLabel('');
-    setMacroCommand('');
-    setPressEnter(true);
+    setMacroText('');
+    setMacroEnter(true);
   }, [open]);
 
   useEffect(() => {
@@ -73,41 +67,64 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  const orderedActiveModifiers = useMemo(
+    () => SHORTCUT_MODIFIERS.filter((m) => shortcutModifiers.includes(m.id)),
+    [shortcutModifiers],
+  );
+
+  const previewKeyLabel = useMemo(() => {
+    const special = SPECIAL_KEY_BY_ID.get(shortcutKey);
+    if (special) return special.displayLabel;
+    return shortcutKey.length === 1 ? shortcutKey.toUpperCase() : shortcutKey;
+  }, [shortcutKey]);
+
+  const shortcutBytes = useMemo(() => {
+    if (!shortcutKey) return '';
+    return encodeKeyCombo(shortcutKey, {
+      ctrl: shortcutModifiers.includes('ctrl'),
+      alt: shortcutModifiers.includes('alt'),
+      shift: shortcutModifiers.includes('shift'),
+    });
+  }, [shortcutKey, shortcutModifiers]);
+
   if (!open) return null;
 
-  const activeBaseKey = specialKey ? specialKey.id : charInput.trim().slice(-1);
-  const activeBaseDisplay = specialKey
-    ? specialKey.displayLabel
-    : activeBaseKey
-      ? activeBaseKey.toUpperCase()
-      : '';
+  const toggleModifier = (mod: ShortcutModId) => {
+    setShortcutModifiers((cur) =>
+      cur.includes(mod) ? cur.filter((x) => x !== mod) : [...cur, mod],
+    );
+  };
 
-  const previewParts: string[] = [];
-  if (ctrl) previewParts.push('Ctrl');
-  if (alt) previewParts.push('Alt');
-  if (shift) previewParts.push('Shift');
-  if (activeBaseDisplay) previewParts.push(activeBaseDisplay);
-
-  const canSubmitCombo = Boolean(activeBaseKey);
-  const canSubmitMacro = macroCommand.trim().length > 0;
-
-  const handleAddCombo = () => {
-    if (!activeBaseKey) return;
-    const bytes = encodeKeyCombo(activeBaseKey, { ctrl, alt, shift });
-    if (!bytes) return;
-    const label = formatComboLabel(activeBaseDisplay || activeBaseKey, { ctrl, alt, shift });
-    onAdd({ kind: 'combo', label, bytes });
+  const handleShortcutSave = () => {
+    if (!shortcutKey || !shortcutBytes) return;
+    const label = formatComboLabel(previewKeyLabel || shortcutKey, {
+      ctrl: shortcutModifiers.includes('ctrl'),
+      alt: shortcutModifiers.includes('alt'),
+      shift: shortcutModifiers.includes('shift'),
+    });
+    onAdd({ kind: 'combo', label, bytes: shortcutBytes });
     onClose();
   };
 
-  const handleAddMacro = () => {
-    const cmd = macroCommand;
-    if (!cmd.trim()) return;
-    const label = macroLabel.trim() || cmd.trim().slice(0, 12);
-    const bytes = pressEnter ? `${cmd}\r` : cmd;
-    onAdd({ kind: 'macro', label, bytes, command: cmd, pressEnter });
+  const handleMacroSave = () => {
+    const text = macroText;
+    const label = macroLabel.trim() || text.trim().slice(0, 12);
+    if (!label || !text.trim()) return;
+    const bytes = macroEnter ? `${text}\r` : text;
+    onAdd({ kind: 'macro', label, bytes, command: text, pressEnter: macroEnter });
     onClose();
   };
+
+  const showBack = step !== 'choose-type';
+  const handleBack = () => {
+    if (step === 'special-keys') {
+      setStep('shortcut-combo');
+    } else {
+      setStep('choose-type');
+    }
+  };
+
+  const specialSelected = SPECIAL_KEY_BY_ID.get(shortcutKey);
 
   return createPortal(
     <div
@@ -118,82 +135,71 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[420px] max-h-[88dvh] flex flex-col rounded-t-2xl sm:rounded-2xl bg-[#171717] border border-white/[0.1] shadow-2xl overflow-hidden text-[#f0f0f0]"
+        className="w-full sm:max-w-[420px] max-h-[88dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[#171717] shadow-2xl overflow-hidden text-[#fafafa]"
       >
-        {/* Drag handle on mobile */}
-        <div className="sm:hidden flex justify-center pt-2.5 pb-1 shrink-0">
+        {/* Drag handle */}
+        <div className="flex justify-center pt-2.5 pb-1 shrink-0">
           <div className="w-9 h-1 rounded-full bg-white/[0.18]" />
         </div>
 
-        {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.07] shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
-            {step !== 'choose' && (
-              <button
-                type="button"
-                onClick={() => setStep('choose')}
-                aria-label={t('common.back', 'Back')}
-                className="p-1 -ml-1 rounded-lg text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-            )}
-            <h3 className="text-[15px] font-semibold tracking-tight truncate">
-              {step === 'choose' && t('mobileKeys.addShortcut', 'Add Shortcut')}
-              {step === 'combo' && t('mobileKeys.shortcutCombo', 'Shortcut Combo')}
-              {step === 'macro' && t('mobileKeys.textMacro', 'Text Macro')}
-            </h3>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={t('common.close', 'Close')}
-            className="p-1.5 rounded-lg text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        {/* Header: Back (30x30) | Centered 15px semibold title | 30px spacer (no border, no X) */}
+        <div className="flex items-center px-4 pb-2 pt-1 shrink-0">
+          {showBack ? (
+            <button
+              type="button"
+              onClick={handleBack}
+              aria-label={t('common.back', 'Back')}
+              className="w-[30px] h-[30px] rounded-[12px] inline-flex items-center justify-center text-[#acacac] active:bg-white/[0.07] cursor-pointer"
+            >
+              <ChevronLeft size={18} />
+            </button>
+          ) : (
+            <div className="w-[30px]" />
+          )}
+          <h3 className="flex-1 text-center text-[15px] font-semibold text-[#fafafa] truncate">
+            {step === 'choose-type' && t('mobileKeys.addShortcut', 'Add Shortcut')}
+            {step === 'shortcut-combo' && t('mobileKeys.shortcutCombo', 'Shortcut Combo')}
+            {step === 'special-keys' && t('mobileKeys.pickKey', 'Pick a key')}
+            {step === 'text-macro' && t('mobileKeys.textMacro', 'Text Macro')}
+          </h3>
+          <div className="w-[30px]" />
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto px-4 py-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
-          {step === 'choose' && (
-            <div className="space-y-2">
+        <div className="overflow-y-auto px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {/* Step 1: Choose Type (iOS-style grouped ListGroup) */}
+          {step === 'choose-type' && (
+            <div className="rounded-[16px] bg-[#262626] overflow-hidden divide-y divide-white/[0.07]">
               <button
                 type="button"
-                onClick={() => setStep('combo')}
-                className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-[#202020] hover:bg-[#262626] active:bg-[#2c2c2c] border border-white/[0.08] text-left transition-colors cursor-pointer"
+                onClick={() => setStep('shortcut-combo')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-white/[0.05] transition-colors cursor-pointer"
               >
-                <div className="w-9 h-9 rounded-lg bg-[#2a2a2a] border border-white/[0.08] flex items-center justify-center shrink-0 text-[#f0f0f0]">
-                  <Command className="w-4 h-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13.5px] font-medium text-[#f0f0f0]">
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium text-[#fafafa]">
                     {t('mobileKeys.shortcutCombo', 'Shortcut Combo')}
                   </div>
-                  <div className="text-[12px] text-[#8a8a8a] mt-0.5">
+                  <div className="text-[12px] text-[#898989] mt-0.5">
                     {t('mobileKeys.shortcutComboDesc', 'Build Ctrl, Alt, and Shift key chords')}
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-[#737373] shrink-0" />
+                <ChevronRight size={16} className="text-[#898989] shrink-0" />
               </button>
 
               <button
                 type="button"
-                onClick={() => setStep('macro')}
-                className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-[#202020] hover:bg-[#262626] active:bg-[#2c2c2c] border border-white/[0.08] text-left transition-colors cursor-pointer"
+                onClick={() => setStep('text-macro')}
+                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-white/[0.05] transition-colors cursor-pointer"
               >
-                <div className="w-9 h-9 rounded-lg bg-[#2a2a2a] border border-white/[0.08] flex items-center justify-center shrink-0 text-[#f0f0f0]">
-                  <TerminalIcon className="w-4 h-4" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="text-[13.5px] font-medium text-[#f0f0f0]">
+                <div className="min-w-0">
+                  <div className="text-[14px] font-medium text-[#fafafa]">
                     {t('mobileKeys.textMacro', 'Text Macro')}
                   </div>
-                  <div className="text-[12px] text-[#8a8a8a] mt-0.5">
+                  <div className="text-[12px] text-[#898989] mt-0.5">
                     {t('mobileKeys.textMacroDesc', 'Send custom text command')}
                   </div>
                 </div>
-                <ChevronRight className="w-4 h-4 text-[#737373] shrink-0" />
+                <ChevronRight size={16} className="text-[#898989] shrink-0" />
               </button>
 
               {onManageShortcuts && (
@@ -203,212 +209,230 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
                     onClose();
                     onManageShortcuts();
                   }}
-                  className="w-full flex items-center gap-3 px-3.5 py-3 rounded-xl bg-[#1c1c1c] hover:bg-[#242424] active:bg-[#2a2a2a] border border-white/[0.07] text-left transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-white/[0.05] transition-colors cursor-pointer"
                 >
-                  <div className="w-9 h-9 rounded-lg bg-[#262626] border border-white/[0.07] flex items-center justify-center shrink-0 text-[#acacac]">
-                    <SlidersHorizontal className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[13.5px] font-medium text-[#f0f0f0]">
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-medium text-[#fafafa]">
                       {t('mobileKeys.manageShortcuts', 'Manage Shortcuts')}
                     </div>
-                    <div className="text-[12px] text-[#8a8a8a] mt-0.5">
-                      {t('mobileKeys.manageShortcutsDesc', 'Reorder, hide, or reset terminal bar keys')}
+                    <div className="text-[12px] text-[#898989] mt-0.5">
+                      {t('mobileKeys.manageShortcutsDesc', 'Show, hide, or reorder shortcut keys')}
                     </div>
                   </div>
-                  <ChevronRight className="w-4 h-4 text-[#737373] shrink-0" />
+                  <ChevronRight size={16} className="text-[#898989] shrink-0" />
                 </button>
               )}
             </div>
           )}
 
-          {step === 'combo' && (
-            <div className="space-y-4">
-              {/* Live 48px keycap preview */}
-              <div className="min-h-[56px] rounded-xl bg-[#0f0f0f] border border-white/[0.08] px-3 py-2 flex items-center justify-center gap-1.5 flex-wrap">
-                {previewParts.length > 0 ? (
-                  previewParts.map((part, idx) => (
-                    <React.Fragment key={`${part}-${idx}`}>
-                      {idx > 0 && <span className="text-xs text-[#737373] font-mono">+</span>}
-                      <span className="h-10 min-w-[40px] px-3 rounded-xl bg-[#262626] border border-white/[0.14] shadow-xs inline-flex items-center justify-center font-mono text-sm font-semibold text-[#f0f0f0]">
-                        {part}
-                      </span>
-                    </React.Fragment>
-                  ))
-                ) : (
-                  <span className="text-xs text-[#737373] font-mono">
-                    {t('mobileKeys.pickKeyPrompt', 'Select modifiers and a key')}
-                  </span>
-                )}
-              </div>
-
-              {/* 3 Modifier pill toggles */}
-              <div className="grid grid-cols-3 gap-2">
-                {(
-                  [
-                    { key: 'ctrl', label: 'Ctrl', active: ctrl, toggle: () => setCtrl((v) => !v) },
-                    { key: 'alt', label: 'Alt ⌥', active: alt, toggle: () => setAlt((v) => !v) },
-                    { key: 'shift', label: 'Shift', active: shift, toggle: () => setShift((v) => !v) },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.key}
-                    type="button"
-                    aria-pressed={m.active}
-                    onClick={m.toggle}
-                    className={`h-10 rounded-xl border font-mono text-xs font-medium transition-colors cursor-pointer ${
-                      m.active
-                        ? 'bg-[#f0f0f0] border-[#f0f0f0] text-[#0a0a0a]'
-                        : 'bg-[#222222] border-white/[0.09] text-[#d4d4d4] hover:bg-[#2a2a2a]'
-                    }`}
-                  >
-                    {m.label}
-                  </button>
+          {/* Step 2: Shortcut Combo */}
+          {step === 'shortcut-combo' && (
+            <div className="pt-2">
+              {/* Live Keycap Preview (no outer card, centered 48px keycaps) */}
+              <div className="flex items-center justify-center flex-wrap gap-2 py-5">
+                {orderedActiveModifiers.map((mod, idx) => (
+                  <React.Fragment key={mod.id}>
+                    {idx > 0 && <span className="text-[16px] text-[#898989]">+</span>}
+                    <span className="h-12 px-3 rounded-[12px] bg-[#262626] border border-white/[0.07] inline-flex items-center justify-center font-mono text-[14px] font-semibold text-[#acacac]">
+                      {mod.label}
+                    </span>
+                  </React.Fragment>
                 ))}
-              </div>
-
-              {/* Single-character input */}
-              <div className="space-y-1.5">
-                <label className="block text-[11.5px] font-medium text-[#9a9a9a]">
-                  {t('mobileKeys.keyCharacter', 'Key character')}
-                </label>
-                <input
-                  type="text"
-                  value={specialKey ? '' : charInput}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setSpecialKey(null);
-                    setCharInput(v ? v.slice(-1) : '');
-                  }}
-                  placeholder={specialKey ? specialKey.displayLabel : 'A–Z, 0–9, /, @…'}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  className="w-full h-11 rounded-xl bg-[#0f0f0f] border border-white/[0.1] focus:border-white/[0.28] px-3 text-center font-mono text-base text-[#f0f0f0] placeholder:text-[#666666] focus:outline-none"
-                />
-              </div>
-
-              {/* Expandable More keys picker */}
-              <div className="rounded-xl border border-white/[0.08] bg-[#1c1c1c] overflow-hidden">
-                <button
-                  type="button"
-                  onClick={() => setMoreOpen((v) => !v)}
-                  className="w-full flex items-center justify-between px-3.5 py-2.5 text-xs font-medium text-[#d4d4d4] hover:bg-white/[0.04] cursor-pointer"
+                {orderedActiveModifiers.length > 0 && (
+                  <span className="text-[16px] text-[#898989]">+</span>
+                )}
+                <span
+                  className={`min-w-[48px] h-12 px-3 rounded-[12px] bg-[#262626] border inline-flex items-center justify-center font-mono text-[17px] font-semibold ${
+                    shortcutBytes
+                      ? 'border-white/[0.07] text-[#fafafa]'
+                      : 'border-[#eab308] text-[#eab308]'
+                  }`}
                 >
-                  <span>{t('mobileKeys.moreKeys', 'More keys')}</span>
-                  {moreOpen ? (
-                    <ChevronUp className="w-4 h-4 text-[#8a8a8a]" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 text-[#8a8a8a]" />
-                  )}
-                </button>
-                {moreOpen && (
-                  <div className="px-3 pb-3 pt-1 space-y-3 border-t border-white/[0.06]">
-                    {COMBO_PICKER_GROUPS.map((group) => (
-                      <div key={group.id} className="space-y-1.5">
-                        <div className="text-[10.5px] font-medium uppercase tracking-wider text-[#737373]">
-                          {t(group.titleKey, group.defaultTitle)}
-                        </div>
-                        <div
-                          className={`grid gap-1.5 ${
-                            group.cols === 6 ? 'grid-cols-6' : 'grid-cols-4'
+                  {previewKeyLabel}
+                </span>
+              </div>
+
+              {/* Modifiers Section (40px pill chips) */}
+              <div className="mt-3">
+                <div className="text-[11px] uppercase tracking-[0.8px] text-[#898989] mb-2 pl-0.5">
+                  {t('mobileKeys.modifiers', 'Modifiers')}
+                </div>
+                <div className="flex items-center gap-2">
+                  {SHORTCUT_MODIFIERS.map((mod) => {
+                    const selected = shortcutModifiers.includes(mod.id);
+                    return (
+                      <button
+                        key={mod.id}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => toggleModifier(mod.id)}
+                        className={`flex-1 h-10 rounded-full inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                          selected
+                            ? 'bg-[#fafafa]'
+                            : 'bg-[#262626] active:bg-white/[0.07]'
+                        }`}
+                      >
+                        <span
+                          className={`text-[14px] font-medium ${
+                            selected ? 'text-[#0a0a0a]' : 'text-[#acacac]'
                           }`}
                         >
-                          {group.keys.map((k) => {
-                            const selected = specialKey?.id === k.id;
-                            return (
-                              <button
-                                key={k.id}
-                                type="button"
-                                onClick={() => {
-                                  setCharInput('');
-                                  setSpecialKey(selected ? null : { id: k.id, displayLabel: k.displayLabel });
-                                }}
-                                className={`h-8 rounded-lg border font-mono text-[11.5px] font-medium transition-colors cursor-pointer ${
-                                  selected
-                                    ? 'bg-[#f0f0f0] border-[#f0f0f0] text-[#0a0a0a]'
-                                    : 'bg-[#262626] border-white/[0.07] text-[#e5e5e5] hover:bg-[#303030]'
-                                }`}
-                              >
-                                {k.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
+                          {mod.label}
+                        </span>
+                        {mod.glyph && (
+                          <span
+                            className={`font-mono text-[13px] ${
+                              selected ? 'text-[#0a0a0a]/50' : 'text-[#898989]'
+                            }`}
+                          >
+                            {mod.glyph}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
+              {/* Key Input Section (56px centered 22px mono input + underlined More keys link) */}
+              <div className="mt-3">
+                <div className="text-[11px] uppercase tracking-[0.8px] text-[#898989] mb-2 pl-0.5">
+                  {t('mobileKeys.key', 'Key')}
+                </div>
+                <input
+                  type="text"
+                  value={shortcutKey.length === 1 ? shortcutKey.toUpperCase() : ''}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === '') {
+                      setShortcutKey('');
+                      return;
+                    }
+                    const ch = v.slice(-1);
+                    if (ch) setShortcutKey(ch.toLowerCase());
+                  }}
+                  placeholder={specialSelected?.displayLabel ?? 'C'}
+                  maxLength={2}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  autoCapitalize="characters"
+                  spellCheck={false}
+                  className="w-full h-14 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus:border-[#3276f2] focus:ring-1 focus:ring-[#3276f2] px-3 text-center font-mono text-[22px] font-semibold text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setStep('special-keys')}
+                  className="w-full py-2 text-center text-[13px] text-[#acacac] underline active:opacity-60 cursor-pointer"
+                >
+                  {t('mobileKeys.moreKeys', 'More keys')}
+                </button>
+              </div>
+
+              {/* Primary Add Button */}
               <button
                 type="button"
-                disabled={!canSubmitCombo}
-                onClick={handleAddCombo}
-                className="w-full h-10 rounded-xl bg-[#f0f0f0] hover:bg-white disabled:opacity-35 disabled:hover:bg-[#f0f0f0] text-[#0a0a0a] text-[13.5px] font-semibold transition-colors cursor-pointer"
+                disabled={!shortcutBytes}
+                onClick={handleShortcutSave}
+                className={`w-full mt-3 py-3 rounded-[12px] text-[15px] font-semibold transition-opacity active:opacity-75 cursor-pointer ${
+                  shortcutBytes
+                    ? 'bg-[#fafafa] text-[#0a0a0a]'
+                    : 'bg-white/[0.07] text-[#898989] cursor-not-allowed'
+                }`}
               >
                 {t('common.add', 'Add')}
               </button>
             </div>
           )}
 
-          {step === 'macro' && (
-            <div className="space-y-3.5">
-              <div className="space-y-1.5">
-                <label className="block text-[11.5px] font-medium text-[#9a9a9a]">
-                  {t('mobileKeys.macroLabel', 'Label (optional)')}
-                </label>
-                <input
-                  type="text"
-                  value={macroLabel}
-                  onChange={(e) => setMacroLabel(e.target.value)}
-                  placeholder={t('mobileKeys.macroLabelPlaceholder', 'Auto from command')}
-                  maxLength={24}
-                  className="w-full h-10 rounded-xl bg-[#0f0f0f] border border-white/[0.1] focus:border-white/[0.28] px-3 text-sm text-[#f0f0f0] placeholder:text-[#666666] focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-[11.5px] font-medium text-[#9a9a9a]">
-                  {t('mobileKeys.macroCommand', 'Command')}
-                </label>
-                <input
-                  type="text"
-                  value={macroCommand}
-                  onChange={(e) => setMacroCommand(e.target.value)}
-                  placeholder="git status"
-                  autoComplete="off"
-                  autoCorrect="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  className="w-full h-10 rounded-xl bg-[#0f0f0f] border border-white/[0.1] focus:border-white/[0.28] px-3 font-mono text-sm text-[#f0f0f0] placeholder:text-[#666666] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#1e1e1e] border border-white/[0.07]">
-                <div>
-                  <div className="text-[13px] font-medium text-[#f0f0f0]">
-                    {t('mobileKeys.pressEnter', 'Press Enter')}
+          {/* Step 3: Special Keys ("Pick a key" — dedicated view, 4/4/6 grids, 40px cells) */}
+          {step === 'special-keys' && (
+            <div className="pt-1 pb-3 space-y-3">
+              {COMBO_PICKER_GROUPS.map((group) => (
+                <div key={group.id} className="space-y-1">
+                  <div className="text-[11px] uppercase tracking-[0.8px] text-[#898989] pl-0.5 mb-1">
+                    {t(group.titleKey, group.defaultTitle)}
                   </div>
-                  <div className="text-[11.5px] text-[#8a8a8a]">
-                    {t('mobileKeys.pressEnterDesc', 'Automatically submit after inserting text')}
+                  <div
+                    className={`grid gap-1 ${
+                      group.cols === 6 ? 'grid-cols-6' : 'grid-cols-4'
+                    }`}
+                  >
+                    {group.keys.map((k) => {
+                      const selected = shortcutKey === k.id;
+                      return (
+                        <button
+                          key={k.id}
+                          type="button"
+                          onClick={() => {
+                            setShortcutKey(k.id);
+                            setStep('shortcut-combo');
+                          }}
+                          className={`h-10 rounded-[12px] font-mono text-[13px] font-semibold transition-colors cursor-pointer ${
+                            selected
+                              ? 'bg-[#fafafa] text-[#0a0a0a]'
+                              : 'bg-[#262626] text-[#fafafa] active:bg-white/[0.07]'
+                          }`}
+                        >
+                          {k.label}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
+              ))}
+            </div>
+          )}
+
+          {/* Step 4: Text Macro (single #262626 rounded-[16px] group card) */}
+          {step === 'text-macro' && (
+            <div className="rounded-[16px] bg-[#262626] p-3 space-y-2">
+              <label className="block text-[13px] font-medium text-[#acacac]">
+                {t('mobileKeys.macroLabel', 'Label')}
+              </label>
+              <input
+                type="text"
+                value={macroLabel}
+                onChange={(e) => setMacroLabel(e.target.value)}
+                placeholder={t('mobileKeys.labelPlaceholder', 'e.g. Build')}
+                maxLength={24}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                className="w-full h-11 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus:border-[#3276f2] focus:ring-1 focus:ring-[#3276f2] px-3 text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
+              />
+
+              <label className="block text-[13px] font-medium text-[#acacac] pt-1">
+                {t('mobileKeys.macroCommand', 'Command')}
+              </label>
+              <input
+                type="text"
+                value={macroText}
+                onChange={(e) => setMacroText(e.target.value)}
+                placeholder={t('mobileKeys.commandPlaceholder', 'e.g. pnpm build')}
+                autoComplete="off"
+                autoCorrect="off"
+                autoCapitalize="none"
+                spellCheck={false}
+                className="w-full h-11 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus:border-[#3276f2] focus:ring-1 focus:ring-[#3276f2] px-3 font-mono text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
+              />
+
+              <div className="flex items-center justify-between py-1">
+                <span className="text-[14px] text-[#fafafa]">
+                  {t('mobileKeys.pressEnter', 'Press Enter')}
+                </span>
                 <button
                   type="button"
                   role="switch"
-                  aria-checked={pressEnter}
-                  onClick={() => setPressEnter((v) => !v)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
-                    pressEnter
-                      ? 'bg-[#f0f0f0] border-[#f0f0f0]'
-                      : 'bg-[#2a2a2a] border-white/[0.12]'
+                  aria-checked={macroEnter}
+                  aria-label={t('mobileKeys.pressEnter', 'Press Enter')}
+                  onClick={() => setMacroEnter((v) => !v)}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
+                    macroEnter ? 'bg-[#3276f2]' : 'bg-[rgba(120,120,128,0.36)]'
                   }`}
                 >
                   <span
-                    className={`inline-block h-4 w-4 rounded-full transition-transform ${
-                      pressEnter ? 'translate-x-5.5 bg-[#0a0a0a]' : 'translate-x-1 bg-[#a3a3a3]'
+                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
+                      macroEnter ? 'translate-x-5.5' : 'translate-x-0.5'
                     }`}
                   />
                 </button>
@@ -416,9 +440,13 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
 
               <button
                 type="button"
-                disabled={!canSubmitMacro}
-                onClick={handleAddMacro}
-                className="w-full h-10 rounded-xl bg-[#f0f0f0] hover:bg-white disabled:opacity-35 disabled:hover:bg-[#f0f0f0] text-[#0a0a0a] text-[13.5px] font-semibold transition-colors cursor-pointer"
+                disabled={!macroText.trim()}
+                onClick={handleMacroSave}
+                className={`w-full mt-2 py-3 rounded-[12px] text-[15px] font-semibold transition-opacity active:opacity-75 cursor-pointer ${
+                  macroText.trim()
+                    ? 'bg-[#fafafa] text-[#0a0a0a]'
+                    : 'bg-white/[0.07] text-[#898989] cursor-not-allowed'
+                }`}
               >
                 {t('mobileKeys.addShortcut', 'Add Shortcut')}
               </button>
@@ -464,16 +492,16 @@ export const MobileRemoveKeySheet: React.FC<MobileRemoveKeySheetProps> = ({
         role="dialog"
         aria-modal="true"
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-[360px] rounded-t-2xl sm:rounded-2xl bg-[#171717] border border-white/[0.1] shadow-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 text-[#f0f0f0]"
+        className="w-full sm:max-w-[360px] rounded-t-[24px] sm:rounded-[24px] bg-[#171717] shadow-2xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3 text-[#fafafa]"
       >
-        <div className="sm:hidden flex justify-center -mt-1 pb-1">
+        <div className="flex justify-center -mt-1 pb-1">
           <div className="w-9 h-1 rounded-full bg-white/[0.18]" />
         </div>
-        <div className="space-y-1">
+        <div className="space-y-1 text-center">
           <div className="text-[15px] font-semibold">
             {t('mobileKeys.removeTitle', 'Remove shortcut?')}
           </div>
-          <div className="text-xs text-[#9a9a9a]">
+          <div className="text-[13px] text-[#898989]">
             {t('mobileKeys.removeDesc', 'Remove "{{label}}" from your mobile terminal bar.', {
               label: target.label,
             })}
@@ -483,15 +511,15 @@ export const MobileRemoveKeySheet: React.FC<MobileRemoveKeySheetProps> = ({
           <button
             type="button"
             onClick={() => onConfirm(target.id)}
-            className="w-full sm:w-auto flex-1 h-10 rounded-xl bg-red-500/20 hover:bg-red-500/30 border border-red-500/40 text-red-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+            className="w-full sm:w-auto flex-1 py-3 rounded-[12px] bg-[#ff6568]/15 active:opacity-75 text-[#ff6568] text-[15px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
-            <Trash2 className="w-3.5 h-3.5" />
+            <Trash2 size={15} />
             <span>{t('common.remove', 'Remove')}</span>
           </button>
           <button
             type="button"
             onClick={onCancel}
-            className="w-full sm:w-auto flex-1 h-10 rounded-xl bg-[#262626] hover:bg-[#303030] border border-white/[0.08] text-[#e5e5e5] text-xs font-medium cursor-pointer"
+            className="w-full sm:w-auto flex-1 py-3 rounded-[12px] bg-[#262626] active:opacity-75 text-[#fafafa] text-[15px] font-medium cursor-pointer"
           >
             {t('common.cancel', 'Cancel')}
           </button>
