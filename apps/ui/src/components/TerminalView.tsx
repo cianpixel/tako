@@ -513,12 +513,45 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       return;
     }
 
+    // If mobile is in 1:1 Desktop horizontal-pan mode, commit fontSize and recompute desktop canvas directly.
+    if (window.innerWidth < 768 && mobileDisplayModeRef.current === 'desktop') {
+      renderedFontSizeRef.current = clamped;
+      clearPreviewTransform();
+      term.options.fontSize = clamped;
+      applyMobileDesktopModeLayout();
+      return;
+    }
+
     // Probe exact target dimensions synchronously and restore rendered fontSize in the same tick
     // so WebGL never paints an intermediate "stretched" local reflow before PTY repaint arrives.
     const renderedFont = renderedFontSizeRef.current;
-    term.options.fontSize = clamped;
-    const proposed = proposeTerminalDims(term, fitAddon);
-    term.options.fontSize = renderedFont;
+    const probeCore = (term as unknown as {
+      _core?: {
+        _renderService?: {
+          _isPaused?: boolean;
+          dimensions?: { css?: { cell?: { width?: number; height?: number } } };
+        };
+      };
+    })._core;
+    const prevCellW = probeCore?._renderService?.dimensions?.css?.cell?.width ?? 0;
+    const prevCellH = probeCore?._renderService?.dimensions?.css?.cell?.height ?? 0;
+    let proposed: { cols: number; rows: number } | undefined;
+    if (probeCore?._renderService?._isPaused && prevCellW > 0 && prevCellH > 0 && renderedFont > 0) {
+      // While RenderService is paused (e.g. rapid back-to-back pinch zooms), setting options.fontSize
+      // defers char-size measurement; estimate directly from the proportional ratio to avoid stale cols.
+      const curDims = proposeTerminalDims(term, fitAddon);
+      if (curDims) {
+        const ratio = renderedFont / clamped;
+        proposed = {
+          cols: Math.max(2, Math.floor(curDims.cols * ratio)),
+          rows: Math.max(1, Math.floor(curDims.rows * ratio)),
+        };
+      }
+    } else {
+      term.options.fontSize = clamped;
+      proposed = proposeTerminalDims(term, fitAddon);
+      term.options.fontSize = renderedFont;
+    }
 
     setPreviewTransform(clamped);
 
@@ -537,15 +570,26 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     };
 
     // Phase 2 (after 100% of payload is parsed, right before RenderService & Viewport unfreeze):
-    // remove CSS scale preview, apply the new fontSize + fitAddon.fit(), and lock final ydisp
-    // so Viewport.syncScrollArea(true) and WebGL paint ONCE at the final position!
+    // remove CSS scale preview, apply the new fontSize + fresh cell measurement + fit, and sync PTY
+    // if true measured dimensions differ from the pre-probe estimate (prevents stale narrow cols).
     const commitFontAndScrollAfterParse = () => {
       if (!termRef.current || !fitRef.current) return;
       const targetFont = fontSizeRef.current;
       renderedFontSizeRef.current = targetFont;
       clearPreviewTransform();
       termRef.current.options.fontSize = targetFont;
+      const commitCore = (termRef.current as unknown as {
+        _core?: {
+          _charSizeService?: { measure?: () => void };
+          _renderService?: { handleCharSizeChanged?: () => void };
+        };
+      })._core;
+      commitCore?._charSizeService?.measure?.();
+      commitCore?._renderService?.handleCharSizeChanged?.();
       fitTerminalToContainer(termRef.current, fitRef.current);
+      if (roleRef.current === 'controller') {
+        sendPtyResize(termRef.current.cols, termRef.current.rows);
+      }
       enforceLockedScroll(termRef.current);
     };
 
