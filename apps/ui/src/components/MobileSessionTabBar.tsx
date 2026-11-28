@@ -426,7 +426,7 @@ const MobileSessionTabsSheet: React.FC<MobileSessionTabsSheetProps> = ({
         </div>
 
         {/* SheetHeader: spacer | centered title + subtitle | "+" button */}
-        <div className="flex items-center px-4 pb-3 shrink-0">
+        <div className="flex items-center px-3 pb-3 shrink-0">
           <div className="w-9" />
           <div className="flex-1 min-w-0 text-center">
             <div className="text-[15px] font-semibold text-[#fafafa] truncate">{title}</div>
@@ -445,7 +445,7 @@ const MobileSessionTabsSheet: React.FC<MobileSessionTabsSheetProps> = ({
         </div>
 
         {/* Grouped Tab Rows */}
-        <div className="overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] space-y-4">
+        <div className="overflow-y-auto px-3 pb-[calc(env(safe-area-inset-bottom)+28px)] space-y-4">
           {sections.map((section) => (
             <div key={section.group} className="space-y-1.5">
               {sections.length > 1 && (
@@ -453,68 +453,73 @@ const MobileSessionTabsSheet: React.FC<MobileSessionTabsSheetProps> = ({
                   {sectionTitles[section.group]}
                 </div>
               )}
-              <div className="rounded-[16px] bg-[#262626] overflow-hidden divide-y divide-white/[0.07]">
-                {section.rows.map((row) => {
+              <div className="rounded-[16px] bg-[#262626] overflow-hidden">
+                {section.rows.map((row, rowIdx) => {
                   const current = row.id === activeTabId;
                   const showDot = row.dotState && row.dotState !== 'idle';
+                  const hasDetail = Boolean(row.stateWord || row.detail);
                   return (
-                    <div
-                      key={row.id}
-                      onClick={() => onSelectTab(row.id)}
-                      className="min-h-[52px] flex items-center gap-3 px-4 py-2 active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
-                    >
-                      {/* 34x34 Tile with corner AgentStateDot badge */}
-                      <div className="relative w-[34px] h-[34px] rounded-[10px] bg-[rgba(120,120,128,0.36)] flex items-center justify-center shrink-0">
-                        {renderTabIcon(row, 'w-[17px] h-[17px]')}
-                        {showDot && (
-                          <span className="absolute -top-1 -right-1 p-[2px] rounded-full bg-[#262626]">
-                            <AgentStateDot state={row.dotState!} size="sm" />
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Title + Detail */}
-                      <div className="flex-1 min-w-0">
-                        <div className="text-[15px] font-medium text-[#fafafa] truncate">
-                          {row.title}
-                        </div>
-                        {(row.stateWord || row.detail) && (
-                          <div className="text-[13px] text-[#acacac] truncate">
-                            {row.stateWord && (
-                              <span
-                                className={
-                                  row.dotState === 'failed'
-                                    ? 'text-[#ff6568]'
-                                    : row.group === 'needs-you'
-                                      ? 'text-[#fdba74]'
-                                      : ''
-                                }
-                              >
-                                {row.stateWord}
-                              </span>
-                            )}
-                            {row.stateWord && row.detail ? ' · ' : ''}
-                            {row.detail}
-                          </div>
-                        )}
-                      </div>
-
-                      {current && (
-                        <Check size={18} strokeWidth={2.6} className="text-[#3276f2] shrink-0" />
+                    <React.Fragment key={row.id}>
+                      {rowIdx > 0 && (
+                        <div className="h-px bg-white/[0.07] ml-[62px]" />
                       )}
-
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onCloseTab(row);
-                        }}
-                        aria-label={t('common.close', 'Close')}
-                        className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#898989] hover:text-[#fafafa] active:bg-white/[0.1] shrink-0 cursor-pointer"
+                      <div
+                        onClick={() => onSelectTab(row.id)}
+                        className="min-h-[52px] flex items-center gap-3 px-4 py-2 active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
                       >
-                        <X size={15} />
-                      </button>
-                    </div>
+                        {/* 34x34 Tile with corner AgentStateDot badge */}
+                        <div className="relative w-[34px] h-[34px] rounded-[10px] bg-[rgba(120,120,128,0.36)] flex items-center justify-center shrink-0">
+                          {renderTabIcon(row, 'w-[17px] h-[17px]')}
+                          {showDot && (
+                            <span className="absolute -top-1 -right-1 p-[2px] rounded-full bg-[#262626]">
+                              <AgentStateDot state={row.dotState!} size="sm" />
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Title + optional Detail (only when stateWord or non-redundant detail exists) */}
+                        <div className="flex-1 min-w-0">
+                          <div className="text-[15px] font-medium leading-[20px] text-[#fafafa] truncate">
+                            {row.title}
+                          </div>
+                          {hasDetail && (
+                            <div className="text-[13px] leading-[17px] text-[#acacac] truncate mt-[1px]">
+                              {row.stateWord && (
+                                <span
+                                  className={
+                                    row.dotState === 'failed'
+                                      ? 'text-[#ff6568]'
+                                      : row.group === 'needs-you'
+                                        ? 'text-[#fdba74]'
+                                        : ''
+                                  }
+                                >
+                                  {row.stateWord}
+                                </span>
+                              )}
+                              {row.stateWord && row.detail ? ' · ' : ''}
+                              {row.detail}
+                            </div>
+                          )}
+                        </div>
+
+                        {current && (
+                          <Check size={18} strokeWidth={2.6} className="text-[#3276f2] shrink-0" />
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onCloseTab(row);
+                          }}
+                          aria-label={t('common.close', 'Close')}
+                          className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[#898989] hover:text-[#fafafa] active:bg-white/[0.1] shrink-0 cursor-pointer"
+                        >
+                          <X size={15} />
+                        </button>
+                      </div>
+                    </React.Fragment>
                   );
                 })}
               </div>

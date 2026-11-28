@@ -1884,7 +1884,7 @@ function SidebarToggleIcon({
               id: tab.id,
               kind: 'terminal',
               title: tab.title,
-              detail: tab.account_name || tab.shell || undefined,
+              detail: tab.last_preview?.trim() || undefined,
               terminal: tab,
               dotState,
               group,
