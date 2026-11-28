@@ -165,6 +165,12 @@ export function loadSettings(): TakoSettings {
       language: lang,
       agentPermissionMode: permMode,
       defaultAgentId: defAgent,
+      mobileAutoRestoreFitMs:
+        typeof parsed.mobileAutoRestoreFitMs === 'number' &&
+        Number.isFinite(parsed.mobileAutoRestoreFitMs) &&
+        parsed.mobileAutoRestoreFitMs >= 0
+          ? parsed.mobileAutoRestoreFitMs
+          : null,
       agentConfigs: {
         codex: { ...DEFAULT_AGENT_CONFIGS.codex, ...(parsedAgents.codex ?? {}) },
         antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity, ...(parsedAgents.antigravity ?? {}) },

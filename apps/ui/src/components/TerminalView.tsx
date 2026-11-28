@@ -1258,18 +1258,28 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const handleTakeControl = async (withFit: boolean) => {
     let fitPayload: { cols: number; rows: number } | undefined;
-    if (withFit && fitRef.current && termRef.current) {
+    if (withFit && active && fitRef.current && termRef.current) {
       try {
-        fitRef.current.fit();
-        fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
+        const proposed = fitRef.current.proposeDimensions();
+        if (proposed && proposed.cols > 0 && proposed.rows > 0) {
+          fitRef.current.fit();
+          fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
+          lastSentSizeRef.current = { cols: fitPayload.cols, rows: fitPayload.rows };
+        }
       } catch {
-        // ignore fit on hidden terminal
+        // ignore fit on hidden or disposed terminal
       }
+    } else if (withFit) {
+      // Tab is currently hidden: force a fresh desktop resize when it becomes active next.
+      lastSentSizeRef.current = { cols: 0, rows: 0 };
     }
     await api.takeControl(terminalId, fitPayload, clientDeviceRef.current);
     setHeldAtPhoneFit(false);
     if (active) {
-      termRef.current?.focus();
+      requestAnimationFrame(() => {
+        syncResizeIfController();
+        termRef.current?.focus();
+      });
     }
   };
 
