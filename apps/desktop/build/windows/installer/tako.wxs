@@ -14,11 +14,13 @@
     <Property Id="ARPPRODUCTICON" Value="TakoAppIcon" />
     <Property Id="ARPHELPLINK" Value="https://github.com/cianpixel/tako" />
 
-    <!-- Finish page: Launch Tako checked by default -->
+    <!-- Default-checked shortcut & launch options -->
+    <Property Id="INSTALL_DESKTOP_SHORTCUT" Value="1" />
+    <Property Id="INSTALL_STARTMENU_SHORTCUT" Value="1" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch Tako" />
     <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
 
-    <ui:WixUI Id="WixUI_FeatureTree" />
+    <ui:WixUI Id="WixUI_InstallDir" InstallDirectory="INSTALLFOLDER" />
 
     <CustomAction
       Id="LaunchApplication"
@@ -29,6 +31,53 @@
       Return="asyncNoWait" />
 
     <UI>
+      <!-- Custom Options page with native checkboxes for Desktop & Start Menu shortcuts -->
+      <Dialog Id="TakoOptionsDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="200" Height="15" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Shortcut Options" />
+        <Control Id="Description" Type="Text" X="25" Y="23" Width="280" Height="15" Transparent="yes" NoPrefix="yes" Text="Choose which shortcuts to create for Tako." />
+        <Control Id="BannerBitmap" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="no" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+
+        <Control
+          Id="DesktopShortcutCheckBox"
+          Type="CheckBox"
+          X="25" Y="70" Width="310" Height="18"
+          Property="INSTALL_DESKTOP_SHORTCUT"
+          CheckBoxValue="1"
+          Text="Create Desktop shortcut" />
+
+        <Control
+          Id="StartMenuShortcutCheckBox"
+          Type="CheckBox"
+          X="25" Y="96" Width="310" Height="18"
+          Property="INSTALL_STARTMENU_SHORTCUT"
+          CheckBoxValue="1"
+          Text="Create Start Menu shortcut" />
+
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="InstallDirDlg" />
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="NewDialog" Value="VerifyReadyDlg" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg" />
+        </Control>
+      </Dialog>
+
+      <!-- Skip LicenseAgreementDlg: Welcome -> InstallDir -> TakoOptions -> VerifyReady -> Finish -->
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
+      <Publish
+        Dialog="InstallDirDlg"
+        Control="Next"
+        Event="NewDialog"
+        Value="TakoOptionsDlg"
+        Order="5"
+        Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="TakoOptionsDlg" Order="2" Condition="NOT Installed" />
+
       <Publish
         Dialog="ExitDialog"
         Control="Finish"
@@ -56,8 +105,12 @@
       </Component>
     </ComponentGroup>
 
-    <ComponentGroup Id="StartMenuShortcutComponents">
-      <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="C9A1F345-2B67-4D8E-8123-4F5A6B7C8D90">
+    <ComponentGroup Id="ShortcutComponents">
+      <Component
+        Id="StartMenuShortcut"
+        Directory="ApplicationProgramsFolder"
+        Guid="C9A1F345-2B67-4D8E-8123-4F5A6B7C8D90"
+        Condition="INSTALL_STARTMENU_SHORTCUT = 1">
         <Shortcut
           Id="ApplicationStartMenuShortcut"
           Name="Tako"
@@ -68,10 +121,12 @@
         <RemoveFolder Id="RemoveApplicationProgramsFolder" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\Tako" Name="installed_startmenu" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-    </ComponentGroup>
 
-    <ComponentGroup Id="DesktopShortcutComponents">
-      <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="D2E3F456-3C78-4E9F-9234-5A6B7C8D9E01">
+      <Component
+        Id="DesktopShortcut"
+        Directory="DesktopFolder"
+        Guid="D2E3F456-3C78-4E9F-9234-5A6B7C8D9E01"
+        Condition="INSTALL_DESKTOP_SHORTCUT = 1">
         <Shortcut
           Id="ApplicationDesktopShortcut"
           Name="Tako"
@@ -83,28 +138,9 @@
       </Component>
     </ComponentGroup>
 
-    <Feature
-      Id="MainApplication"
-      Title="Tako"
-      Description="Core Tako desktop application (required)."
-      Level="1"
-      AllowAbsent="no"
-      ConfigurableDirectory="INSTALLFOLDER">
+    <Feature Id="MainApplication" Title="Tako" Level="1">
       <ComponentGroupRef Id="ProductComponents" />
-      <Feature
-        Id="DesktopShortcutFeature"
-        Title="Desktop Shortcut"
-        Description="Create a Tako shortcut on your Desktop."
-        Level="1">
-        <ComponentGroupRef Id="DesktopShortcutComponents" />
-      </Feature>
-      <Feature
-        Id="StartMenuShortcutFeature"
-        Title="Start Menu Shortcut"
-        Description="Create a Tako shortcut in the Start Menu."
-        Level="1">
-        <ComponentGroupRef Id="StartMenuShortcutComponents" />
-      </Feature>
+      <ComponentGroupRef Id="ShortcutComponents" />
     </Feature>
   </Package>
 </Wix>
