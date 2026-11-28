@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
@@ -2306,7 +2307,21 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [showAgentModels, setShowAgentModels] = useState(true);
   const [hideSleepingWorkspaces, setHideSleepingWorkspaces] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
+  const optionsMenuPortalRef = useRef<HTMLDivElement | null>(null);
+  const [optionsMenuPos, setOptionsMenuPos] = useState<{ top: number; left: number } | null>(null);
   const addProjectMenuRef = useRef<HTMLDivElement | null>(null);
+  const addProjectMenuPortalRef = useRef<HTMLDivElement | null>(null);
+  const [addProjectMenuPos, setAddProjectMenuPos] = useState<{ top: number; left: number } | null>(null);
+
+  const computeClampedPopoverPos = (anchorEl: HTMLElement | null, menuWidth: number) => {
+    if (!anchorEl) return null;
+    const rect = anchorEl.getBoundingClientRect();
+    const pad = 8;
+    const vw = window.innerWidth;
+    const left = Math.min(Math.max(pad, rect.left), Math.max(pad, vw - menuWidth - pad));
+    const top = Math.min(rect.bottom + 6, Math.max(pad, window.innerHeight - 240));
+    return { top, left };
+  };
 
   const openAddProjectRequest = (req: AddProjectEntryRequestInput) => {
     const id = nextAddReqIdRef.current++;
@@ -2606,10 +2621,20 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     if (!optionsMenuOpen && !addProjectMenuOpen) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (optionsMenuOpen && optionsMenuRef.current && !optionsMenuRef.current.contains(target)) {
+      if (
+        optionsMenuOpen &&
+        optionsMenuRef.current &&
+        !optionsMenuRef.current.contains(target) &&
+        (!optionsMenuPortalRef.current || !optionsMenuPortalRef.current.contains(target))
+      ) {
         setOptionsMenuOpen(false);
       }
-      if (addProjectMenuOpen && addProjectMenuRef.current && !addProjectMenuRef.current.contains(target)) {
+      if (
+        addProjectMenuOpen &&
+        addProjectMenuRef.current &&
+        !addProjectMenuRef.current.contains(target) &&
+        (!addProjectMenuPortalRef.current || !addProjectMenuPortalRef.current.contains(target))
+      ) {
         setAddProjectMenuOpen(false);
       }
     };
@@ -3106,7 +3131,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   type="button"
                   onClick={() => {
                     setAddProjectMenuOpen(false);
-                    setOptionsMenuOpen((v) => !v);
+                    setOptionsMenuOpen((v) => {
+                      const next = !v;
+                      if (next) setOptionsMenuPos(computeClampedPopoverPos(optionsMenuRef.current, 256));
+                      return next;
+                    });
                   }}
                   className={`relative flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                     optionsMenuOpen
@@ -3123,8 +3152,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 </button>
               </TakoTooltip>
 
-              {optionsMenuOpen && (
-                <div className="absolute left-0 top-7 z-50 w-64 rounded-[12px] tako-popover p-2 text-xs text-[#e5e5e5] space-y-2">
+              {optionsMenuOpen &&
+                optionsMenuPos &&
+                createPortal(
+                  <div
+                    ref={optionsMenuPortalRef}
+                    style={{ top: optionsMenuPos.top, left: optionsMenuPos.left }}
+                    className="fixed z-[90] w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-popover p-2 text-xs text-[#e5e5e5] space-y-2"
+                  >
                   <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#808080]">
                     Workspace Options
                   </div>
@@ -3213,8 +3248,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     </span>
                     {showHiddenProjects && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
                   </button>
-                </div>
-              )}
+                  </div>,
+                  document.body,
+                )}
             </div>
 
             {/* 3. Tako Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
@@ -3224,7 +3260,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   type="button"
                   onClick={() => {
                     setOptionsMenuOpen(false);
-                    setAddProjectMenuOpen((v) => !v);
+                    setAddProjectMenuOpen((v) => {
+                      const next = !v;
+                      if (next) setAddProjectMenuPos(computeClampedPopoverPos(addProjectMenuRef.current, 240));
+                      return next;
+                    });
                   }}
                   className={`flex h-6 w-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
                     addProjectMenuOpen
@@ -3236,8 +3276,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 </button>
               </TakoTooltip>
 
-              {addProjectMenuOpen && (
-                <div className="absolute left-0 top-7 z-50 w-60 rounded-[12px] tako-menu p-1 text-xs text-[#e5e5e5] space-y-0.5">
+              {addProjectMenuOpen &&
+                addProjectMenuPos &&
+                createPortal(
+                  <div
+                    ref={addProjectMenuPortalRef}
+                    style={{ top: addProjectMenuPos.top, left: addProjectMenuPos.left }}
+                    className="fixed z-[90] w-60 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu p-1 text-xs text-[#e5e5e5] space-y-0.5"
+                  >
                   {/* Header row: "Add project" on left + "Local Windows >" host chip on right (AddProjectMenu.tsx) */}
                   <div className="relative flex min-h-[26px] items-center justify-between gap-2 py-0.5 pr-1 pl-2.5">
                     <span className="shrink-0 text-[11px] font-semibold text-[#acacac] select-none">
@@ -3436,8 +3482,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       {t('addProject.createNewProjectMenu', 'Create new project…')}
                     </span>
                   </button>
-                </div>
-              )}
+                  </div>,
+                  document.body,
+                )}
             </div>
 
             {/* 4. Tako New Workspace Button (Plus) */}
