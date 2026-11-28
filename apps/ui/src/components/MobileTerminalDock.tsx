@@ -23,6 +23,7 @@ import {
   encodeKeyCombo,
   type ModifierName,
   resolveAgentSmartKeys,
+  sameSmartKeySet,
   type SmartRailKeyName,
   useMobileTerminalKeyConfig,
 } from '../utils/mobileTerminalKeys';
@@ -52,6 +53,8 @@ interface SpeechRecognitionLike {
 type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 interface MobileTerminalDockProps {
+  terminalId: string;
+  canSend: boolean;
   kbOpen: boolean;
   onDismissKeyboard: () => void;
   displayMode: 'phone' | 'desktop';
@@ -78,8 +81,11 @@ const REPEAT_INTERVAL_MS = 45;
 const LONG_PRESS_CUSTOM_MS = 400;
 const LONG_PRESS_ATTACH_MS = 350;
 const MOVE_CANCEL_PX = 8;
+const RELEASE_SETTLE_MS = 300;
 
 export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
+  terminalId,
+  canSend,
   kbOpen,
   onDismissKeyboard,
   displayMode,
@@ -103,7 +109,20 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   const { t } = useTranslation();
   const { config, addCustomKey, removeCustomKey, setSmartRailEnabled } = useMobileTerminalKeyConfig();
 
-  const smartKeySet = useMemo(
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const terminalIdRef = useRef(terminalId);
+  terminalIdRef.current = terminalId;
+  const canSendRef = useRef(canSend);
+  canSendRef.current = canSend;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const latestSmartKeys = useMemo(
     () =>
       config.smartRailEnabled
         ? resolveAgentSmartKeys(agentCommand, agentTitle, activityState)
@@ -111,12 +130,84 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
     [config.smartRailEnabled, agentCommand, agentTitle, activityState],
   );
 
+  // Hold Smart Rail steady from touch-down through release settle (300ms) so live agent transitions
+  // never shift keys sideways under a resting finger; scroll back to x=0 when shown smart keys change.
+  const [shownSmartKeys, setShownSmartKeys] = useState(latestSmartKeys);
+  const latestSmartKeysRef = useRef(latestSmartKeys);
+  const rowTouchRef = useRef({ down: false, moved: false, x: 0, y: 0 });
+  const settleTimerRef = useRef<number | null>(null);
+  const pressRevisionRef = useRef(0);
+  const armedRef = useRef(new Map<string, number>());
+  const lastScrollLeftRef = useRef(0);
+
+  const isRowHolding = () => rowTouchRef.current.down || settleTimerRef.current !== null;
+
+  const commitShownSmartKeys = useCallback(() => {
+    setShownSmartKeys((cur) =>
+      sameSmartKeySet(cur, latestSmartKeysRef.current) ? cur : latestSmartKeysRef.current,
+    );
+  }, []);
+
+  useEffect(() => {
+    latestSmartKeysRef.current = latestSmartKeys;
+    if (!isRowHolding()) {
+      commitShownSmartKeys();
+    }
+  }, [latestSmartKeys, commitShownSmartKeys]);
+
+  const prevShownSmartKeysRef = useRef(shownSmartKeys);
+  useEffect(() => {
+    if (!sameSmartKeySet(prevShownSmartKeysRef.current, shownSmartKeys)) {
+      prevShownSmartKeysRef.current = shownSmartKeys;
+      if (scrollRef.current) {
+        scrollRef.current.scrollLeft = 0;
+        lastScrollLeftRef.current = 0;
+      }
+    }
+  }, [shownSmartKeys]);
+
+  const clearSettleTimer = useCallback(() => {
+    if (settleTimerRef.current !== null) {
+      window.clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => clearSettleTimer, [clearSettleTimer]);
+
+  const settleRow = useCallback(() => {
+    clearSettleTimer();
+    if (!rowTouchRef.current.down) {
+      commitShownSmartKeys();
+    }
+  }, [clearSettleTimer, commitShownSmartKeys]);
+
+  const armRowKey = useCallback((id: string) => {
+    armedRef.current.set(id, pressRevisionRef.current);
+  }, []);
+
+  const fireRowKey = useCallback(
+    (id: string, e: React.MouseEvent<HTMLButtonElement>, action: () => void) => {
+      const armedAt = armedRef.current.get(id);
+      armedRef.current.delete(id);
+      const isA11yClick = e.detail === 0;
+      if (armedAt === undefined ? isA11yClick : armedAt === pressRevisionRef.current) {
+        action();
+      }
+      settleRow();
+    },
+    [settleRow],
+  );
+
   const sendSmartKey = useCallback(
     (key: AgentSmartKey) => {
+      const targetTerminalId = terminalIdRef.current;
       void (async () => {
         for (let i = 0; i < key.writes.length; i++) {
           if (i > 0) {
             await new Promise((resolve) => window.setTimeout(resolve, AGENT_SMART_KEY_STEP_MS));
+          }
+          if (!mountedRef.current || terminalIdRef.current !== targetTerminalId || !canSendRef.current) {
+            return;
           }
           onSendSequence(key.writes[i], key.writes[i] === '\x1b' || key.writes[i] === '\r');
         }
@@ -423,25 +514,31 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   );
 
   const renderBuiltinKey = (def: BuiltinTerminalKey) => {
+    const disabledCls = !canSend ? 'opacity-40 pointer-events-none' : '';
     if (def.repeatable) {
       return (
         <button
           key={def.id}
           type="button"
+          disabled={!canSend}
           onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => handleRepeatablePointerDown(def, e)}
+          onPointerDown={(e) => {
+            armRowKey(def.id);
+            handleRepeatablePointerDown(def, e);
+          }}
           onPointerMove={handleRepeatablePointerMove}
           onPointerUp={stopRepeat}
           onPointerCancel={stopRepeat}
           onPointerLeave={stopRepeat}
-          onClick={() => {
+          onClick={(e) => {
             if (repeatDidFireRef.current) {
               repeatDidFireRef.current = false;
+              settleRow();
               return;
             }
-            sendBuiltinKey(def);
+            fireRowKey(def.id, e, () => sendBuiltinKey(def));
           }}
-          className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
+          className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${disabledCls}`}
         >
           {def.label}
         </button>
@@ -452,9 +549,11 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       <button
         key={def.id}
         type="button"
+        disabled={!canSend}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => sendBuiltinKey(def)}
-        className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
+        onPointerDown={() => armRowKey(def.id)}
+        onClick={(e) => fireRowKey(def.id, e, () => sendBuiltinKey(def))}
+        className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${disabledCls}`}
       >
         {def.label}
       </button>
@@ -474,12 +573,14 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       <button
         key={`mod-${name}`}
         type="button"
+        disabled={!canSend}
         aria-pressed={state !== 'off'}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          onToggleModifier(name);
-        }}
-        className={`h-8 min-w-[34px] px-[9px] rounded-[12px] border font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-colors ${cls}`}
+        onPointerDown={() => armRowKey(`mod:${name}`)}
+        onClick={(e) => fireRowKey(`mod:${name}`, e, () => onToggleModifier(name))}
+        className={`h-8 min-w-[34px] px-[9px] rounded-[12px] border font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-colors ${cls} ${
+          !canSend ? 'opacity-40 pointer-events-none' : ''
+        }`}
       >
         {label}
       </button>
@@ -516,7 +617,41 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       />
 
       {/* Row 1: Accessory Key Bar (46px, exact tokens: bgPanel #171717, key bgRaised #262626, height 32, radius 12) */}
-      <div className="h-[46px] flex items-center gap-2 px-2 border-t border-white/[0.07] bg-[#171717]">
+      <div
+        className="h-[46px] flex items-center gap-2 px-2 border-t border-white/[0.07] bg-[#171717]"
+        onTouchStart={(e) => {
+          const touch = e.touches[0];
+          if (!touch) return;
+          rowTouchRef.current = { down: true, moved: false, x: touch.pageX, y: touch.pageY };
+          clearSettleTimer();
+        }}
+        onTouchMove={(e) => {
+          const touch = e.touches[0];
+          if (!touch) return;
+          const start = rowTouchRef.current;
+          if (!start.moved && Math.hypot(touch.pageX - start.x, touch.pageY - start.y) > MOVE_CANCEL_PX) {
+            start.moved = true;
+            pressRevisionRef.current += 1;
+            stopRepeat();
+            cancelCustomPress();
+          }
+        }}
+        onTouchEnd={() => {
+          rowTouchRef.current.down = false;
+          if (settleTimerRef.current === null) {
+            settleTimerRef.current = window.setTimeout(settleRow, RELEASE_SETTLE_MS);
+          }
+        }}
+        onTouchCancel={() => {
+          pressRevisionRef.current += 1;
+          stopRepeat();
+          cancelCustomPress();
+          rowTouchRef.current.down = false;
+          if (settleTimerRef.current === null) {
+            settleTimerRef.current = window.setTimeout(settleRow, RELEASE_SETTLE_MS);
+          }
+        }}
+      >
         {/* Fixed leading Dismiss Keyboard button (visible only when soft keyboard is open) */}
         {kbOpen && (
           <button
@@ -535,34 +670,49 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           </button>
         )}
 
-        {/* Horizontally scrollable strip */}
-        <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-[7px]">
+        {/* Horizontally scrollable strip (h-full so 40px Smart Rail capsule is never vertically clipped) */}
+        <div
+          ref={scrollRef}
+          onScroll={(e) => {
+            const x = e.currentTarget.scrollLeft;
+            const moved = x !== lastScrollLeftRef.current;
+            lastScrollLeftRef.current = x;
+            if (moved && rowTouchRef.current.down) {
+              pressRevisionRef.current += 1;
+              stopRepeat();
+              cancelCustomPress();
+            }
+          }}
+          className="flex-1 min-w-0 h-full flex items-center gap-2 overflow-x-auto no-scrollbar"
+        >
           {/* 0. Smart Rail Capsule (when enabled and an AI agent is running in this tab) */}
-          {smartKeySet && (
+          {shownSmartKeys && (
             <>
               <div className="h-10 flex items-center gap-1 pl-2 pr-1 rounded-[16px] border border-[#fafafa]/[0.09] bg-[#1f1f1f] shrink-0">
-                <span className="inline-flex items-center justify-center text-[#acacac] mr-0.5 shrink-0">
-                  {smartKeySet.agent === 'codex' ? (
+                <span className="inline-flex items-center justify-center text-[#acacac] shrink-0">
+                  {shownSmartKeys.agent === 'codex' ? (
                     <OpenAIIcon className="w-[13px] h-[13px]" />
-                  ) : smartKeySet.agent === 'antigravity' ? (
+                  ) : shownSmartKeys.agent === 'antigravity' ? (
                     <AntigravityIcon className="w-[13px] h-[13px]" />
                   ) : (
                     <Sparkles size={13} strokeWidth={2} />
                   )}
                 </span>
-                {smartKeySet.keys.map((sk) => {
+                {shownSmartKeys.keys.map((sk) => {
                   const word = sk.name ? smartKeyWord(sk.name) : null;
                   return (
                     <button
                       key={sk.id}
                       type="button"
+                      disabled={!canSend}
                       onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => sendSmartKey(sk)}
+                      onPointerDown={() => armRowKey(`smart:${sk.id}`)}
+                      onClick={(e) => fireRowKey(`smart:${sk.id}`, e, () => sendSmartKey(sk))}
                       className={`h-8 min-w-[34px] px-[9px] rounded-[12px] shrink-0 select-none inline-flex items-center justify-center transition-opacity active:opacity-70 ${
                         sk.primary
                           ? 'bg-[#e5e5e5] text-[#0a0a0a]'
                           : 'bg-[#262626] text-[#fafafa]'
-                      }`}
+                      } ${!canSend ? 'opacity-40 pointer-events-none' : ''}`}
                     >
                       {word ? (
                         <span className="flex flex-col items-center justify-center leading-none">
@@ -595,8 +745,10 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           {/* 1. Phone / Desktop Display Mode Toggle */}
           <button
             type="button"
+            disabled={!canSend}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={onToggleDisplayMode}
+            onPointerDown={() => armRowKey('displayMode')}
+            onClick={(e) => fireRowKey('displayMode', e, onToggleDisplayMode)}
             title={
               displayMode === 'phone'
                 ? t('mobileKeys.switchToDesktopFit', 'Switch to desktop view')
@@ -607,7 +759,9 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
                 ? t('mobileKeys.switchToDesktopFit', 'Switch to desktop view')
                 : t('mobileKeys.switchToPhoneFit', 'Fit terminal to phone')
             }
-            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
+            className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity ${
+              !canSend ? 'opacity-40 pointer-events-none' : ''
+            }`}
           >
             {displayMode === 'phone' ? (
               <Monitor size={15} strokeWidth={2} className="text-[#fafafa]" />
@@ -620,9 +774,13 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           {showPaste && (
             <button
               type="button"
+              disabled={!canSend}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => void onPaste()}
-              className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
+              onPointerDown={() => armRowKey('paste')}
+              onClick={(e) => fireRowKey('paste', e, () => void onPaste())}
+              className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${
+                !canSend ? 'opacity-40 pointer-events-none' : ''
+              }`}
             >
               {t('terminal.paste', 'Paste')}
             </button>
@@ -640,8 +798,10 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             <button
               key={item.id}
               type="button"
+              disabled={!canSend}
               onMouseDown={(e) => e.preventDefault()}
               onPointerDown={(e) => {
+                armRowKey(`custom:${item.id}`);
                 cancelCustomPress();
                 customLongPressedRef.current = false;
                 customStartRef.current = { x: e.clientX, y: e.clientY };
@@ -665,14 +825,17 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
                 e.preventDefault();
                 setRemoveTarget(item);
               }}
-              onClick={() => {
+              onClick={(e) => {
                 if (customLongPressedRef.current) {
                   customLongPressedRef.current = false;
+                  settleRow();
                   return;
                 }
-                onSendSequence(item.bytes, item.pressEnter);
+                fireRowKey(`custom:${item.id}`, e, () => onSendSequence(item.bytes, item.pressEnter));
               }}
-              className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 border border-[#fafafa]/[0.09] text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
+              className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 border border-[#fafafa]/[0.09] text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${
+                !canSend ? 'opacity-40 pointer-events-none' : ''
+              }`}
             >
               {item.label}
             </button>
@@ -682,7 +845,8 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setAddModalOpen(true)}
+            onPointerDown={() => armRowKey('addKey')}
+            onClick={(e) => fireRowKey('addKey', e, () => setAddModalOpen(true))}
             aria-label={t('mobileKeys.addShortcut', 'Add Shortcut')}
             className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
           >
@@ -694,8 +858,12 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       {/* Row 2: Live Input Bar (composerSurface #1f1f1f, inputBorder #737373, 16px mono) + Circular 38x38 Attach & Mic */}
       <div className="flex items-center gap-2 px-3 py-2 bg-[#171717]">
         <div
-          onClick={() => liveInputRef.current?.focus()}
-          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 px-3 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus-within:border-[#3276f2] focus-within:ring-1 focus-within:ring-[#3276f2] cursor-text"
+          onClick={() => {
+            if (canSend) liveInputRef.current?.focus();
+          }}
+          className={`flex-1 min-w-0 min-h-[44px] flex items-center gap-2 px-3 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus-within:border-[#3276f2] focus-within:ring-1 focus-within:ring-[#3276f2] cursor-text ${
+            !canSend ? 'opacity-40 pointer-events-none' : ''
+          }`}
         >
           <Keyboard size={17} strokeWidth={2} className="text-[#acacac] shrink-0" />
           <div className="flex-1 min-w-0 flex flex-col justify-center py-1">
@@ -705,6 +873,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             <textarea
               ref={liveInputRef}
               rows={1}
+              disabled={!canSend}
               value={liveValue}
               onChange={onLiveChange}
               onKeyDown={onLiveKeyDown}
@@ -722,7 +891,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         {/* Circular 38x38 Attach button: tap = photo, long-press 350ms = file */}
         <button
           type="button"
-          disabled={uploadingFiles}
+          disabled={!canSend || uploadingFiles}
           onMouseDown={(e) => e.preventDefault()}
           onPointerDown={handleAttachPointerDown}
           onPointerUp={handleAttachPointerUp}
@@ -730,11 +899,13 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           onPointerLeave={cancelAttachTimer}
           onContextMenu={(e) => {
             e.preventDefault();
-            fileInputRef.current?.click();
+            if (canSend && !uploadingFiles) fileInputRef.current?.click();
           }}
           title={t('mobileKeys.attachHint', 'Tap for photo, hold for file')}
           aria-label={t('mobileKeys.attachHint', 'Tap for photo, hold for file')}
-          className="w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity"
+          className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity ${
+            !canSend || uploadingFiles ? 'opacity-40 pointer-events-none' : ''
+          }`}
         >
           {uploadingFiles ? (
             <Loader2 size={17} strokeWidth={2.4} className="animate-spin text-[#acacac]" />
@@ -746,6 +917,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         {/* Circular 38x38 Voice / Mic button */}
         <button
           type="button"
+          disabled={!canSend && !voiceActive}
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleToggleVoice}
           aria-pressed={voiceActive}
@@ -754,7 +926,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             voiceActive
               ? 'bg-red-500/20 text-[#ff6568] animate-pulse'
               : 'bg-[#262626] text-[#acacac]'
-          }`}
+          } ${!canSend && !voiceActive ? 'opacity-40 pointer-events-none' : ''}`}
         >
           {voiceActive ? (
             <MicOff size={17} strokeWidth={2.4} />

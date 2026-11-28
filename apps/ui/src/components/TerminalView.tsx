@@ -1598,6 +1598,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
       {/* Mobile Bottom Dock: Accessory Key Bar + Live Input + Attach + Voice */}
       <MobileTerminalDock
+        terminalId={terminalId}
+        canSend={connState !== 'exited'}
         kbOpen={mobileKbOpen}
         onDismissKeyboard={dismissMobileKeyboard}
         displayMode={mobileDisplayMode}

@@ -86,7 +86,7 @@ const smartPlain = (id: string, combo: string, write: string): AgentSmartKey => 
 
 const SMART_RAIL_KEYS: Record<
   SmartRailAgent,
-  Record<'working' | 'permission' | 'idle', readonly AgentSmartKey[]>
+  Partial<Record<'working' | 'permission' | 'idle', readonly AgentSmartKey[]>>
 > = {
   codex: {
     working: [
@@ -98,10 +98,6 @@ const SMART_RAIL_KEYS: Record<
       smartWord('yes', 'y', ['y'], true),
       smartWord('no', 'n', ['n']),
     ],
-    idle: [
-      smartWord('history', '↑', ['\x1b[A']),
-      smartWord('mode', '⇧Tab', ['\x1b[Z']),
-    ],
   },
   antigravity: {
     working: [
@@ -111,10 +107,6 @@ const SMART_RAIL_KEYS: Record<
     permission: [
       smartWord('yes', 'y', ['y'], true),
       smartWord('no', 'n', ['n']),
-    ],
-    idle: [
-      smartWord('history', '↑', ['\x1b[A']),
-      smartWord('mode', '⇧Tab', ['\x1b[Z']),
     ],
   },
   claude: {
@@ -143,17 +135,40 @@ const SMART_RAIL_KEYS: Record<
       smartWord('confirm', 'Enter', ['\r'], true),
       smartWord('reject', 'Esc', ['\x1b']),
     ],
-    idle: [smartWord('history', '↑', ['\x1b[A'])],
   },
 };
 
-export function detectSmartRailAgent(command?: string, title?: string): SmartRailAgent | null {
-  const haystack = `${command ?? ''} ${title ?? ''}`.toLowerCase();
-  if (!haystack.trim()) return null;
-  if (/\bcodex\b/.test(haystack)) return 'codex';
-  if (/\b(agy|antigravity)\b/.test(haystack)) return 'antigravity';
-  if (/\bclaude\b/.test(haystack)) return 'claude';
-  if (/\bopencode\b/.test(haystack)) return 'opencode';
+function isShellProcessTitle(title?: string): boolean {
+  const t = (title ?? '').trim().toLowerCase();
+  if (!t) return false;
+  return /^(powershell|pwsh|cmd|cmd\.exe|bash|zsh|sh|fish|wsl)(\b|\.exe|$)/i.test(t);
+}
+
+function matchAgentToken(text: string): SmartRailAgent | null {
+  const s = text.toLowerCase();
+  if (!s.trim()) return null;
+  if (/\bcodex\b/.test(s)) return 'codex';
+  if (/\b(agy|antigravity)\b/.test(s)) return 'antigravity';
+  if (/\bclaude\b/.test(s)) return 'claude';
+  if (/\bopencode\b/.test(s)) return 'opencode';
+  return null;
+}
+
+export function detectSmartRailAgent(
+  command?: string,
+  title?: string,
+  activityState?: string,
+): SmartRailAgent | null {
+  // If agent reported done and the tab title returned to a plain shell, it is no longer running an agent.
+  if (activityState === 'done' && isShellProcessTitle(title)) {
+    return null;
+  }
+  const fromCmd = matchAgentToken(command ?? '');
+  if (fromCmd) return fromCmd;
+  // Fallback to title only when the terminal is actively reporting an agent state (avoids false positives on renamed shells).
+  if (activityState === 'working' || activityState === 'permission') {
+    return matchAgentToken(title ?? '');
+  }
   return null;
 }
 
@@ -162,8 +177,8 @@ export function resolveAgentSmartKeys(
   title?: string,
   activityState?: string,
 ): AgentSmartKeySet | null {
-  if (activityState === 'exited') return null;
-  const agent = detectSmartRailAgent(command, title);
+  if (!activityState || activityState === 'exited') return null;
+  const agent = detectSmartRailAgent(command, title, activityState);
   if (!agent) return null;
   const phase: 'working' | 'permission' | 'idle' =
     activityState === 'working'
@@ -174,6 +189,22 @@ export function resolveAgentSmartKeys(
   const keys = SMART_RAIL_KEYS[agent][phase];
   if (!keys || keys.length === 0) return null;
   return { agent, state: phase, keys };
+}
+
+/** Whether two sets draw the same keys, so a fresh status object doesn't redraw or scroll-reset the row. */
+export function sameSmartKeySet(
+  a: AgentSmartKeySet | null,
+  b: AgentSmartKeySet | null,
+): boolean {
+  return (
+    a === b ||
+    (a !== null &&
+      b !== null &&
+      a.agent === b.agent &&
+      a.state === b.state &&
+      a.keys.length === b.keys.length &&
+      a.keys.every((key, index) => key.id === b.keys[index]?.id))
+  );
 }
 
 export const BUILTIN_TERMINAL_KEYS: readonly BuiltinTerminalKey[] = [
@@ -403,7 +434,7 @@ export function getDefaultMobileKeyConfig(): MobileTerminalKeyConfig {
     builtinOrder: [...DEFAULT_BUILTIN_ORDER],
     hiddenBuiltins: [],
     customKeys: [],
-    smartRailEnabled: true,
+    smartRailEnabled: false,
   };
 }
 
@@ -462,8 +493,7 @@ export function normalizeMobileKeyConfig(raw: unknown): MobileTerminalKeyConfig 
     }
   }
 
-  const smartRailEnabled =
-    typeof obj.smartRailEnabled === 'boolean' ? obj.smartRailEnabled : true;
+  const smartRailEnabled = obj.smartRailEnabled === true;
 
   return { builtinOrder, hiddenBuiltins, customKeys, smartRailEnabled };
 }
