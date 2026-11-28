@@ -632,8 +632,18 @@ export default function App() {
   );
 
   const handleWorkspaceCreated = useCallback(
-    async ({ projectId, worktree, launchMode, accountId }: WorkspaceCreatedAction) => {
+    async ({ projectId, worktree, launchMode, accountId, setupScript }: WorkspaceCreatedAction) => {
       selectWorkspace(projectId, worktree.path, worktree.branch);
+      if (setupScript && setupScript.trim()) {
+        await handleNewTerminal(
+          setupScript.trim(),
+          accountId,
+          false,
+          worktree.path,
+          projectId,
+          worktree.branch,
+        );
+      }
       if (launchMode === 'codex') {
         await handleNewTerminal(
           buildEffectiveAgentCommand('codex', loadSettings()),
@@ -644,6 +654,17 @@ export default function App() {
           worktree.branch,
           undefined,
           'codex',
+        );
+      } else if (launchMode === 'antigravity') {
+        await handleNewTerminal(
+          buildEffectiveAgentCommand('antigravity', loadSettings()),
+          accountId,
+          false,
+          worktree.path,
+          projectId,
+          worktree.branch,
+          undefined,
+          'agy',
         );
       } else if (launchMode === 'shell') {
         await handleNewTerminal(undefined, accountId, false, worktree.path, projectId, worktree.branch);

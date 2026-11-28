@@ -916,6 +916,10 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       cleanTitlePrefix.length > 0 && previewBody.toLowerCase().startsWith(cleanTitlePrefix);
     const showPreview = !isExpanded && previewBody.length > 0 && !previewDuplicatesTitle;
     const providerLabel = sess.provider === 'antigravity' ? 'Antigravity' : 'Codex';
+    const isCurrentWorktree =
+      Boolean(sess.raw_cwd && activeWorktreePath) &&
+      normalizePath(sess.raw_cwd) === normalizePath(activeWorktreePath);
+    const projectBadgeLabel = (sess.project_name || basenameOf(sess.raw_cwd) || '').trim();
 
     return (
       <div
@@ -1065,7 +1069,13 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               </span>
             </>
           )}
-          {sess.last_account && (
+          {sess.model && (
+            <>
+              <span className="shrink-0 text-[#525252]">·</span>
+              <span className="min-w-0 truncate text-[#acacac]">{sess.model}</span>
+            </>
+          )}
+          {!sess.model && sess.last_account && (
             <>
               <span className="shrink-0 text-[#525252]">·</span>
               <span className="min-w-0 truncate text-[#737373]">{sess.last_account.display_name}</span>
@@ -1082,6 +1092,23 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             </TakoTooltip>
           )}
         </div>
+
+        {/* Row 4: Context Pills (Project tab: Current worktree + ■ Project | All tab: ■ Project) */}
+        {(effectiveScope === 'project' || effectiveScope === 'all') && (isCurrentWorktree || projectBadgeLabel) && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            {effectiveScope === 'project' && isCurrentWorktree && (
+              <span className="inline-flex h-5 items-center rounded border border-white/[0.1] bg-white/[0.04] px-1.5 text-[10.5px] font-medium text-[#acacac]">
+                {t('history.currentWorktree', 'Current worktree')}
+              </span>
+            )}
+            {projectBadgeLabel && (
+              <span className="inline-flex h-5 max-w-full items-center gap-1.5 rounded border border-white/[0.1] bg-white/[0.04] px-1.5 text-[10.5px] font-semibold text-[#e5e5e5]">
+                <span className="inline-block size-1.5 shrink-0 rounded-[1px] bg-[#acacac]" aria-hidden="true" />
+                <span className="truncate">{projectBadgeLabel}</span>
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Expanded Inline Details Card (Action Bar + First Prompt + Latest Turns + Worktree + Account) */}
         {isExpanded && (

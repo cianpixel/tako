@@ -3,18 +3,46 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, Worktree } from '../api/client';
 import { loadSettings } from '../utils/settings';
 import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
-import { Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, X } from 'lucide-react';
-import { OpenAIIcon } from './ProviderIcons';
+import { ChevronDown, Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, Wrench, X } from 'lucide-react';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { TakoSelect } from './TakoSelect';
 import { useTranslation } from '../i18n';
 
-export type WorkspaceLaunchMode = 'codex' | 'shell' | 'none';
+export type WorkspaceLaunchMode = 'codex' | 'antigravity' | 'shell' | 'none';
 
 export interface WorkspaceCreatedAction {
   projectId: string;
   worktree: Worktree;
   launchMode: WorkspaceLaunchMode;
   accountId?: string;
+  setupScript?: string;
+}
+
+const SETUP_SCRIPTS_STORAGE_KEY = 'tako_project_setup_scripts_v1';
+
+function loadProjectSetupScript(projectId: string): string {
+  try {
+    const raw = localStorage.getItem(SETUP_SCRIPTS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    return typeof parsed[projectId] === 'string' ? parsed[projectId] : '';
+  } catch {
+    return '';
+  }
+}
+
+function saveProjectSetupScript(projectId: string, script: string): void {
+  try {
+    const raw = localStorage.getItem(SETUP_SCRIPTS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    if (script.trim()) {
+      parsed[projectId] = script;
+    } else {
+      delete parsed[projectId];
+    }
+    localStorage.setItem(SETUP_SCRIPTS_STORAGE_KEY, JSON.stringify(parsed));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 interface CreateWorktreeModalProps {
@@ -39,6 +67,8 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
   const [baseBranch, setBaseBranch] = useState('');
   const [launchMode, setLaunchMode] = useState<WorkspaceLaunchMode>(() => loadSettings().defaultLaunchAgent);
   const [selectedAccountId, setSelectedAccountId] = useState<string>('');
+  const [setupScript, setSetupScript] = useState<string>('');
+  const [setupScriptOpen, setSetupScriptOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -48,6 +78,9 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       setSelectedProjectId(projectId);
       const prj = projects.find((p) => p.id === projectId);
       setSelectedAccountId(prj?.default_codex_account_id ?? '');
+      const savedScript = loadProjectSetupScript(projectId);
+      setSetupScript(savedScript);
+      setSetupScriptOpen(Boolean(savedScript.trim()));
       setLaunchMode(loadSettings().defaultLaunchAgent);
       setBranchInput('');
       setBaseBranch('');
@@ -104,6 +137,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
     setBusy(true);
     setErr(null);
     try {
+      saveProjectSetupScript(selectedProjectId, setupScript);
       const wt = await api.createWorktree(selectedProjectId, {
         branch: effectiveBranch,
         base_branch: baseBranch || undefined,
@@ -115,6 +149,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
         worktree: wt,
         launchMode,
         accountId: selectedAccountId || undefined,
+        setupScript: setupScript.trim() || undefined,
       });
       setBranchInput('');
       onClose();
@@ -257,7 +292,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               {t('worktree.agentLabel', 'Agent')}{' '}
               <span className="text-[#737373] font-normal">{t('common.optional', '[Optional]')}</span>
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button
                 type="button"
                 onClick={() => setLaunchMode('codex')}
@@ -269,10 +304,28 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
                   <OpenAIIcon className="w-3.5 h-3.5 text-[#e5e5e5]" />
-                  Codex CLI
+                  Codex
                 </div>
                 <div className="text-[10px] text-[#737373] mt-0.5">
-                  {t('worktree.launchCodexSub', 'Launch AI agent immediately')}
+                  {t('worktree.launchCodexSub', 'Launch Codex CLI')}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setLaunchMode('antigravity')}
+                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                  launchMode === 'antigravity'
+                    ? 'border-white/[0.22] bg-[#262626] text-[#f0f0f0]'
+                    : 'border-white/[0.07] bg-[#121212] text-[#acacac] hover:border-white/[0.14]'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
+                  <AntigravityIcon className="w-3.5 h-3.5" />
+                  Antigravity
+                </div>
+                <div className="text-[10px] text-[#737373] mt-0.5">
+                  {t('worktree.launchAgySub', 'Launch agy CLI')}
                 </div>
               </button>
 
@@ -287,10 +340,10 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
               >
                 <div className="flex items-center gap-1.5 font-medium text-xs text-[#f0f0f0]">
                   <TerminalIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
-                  {t('worktree.launchShellTitle', 'Blank Terminal')}
+                  {t('worktree.launchShellTitle', 'Terminal')}
                 </div>
                 <div className="text-[10px] text-[#737373] mt-0.5">
-                  {t('worktree.launchShellSub', 'Open a new PowerShell')}
+                  {t('worktree.launchShellSub', 'Open PowerShell')}
                 </div>
               </button>
 
@@ -308,9 +361,41 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   {t('worktree.launchNoneTitle', 'Worktree only')}
                 </div>
                 <div className="text-[10px] text-[#737373] mt-0.5">
-                  {t('worktree.launchNoneSub', 'Open empty Launchpad')}
+                  {t('worktree.launchNoneSub', 'Empty Launchpad')}
                 </div>
               </button>
+            </div>
+
+            {/* 4. Optional Setup Script (persisted per project) */}
+            <div className="pt-1">
+              <button
+                type="button"
+                onClick={() => setSetupScriptOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 text-[11px] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
+              >
+                <ChevronDown
+                  className={`w-3 h-3 transition-transform ${setupScriptOpen ? '' : '-rotate-90'}`}
+                />
+                <Wrench className="w-3 h-3" />
+                <span>{t('worktree.setupScriptToggle', 'Setup script (runs in new worktree)')}</span>
+                {setupScript.trim() && (
+                  <span className="px-1.5 py-0 rounded bg-white/[0.08] text-[10px] text-[#e5e5e5]">
+                    configured
+                  </span>
+                )}
+              </button>
+              {setupScriptOpen && (
+                <textarea
+                  rows={2}
+                  value={setupScript}
+                  onChange={(e) => setSetupScript(e.target.value)}
+                  placeholder={t(
+                    'worktree.setupScriptPlaceholder',
+                    'e.g. pnpm install',
+                  )}
+                  className="mt-1.5 w-full resize-none rounded-lg bg-[#121212] border border-white/[0.08] px-3 py-2 font-mono text-[11.5px] text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/[0.22]"
+                />
+              )}
             </div>
 
             {launchMode === 'codex' && codexAccounts.length > 0 && (

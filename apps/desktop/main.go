@@ -61,6 +61,16 @@ func (a *App) handleNotificationClick(notificationID string) {
 func (a *App) domReady(ctx context.Context) {
 	wailsRuntime.WindowShow(ctx)
 	wailsRuntime.WindowUnminimise(ctx)
+	wailsRuntime.OnFileDrop(ctx, func(x, y int, paths []string) {
+		if len(paths) == 0 {
+			return
+		}
+		wailsRuntime.EventsEmit(ctx, "tako:native-file-drop", map[string]any{
+			"x":     x,
+			"y":     y,
+			"paths": paths,
+		})
+	})
 }
 
 func (a *App) showWindow() {
@@ -369,6 +379,8 @@ func main() {
 		DragAndDrop: &options.DragAndDrop{
 			EnableFileDrop:     true,
 			DisableWebViewDrop: false,
+			CSSDropProperty:    "--wails-drop-target",
+			CSSDropValue:       "drop",
 		},
 		Debug: options.Debug{
 			OpenInspectorOnStartup: false,

@@ -154,6 +154,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               }
               case 'settings.updated':
                 void pullSyncedPrefs();
+                void qc.invalidateQueries({ queryKey: ['launcher-account'] });
                 break;
               case 'notification.clicked': {
                 const payload = msg.payload as

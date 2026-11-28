@@ -6,6 +6,10 @@ import { notificationStore } from '../utils/notifications';
 import { pushSyncedPref } from '../utils/syncedPrefs';
 import { AddProjectEntryRequest, AddProjectEntryRequestInput, AddProjectModal } from './AddProjectModal';
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
+import {
+  DeleteWorktreeDialog,
+  shouldSkipCleanWorktreeDeleteConfirm,
+} from './DeleteWorktreeDialog';
 import { FolderPickerModal } from './FolderPickerModal';
 import { TakoTooltip } from './TakoTooltip';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
@@ -229,7 +233,7 @@ export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus
   return (
     <span
       className="inline-flex h-3 w-3 shrink-0 items-center justify-center"
-      title={status === 'done' || status === 'active' ? 'Active / Done' : 'Inactive'}
+      title={status === 'done' ? 'Done' : status === 'active' ? 'Active' : 'Inactive'}
     >
       <span
         className={`block w-2 h-2 rounded-full ${
@@ -792,6 +796,7 @@ const ProjectWorkspacesGroup: React.FC<{
   const [wtMenu, setWtMenu] = useState<{ wt: Worktree; x: number; y: number } | null>(null);
   const [subMenu, setSubMenu] = useState<ActiveSubMenu>(null);
   const [editModalWt, setEditModalWt] = useState<Worktree | null>(null);
+  const [deleteModalWt, setDeleteModalWt] = useState<Worktree | null>(null);
   const [editName, setEditName] = useState('');
   const [editComment, setEditComment] = useState('');
   const [expandedAgentSummaryWTs, setExpandedAgentSummaryWTs] = useState<Record<string, boolean>>({});
@@ -939,69 +944,34 @@ const ProjectWorkspacesGroup: React.FC<{
     setWtMenu(null);
   };
 
+  const finishWorktreeDeleted = (wt: Worktree) => {
+    qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
+    qc.invalidateQueries({ queryKey: ['terminals'] });
+    if (pathsMatch(activeWorktreePath, wt.path)) {
+      onSelectWorktree(project.id, project.display_path, project.git_branch);
+    }
+  };
+
   const handleRemoveWT = async (wt: Worktree) => {
     setWtMenu(null);
     if (wt.is_main) return;
     const wtRunning = terminals.filter((term) => term.status === 'running' && pathsMatch(term.cwd, wt.path));
-    const name = wt.branch || wt.name;
-    const msg =
-      wtRunning.length > 0
-        ? t(
-            'sidebar.deleteWorktreeRunningDesc',
-            'Workspace "{{name}}" has {{count}} running terminals. Delete this worktree and terminate its terminals?',
-            { name, count: wtRunning.length },
-          )
-        : t('sidebar.deleteWorktreeDesc', 'Delete Git Worktree for branch "{{name}}" at:\n{{path}}', {
-            name,
-            path: wt.path,
-          });
-    const ok = await showConfirm({
-      title: t('sidebar.deleteWorktreeConfirmTitle', 'Delete Worktree "{{name}}"?', { name }),
-      description: msg,
-      confirmLabel: t('sidebar.deleteWorktreeBtn', 'Delete Worktree'),
-      danger: true,
-    });
-    if (!ok) return;
-    try {
-      for (const term of wtRunning) {
-        await api.killTerminal(term.id).catch(() => {});
-      }
-      await api.removeWorktree(project.id, wt.path, false);
-      qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
-      qc.invalidateQueries({ queryKey: ['terminals'] });
-      if (pathsMatch(activeWorktreePath, wt.path)) {
-        onSelectWorktree(project.id, project.display_path, project.git_branch);
-      }
-    } catch (err: any) {
-      if (err.code === 'WORKTREE_DIRTY') {
-        const forceOk = await showConfirm({
-          title: t('sidebar.dirtyWorktreeTitle', 'Worktree has uncommitted changes'),
-          description: t(
-            'sidebar.dirtyWorktreeDesc',
-            'This worktree contains modified or uncommitted files. Are you sure you want to Force Delete?',
-          ),
-          confirmLabel: 'Force Delete',
-          danger: true,
-        });
-        if (forceOk) {
-          await api.removeWorktree(project.id, wt.path, true);
-          qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
-          if (pathsMatch(activeWorktreePath, wt.path)) {
-            onSelectWorktree(project.id, project.display_path, project.git_branch);
-          }
-        }
-      } else {
-        await showAlert({
-          title: t('sidebar.deleteWorktreeBtn', 'Delete Worktree'),
-          description: err.message || 'Failed to delete worktree.',
-        });
+    // Fast path: if user enabled "Don't ask again for clean worktrees" and this worktree is clean & idle.
+    if (wt.dirty_count === 0 && wtRunning.length === 0 && shouldSkipCleanWorktreeDeleteConfirm()) {
+      try {
+        await api.removeWorktree(project.id, wt.path, false);
+        finishWorktreeDeleted(wt);
+        return;
+      } catch {
+        // Fall through to full DeleteWorktreeDialog so user can inspect error / force delete.
       }
     }
+    setDeleteModalWt(wt);
   };
 
   const openEditDetails = (wt: Worktree) => {
     const wm = wtMetaMap[normalizePathKey(wt.path)] ?? {};
-    setEditName(wm.displayName || (wt.is_main ? wt.branch || 'main' : wt.name || wt.branch));
+    setEditName(wm.displayName || (wt.is_main ? project.name || wt.name || wt.branch || 'main' : wt.name || wt.branch));
     setEditComment(wm.comment || '');
     setEditModalWt(wt);
     setWtMenu(null);
@@ -1340,30 +1310,37 @@ const ProjectWorkspacesGroup: React.FC<{
               });
             }
 
-            // Compute Tako rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
-            // NOTE: In Tako, StatusIndicator in front of the workspace name NEVER renders CircleCheck (✓) —
-            // 'done' and 'active' both render an emerald solid dot (bg-emerald-500).
-            const hasPermission = agentRows.some((r) => r.state === 'permission');
-            const hasWorking = agentRows.some((r) => r.state === 'working');
-            const hasInterrupted = agentRows.some((r) => r.state === 'interrupted');
+            // Compute rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
+            // ONLY live/running terminals drive the workspace dot — historical indexed sessions never turn
+            // an inactive workspace green (matching standard priority: permission > failed > working > interrupted > done/active > inactive).
+            const hasPermission = runningTerms.some((t) => t.activity_state === 'permission');
             const hasFailed = wtTerminals.some(
               (t) => t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0,
             );
+            const hasWorking = runningTerms.some((t) => t.activity_state === 'working');
+            const hasInterrupted = runningTerms.some((t) => t.activity_state === 'interrupted');
+            const hasLiveDone = runningTerms.some((t) => t.activity_state === 'done');
             const worktreeActivityStatus: WorktreeActivityStatus = hasPermission
               ? 'permission'
-              : hasWorking
-                ? 'working'
-                : hasFailed
-                  ? 'failed'
+              : hasFailed
+                ? 'failed'
+                : hasWorking
+                  ? 'working'
                   : hasInterrupted
                     ? 'interrupted'
-                    : runningTerms.length > 0 || agentRows.some((r) => r.state === 'done')
+                    : hasLiveDone
                       ? 'done'
-                      : 'inactive';
+                      : runningTerms.length > 0
+                        ? 'active'
+                        : 'inactive';
 
             const statusDef = WORKSPACE_STATUS_OPTIONS.find((s) => s.key === (wm.status || ''));
             const cardTitle =
-              wm.displayName || (wt.is_main ? wt.branch || project.name || 'main' : wt.name || wt.branch);
+              wm.displayName || (wt.is_main ? project.name || wt.name || wt.branch || 'main' : wt.name || wt.branch);
+            const hasNestedParent =
+              !wt.is_main &&
+              Boolean(wm.parentPath) &&
+              worktrees.some((other) => other.path !== wt.path && pathsMatch(other.path, wm.parentPath!));
             const isPinned = wt.is_main || wm.pinned;
             const summaryExpanded = Boolean(expandedAgentSummaryWTs[wtKey]);
 
@@ -1465,6 +1442,8 @@ const ProjectWorkspacesGroup: React.FC<{
                   setSubMenu(null);
                 }}
                 className={`group relative mx-0.5 flex flex-col gap-0.5 pl-2.5 pr-1.5 pt-[5px] pb-[6px] rounded-lg cursor-pointer transition-[background-color,border-color,opacity,box-shadow] duration-150 border ${
+                  hasNestedParent ? 'ml-4 border-l-2 border-l-white/[0.16]' : ''
+                } ${
                   isSelected
                     ? 'bg-white/[0.1] border-white/[0.2] text-[#f0f0f0] shadow-[0_1px_2px_rgba(240,240,240,0.03)]'
                     : 'bg-transparent border-transparent text-[#acacac] hover:bg-[#262626]/40 hover:text-[#f0f0f0]'
@@ -1981,17 +1960,53 @@ const ProjectWorkspacesGroup: React.FC<{
                         Create Child Worktree…
                       </button>
                       {!targetWt.is_main && (
-                        <button
-                          onClick={() => {
-                            toggleHideWorktree(targetWt.path);
-                            setWtMenu(null);
-                          }}
-                          className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] cursor-pointer"
-                        >
-                          {hiddenWTPaths.some((hp) => pathsMatch(hp, targetWt.path))
-                            ? 'Unhide Worktree'
-                            : 'Hide Worktree'}
-                        </button>
+                        <>
+                          {wm.parentPath && (
+                            <button
+                              onClick={() => {
+                                onUpdateWtMeta(targetWt.path, { parentPath: undefined });
+                                setWtMenu(null);
+                              }}
+                              className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-amber-300 cursor-pointer"
+                            >
+                              Detach from Parent
+                            </button>
+                          )}
+                          {worktrees
+                            .filter((cand) => !pathsMatch(cand.path, targetWt.path))
+                            .slice(0, 6)
+                            .map((cand) => {
+                              const isCurParent = Boolean(wm.parentPath && pathsMatch(wm.parentPath, cand.path));
+                              const candLabel = cand.is_main
+                                ? project.name || cand.branch || 'main'
+                                : cand.name || cand.branch;
+                              return (
+                                <button
+                                  key={cand.path}
+                                  onClick={() => {
+                                    onUpdateWtMeta(targetWt.path, { parentPath: cand.path });
+                                    setWtMenu(null);
+                                  }}
+                                  className="w-full flex items-center justify-between gap-2 text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] cursor-pointer"
+                                >
+                                  <span className="truncate">Nest under {candLabel}</span>
+                                  {isCurParent && <Check className="w-3 h-3 text-[#f0f0f0] shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          <div className="my-1 border-t border-white/[0.07]" />
+                          <button
+                            onClick={() => {
+                              toggleHideWorktree(targetWt.path);
+                              setWtMenu(null);
+                            }}
+                            className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] cursor-pointer"
+                          >
+                            {hiddenWTPaths.some((hp) => pathsMatch(hp, targetWt.path))
+                              ? 'Unhide Worktree'
+                              : 'Hide Worktree'}
+                          </button>
+                        </>
                       )}
                     </ContextSubMenu>
                   )}
@@ -2047,6 +2062,21 @@ const ProjectWorkspacesGroup: React.FC<{
           })()}
         </div>
       )}
+
+      {/* Rich Delete Worktree Dialog with live uncommitted changes summary */}
+      <DeleteWorktreeDialog
+        projectId={project.id}
+        worktree={deleteModalWt}
+        runningTerminalIds={
+          deleteModalWt
+            ? terminals
+                .filter((term) => term.status === 'running' && pathsMatch(term.cwd, deleteModalWt.path))
+                .map((term) => term.id)
+            : []
+        }
+        onClose={() => setDeleteModalWt(null)}
+        onDeleted={finishWorktreeDeleted}
+      />
 
       {/* Edit Workspace Details Modal (Tako "Edit Details...") */}
       {editModalWt && (
@@ -2200,6 +2230,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [browsingProjectFolder, setBrowsingProjectFolder] = useState(false);
   const [isSidebarDragOver, setIsSidebarDragOver] = useState(false);
   const [isHandlingDrop, setIsHandlingDrop] = useState(false);
+  const sidebarDropRef = useRef<HTMLDivElement | null>(null);
   const dragDepthRef = useRef(0);
   const lastDropTimestampRef = useRef(0);
   const nextAddReqIdRef = useRef(1);
@@ -2250,6 +2281,54 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     setBrowsingProjectFolder(true);
   };
 
+  const handleNativeDroppedPaths = React.useCallback(
+    async (paths: string[]) => {
+      if (!Array.isArray(paths) || paths.length === 0) return;
+      const now = Date.now();
+      if (now - lastDropTimestampRef.current < 800) {
+        return;
+      }
+      lastDropTimestampRef.current = now;
+
+      if (paths.length > 1) {
+        await showAlert({
+          title: t('sidebar.dropOneAtATimeTitle', 'Drop one folder at a time'),
+          description: t('sidebar.dropOneAtATimeDesc', 'Please drop one folder at a time onto the sidebar.'),
+        });
+        return;
+      }
+
+      const targetPath = (paths[0] || '').trim();
+      if (!targetPath) return;
+
+      setIsHandlingDrop(true);
+      try {
+        const inspected = await api.inspectProjectFolder(targetPath);
+        if (inspected?.selected_path) {
+          openAddProjectRequest({
+            kind: 'picked-path',
+            path: inspected.selected_path,
+            preloadedInspect: inspected,
+          });
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        const isNotDir = /not a directory|not a folder|file/i.test(msg);
+        await showAlert({
+          title: isNotDir
+            ? t('sidebar.dropFolderOnlyTitle', 'Drop a folder to add it as a project')
+            : t('sidebar.dropFailedTitle', 'Could not add dropped folder'),
+          description: isNotDir
+            ? t('sidebar.dropFolderOnlyDesc', 'Only folders and Git repositories can be dropped onto the sidebar.')
+            : msg,
+        });
+      } finally {
+        setIsHandlingDrop(false);
+      }
+    },
+    [t],
+  );
+
   useEffect(() => {
     const clearDrag = () => {
       dragDepthRef.current = 0;
@@ -2258,26 +2337,33 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     document.addEventListener('drop', clearDrag, true);
     document.addEventListener('dragend', clearDrag, true);
     const runtime = (window as any).runtime;
+    let offNativeDrop: (() => void) | undefined;
     let offFileDrop: (() => void) | undefined;
     if (runtime?.EventsOn) {
+      offNativeDrop = runtime.EventsOn(
+        'tako:native-file-drop',
+        (payload?: { x?: number; y?: number; paths?: string[] }) => {
+          clearDrag();
+          const paths = payload?.paths;
+          if (Array.isArray(paths) && paths.length > 0) {
+            void handleNativeDroppedPaths(paths);
+          }
+        },
+      );
       offFileDrop = runtime.EventsOn('wails:file-drop', (_x: number, _y: number, paths: string[]) => {
         clearDrag();
-        const now = Date.now();
-        if (now - lastDropTimestampRef.current < 800) {
-          return;
-        }
-        if (Array.isArray(paths) && paths.length > 0 && paths[0]) {
-          lastDropTimestampRef.current = now;
-          openAddProjectRequest({ kind: 'picked-path', path: paths[0] });
+        if (Array.isArray(paths) && paths.length > 0) {
+          void handleNativeDroppedPaths(paths);
         }
       });
     }
     return () => {
       document.removeEventListener('drop', clearDrag, true);
       document.removeEventListener('dragend', clearDrag, true);
+      if (typeof offNativeDrop === 'function') offNativeDrop();
       if (typeof offFileDrop === 'function') offFileDrop();
     };
-  }, []);
+  }, [handleNativeDroppedPaths]);
 
   const hasFileDragType = (dt: DataTransfer | null): boolean => {
     if (!dt) return false;
@@ -2340,11 +2426,21 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       }
     }
     if (rawPath && (/^[A-Za-z]:[\\/]/.test(rawPath) || rawPath.startsWith('\\\\') || rawPath.startsWith('/'))) {
-      lastDropTimestampRef.current = now;
       dragDepthRef.current = 0;
       setIsSidebarDragOver(false);
-      openAddProjectRequest({ kind: 'picked-path', path: rawPath });
+      await handleNativeDroppedPaths([rawPath]);
       return;
+    }
+
+    // If running inside Wails desktop, give native OnFileDrop a brief window to deliver the exact OS path
+    // before falling back to browser webkitGetAsEntry heuristic.
+    if ((window as any).runtime?.EventsOn) {
+      await new Promise((r) => window.setTimeout(r, 80));
+      if (Date.now() - lastDropTimestampRef.current < 800) {
+        dragDepthRef.current = 0;
+        setIsSidebarDragOver(false);
+        return;
+      }
     }
 
     // 2. WebView2 / Browser fallback: inspect webkitGetAsEntry() directory name + child entries
@@ -2407,8 +2503,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           preloadedInspect: resolved,
         });
       }
-    } catch {
-      setBrowsingProjectFolder(true);
+    } catch (err) {
+      await showAlert({
+        title: t('sidebar.dropFailedTitle', 'Could not add dropped folder'),
+        description: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       setIsHandlingDrop(false);
     }
@@ -2779,6 +2878,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
   return (
     <div
+      ref={sidebarDropRef}
+      style={{ ['--wails-drop-target' as string]: 'drop' } as React.CSSProperties}
       onDragEnter={handleSidebarDragEnter}
       onDragOver={handleSidebarDragOver}
       onDragLeave={handleSidebarDragLeave}

@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, SessionSummary, TerminalInfo } from '../api/client';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './ProviderIcons';
 import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
 import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
+import { showAlert } from './AppDialog';
 import {
   ArrowLeft,
   Check,
@@ -187,7 +188,6 @@ interface AgentLauncherPref {
   model: string;
   effort: ReasoningEffort;
   fastMode?: boolean;
-  accountId?: string;
 }
 
 const PREFS_KEY = 'tako_agent_launcher_prefs_v1';
@@ -199,9 +199,9 @@ function loadLauncherPrefs(): Record<LauncherAgentId, AgentLauncherPref> {
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw);
+    const parsed = raw ? JSON.parse(raw) : {};
     const codexMerged = { ...fallback.codex, ...(parsed?.codex ?? {}) };
+    delete codexMerged.accountId;
     const agyMerged = { ...fallback.antigravity, ...(parsed?.antigravity ?? {}) };
     if (!codexMerged.model) codexMerged.model = fallback.codex.model;
     if (!agyMerged.model) agyMerged.model = fallback.antigravity.model;
@@ -301,6 +301,21 @@ export const TabLauncherMenu: React.FC<Props> = ({
   onOpenSettings,
 }) => {
   const { t } = useTranslation();
+  const qc = useQueryClient();
+  const accountQuery = useQuery({
+    queryKey: ['launcher-account'],
+    queryFn: async () => {
+      const { items } = await api.listSettings();
+      const value = items.launcher_account as { accountId?: unknown } | undefined;
+      return typeof value?.accountId === 'string' ? value.accountId : '';
+    },
+    refetchOnMount: 'always',
+  });
+  const accountMutation = useMutation({
+    mutationFn: (accountId: string) => api.putSetting('launcher_account', { accountId: accountId || null }),
+    onSuccess: (_result, accountId) => qc.setQueryData(['launcher-account'], accountId),
+    onError: () => { void showAlert({ title: 'Failed to save account selection', description: 'Please try again.' }); },
+  });
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const modelSearchRef = useRef<HTMLInputElement>(null);
@@ -463,10 +478,14 @@ export const TabLauncherMenu: React.FC<Props> = ({
   };
 
   const launchAgent = (agent: LauncherAgentId, inNewSplit = false, useCustomPrompt = false) => {
+    if (agent === 'codex' && (accountQuery.isFetching || accountQuery.isError || accountMutation.isPending)) {
+      void showAlert({ title: 'Account selection unavailable', description: 'Wait for the account selection to load or save, then try again.' });
+      return;
+    }
     const pref = prefs[agent];
     const cmd = buildAgentCommand(agent, pref, useCustomPrompt ? promptText : '');
     const accountId =
-      agent === 'codex' ? (pref.accountId || defaultCodexAccountId || undefined) : undefined;
+      agent === 'codex' ? (accountQuery.data || defaultCodexAccountId || undefined) : undefined;
     onClose();
     onLaunchTerminal({
       command: cmd,
@@ -1147,8 +1166,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
               </span>
               <TakoSelect
                 size="sm"
-                value={activePref.accountId ?? ''}
-                onChange={(v) => updatePref('codex', { accountId: v || undefined })}
+                value={accountQuery.data ?? ''}
+                disabled={accountQuery.isFetching || accountQuery.isError || accountMutation.isPending}
+                onChange={(v) => accountMutation.mutate(v)}
                 className="flex-1 min-w-0 bg-white/[0.04] border-white/[0.09]"
                 options={[
                   { value: '', label: t('worktree.projectOrGlobalDefault', '(Project / Global Default)') },
