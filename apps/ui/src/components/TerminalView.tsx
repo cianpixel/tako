@@ -73,6 +73,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const [flashTakeControl, setFlashTakeControl] = useState(false);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [mobileKbOpen, setMobileKbOpen] = useState(false);
+  const [mobileDisplayMode, setMobileDisplayMode] = useState<'phone' | 'desktop'>('phone');
+  const mobileDisplayModeRef = useRef<'phone' | 'desktop'>('phone');
+  mobileDisplayModeRef.current = mobileDisplayMode;
+  const desktopDimsRef = useRef<{ cols: number; rows: number }>({ cols: 120, rows: 36 });
   const [zoomHudSize, setZoomHudSize] = useState<number | null>(null);
   const zoomHudTimerRef = useRef<number | undefined>(undefined);
   const [liveValue, setLiveValue] = useState('');
@@ -155,12 +159,62 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
+  const applyMobileDesktopModeLayout = () => {
+    const el = containerRef.current;
+    const wrapper = wrapperRef.current;
+    const term = termRef.current;
+    if (!el || !wrapper || !term || window.innerWidth >= 768) return;
+
+    if (mobileDisplayModeRef.current === 'desktop') {
+      const targetCols = Math.max(100, desktopDimsRef.current.cols);
+      const targetRows = Math.max(30, desktopDimsRef.current.rows);
+      const core = (term as unknown as {
+        _core?: {
+          _renderService?: {
+            dimensions?: { css?: { cell?: { width?: number; height?: number } } };
+          };
+        };
+      })._core;
+      const cellW = core?._renderService?.dimensions?.css?.cell?.width || fontSizeRef.current * 0.6;
+      const cellH = core?._renderService?.dimensions?.css?.cell?.height || fontSizeRef.current * 1.35;
+      const neededW = Math.ceil(targetCols * cellW + 16);
+      const neededH = Math.ceil(targetRows * cellH + 16);
+      const availW = Math.max(100, wrapper.clientWidth);
+      const scale = Math.min(1, availW / neededW);
+
+      el.style.right = 'auto';
+      el.style.width = `${neededW}px`;
+      el.style.height = `${neededH}px`;
+      el.style.transformOrigin = '0 0';
+      el.style.transform = `scale(${scale.toFixed(4)})`;
+
+      if (term.cols !== targetCols || term.rows !== targetRows) {
+        term.resize(targetCols, targetRows);
+      }
+      if (roleRef.current === 'controller') {
+        sendPtyResize(targetCols, targetRows);
+      }
+    } else {
+      el.style.right = '0';
+      el.style.width = '';
+      el.style.transform = '';
+      el.style.transformOrigin = '';
+      if (mobileHeightRef.current > 0) {
+        el.style.height = `${mobileHeightRef.current}px`;
+      }
+    }
+  };
+
   const syncResizeIfController = () => {
     if (!fitRef.current || !termRef.current) return;
     // Never un-park Desktop's xterm grid while a phone is driving or the PTY is held at phone fit.
     const isParkedAtPhoneGrid =
       clientDeviceRef.current === 'desktop' &&
       (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+    if (window.innerWidth < 768 && mobileDisplayModeRef.current === 'desktop') {
+      applyMobileDesktopModeLayout();
+      return;
+    }
     if (window.innerWidth < 768 && mobileHeightRef.current === 0 && wrapperRef.current && containerRef.current) {
       const wh = wrapperRef.current.clientHeight;
       if (wh >= 10) {
@@ -730,6 +784,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 break;
               case 'resized':
                 setDims({ cols: msg.cols, rows: msg.rows });
+                if (msg.cols >= 90) {
+                  desktopDimsRef.current = { cols: msg.cols, rows: msg.rows };
+                }
                 if (roleRef.current !== 'controller') {
                   parkGridAtPhoneDims(
                     msg.cols,
@@ -785,10 +842,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         const needsInit = mobileHeightRef.current === 0 || widthChanged;
         if (needsInit) {
           mobileHeightRef.current = Math.round(rect.height);
-          el.style.height = `${mobileHeightRef.current}px`;
+          if (mobileDisplayModeRef.current !== 'desktop') {
+            el.style.height = `${mobileHeightRef.current}px`;
+          }
         } else if (rect.height > mobileHeightRef.current) {
           mobileHeightRef.current = Math.round(rect.height);
-          el.style.height = `${mobileHeightRef.current}px`;
+          if (mobileDisplayModeRef.current !== 'desktop') {
+            el.style.height = `${mobileHeightRef.current}px`;
+          }
         }
         mobileVisibleHeightRef.current = Math.round(rect.height);
         const kbOpen = mobileHeightRef.current - rect.height > 120;
@@ -796,7 +857,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           mobileUserPanPxRef.current = 0;
         }
         setMobileKbOpen((prev) => (prev === kbOpen ? prev : kbOpen));
-        syncMobileKeyboardShift();
+        if (mobileDisplayModeRef.current === 'desktop') {
+          if (widthChanged) applyMobileDesktopModeLayout();
+        } else {
+          syncMobileKeyboardShift();
+        }
         if (!needsInit) {
           lastH = rect.height;
           return;
@@ -1002,7 +1067,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
-  const [mobileDisplayMode, setMobileDisplayMode] = useState<'phone' | 'desktop'>('phone');
   const [modifiers, setModifiers] = useState<ActiveModifiers>({
     shift: 'off',
     ctrl: 'off',
@@ -1043,13 +1107,34 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     });
   };
 
+  const dismissMobileKeyboard = () => {
+    liveInputRef.current?.blur();
+    termRef.current?.blur();
+    const helperTa = containerRef.current?.querySelector('.xterm-helper-textarea') as HTMLElement | null;
+    helperTa?.blur();
+    const activeEl = document.activeElement as HTMLElement | null;
+    if (activeEl && typeof activeEl.blur === 'function') {
+      activeEl.blur();
+    }
+    setMobileKbOpen(false);
+  };
+
   const handleToggleMobileDisplayMode = () => {
-    const nextMode = mobileDisplayMode === 'phone' ? 'desktop' : 'phone';
+    const nextMode: 'phone' | 'desktop' = mobileDisplayModeRef.current === 'phone' ? 'desktop' : 'phone';
+    mobileDisplayModeRef.current = nextMode;
     setMobileDisplayMode(nextMode);
-    if (nextMode === 'phone') {
-      void handleTakeControl(true);
+    if (nextMode === 'desktop') {
+      applyMobileDesktopModeLayout();
+      const targetCols = Math.max(100, desktopDimsRef.current.cols);
+      const targetRows = Math.max(30, desktopDimsRef.current.rows);
+      if (roleRef.current !== 'controller') {
+        void api.takeControl(terminalId, { cols: targetCols, rows: targetRows }, 'mobile');
+      }
     } else {
-      void handleTakeControl(false);
+      applyMobileDesktopModeLayout();
+      requestAnimationFrame(() => {
+        syncResizeIfController();
+      });
     }
   };
 
@@ -1322,7 +1407,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     if (active) {
       requestAnimationFrame(() => {
         syncResizeIfController();
-        termRef.current?.focus();
+        // Never focus xterm's hidden textarea on mobile — it pops the virtual keyboard unexpectedly.
+        if (window.innerWidth >= 768) {
+          termRef.current?.focus();
+        }
       });
     }
   };
@@ -1505,6 +1593,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       {/* Mobile Bottom Dock: Accessory Key Bar + Live Input + Attach + Voice */}
       <MobileTerminalDock
         kbOpen={mobileKbOpen}
+        onDismissKeyboard={dismissMobileKeyboard}
         displayMode={mobileDisplayMode}
         onToggleDisplayMode={handleToggleMobileDisplayMode}
         modifiers={modifiers}

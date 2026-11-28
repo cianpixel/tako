@@ -47,6 +47,7 @@ type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 interface MobileTerminalDockProps {
   kbOpen: boolean;
+  onDismissKeyboard: () => void;
   displayMode: 'phone' | 'desktop';
   onToggleDisplayMode: () => void;
   modifiers: ActiveModifiers;
@@ -71,6 +72,7 @@ const MOVE_CANCEL_PX = 8;
 
 export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   kbOpen,
+  onDismissKeyboard,
   displayMode,
   onToggleDisplayMode,
   modifiers,
@@ -374,7 +376,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             }
             sendBuiltinKey(def);
           }}
-          className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:bg-[#353535] border border-white/[0.06] text-[#f0f0f0] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center"
+          className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
         >
           {def.label}
         </button>
@@ -387,7 +389,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => sendBuiltinKey(def)}
-        className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:bg-[#353535] border border-white/[0.06] text-[#f0f0f0] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center"
+        className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
       >
         {def.label}
       </button>
@@ -398,10 +400,10 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
     const state = modifiers[name];
     const cls =
       state === 'locked'
-        ? 'bg-[#f0f0f0] border-[#f0f0f0] text-[#0a0a0a]'
+        ? 'bg-[#fafafa] border-[#fafafa] text-[#0a0a0a]'
         : state === 'once'
-          ? 'bg-[#2a2a2a] border-white/75 text-[#f0f0f0]'
-          : 'bg-[#262626] active:bg-[#353535] border-white/[0.06] text-[#f0f0f0]';
+          ? 'bg-[#262626] border-[#fafafa] text-[#fafafa]'
+          : 'bg-[#262626] active:opacity-70 border-transparent text-[#fafafa]';
 
     return (
       <button
@@ -411,7 +413,6 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
           onToggleModifier(name);
-          liveInputRef.current?.focus();
         }}
         className={`h-8 min-w-[34px] px-[9px] rounded-[12px] border font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-colors ${cls}`}
       >
@@ -422,8 +423,8 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
 
   return (
     <div
-      className={`md:hidden relative shrink-0 flex flex-col border-t border-white/[0.07] bg-[#171717] ${
-        kbOpen ? 'pb-1.5' : 'pb-[max(1.25rem,env(safe-area-inset-bottom))]'
+      className={`md:hidden relative shrink-0 flex flex-col bg-[#171717] ${
+        kbOpen ? '' : 'pb-[env(safe-area-inset-bottom)]'
       }`}
     >
       {/* Hidden Native Photo & File Pickers */}
@@ -449,24 +450,28 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         }}
       />
 
-      {/* Row 1: Accessory Key Bar (46px) */}
-      <div className="h-[46px] flex items-center gap-2 px-2 border-b border-white/[0.05]">
+      {/* Row 1: Accessory Key Bar (46px, exact tokens: bgPanel #171717, key bgRaised #262626, height 32, radius 12) */}
+      <div className="h-[46px] flex items-center gap-2 px-2 border-t border-white/[0.07] bg-[#171717]">
         {/* Fixed leading Dismiss Keyboard button (visible only when soft keyboard is open) */}
         {kbOpen && (
           <button
             type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => liveInputRef.current?.blur()}
+            onClick={(e) => {
+              e.stopPropagation();
+              onDismissKeyboard();
+            }}
             aria-label={t('mobileKeys.dismissKeyboard', 'Dismiss keyboard')}
-            className="h-8 min-w-[36px] px-2 rounded-[12px] bg-[#262626] active:bg-[#353535] border border-white/[0.08] text-[#d4d4d4] shrink-0 inline-flex items-center justify-center gap-0.5"
+            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
           >
-            <Keyboard className="w-3.5 h-3.5" />
-            <ChevronDown className="w-3 h-3 -ml-0.5" />
+            <span className="inline-flex flex-col items-center justify-center leading-none">
+              <Keyboard size={15} strokeWidth={2} className="text-[#fafafa]" />
+              <ChevronDown size={10} strokeWidth={2.5} className="text-[#fafafa] -mt-0.5" />
+            </span>
           </button>
         )}
 
         {/* Horizontally scrollable strip */}
-        <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar">
+        <div className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-[7px]">
           {/* 1. Phone / Desktop Display Mode Toggle */}
           <button
             type="button"
@@ -482,16 +487,12 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
                 ? t('mobileKeys.switchToDesktopFit', 'Switch to desktop view')
                 : t('mobileKeys.switchToPhoneFit', 'Fit terminal to phone')
             }
-            className={`h-8 min-w-[34px] px-[9px] rounded-[12px] border shrink-0 inline-flex items-center justify-center transition-colors ${
-              displayMode === 'desktop'
-                ? 'bg-[#353535] border-white/[0.2] text-[#f0f0f0]'
-                : 'bg-[#262626] active:bg-[#353535] border-white/[0.06] text-[#d4d4d4]'
-            }`}
+            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
           >
             {displayMode === 'phone' ? (
-              <Monitor className="w-3.5 h-3.5" />
+              <Monitor size={15} strokeWidth={2} className="text-[#fafafa]" />
             ) : (
-              <Smartphone className="w-3.5 h-3.5" />
+              <Smartphone size={15} strokeWidth={2} className="text-[#fafafa]" />
             )}
           </button>
 
@@ -501,7 +502,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
               type="button"
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => void onPaste()}
-              className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:bg-[#353535] border border-white/[0.06] text-[#f0f0f0] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center"
+              className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
             >
               {t('terminal.paste', 'Paste')}
             </button>
@@ -514,7 +515,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           {renderModifierKey('alt', 'Alt')}
           {afterModifiers.map(renderBuiltinKey)}
 
-          {/* 4. Custom Keys (subtle border; long-press 400ms opens remove sheet) */}
+          {/* 4. Custom Keys (subtle border to tell apart from built-in; long-press 400ms opens remove sheet) */}
           {visibleCustomKeys.map((item) => (
             <button
               key={item.id}
@@ -551,7 +552,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
                 }
                 onSendSequence(item.bytes, item.pressEnter);
               }}
-              className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#242424] active:bg-[#353535] border border-white/[0.16] text-[#f0f0f0] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center"
+              className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 border border-[#fafafa]/[0.09] text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity"
             >
               {item.label}
             </button>
@@ -563,22 +564,22 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => setAddModalOpen(true)}
             aria-label={t('mobileKeys.addShortcut', 'Add Shortcut')}
-            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:bg-[#353535] border border-white/[0.08] text-[#d4d4d4] shrink-0 inline-flex items-center justify-center"
+            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
           >
-            <Plus className="w-4 h-4" />
+            <Plus size={15} strokeWidth={2.2} className="text-[#fafafa]" />
           </button>
         </div>
       </div>
 
-      {/* Row 2: Live Input Bar + Circular Attach (38x38) + Circular Voice/Mic (38x38) */}
-      <div className="flex items-center gap-2 px-2.5 pt-2">
+      {/* Row 2: Live Input Bar (composerSurface #1f1f1f, inputBorder #737373, 16px mono) + Circular 38x38 Attach & Mic */}
+      <div className="flex items-center gap-2 px-3 py-2 bg-[#171717]">
         <div
           onClick={() => liveInputRef.current?.focus()}
-          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2.5 px-3 py-1.5 rounded-[12px] bg-[#0a0a0a] border border-white/[0.1] focus-within:border-white/[0.25] cursor-text"
+          className="flex-1 min-w-0 min-h-[44px] flex items-center gap-2 px-3 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus-within:border-[#3276f2] focus-within:ring-1 focus-within:ring-[#3276f2] cursor-text"
         >
-          <Keyboard className="w-[18px] h-[18px] text-[#737373] shrink-0" />
-          <div className="flex-1 min-w-0 flex flex-col justify-center">
-            <span className="text-[12px] font-semibold text-[#e5e5e5] leading-tight select-none">
+          <Keyboard size={17} strokeWidth={2} className="text-[#acacac] shrink-0" />
+          <div className="flex-1 min-w-0 flex flex-col justify-center py-1">
+            <span className="text-[12px] font-semibold text-[#fafafa] leading-tight select-none truncate">
               {t('terminal.liveInput', 'Live input')}
             </span>
             <textarea
@@ -593,7 +594,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
               autoCapitalize="none"
               spellCheck={false}
               placeholder={t('terminal.tapToType', 'Tap to show keyboard')}
-              className="w-full bg-transparent font-mono text-[13px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none leading-snug resize-none overflow-hidden whitespace-nowrap"
+              className="w-full bg-transparent font-mono text-[16px] leading-[20px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none resize-none overflow-hidden whitespace-nowrap"
             />
           </div>
         </div>
@@ -613,12 +614,12 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           }}
           title={t('mobileKeys.attachHint', 'Tap for photo, hold for file')}
           aria-label={t('mobileKeys.attachHint', 'Tap for photo, hold for file')}
-          className="w-[38px] h-[38px] rounded-full bg-[#262626] active:bg-[#353535] border border-white/[0.08] flex items-center justify-center text-[#d4d4d4] shrink-0 select-none"
+          className="w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity"
         >
           {uploadingFiles ? (
-            <Loader2 className="w-[18px] h-[18px] animate-spin text-[#f0f0f0]" />
+            <Loader2 size={17} strokeWidth={2.4} className="animate-spin text-[#acacac]" />
           ) : (
-            <ImagePlus className="w-[18px] h-[18px]" />
+            <ImagePlus size={17} strokeWidth={2.4} className="text-[#acacac]" />
           )}
         </button>
 
@@ -629,16 +630,16 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           onClick={handleToggleVoice}
           aria-pressed={voiceActive}
           aria-label={t('mobileKeys.voiceInput', 'Voice input')}
-          className={`w-[38px] h-[38px] rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+          className={`w-[38px] h-[38px] rounded-full flex items-center justify-center shrink-0 transition-opacity active:opacity-70 ${
             voiceActive
-              ? 'bg-red-500/20 border-red-400/60 text-red-300 animate-pulse'
-              : 'bg-[#262626] active:bg-[#353535] border-white/[0.08] text-[#d4d4d4]'
+              ? 'bg-red-500/20 text-[#ff6568] animate-pulse'
+              : 'bg-[#262626] text-[#acacac]'
           }`}
         >
           {voiceActive ? (
-            <MicOff className="w-[18px] h-[18px]" />
+            <MicOff size={17} strokeWidth={2.4} />
           ) : (
-            <Mic className="w-[18px] h-[18px]" />
+            <Mic size={17} strokeWidth={2.4} />
           )}
         </button>
       </div>
