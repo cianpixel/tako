@@ -81,6 +81,16 @@ func NewServer(
 	if remSvc != nil {
 		authMgr.SetDeviceValidator(remSvc)
 	}
+	if db != nil && trmMgr != nil {
+		if raw, ok, err := db.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
+			var stored struct {
+				MobileAutoRestoreFitMs *int64 `json:"mobileAutoRestoreFitMs"`
+			}
+			if json.Unmarshal(raw, &stored) == nil {
+				trmMgr.SetAutoRestoreFitMs(stored.MobileAutoRestoreFitMs)
+			}
+		}
+	}
 	ctx := context.Background()
 	return &Server{
 		StartedAt:  time.Now(),

@@ -747,6 +747,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             const msg = JSON.parse(ev.data);
             switch (msg.type) {
               case 'hello':
+                roleRef.current = msg.role;
+                controllerDeviceRef.current = msg.controller_device || '';
+                heldAtPhoneFitRef.current = Boolean(msg.held_at_phone_fit);
                 setRole(msg.role);
                 setControllerClientId(msg.controller_client_id || '');
                 setControllerDevice(msg.controller_device || '');
@@ -771,13 +774,21 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 }
                 break;
               case 'control_changed':
+                roleRef.current = msg.role;
+                controllerDeviceRef.current = msg.controller_device || '';
+                heldAtPhoneFitRef.current = Boolean(msg.held_at_phone_fit);
                 setRole(msg.role);
                 setControllerClientId(msg.controller_client_id || '');
                 setControllerDevice(msg.controller_device || '');
                 setHeldAtPhoneFit(Boolean(msg.held_at_phone_fit));
                 if (msg.cols && msg.rows) setDims({ cols: msg.cols, rows: msg.rows });
                 onStatusChangeRef.current?.('running', msg.role);
-                if (msg.role !== 'controller') {
+                if (msg.role === 'controller') {
+                  lastSentSizeRef.current = { cols: 0, rows: 0 };
+                  requestAnimationFrame(() => {
+                    if (!cancelled) syncResizeIfController();
+                  });
+                } else {
                   parkGridAtPhoneDims(msg.cols, msg.rows, msg.controller_device, Boolean(msg.held_at_phone_fit));
                 }
                 break;

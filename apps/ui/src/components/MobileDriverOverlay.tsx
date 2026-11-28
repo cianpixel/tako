@@ -35,7 +35,7 @@ function shouldFocusMobileDriverAction(
   if (el.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]')) {
     return false;
   }
-  return Boolean(paneScope && paneScope.contains(el));
+  return true;
 }
 
 export interface MobileDriverOverlayProps {
