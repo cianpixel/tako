@@ -13,8 +13,14 @@ import {
 } from '../utils/terminalGestures';
 import { loadSettings, saveSettings, TakoSettings } from '../utils/settings';
 import { MobileDriverOverlay } from './MobileDriverOverlay';
+import { MobileTerminalDock } from './MobileTerminalDock';
+import {
+  type ActiveModifiers,
+  encodeKeyCombo,
+  type ModifierName,
+} from '../utils/mobileTerminalKeys';
 import { useTranslation } from '../i18n';
-import { ArrowDown, Check, ClipboardPaste, Copy, CornerDownLeft, Ellipsis, Eye, FileUp, Hand, ImagePlus, Keyboard, Loader2, Maximize2, Paperclip, RefreshCw, Trash2, X } from 'lucide-react';
+import { ArrowDown, Check, ClipboardPaste, Copy, Eye, Hand, Maximize2, RefreshCw, Trash2 } from 'lucide-react';
 
 interface TerminalViewProps {
   terminalId: string;
@@ -26,88 +32,6 @@ interface TerminalViewProps {
 }
 
 const TEXT_ENCODER = new TextEncoder();
-
-const MOBILE_KEYS: { label: string; seq: string; resetInput?: boolean }[] = [
-  { label: 'Esc', seq: '\x1b', resetInput: true },
-  { label: 'Shift+Tab', seq: '\x1b[Z' },
-  { label: 'Tab', seq: '\t' },
-  { label: 'Ctrl+C', seq: '\x03', resetInput: true },
-  { label: '↑', seq: '\x1b[A' },
-  { label: '↓', seq: '\x1b[B' },
-  { label: '←', seq: '\x1b[D' },
-  { label: '→', seq: '\x1b[C' },
-  { label: '/', seq: '/' },
-  { label: '@', seq: '@' },
-  { label: '|', seq: '|' },
-  { label: '~', seq: '~' },
-  { label: '-', seq: '-' },
-];
-
-const MORE_KEY_GROUPS: {
-  title: string;
-  items: { label: string; seq: string; resetInput?: boolean }[];
-}[] = [
-  {
-    title: 'Control',
-    items: [
-      { label: 'Ctrl+C', seq: '\x03', resetInput: true },
-      { label: 'Ctrl+D', seq: '\x04', resetInput: true },
-      { label: 'Ctrl+L', seq: '\x0c' },
-      { label: 'Ctrl+Z', seq: '\x1a', resetInput: true },
-      { label: 'Ctrl+R', seq: '\x12', resetInput: true },
-      { label: 'Ctrl+A', seq: '\x01' },
-      { label: 'Ctrl+E', seq: '\x05' },
-      { label: 'Ctrl+W', seq: '\x17' },
-      { label: 'Ctrl+U', seq: '\x15', resetInput: true },
-    ],
-  },
-  {
-    title: 'Navigation & Edit',
-    items: [
-      { label: 'Shift+Tab', seq: '\x1b[Z' },
-      { label: 'Home', seq: '\x1b[H' },
-      { label: 'End', seq: '\x1b[F' },
-      { label: 'PgUp', seq: '\x1b[5~' },
-      { label: 'PgDn', seq: '\x1b[6~' },
-      { label: 'Del', seq: '\x1b[3~' },
-      { label: 'Ins', seq: '\x1b[2~' },
-      { label: '⌫', seq: '\x7f' },
-      { label: 'Space', seq: ' ' },
-    ],
-  },
-  {
-    title: 'Symbols',
-    items: [
-      { label: '/', seq: '/' },
-      { label: '@', seq: '@' },
-      { label: '!', seq: '!' },
-      { label: '|', seq: '|' },
-      { label: '~', seq: '~' },
-      { label: '-', seq: '-' },
-      { label: ':', seq: ':' },
-      { label: '\\', seq: '\\' },
-      { label: '"', seq: '"' },
-      { label: '`', seq: '`' },
-    ],
-  },
-  {
-    title: 'Function Keys',
-    items: [
-      { label: 'F1', seq: '\x1bOP' },
-      { label: 'F2', seq: '\x1bOQ' },
-      { label: 'F3', seq: '\x1bOR' },
-      { label: 'F4', seq: '\x1bOS' },
-      { label: 'F5', seq: '\x1b[15~' },
-      { label: 'F6', seq: '\x1b[17~' },
-      { label: 'F7', seq: '\x1b[18~' },
-      { label: 'F8', seq: '\x1b[19~' },
-      { label: 'F9', seq: '\x1b[20~' },
-      { label: 'F10', seq: '\x1b[21~' },
-      { label: 'F11', seq: '\x1b[23~' },
-      { label: 'F12', seq: '\x1b[24~' },
-    ],
-  },
-];
 
 function loadSavedFontSize(): number {
   return clampTerminalFontSize(loadSettings().fontSize);
@@ -1078,22 +1002,76 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
-  const [ctrlArmed, setCtrlArmed] = useState(false);
-  const [moreKeysOpen, setMoreKeysOpen] = useState(false);
+  const [mobileDisplayMode, setMobileDisplayMode] = useState<'phone' | 'desktop'>('phone');
+  const [modifiers, setModifiers] = useState<ActiveModifiers>({
+    shift: 'off',
+    ctrl: 'off',
+    alt: 'off',
+  });
+  const modifiersRef = useRef(modifiers);
+  modifiersRef.current = modifiers;
+  const lastModTapRef = useRef<Record<ModifierName, number>>({ shift: 0, ctrl: 0, alt: 0 });
+
+  const handleToggleModifier = (name: ModifierName) => {
+    const now = Date.now();
+    const isDoubleTap = now - lastModTapRef.current[name] <= 350;
+    lastModTapRef.current[name] = now;
+    setModifiers((prev) => {
+      const cur = prev[name];
+      let next: 'off' | 'once' | 'locked';
+      if (cur === 'locked') {
+        next = 'off';
+      } else if (cur === 'once') {
+        next = isDoubleTap ? 'locked' : 'off';
+      } else {
+        next = 'once';
+      }
+      return { ...prev, [name]: next };
+    });
+  };
+
+  const clearOnceModifiers = () => {
+    setModifiers((prev) => {
+      if (prev.shift !== 'once' && prev.ctrl !== 'once' && prev.alt !== 'once') {
+        return prev;
+      }
+      return {
+        shift: prev.shift === 'once' ? 'off' : prev.shift,
+        ctrl: prev.ctrl === 'once' ? 'off' : prev.ctrl,
+        alt: prev.alt === 'once' ? 'off' : prev.alt,
+      };
+    });
+  };
+
+  const handleToggleMobileDisplayMode = () => {
+    const nextMode = mobileDisplayMode === 'phone' ? 'desktop' : 'phone';
+    setMobileDisplayMode(nextMode);
+    if (nextMode === 'phone') {
+      void handleTakeControl(true);
+    } else {
+      void handleTakeControl(false);
+    }
+  };
 
   const handleLiveChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const raw = e.target.value;
-    if (ctrlArmed && raw.length > livePrevRef.current.length) {
+    const mods = modifiersRef.current;
+    const anyMod = mods.shift !== 'off' || mods.ctrl !== 'off' || mods.alt !== 'off';
+    if (anyMod && raw.length > livePrevRef.current.length) {
       const added = raw.slice(livePrevRef.current.length);
       const ch = added[added.length - 1];
-      if (ch && /^[a-zA-Z]$/.test(ch)) {
-        const ctrlChar = String.fromCharCode(ch.toUpperCase().charCodeAt(0) - 64);
-        setCtrlArmed(false);
+      if (ch && ch !== '\n' && ch !== '\r') {
+        const encoded = encodeKeyCombo(ch, {
+          ctrl: mods.ctrl !== 'off',
+          alt: mods.alt !== 'off',
+          shift: mods.shift !== 'off',
+        });
+        clearOnceModifiers();
         resetLiveInput();
-        sendRawSequence(ctrlChar);
+        if (encoded) sendRawSequence(encoded);
         return;
       }
-      setCtrlArmed(false);
+      clearOnceModifiers();
     }
     // If mobile virtual keyboard inserts a newline instead of firing Enter keydown
     if (raw.includes('\n')) {
@@ -1113,26 +1091,59 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   const handleLiveKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const mods = modifiersRef.current;
+    const anyMod = mods.shift !== 'off' || mods.ctrl !== 'off' || mods.alt !== 'off';
     if (e.key === 'Enter') {
       e.preventDefault();
       resetLiveInput();
-      sendRawSequence('\r');
+      if (anyMod) {
+        sendRawSequence(
+          encodeKeyCombo('Enter', {
+            ctrl: mods.ctrl !== 'off',
+            alt: mods.alt !== 'off',
+            shift: mods.shift !== 'off',
+          }),
+        );
+        clearOnceModifiers();
+      } else {
+        sendRawSequence('\r');
+      }
     } else if (e.key === 'Backspace' && livePrevRef.current === '') {
       e.preventDefault();
-      sendRawSequence('\x7f');
+      if (anyMod) {
+        sendRawSequence(
+          encodeKeyCombo('Backspace', {
+            ctrl: mods.ctrl !== 'off',
+            alt: mods.alt !== 'off',
+            shift: mods.shift !== 'off',
+          }),
+        );
+        clearOnceModifiers();
+      } else {
+        sendRawSequence('\x7f');
+      }
     } else if (e.key === 'Tab') {
       e.preventDefault();
-      sendRawSequence('\t');
+      if (anyMod) {
+        sendRawSequence(
+          encodeKeyCombo('Tab', {
+            ctrl: mods.ctrl !== 'off',
+            alt: mods.alt !== 'off',
+            shift: mods.shift !== 'off',
+          }),
+        );
+        clearOnceModifiers();
+      } else {
+        sendRawSequence('\t');
+      }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       resetLiveInput();
       sendRawSequence('\x1b');
+      if (anyMod) clearOnceModifiers();
     }
   };
 
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
   const [attachStatus, setAttachStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const attachStatusTimerRef = useRef<number | null>(null);
@@ -1150,7 +1161,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const uploadFilesArray = async (files: File[]) => {
     if (files.length === 0) return;
-    setAttachMenuOpen(false);
     setUploadingFiles(true);
     try {
       const res = await api.uploadTerminalFiles(terminalId, files);
@@ -1175,8 +1185,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       showAttachNotice('err', err?.message || t('terminal.uploadFailed', 'Upload failed'));
     } finally {
       setUploadingFiles(false);
-      if (imageInputRef.current) imageInputRef.current.value = '';
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -1494,247 +1502,27 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         )}
       </div>
 
-      {/* Tako-style Mobile Bottom Dock: Quick Keys on top + Attach + Always-visible Live Input at bottom */}
-      <div
-        className={`md:hidden relative shrink-0 flex flex-col gap-2.5 px-3 pt-2.5 border-t border-white/[0.07] bg-[#171717] ${
-          mobileKbOpen ? 'pb-2' : 'pb-[max(1.5rem,env(safe-area-inset-bottom))]'
-        }`}
-      >
-        {/* Hidden Native Photo & File Pickers */}
-        <input
-          ref={imageInputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          className="hidden"
-          onChange={(e) => void handleUploadFiles(e.target.files)}
-        />
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="hidden"
-          onChange={(e) => void handleUploadFiles(e.target.files)}
-        />
-
-        {/* Attach Popover (Photo / Image vs Any File) */}
-        {attachMenuOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-30"
-              onClick={() => setAttachMenuOpen(false)}
-            />
-            <div className="absolute left-3 bottom-[calc(100%+6px)] z-40 w-52 rounded-[12px] p-1.5 tako-menu text-xs text-[#f0f0f0] space-y-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setAttachMenuOpen(false);
-                  imageInputRef.current?.click();
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-white/[0.08] active:bg-white/[0.12] text-left cursor-pointer"
-              >
-                <ImagePlus className="w-4 h-4 text-[#acacac] shrink-0" />
-                <span>{t('terminal.attachImage', 'Photo / Image')}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAttachMenuOpen(false);
-                  fileInputRef.current?.click();
-                }}
-                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg hover:bg-white/[0.08] active:bg-white/[0.12] text-left cursor-pointer"
-              >
-                <FileUp className="w-4 h-4 text-[#acacac] shrink-0" />
-                <span>{t('terminal.attachFile', 'Send File')}</span>
-              </button>
-            </div>
-          </>
-        )}
-
-        {/* More Keys Drawer Popover (Control, Navigation, Symbols, F1-F12, Font Size) */}
-        {moreKeysOpen && (
-          <>
-            <div
-              className="fixed inset-0 z-30"
-              onClick={() => setMoreKeysOpen(false)}
-            />
-            <div className="absolute left-3 right-3 bottom-[calc(100%+6px)] z-40 max-h-[58dvh] overflow-y-auto rounded-[12px] p-3 tako-menu text-xs text-[#f0f0f0] space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-[#acacac]">
-                  {t('terminal.moreKeysTitle', 'Terminal Keys')}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyFontSize(fontSizeRef.current - 1)}
-                    className="px-2.5 py-1 rounded-lg bg-[#262626] active:bg-[#353535] border border-white/[0.08] text-[11px] font-medium text-[#f0f0f0]"
-                  >
-                    A-
-                  </button>
-                  <button
-                    type="button"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applyFontSize(fontSizeRef.current + 1)}
-                    className="px-2.5 py-1 rounded-lg bg-[#262626] active:bg-[#353535] border border-white/[0.08] text-[11px] font-medium text-[#f0f0f0]"
-                  >
-                    A+
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setMoreKeysOpen(false)}
-                    aria-label={t('common.close', 'Close')}
-                    className="p-1 rounded-lg text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.08]"
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-              {MORE_KEY_GROUPS.map((group) => (
-                <div key={group.title} className="space-y-1.5">
-                  <div className="text-[10.5px] font-medium text-[#737373]">{group.title}</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {group.items.map((k) => (
-                      <button
-                        key={`${group.title}-${k.label}`}
-                        type="button"
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          if (k.resetInput) resetLiveInput();
-                          sendRawSequence(k.seq);
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-[#262626] active:bg-[#353535] border border-white/[0.07] text-[#f0f0f0] text-xs font-medium min-w-[38px]"
-                      >
-                        {k.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-
-        {/* Row 1: Horizontally scrollable Quick Keys + Sticky Ctrl + More Keys */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={handleMobilePaste}
-            className="px-3 py-2 rounded-xl bg-[#262626] active:bg-[#353535] border border-white/[0.06] text-[#f0f0f0] text-xs font-medium shrink-0"
-          >
-            {t('terminal.paste', 'Paste')}
-          </button>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setCtrlArmed((v) => !v);
-              liveInputRef.current?.focus();
-            }}
-            aria-pressed={ctrlArmed}
-            className={`px-3 py-2 rounded-xl border text-xs font-medium shrink-0 transition-colors ${
-              ctrlArmed
-                ? 'bg-[#f0f0f0] border-[#f0f0f0] text-[#0a0a0a]'
-                : 'bg-[#262626] active:bg-[#353535] border-white/[0.06] text-[#f0f0f0]'
-            }`}
-          >
-            Ctrl
-          </button>
-          {MOBILE_KEYS.map((k) => (
-            <button
-              key={k.label}
-              type="button"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                if (k.resetInput) {
-                  resetLiveInput();
-                }
-                sendRawSequence(k.seq);
-              }}
-              className="px-3 py-2 rounded-xl bg-[#262626] active:bg-[#353535] border border-white/[0.06] text-[#f0f0f0] text-xs font-medium shrink-0"
-            >
-              {k.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              setAttachMenuOpen(false);
-              setMoreKeysOpen((v) => !v);
-            }}
-            aria-label={t('terminal.moreKeysTitle', 'More terminal keys')}
-            className={`px-3 py-2 rounded-xl border text-xs font-medium shrink-0 flex items-center gap-1 ${
-              moreKeysOpen
-                ? 'bg-[#353535] border-white/[0.2] text-[#f0f0f0]'
-                : 'bg-[#262626] active:bg-[#353535] border-white/[0.06] text-[#f0f0f0]'
-            }`}
-          >
-            <Ellipsis className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Row 2: Attach Button + Always-visible Live Input Box + Enter Action Button */}
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            disabled={uploadingFiles}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setAttachMenuOpen((v) => !v)}
-            aria-label={t('terminal.attachTooltip', 'Attach photo or file')}
-            className={`w-11 h-11 rounded-full border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-              attachMenuOpen
-                ? 'bg-[#353535] border-white/[0.2] text-[#f0f0f0]'
-                : 'bg-[#262626] active:bg-[#353535] border-white/[0.08] text-[#d4d4d4]'
-            }`}
-          >
-            {uploadingFiles ? (
-              <Loader2 className="w-5 h-5 animate-spin text-[#f0f0f0]" />
-            ) : (
-              <Paperclip className="w-5 h-5" />
-            )}
-          </button>
-          <div
-            onClick={() => liveInputRef.current?.focus()}
-            className="flex-1 min-w-0 flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#0a0a0a] border border-white/[0.1] focus-within:border-white/[0.25] cursor-text"
-          >
-            <Keyboard className="w-5 h-5 text-[#737373] shrink-0" />
-            <div className="flex-1 min-w-0 flex flex-col">
-              <span className="text-[11px] font-semibold text-[#e5e5e5] leading-tight select-none">
-                {t('terminal.liveInput', 'Live input')}
-              </span>
-              <textarea
-                ref={liveInputRef}
-                rows={1}
-                value={liveValue}
-                onChange={handleLiveChange}
-                onKeyDown={handleLiveKeyDown}
-                enterKeyHint="send"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                placeholder={t('terminal.tapToType', 'Tap to show keyboard')}
-                className="w-full bg-transparent text-sm text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none leading-snug resize-none overflow-hidden whitespace-nowrap"
-              />
-            </div>
-          </div>
-          <button
-            type="button"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              resetLiveInput();
-              sendRawSequence('\r');
-              liveInputRef.current?.focus();
-            }}
-            aria-label="Send Enter"
-            className="w-11 h-11 rounded-full bg-[#262626] active:bg-[#353535] border border-white/[0.08] flex items-center justify-center text-[#f0f0f0] shrink-0"
-          >
-            <CornerDownLeft className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
+      {/* Mobile Bottom Dock: Accessory Key Bar + Live Input + Attach + Voice */}
+      <MobileTerminalDock
+        kbOpen={mobileKbOpen}
+        displayMode={mobileDisplayMode}
+        onToggleDisplayMode={handleToggleMobileDisplayMode}
+        modifiers={modifiers}
+        onToggleModifier={handleToggleModifier}
+        onClearOnceModifiers={clearOnceModifiers}
+        onSendSequence={(seq, shouldReset) => {
+          if (shouldReset) resetLiveInput();
+          sendRawSequence(seq);
+        }}
+        onPaste={handleMobilePaste}
+        liveValue={liveValue}
+        liveInputRef={liveInputRef}
+        onLiveChange={handleLiveChange}
+        onLiveKeyDown={handleLiveKeyDown}
+        uploadingFiles={uploadingFiles}
+        onUploadFiles={handleUploadFiles}
+        onNotify={showAttachNotice}
+      />
     </div>
   );
 });

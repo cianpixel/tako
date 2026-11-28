@@ -245,6 +245,15 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
+  useEffect(() => {
+    const onOpenSettings = (ev: Event) => {
+      const tab = (ev as CustomEvent<{ tab?: SettingsTabId }>).detail?.tab ?? 'general';
+      openSettings(tab);
+    };
+    window.addEventListener('tako:open-settings', onOpenSettings);
+    return () => window.removeEventListener('tako:open-settings', onOpenSettings);
+  }, [openSettings]);
+
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 20000 });
   const isAuthed = healthQ.isSuccess;
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed });

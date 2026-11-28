@@ -4,6 +4,7 @@ import { api, Project, TerminalInfo } from '../api/client';
 import { AccountsPanel } from './AccountsPanel';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { RemotePanel } from './RemotePanel';
+import { MobileShortcutSettingsSection } from './MobileShortcutSettingsSection';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
@@ -185,6 +186,7 @@ const SETTINGS_SEARCH_INDEX: readonly SettingsSearchItem[] = [
   { id: 'font-family', tab: 'terminal', title: 'Font Family', keywords: 'cascadia jetbrains fira consolas monospace typeface' },
   { id: 'cursor', tab: 'terminal', title: 'Cursor Style & Blink', keywords: 'cursor block bar underline blink' },
   { id: 'scrollback', tab: 'terminal', title: 'Scrollback Buffer', keywords: 'scrollback lines history buffer' },
+  { id: 'mobile-keys', tab: 'terminal', title: 'Mobile Key Bar & Custom Shortcuts', keywords: 'mobile keys accessory bar custom shortcuts combo macro reorder hide' },
   { id: 'notif-enable', tab: 'notifications', title: 'Enable Notifications', keywords: 'notifications alerts master toggle' },
   { id: 'notif-events', tab: 'notifications', title: 'Notification Events', keywords: 'task complete approval input failed error' },
   { id: 'notif-os', tab: 'notifications', title: 'OS Desktop Notifications', keywords: 'windows native toast banner desktop permission' },
@@ -1415,6 +1417,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     }
                   />
                 </SettingGroup>
+
+                <MobileShortcutSettingsSection />
               </div>
             )}
 

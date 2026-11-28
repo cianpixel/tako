@@ -11,7 +11,8 @@ export type SyncedPrefKey =
   | 'tab_meta'
   | 'plus_menu_actions'
   | 'usage_display_mode'
-  | 'skip_clean_wt_delete_confirm';
+  | 'skip_clean_wt_delete_confirm'
+  | 'mobile_terminal_keys';
 
 interface SyncedPrefSpec {
   serverKey: SyncedPrefKey;
@@ -31,6 +32,7 @@ export const SYNCED_PREF_SPECS: readonly SyncedPrefSpec[] = [
   { serverKey: 'plus_menu_actions', storageKey: 'tako_plus_menu_actions_v1', eventName: 'tako:plus-menu-actions-updated' },
   { serverKey: 'usage_display_mode', storageKey: 'tako_usage_display_mode_v1', eventName: 'tako:usage-mode-updated' },
   { serverKey: 'skip_clean_wt_delete_confirm', storageKey: 'tako_skip_clean_wt_delete_confirm_v1', eventName: 'tako:skip-clean-delete-updated' },
+  { serverKey: 'mobile_terminal_keys', storageKey: 'tako_mobile_terminal_keys_v1', eventName: 'tako:mobile-terminal-keys-updated' },
 ] as const;
 
 const pendingTimers = new Map<SyncedPrefKey, number>();
