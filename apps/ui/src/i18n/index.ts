@@ -687,6 +687,18 @@ const VI_DICTIONARY: Record<string, string> = {
   'settings.sourceControlAiCustomPrompt': 'Hướng dẫn tùy chỉnh',
   'settings.sourceControlAiCustomPromptDesc': 'Quy tắc bổ sung gắn vào cuối prompt tạo commit (vd: Conventional Commits, ngôn ngữ, mã ticket).',
   'settings.sourceControlAiCustomPromptPlaceholder': 'vd: Dùng chuẩn Conventional Commits (feat:, fix:, refactor:) và tiêu đề dưới 60 ký tự.',
+  'sidebar.dropFailedTitle': 'Không thể thêm thư mục vừa kéo thả',
+  'worktree.deleteTitle': 'Xóa Worktree?',
+  'worktree.checkingChanges': 'Đang kiểm tra các thay đổi chưa commit…',
+  'worktree.dirtyWarning': 'Worktree này đang có {{count}} thay đổi chưa commit',
+  'worktree.dirtyWarningDesc': 'Xóa worktree sẽ xóa vĩnh viễn thư mục này và mọi thay đổi chưa commit.',
+  'worktree.cleanDeleteDesc': 'Worktree này không có thay đổi chưa commit. Thư mục sẽ được gỡ khỏi ổ đĩa (lịch sử nhánh Git vẫn giữ nguyên).',
+  'worktree.forceDeleteLabel': 'Xóa bắt buộc (bỏ qua thay đổi chưa commit)',
+  'worktree.dontAskCleanLabel': 'Không hỏi lại với worktree sạch',
+  'worktree.forceDeleteBtn': 'Xóa bắt buộc',
+  'worktree.deleteBtn': 'Xóa Worktree',
+  'worktree.launchAgySub': 'Mở Antigravity CLI',
+  'worktree.setupScriptToggle': 'Setup script (tự chạy trong worktree mới)',
 };
 
 export function getCurrentLanguage(): UILanguage {

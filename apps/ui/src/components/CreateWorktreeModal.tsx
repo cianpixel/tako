@@ -144,12 +144,17 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       });
       qc.invalidateQueries({ queryKey: ['worktrees', selectedProjectId] });
       qc.invalidateQueries({ queryKey: ['branches', selectedProjectId] });
+      const normalizedSetup = setupScript
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
+        .join('; ');
       onCreated({
         projectId: selectedProjectId,
         worktree: wt,
         launchMode,
         accountId: selectedAccountId || undefined,
-        setupScript: setupScript.trim() || undefined,
+        setupScript: normalizedSetup || undefined,
       });
       setBranchInput('');
       onClose();
@@ -208,6 +213,9 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   setSelectedProjectId(pid);
                   const prj = projects.find((p) => p.id === pid);
                   setSelectedAccountId(prj?.default_codex_account_id ?? '');
+                  const nextScript = loadProjectSetupScript(pid);
+                  setSetupScript(nextScript);
+                  setSetupScriptOpen(Boolean(nextScript.trim()));
                 }}
                 className="w-full h-9 rounded-lg bg-[#121212] border-white/[0.08] font-medium"
                 options={projects.map((p) => ({ value: p.id, label: p.name }))}

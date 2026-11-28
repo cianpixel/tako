@@ -44,7 +44,8 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
 
   useEffect(() => {
     if (worktree) {
-      setForce(worktree.dirty_count > 0);
+      // Require explicit user opt-in to force-delete uncommitted changes.
+      setForce(false);
       setError(null);
       setBusy(false);
     }
@@ -222,7 +223,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
           </button>
           <button
             type="button"
-            disabled={busy || (isDirty && !force)}
+            disabled={busy || statusQ.isLoading || (isDirty && !force)}
             onClick={() => void executeDelete(force)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium cursor-pointer transition-colors"
           >

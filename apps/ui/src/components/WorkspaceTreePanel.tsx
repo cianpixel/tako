@@ -914,14 +914,42 @@ const ProjectWorkspacesGroup: React.FC<{
             (wt.name && wt.name.toLowerCase().includes(q)),
         );
 
-  // Sort pinned workspaces & main worktree first
-  const worktrees = [...filteredWorktrees].sort((a, b) => {
+  // Sort pinned workspaces & main worktree first, then order nested children directly beneath their parent (cycle-safe).
+  const baseSorted = [...filteredWorktrees].sort((a, b) => {
     const ma = wtMetaMap[normalizePathKey(a.path)] ?? {};
     const mb = wtMetaMap[normalizePathKey(b.path)] ?? {};
     const pinA = a.is_main || ma.pinned ? 1 : 0;
     const pinB = b.is_main || mb.pinned ? 1 : 0;
     return pinB - pinA;
   });
+
+  const childrenByParentKey = new Map<string, Worktree[]>();
+  const visiblePathKeys = new Set(baseSorted.map((w) => normalizePathKey(w.path)));
+  const rootWorktrees: Worktree[] = [];
+  for (const wt of baseSorted) {
+    const pPath = wt.is_main ? undefined : wtMetaMap[normalizePathKey(wt.path)]?.parentPath;
+    const pKey = pPath ? normalizePathKey(pPath) : '';
+    if (pKey && pKey !== normalizePathKey(wt.path) && visiblePathKeys.has(pKey)) {
+      const list = childrenByParentKey.get(pKey) ?? [];
+      list.push(wt);
+      childrenByParentKey.set(pKey, list);
+    } else {
+      rootWorktrees.push(wt);
+    }
+  }
+  const worktrees: Worktree[] = [];
+  const visitedKeys = new Set<string>();
+  const appendTree = (wt: Worktree) => {
+    const key = normalizePathKey(wt.path);
+    if (visitedKeys.has(key)) return;
+    visitedKeys.add(key);
+    worktrees.push(wt);
+    for (const child of childrenByParentKey.get(key) ?? []) {
+      appendTree(child);
+    }
+  };
+  for (const root of rootWorktrees) appendTree(root);
+  for (const wt of baseSorted) appendTree(wt); // Fallback if any cycle existed in stored metadata
 
   if (q && !projectMatches && worktrees.length === 0) {
     return null;
@@ -945,6 +973,13 @@ const ProjectWorkspacesGroup: React.FC<{
   };
 
   const finishWorktreeDeleted = (wt: Worktree) => {
+    // Detach any child worktrees that were nested under the deleted worktree.
+    for (const other of rawWorktrees) {
+      const pPath = wtMetaMap[normalizePathKey(other.path)]?.parentPath;
+      if (pPath && pathsMatch(pPath, wt.path)) {
+        onUpdateWtMeta(other.path, { parentPath: undefined });
+      }
+    }
     qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
     qc.invalidateQueries({ queryKey: ['terminals'] });
     if (pathsMatch(activeWorktreePath, wt.path)) {
@@ -1973,7 +2008,18 @@ const ProjectWorkspacesGroup: React.FC<{
                             </button>
                           )}
                           {worktrees
-                            .filter((cand) => !pathsMatch(cand.path, targetWt.path))
+                            .filter((cand) => {
+                              if (pathsMatch(cand.path, targetWt.path)) return false;
+                              // Prevent nesting cycles: reject any candidate that is already a descendant of targetWt.
+                              let cur: string | undefined = wtMetaMap[normalizePathKey(cand.path)]?.parentPath;
+                              let hops = 0;
+                              while (cur && hops < 16) {
+                                if (pathsMatch(cur, targetWt.path)) return false;
+                                cur = wtMetaMap[normalizePathKey(cur)]?.parentPath;
+                                hops++;
+                              }
+                              return true;
+                            })
                             .slice(0, 6)
                             .map((cand) => {
                               const isCurParent = Boolean(wm.parentPath && pathsMatch(wm.parentPath, cand.path));
