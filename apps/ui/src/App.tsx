@@ -1436,7 +1436,8 @@ function SidebarToggleIcon({
                       <AgentStateDot state="working" size="md" />
                     ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
                       <AgentStateDot state="done" size="md" />
-                    ) : tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0 ? (
+                    ) : (tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'failed') ||
+                      (tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0) ? (
                       <AgentStateDot state="failed" size="md" />
                     ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'interrupted' ? (
                       <AgentStateDot state="interrupted" size="md" />

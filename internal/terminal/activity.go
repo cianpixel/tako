@@ -203,8 +203,8 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 		a.promptSubmitted = false
 	case "stop", "agentturncomplete":
 		a.promptSubmitted = false
-		if a.state == "interrupted" {
-			target = "interrupted"
+		if a.state == "interrupted" || a.state == "failed" {
+			target = a.state
 		} else {
 			target = "done"
 		}
@@ -239,13 +239,33 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		}
 	}
 
-	// Non-agent plain shells stay "idle", and hook-authoritative agents ignore noisy PTY heuristics.
-	if !a.isAgent || a.hookAuthoritative {
+	// Non-agent plain shells stay "idle".
+	if !a.isAgent {
 		return a.state, false, 0, newTitle
 	}
 
 	plain := stripANSI(raw)
 	plainLower := strings.ToLower(plain)
+
+	// Even when hooks are authoritative, agent CLIs (Codex/Antigravity) often abort a turn on
+	// quota/rate-limit/capacity/reconnect errors by painting a native notice without firing Stop.
+	if a.state == "working" {
+		if hasFatalTurnAbortCue(plain, plainLower) {
+			a.state = "failed"
+			a.promptSubmitted = false
+			return a.state, true, -1, newTitle
+		}
+		if hasNativeInterruptCue(plain, plainLower) {
+			a.state = "interrupted"
+			a.promptSubmitted = false
+			return a.state, true, -1, newTitle
+		}
+	}
+
+	// Hook-authoritative agents ignore noisy general PTY heuristics beyond fatal abort notices above.
+	if a.hookAuthoritative {
+		return a.state, false, 0, newTitle
+	}
 
 	// 1. Detect permission / approval prompts (highest priority)
 	if hasPermissionPrompt(plainLower) {
@@ -327,6 +347,63 @@ func hasTurnCompleteCue(plainLower string) bool {
 		}
 	}
 	return false
+}
+
+// hasFatalTurnAbortCue detects terminal turn-abort notices (usage/quota limits, model capacity,
+// exhausted retries, reconnect failure) where agent CLIs stop working without emitting a Stop hook.
+func hasFatalTurnAbortCue(plain, plainLower string) bool {
+	// Never trip while the CLI is still actively retrying/reconnecting.
+	if strings.Contains(plainLower, "retrying") || strings.Contains(plainLower, "reconnecting...") {
+		return false
+	}
+
+	// Unmistakable fatal notices (Codex / Antigravity / OpenAI / Gemini APIs)
+	strongCues := []string{
+		"you've hit your usage limit",
+		"hit your usage limit",
+		"usage limit reached",
+		"usage limit exceeded",
+		"selected model is at capacity",
+		"automatic reconnect could not restore this session",
+		"exceeded retry limit",
+		"stream disconnected before completion",
+		"insufficient_quota",
+		"model quota reached",
+		"exhausted your capacity",
+		"out of credits",
+	}
+	for _, cue := range strongCues {
+		if strings.Contains(plainLower, cue) {
+			return true
+		}
+	}
+
+	// Broader rate-limit / quota cues require a native error/warning glyph (■ or ⚠) or error prefix
+	// so ordinary code/chat text discussing rate limits never causes a false positive.
+	hasNoticeGlyph := strings.ContainsRune(plain, '■') || strings.ContainsRune(plain, '⚠') ||
+		strings.Contains(plainLower, "error:") || strings.Contains(plainLower, "api error")
+	if !hasNoticeGlyph {
+		return false
+	}
+	guardedCues := []string{
+		"usage limit",
+		"rate limit exceeded",
+		"rate limit reached",
+		"quota exceeded",
+		"resource_exhausted",
+		"too many requests",
+		"credit limit",
+	}
+	for _, cue := range guardedCues {
+		if strings.Contains(plainLower, cue) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasNativeInterruptCue(plain, plainLower string) bool {
+	return strings.ContainsRune(plain, '■') && strings.Contains(plainLower, "conversation interrupted")
 }
 
 func hasActiveWorkCue(plain, plainLower string) bool {

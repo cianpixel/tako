@@ -138,7 +138,7 @@ export interface TerminalInfo {
   rows: number;
   pid: number;
   status: 'running' | 'exited';
-  activity_state?: 'working' | 'permission' | 'done' | 'interrupted' | 'idle' | 'exited';
+  activity_state?: 'working' | 'permission' | 'failed' | 'done' | 'interrupted' | 'idle' | 'exited';
   last_preview?: string;
   last_active_at?: string;
   exit_code?: number | null;

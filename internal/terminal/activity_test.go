@@ -190,3 +190,42 @@ func TestActivityTrackerInterruptedSurvivesStopHook(t *testing.T) {
 		t.Fatalf("expected done on normal Stop, got state=%q changed=%v", st, changed)
 	}
 }
+
+func TestQuotaAndCapacityAbortTransitionsToFailed(t *testing.T) {
+	now := time.Now()
+	tr := newActivityTracker("codex", "codex")
+
+	// Hook puts tracker into hookAuthoritative + working
+	st, changed, _ := tr.OnHookEvent("UserPromptSubmit", "", "fix the bug")
+	if !changed || st != "working" {
+		t.Fatalf("expected working, got state=%q changed=%v", st, changed)
+	}
+
+	// Reconnecting retry notice must NOT falsely mark failed
+	st, changed, _, _ = tr.OnOutput([]byte("Reconnecting... 2/5 (rate limit exceeded)\r\n"), now.Add(time.Second))
+	if changed || st != "working" {
+		t.Fatalf("expected working during retry, got state=%q changed=%v", st, changed)
+	}
+
+	// Codex native usage limit notice must transition working -> failed even when hookAuthoritative is true
+	st, changed, _, _ = tr.OnOutput([]byte("\x1b[31m■ You've hit your usage limit. Try again at 5:00 PM.\x1b[0m\r\n"), now.Add(2*time.Second))
+	if !changed || st != "failed" {
+		t.Fatalf("expected failed on usage limit notice, got state=%q changed=%v", st, changed)
+	}
+
+	// Trailing Stop must preserve failed
+	st, changed, _ = tr.OnHookEvent("Stop", "", "")
+	if changed || st != "failed" {
+		t.Fatalf("expected failed preserved on Stop, got state=%q changed=%v", st, changed)
+	}
+
+	// Next prompt resumes working, and model capacity notice transitions to failed
+	st, changed, _ = tr.OnHookEvent("UserPromptSubmit", "", "try again")
+	if !changed || st != "working" {
+		t.Fatalf("expected working on next prompt, got state=%q changed=%v", st, changed)
+	}
+	st, changed, _, _ = tr.OnOutput([]byte("■ Selected model is at capacity. Please try a different model.\r\n"), now.Add(3*time.Second))
+	if !changed || st != "failed" {
+		t.Fatalf("expected failed on capacity notice, got state=%q changed=%v", st, changed)
+	}
+}

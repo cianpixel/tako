@@ -1304,13 +1304,15 @@ const ProjectWorkspacesGroup: React.FC<{
               const dotState: AgentDotState =
                 term.activity_state === 'permission'
                   ? 'permission'
-                  : term.activity_state === 'working'
-                    ? 'working'
-                    : term.activity_state === 'done'
-                      ? 'done'
-                      : term.activity_state === 'interrupted'
-                        ? 'interrupted'
-                        : 'idle';
+                  : term.activity_state === 'failed'
+                    ? 'failed'
+                    : term.activity_state === 'working'
+                      ? 'working'
+                      : term.activity_state === 'done'
+                        ? 'done'
+                        : term.activity_state === 'interrupted'
+                          ? 'interrupted'
+                          : 'idle';
 
               agentRows.push({
                 id: term.id,
@@ -1350,7 +1352,9 @@ const ProjectWorkspacesGroup: React.FC<{
             // an inactive workspace green (matching standard priority: permission > failed > working > interrupted > done/active > inactive).
             const hasPermission = runningTerms.some((t) => t.activity_state === 'permission');
             const hasFailed = wtTerminals.some(
-              (t) => t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0,
+              (t) =>
+                (t.status === 'running' && t.activity_state === 'failed') ||
+                (t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0),
             );
             const hasWorking = runningTerms.some((t) => t.activity_state === 'working');
             const hasInterrupted = runningTerms.some((t) => t.activity_state === 'interrupted');
@@ -3557,7 +3561,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               continue;
             }
             const isFailed =
-              term.status === 'exited' && typeof term.exit_code === 'number' && term.exit_code !== 0;
+              (term.status === 'running' && term.activity_state === 'failed') ||
+              (term.status === 'exited' && typeof term.exit_code === 'number' && term.exit_code !== 0);
             const st: ActivityGroupKey =
               term.activity_state === 'permission'
                 ? 'permission'
