@@ -67,15 +67,9 @@
       </Dialog>
 
       <!-- Skip LicenseAgreementDlg: Welcome -> InstallDir -> TakoOptions -> VerifyReady -> Finish -->
-      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" />
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Order="2" Condition="NOT Installed" />
       <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="2" />
-      <Publish
-        Dialog="InstallDirDlg"
-        Control="Next"
-        Event="NewDialog"
-        Value="TakoOptionsDlg"
-        Order="5"
-        Condition="WIXUI_DONTVALIDATEPATH OR WIXUI_INSTALLDIR_VALID=&quot;1&quot;" />
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="TakoOptionsDlg" Order="5" Condition="1" />
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="TakoOptionsDlg" Order="2" Condition="NOT Installed" />
 
       <Publish
