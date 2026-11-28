@@ -997,6 +997,35 @@ func (s *Service) GetResumeOptions(sessionID string, workspaceProjectID string) 
 
 	if provider == "antigravity" {
 		agyMeta := providers.ReadAntigravityIdentity()
+		agyAccounts, _ := s.accounts.List("antigravity")
+		if len(agyAccounts) > 0 {
+			for _, acc := range agyAccounts {
+				var isActive bool
+				if agyMeta.Email != "" {
+					isActive = strings.EqualFold(acc.Email, agyMeta.Email) || strings.EqualFold(acc.DisplayName, agyMeta.Email)
+				} else {
+					isActive = acc.IsGlobalDefault
+				}
+				reason := fmt.Sprintf("Switches active Antigravity account to %s and runs `agy --conversation`.", acc.DisplayName)
+				if isActive {
+					reason = "Currently active Antigravity account — runs `agy --conversation` directly."
+				}
+				opts.Candidates = append(opts.Candidates, ResumeCandidate{
+					Account: AccountBadge{
+						ID:            acc.ID,
+						DisplayName:   acc.DisplayName,
+						IdentityLabel: acc.IdentityLabel,
+						Status:        acc.Status,
+					},
+					IsLastUsed:  isActive,
+					Mode:        "native_resume",
+					Recommended: isActive && avail != "source_missing",
+					Reason:      reason,
+				})
+			}
+			return opts, nil
+		}
+
 		disp := "Antigravity Active Runtime (Global)"
 		if agyMeta.Email != "" {
 			disp = agyMeta.Email

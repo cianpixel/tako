@@ -74,8 +74,29 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 		if cwd == "" {
 			cwd, _ = os.UserHomeDir()
 		}
+		accName := "AGY Active"
+		var accIDPtr *string
+		if body.AccountID != "" && body.AccountID != "agy_global" {
+			targetAcc, aerr := s.Accounts.Get(body.AccountID)
+			if aerr != nil || targetAcc.Provider != "antigravity" {
+				writeErr(w, http.StatusBadRequest, "ACCOUNT_NOT_FOUND", "Selected Antigravity account not found")
+				return
+			}
+			if !targetAcc.IsGlobalDefault {
+				if switched, serr := s.Accounts.SwitchAntigravityAccount(r.Context(), targetAcc.ID); serr != nil {
+					writeErr(w, http.StatusInternalServerError, "SWITCH_FAILED", serr.Error())
+					return
+				} else if switched != nil {
+					targetAcc = switched
+				}
+			}
+			accIDCopy := targetAcc.ID
+			accIDPtr = &accIDCopy
+			accName = targetAcc.DisplayName
+		}
 		trm, err := s.Terminals.Create(terminal.CreateRequest{
-			AccountName:      "AGY Active",
+			AccountID:        accIDPtr,
+			AccountName:      accName,
 			ResumedSessionID: &id,
 			Title:            fmt.Sprintf("AGY Resume: %s", title),
 			Command:          fmt.Sprintf("agy --conversation %s", nativeID),

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, TerminalInfo } from '../api/client';
-import { OpenAIIcon } from './ProviderIcons';
+import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { useTranslation } from '../i18n';
 import { AlertTriangle, CheckCircle2, Play, ShieldAlert, X } from 'lucide-react';
 
@@ -159,7 +159,11 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                           >
                             {isSelected && <span className="w-2 h-2 rounded-full bg-[#f0f0f0]" />}
                           </span>
-                          <OpenAIIcon className="w-3.5 h-3.5 text-[#e5e5e5]" />
+                          {data.session.provider === 'antigravity' ? (
+                            <AntigravityIcon className="w-3.5 h-3.5 shrink-0" />
+                          ) : (
+                            <OpenAIIcon className="w-3.5 h-3.5 text-[#e5e5e5] shrink-0" />
+                          )}
                           <span className="text-xs font-semibold text-[#f0f0f0]">{cand.account.display_name}</span>
                           {(() => {
                             const raw = (cand.account.identity_label || '').trim();
@@ -212,6 +216,18 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
                   );
                 })}
               </div>
+
+              {data.session.provider === 'antigravity' && selectedCand && !selectedCand.is_last_used && (
+                <div className="flex items-start gap-2.5 rounded-lg bg-amber-950/30 border border-amber-800/45 p-2.5 text-[11.5px] text-amber-200/90 leading-relaxed">
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                  <span>
+                    {t(
+                      'resume.agyGlobalSwitchNotice',
+                      'Switching Antigravity account updates the global active agy login for new sessions. Already-running agy tabs are not interrupted.',
+                    )}
+                  </span>
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-[#9e9e9e] mb-1">
