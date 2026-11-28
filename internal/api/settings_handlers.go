@@ -133,10 +133,16 @@ func (s *Server) syncCodexHooksSetting() {
 				s.Accounts.SetCodexHookCommand(hookCmd)
 				go s.Accounts.InstallCodexHooksForAll(hookCmd)
 			}
+			go func(dir string) {
+				_ = accounts.InstallAntigravityHooks(dir)
+			}(paths.DataDir)
 		}
 		return
 	}
 	hookCmd := s.Accounts.CodexHookCommand()
 	s.Accounts.SetCodexHookCommand("")
 	go s.Accounts.UninstallCodexHooksForAll(hookCmd)
+	go func() {
+		_ = accounts.UninstallAntigravityHooks()
+	}()
 }

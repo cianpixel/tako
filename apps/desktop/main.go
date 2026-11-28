@@ -9,11 +9,11 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sync/atomic"
 	"syscall"
 	"time"
 
+	"github.com/tako-dev/tako/internal/config"
 	"github.com/tako-dev/tako/internal/daemonrun"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -169,12 +169,11 @@ func (a *App) EnsureDaemonAndBootstrapURL() (string, error) {
 }
 
 func readDaemonInfo() (*daemonInfo, error) {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		h, _ := os.UserHomeDir()
-		base = filepath.Join(h, "AppData", "Local")
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(base, "tako", "daemon.json"))
+	b, err := os.ReadFile(paths.DaemonInfoPath)
 	if err != nil {
 		return nil, err
 	}

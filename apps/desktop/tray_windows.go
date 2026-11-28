@@ -13,6 +13,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/tako-dev/tako/internal/config"
 	"golang.org/x/sys/windows"
 )
 
@@ -311,18 +312,11 @@ func (t *windowsTray) runLoop() {
 }
 
 func loadTrayIcon() uintptr {
-	base := os.Getenv("LOCALAPPDATA")
-	if base == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			base = filepath.Join(h, "AppData", "Local")
-		}
-	}
-	if base == "" || len(trayIconICO) == 0 {
+	paths, err := config.DefaultPaths()
+	if err != nil || paths.DataDir == "" || len(trayIconICO) == 0 {
 		return 0
 	}
-	dir := filepath.Join(base, "tako")
-	_ = os.MkdirAll(dir, 0o700)
-	icoPath := filepath.Join(dir, "tako-tray.ico")
+	icoPath := filepath.Join(paths.DataDir, "tako-tray.ico")
 	if existing, err := os.ReadFile(icoPath); err != nil || len(existing) != len(trayIconICO) {
 		_ = os.WriteFile(icoPath, trayIconICO, 0o600)
 	}

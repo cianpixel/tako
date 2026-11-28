@@ -171,7 +171,7 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 		} else {
 			target = "done"
 		}
-	case "userpromptsubmit":
+	case "userpromptsubmit", "preinvocation":
 		target = "working"
 		a.promptSubmitted = true
 		if p := strings.TrimSpace(prompt); p != "" && !strings.HasPrefix(p, "/") && !a.manualTitle && a.capturedTitle == "" {
@@ -196,7 +196,7 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 		}
 	case "permissionrequest":
 		target = "permission"
-	case "posttooluse":
+	case "posttooluse", "postinvocation":
 		target = "working"
 	case "interrupt":
 		target = "interrupted"

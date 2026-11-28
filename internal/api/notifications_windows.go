@@ -133,8 +133,6 @@ func ensureTakoToastAppIDAndProtocol() {
 				if _, statErr := os.Stat(icoPath); statErr == nil {
 					_ = k.SetStringValue("IconUri", icoPath)
 				}
-				// Clean up any legacy VBS wrapper from earlier builds
-				_ = os.Remove(filepath.Join(paths.DataDir, "notify-click.vbs"))
 			}
 			_ = k.Close()
 		}

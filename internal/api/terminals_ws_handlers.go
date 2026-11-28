@@ -409,6 +409,8 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		SessionID            string `json:"session_id"`
 		SessionIDAlt         string `json:"sessionId"`
 		ThreadID             string `json:"thread_id"`
+		ConversationID       string `json:"conversation_id"`
+		ConversationIDAlt    string `json:"conversationId"`
 	}
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
@@ -422,6 +424,9 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	}
 	if evName == "" {
 		evName = body.Type
+	}
+	if evName == "" {
+		evName = strings.TrimSpace(r.Header.Get("X-Tako-Hook-Event"))
 	}
 	toolName := body.ToolName
 	if toolName == "" {
@@ -445,12 +450,19 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	if nativeSessionID == "" {
 		nativeSessionID = body.ThreadID
 	}
+	if nativeSessionID == "" {
+		nativeSessionID = body.ConversationID
+	}
+	if nativeSessionID == "" {
+		nativeSessionID = body.ConversationIDAlt
+	}
 	if evName != "" {
 		s.Terminals.ApplyHookEvent(termID, evName, toolName, prompt, lastPreview, nativeSessionID)
 		evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(evName))
 		if (evNorm == "stop" || evNorm == "agentturncomplete") && s.History != nil {
 			go func() {
 				_ = s.History.ScanAllCodexAccounts(context.Background())
+				_ = s.History.ScanAntigravityHistory(context.Background())
 			}()
 		}
 	}

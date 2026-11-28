@@ -100,6 +100,7 @@ func Run(opts Options) error {
 			accSvc.SetCodexHookCommand(hookCmd)
 			accSvc.InstallCodexHooksForAll(hookCmd)
 		}
+		_ = accounts.InstallAntigravityHooks(paths.DataDir)
 	}
 	_, _ = accSvc.SyncActiveAntigravityAccount(ctx)
 	prjSvc := projects.NewService(db.SQL)
@@ -117,6 +118,7 @@ func Run(opts Options) error {
 				go func() {
 					time.Sleep(150 * time.Millisecond)
 					_ = hisSvc.ScanAllCodexAccounts(ctx)
+					_ = hisSvc.ScanAntigravityHistory(ctx)
 				}()
 			}
 		}
