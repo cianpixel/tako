@@ -18,27 +18,14 @@ type Paths struct {
 }
 
 func DefaultPaths() (Paths, error) {
-	var base string
-	if runtime.GOOS == "windows" {
-		base = os.Getenv("LOCALAPPDATA")
-		if base == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return Paths{}, err
-			}
-			base = filepath.Join(home, "AppData", "Local")
+	dataDir := strings.TrimSpace(os.Getenv("TAKO_HOME"))
+	if dataDir == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return Paths{}, err
 		}
-	} else {
-		base = os.Getenv("XDG_DATA_HOME")
-		if base == "" {
-			home, err := os.UserHomeDir()
-			if err != nil {
-				return Paths{}, err
-			}
-			base = filepath.Join(home, ".local", "share")
-		}
+		dataDir = filepath.Join(home, ".tako")
 	}
-	dataDir := filepath.Join(base, "tako")
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		return Paths{}, err
 	}

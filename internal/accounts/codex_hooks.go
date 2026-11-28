@@ -23,7 +23,7 @@ var codexManagedHookEvents = []string{
 
 func isTakoHookCommand(cmd string) bool {
 	lower := strings.ToLower(strings.ReplaceAll(strings.TrimSpace(cmd), `\`, `/`))
-	if strings.Contains(lower, "/tako/hooks/codex-hook.") {
+	if strings.Contains(lower, "/.tako/hooks/codex-hook.") || strings.Contains(lower, "/tako/hooks/codex-hook.") {
 		return true
 	}
 	return strings.Contains(lower, "tako") && (strings.Contains(lower, "--hook") || strings.HasSuffix(lower, " hook"))
@@ -40,7 +40,7 @@ func installAndTrustCodexHooks(codexHome, hookCommand string) error {
 }
 
 // EnsureCodexHookScript writes a lightweight, permanent hook forwarder script inside Tako's
-// data directory (e.g. %LOCALAPPDATA%\tako\hooks\codex-hook.cmd) and returns the command path
+// data directory (e.g. %USERPROFILE%\.tako\hooks\codex-hook.cmd) and returns the command path
 // for hooks.json. Because the path is stable, moving or rebuilding tako-desktop.exe never
 // invalidates Codex's hook trust entry.
 func EnsureCodexHookScript(dataDir string) (string, error) {

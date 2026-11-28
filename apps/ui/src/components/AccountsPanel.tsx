@@ -560,7 +560,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
             <div className="text-[10.5px] text-[#737373]">
               {t('accounts.storageLocationLabel', 'Stored locally at:')}{' '}
               <code className="font-mono text-[#acacac] select-text break-all">
-                %LOCALAPPDATA%\tako\homes\antigravity\
+                %USERPROFILE%\.tako\homes\antigravity\
               </code>
             </div>
           </div>
@@ -867,7 +867,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <div className="rounded-md border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5 text-[10.5px] text-[#acacac]">
                     <span>{t('accounts.storageLocationLabel', 'Stored locally at:')}{' '}</span>
                     <code className="font-mono text-[#c4c4c4] select-text break-all">
-                      %LOCALAPPDATA%\tako\homes\codex\acc_&lt;id&gt;
+                      %USERPROFILE%\.tako\homes\codex\acc_&lt;id&gt;
                     </code>
                   </div>
                 </div>

@@ -16,6 +16,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
+	"github.com/tako-dev/tako/internal/config"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
@@ -127,13 +128,13 @@ func ensureTakoToastAppIDAndProtocol() {
 		// 1. Register Tako.Desktop AppUserModelId so Windows 11 Toast shows "Tako" + Tako icon.
 		if k, _, err := registry.CreateKey(registry.CURRENT_USER, `Software\Classes\AppUserModelId\`+takoToastAppID, registry.SET_VALUE); err == nil {
 			_ = k.SetStringValue("DisplayName", "Tako")
-			if base := os.Getenv("LOCALAPPDATA"); base != "" {
-				icoPath := filepath.Join(base, "tako", "tako-tray.ico")
+			if paths, pErr := config.DefaultPaths(); pErr == nil && paths.DataDir != "" {
+				icoPath := filepath.Join(paths.DataDir, "tako-tray.ico")
 				if _, statErr := os.Stat(icoPath); statErr == nil {
 					_ = k.SetStringValue("IconUri", icoPath)
 				}
 				// Clean up any legacy VBS wrapper from earlier builds
-				_ = os.Remove(filepath.Join(base, "tako", "notify-click.vbs"))
+				_ = os.Remove(filepath.Join(paths.DataDir, "notify-click.vbs"))
 			}
 			_ = k.Close()
 		}
