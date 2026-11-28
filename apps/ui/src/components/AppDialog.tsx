@@ -134,7 +134,7 @@ export const AppDialogHost: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center tako-backdrop p-4 select-none"
+      className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4 select-none"
       onClick={() => {
         if (req.kind === 'confirm') finish(false);
         else if (req.kind === 'prompt') finish(null);

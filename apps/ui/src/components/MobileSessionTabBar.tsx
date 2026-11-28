@@ -368,7 +368,7 @@ const MobileSessionTabsSheet: React.FC<MobileSessionTabsSheetProps> = ({
 
   return createPortal(
     <div
-      className="md:hidden fixed inset-0 z-[120] flex items-end justify-center"
+      className="md:hidden fixed inset-0 z-[60] flex items-end justify-center"
       onClick={onClose}
     >
       {/* Backdrop: exact rgba(0,0,0,0.55), no blur */}
