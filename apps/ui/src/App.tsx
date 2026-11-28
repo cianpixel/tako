@@ -118,6 +118,7 @@ export default function App() {
   const { t } = useTranslation();
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(() => loadSettings().defaultRightSidebarOpen);
+  const [focusExplorerSearchNonce, setFocusExplorerSearchNonce] = useState(0);
   const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('tako_left_sidebar_width'));
     return Number.isFinite(saved) && saved >= 190 && saved <= 520 ? saved : 256;
@@ -882,9 +883,13 @@ export default function App() {
         openSettings('general');
         return;
       }
-      if (e.ctrlKey && e.shiftKey && !e.altKey) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey) {
         const k = e.key.toLowerCase();
-        if (k === 'p') {
+        if (k === 'f') {
+          e.preventDefault();
+          setRightSidebarOpen(true);
+          setFocusExplorerSearchNonce((n) => n + 1);
+        } else if (k === 'p') {
           e.preventDefault();
           setPaletteOpen((v) => !v);
         } else if (k === 'n') {
@@ -1556,6 +1561,8 @@ function SidebarToggleIcon({
               activeProjectId={activeProjectId}
               activeWorktreePath={effectiveWorktreePath}
               workspaceTabs={workspaceTabs}
+              focusExplorerSearchNonce={focusExplorerSearchNonce}
+              onExplorerSearchFocused={() => setFocusExplorerSearchNonce(0)}
               onSelectTab={handleSelectTab}
               onJumpToWorkspace={(projectId, cwd) => {
                 if (projectId) setActiveProjectId(projectId);

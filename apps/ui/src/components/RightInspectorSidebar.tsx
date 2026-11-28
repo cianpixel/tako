@@ -550,7 +550,15 @@ const SearchFileGroup: React.FC<{
   );
 });
 
-const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
+const FileExplorerPanel: React.FC<{
+  cwd?: string;
+  focusContentsNonce?: number;
+  onContentsFocused?: () => void;
+}> = ({
+  cwd,
+  focusContentsNonce = 0,
+  onContentsFocused,
+}) => {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [viewMode, setViewMode] = useState<'names' | 'contents'>('names');
@@ -564,6 +572,34 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   const moreMenuRef = React.useRef<HTMLDivElement>(null);
   const nameInputRef = React.useRef<HTMLInputElement>(null);
   const contentInputRef = React.useRef<HTMLInputElement>(null);
+  const [pendingFocusContents, setPendingFocusContents] = useState(false);
+
+  // Reset file selection & preview when switching workspace/worktree
+  React.useEffect(() => {
+    setSelectedPath(null);
+    setPreviewTarget(null);
+  }, [cwd]);
+
+  // Ctrl+Shift+F: switch to Contents mode and queue focus+select once the input is mounted
+  React.useEffect(() => {
+    if (!focusContentsNonce) return;
+    setViewMode('contents');
+    setPendingFocusContents(true);
+  }, [focusContentsNonce]);
+
+  React.useEffect(() => {
+    if (!pendingFocusContents || viewMode !== 'contents') return;
+    const raf = window.requestAnimationFrame(() => {
+      const input = contentInputRef.current;
+      if (input) {
+        input.focus({ preventScroll: true });
+        input.select();
+      }
+      setPendingFocusContents(false);
+      onContentsFocused?.();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [pendingFocusContents, viewMode, onContentsFocused]);
 
   // Names recursive search state (debounced + abortable)
   const [nameMatches, setNameMatches] = useState<WorkspaceFileMatch[]>([]);
@@ -751,9 +787,13 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
         <TakoTooltip content={t('inspector.collapseAll', 'Collapse All')}>
           <button
             type="button"
-            disabled={!cwd}
+            disabled={
+              !cwd ||
+              (viewMode === 'names' && Boolean(normalizedFilter)) ||
+              (viewMode === 'contents' && !(searchResult?.files?.length))
+            }
             onClick={handleCollapseAll}
-            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
+            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <ListCollapse className="size-3" />
           </button>
@@ -763,7 +803,7 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             type="button"
             disabled={!cwd}
             onClick={handleRefresh}
-            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-40 cursor-pointer"
+            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
           >
             <RefreshCw
               className={`size-3 ${
@@ -863,15 +903,23 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
               ref={nameInputRef}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  if (filter) setFilter('');
+                  else e.currentTarget.blur();
+                }
+              }}
               placeholder={t('inspector.findFilesPlaceholder', 'Find files')}
               spellCheck={false}
-              className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#acacac]/80 focus:outline-none"
+              className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none"
             />
             {nameSearching && <Loader2 className="size-3 shrink-0 animate-spin text-[#acacac]" />}
             {filter && (
               <button
                 type="button"
                 onClick={() => setFilter('')}
+                aria-label={t('inspector.clearFilter', 'Clear filter')}
                 className="p-0.5 rounded-sm text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
               >
                 <X className="size-3" />
@@ -886,9 +934,19 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 ref={contentInputRef}
                 value={contentQuery}
                 onChange={(e) => setContentQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault();
+                    if (contentQuery) setContentQuery('');
+                    else e.currentTarget.blur();
+                  } else if (e.key === 'Enter' && contentQuery.trim()) {
+                    e.preventDefault();
+                    setSearchRefreshRev((n) => n + 1);
+                  }
+                }}
                 placeholder={t('inspector.searchContentsPlaceholder', 'Search')}
                 spellCheck={false}
-                className="flex-1 min-w-0 bg-transparent py-1 text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
+                className="flex-1 min-w-0 bg-transparent py-1 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none"
               />
               {searchLoading && <Loader2 className="size-3 shrink-0 animate-spin text-[#acacac]" />}
               {contentQuery && (
@@ -1018,6 +1076,7 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                 {nameMatches.map((m) => {
                   const st = gitStatusMap.get(m.path) ?? null;
                   const stColor = st ? gitExplorerStatusColor(st) : null;
+                  const isSel = selectedPath === m.path;
                   return (
                     <button
                       key={m.path}
@@ -1027,7 +1086,11 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                         setSelectedPath(m.path);
                         setPreviewTarget({ path: m.path });
                       }}
-                      className="w-full flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs text-[#e5e5e5] hover:text-white hover:bg-white/[0.06] text-left transition-colors cursor-pointer"
+                      className={`w-full flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs text-left transition-colors cursor-pointer ${
+                        isSel
+                          ? 'bg-[#404040]/70 text-[#f0f0f0]'
+                          : 'text-[#f0f0f0] hover:bg-[#404040]/50 hover:text-white'
+                      }`}
                     >
                       <FileTypeGlyph filePath={m.path} className="size-3 text-[#acacac] shrink-0" />
                       <span className="min-w-0 flex-1 truncate">
@@ -1076,33 +1139,39 @@ const FileExplorerPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
         </div>
       ) : (
         <div className="flex-1 min-h-0 flex flex-col">
-          {searchResult && contentQuery.trim() && (
-            <div className="px-2.5 py-1.5 text-[11px] text-[#acacac] border-b border-white/[0.05] shrink-0">
-              {searchResult.total_matches}
-              {searchResult.truncated ? '+' : ''}{' '}
-              {searchResult.total_matches === 1 ? 'result' : 'results'} in {searchResult.total_files}{' '}
-              {searchResult.total_files === 1 ? 'file' : 'files'}
-            </div>
-          )}
+          {!searchError &&
+            searchResult &&
+            contentQuery.trim() &&
+            (searchResult.total_matches > 0 || searchResult.truncated) && (
+              <div className="px-2.5 py-1 text-[11px] text-[#acacac] border-b border-white/[0.06] shrink-0 tabular-nums">
+                {searchResult.total_matches}{' '}
+                {searchResult.total_matches === 1 ? 'result' : 'results'} in {searchResult.total_files}{' '}
+                {searchResult.total_files === 1 ? 'file' : 'files'}
+                {searchResult.truncated ? ' (results truncated)' : ''}
+              </div>
+            )}
           <div className="flex-1 min-h-0 overflow-y-auto pb-2">
             {!cwd && (
-              <div className="text-xs text-[#737373] text-center py-8 px-3">
-                {t('inspector.selectWorkspaceHint', 'Select a project or workspace to search files.')}
+              <div className="flex h-32 items-center justify-center text-xs text-[#acacac]/75 px-3 text-center">
+                {t('inspector.selectWorkspaceHint', 'Select a workspace to search')}
               </div>
             )}
             {cwd && !contentQuery.trim() && (
-              <div className="text-xs text-[#737373] text-center py-8 px-3">
-                {t('inspector.typeToSearchContents', 'Type to search across workspace files.')}
+              <div className="flex h-32 items-center justify-center text-xs text-[#acacac]/75 px-3 text-center">
+                {t('inspector.typeToSearchContents', 'Type to search in files')}
               </div>
             )}
             {cwd && searchError && (
-              <div className="mx-2 mt-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-300">
+              <div
+                role="alert"
+                className="mx-2 mt-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-300 whitespace-pre-wrap break-words"
+              >
                 {searchError}
               </div>
             )}
             {cwd && contentQuery.trim() && !searchLoading && !searchError && searchResult && searchResult.files.length === 0 && (
-              <div className="text-xs text-[#737373] text-center py-8 px-3">
-                {t('inspector.noResultsFound', 'No results found.')}
+              <div className="px-3 py-6 text-xs text-[#acacac]">
+                {t('inspector.noResultsFound', 'No results. Try another search or adjust your filters.')}
               </div>
             )}
             {cwd &&
@@ -1492,7 +1561,7 @@ const SourceControlPanel: React.FC<{
           })
         }
         style={opts.indentPx !== undefined ? { paddingLeft: opts.indentPx } : undefined}
-        className={`group relative flex cursor-pointer items-center gap-1.5 ${opts.indentPx !== undefined ? '' : 'pl-5'} pr-3 py-1 transition-colors hover:bg-white/[0.06]`}
+        className={`group relative flex cursor-pointer items-center gap-1.5 ${opts.indentPx !== undefined ? '' : 'pl-3.5'} pr-3 py-1 transition-colors hover:bg-white/[0.06]`}
       >
         <FileTypeGlyph filePath={item.path} className={`size-3.5 shrink-0 ${gitStatusBadgeColor(item.status)}`} />
         <div className="min-w-0 flex-1 text-xs">
@@ -2487,15 +2556,15 @@ const SourceControlPanel: React.FC<{
             </div>
 
             {feedback && (
-              <div
-                className={`px-2.5 py-1.5 rounded-md text-[11px] border ${
-                  feedback.kind === 'ok'
-                    ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-300'
-                    : 'bg-rose-500/10 border-rose-500/20 text-rose-300'
+              <p
+                role={feedback.kind === 'err' ? 'alert' : 'status'}
+                aria-live="polite"
+                className={`mt-1 text-[11px] leading-4 break-words [overflow-wrap:anywhere] ${
+                  feedback.kind === 'ok' ? 'text-[#acacac]' : 'text-[#f14c4c]'
                 }`}
               >
                 {feedback.text}
-              </div>
+              </p>
             )}
           </div>
         )}
@@ -2690,6 +2759,8 @@ interface RightInspectorSidebarProps {
   activeProjectId?: string;
   activeWorktreePath?: string;
   workspaceTabs: TerminalInfo[];
+  focusExplorerSearchNonce?: number;
+  onExplorerSearchFocused?: () => void;
   onSelectTab: (tabId: string) => void;
   onJumpToWorkspace?: (projectId?: string, cwd?: string) => void;
   onRequestResume: (sessionId: string) => void;
@@ -2699,6 +2770,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   activeProjectId,
   activeWorktreePath,
   workspaceTabs,
+  focusExplorerSearchNonce = 0,
+  onExplorerSearchFocused,
   onSelectTab,
   onJumpToWorkspace,
   onRequestResume,
@@ -2707,11 +2780,15 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   const [activeTab, setActiveTab] = useState<RightInspectorTabId>(() => loadSavedTab());
   const [tabOrder, setTabOrder] = useState<RightInspectorTabId[]>(() => loadTabOrder());
   const [draggingTab, setDraggingTab] = useState<RightInspectorTabId | null>(null);
-
   const selectTab = (id: RightInspectorTabId) => {
     setActiveTab(id);
     localStorage.setItem(TAB_STORAGE_KEY, id);
   };
+
+  React.useEffect(() => {
+    if (!focusExplorerSearchNonce) return;
+    selectTab('explorer');
+  }, [focusExplorerSearchNonce]);
 
   const reorderTabs = (sourceId: RightInspectorTabId, targetId: RightInspectorTabId) => {
     if (sourceId === targetId) return;
@@ -2796,7 +2873,13 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
 
       {/* Active Tab Panel */}
       <div className="flex-1 min-h-0 flex flex-col">
-        {activeTab === 'explorer' && <FileExplorerPanel cwd={activeWorktreePath} />}
+        {activeTab === 'explorer' && (
+          <FileExplorerPanel
+            cwd={activeWorktreePath}
+            focusContentsNonce={focusExplorerSearchNonce}
+            onContentsFocused={onExplorerSearchFocused}
+          />
+        )}
         {activeTab === 'sessions' && (
           <HistoryPanel
             activeProjectId={activeProjectId}

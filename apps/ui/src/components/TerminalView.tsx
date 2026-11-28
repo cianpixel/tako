@@ -592,6 +592,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         return false;
       }
 
+      // Let global Ctrl+Shift+F (Explorer Contents search) bubble to window without sending ^F to PTY
+      if (ctrlOrMeta && ev.shiftKey && key === 'f') {
+        return false;
+      }
+
       // Font size zoom: Ctrl/Cmd + (+/=), (-), (0 to reset to global setting or 14px)
       if (ctrlOrMeta && (key === '+' || key === '=' || key === '-' || key === '_' || key === '0')) {
         ev.preventDefault();
