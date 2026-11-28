@@ -11,7 +11,7 @@ import {
   createTerminalFrameFreezer,
   type RafWriter,
 } from '../utils/terminalGestures';
-import { loadSettings, saveSettings, TakoSettings } from '../utils/settings';
+import { loadSettings, resolveTerminalFontFamily, saveSettings, TakoSettings } from '../utils/settings';
 import { MobileDriverOverlay } from './MobileDriverOverlay';
 import { MobileTerminalDock } from './MobileTerminalDock';
 import {
@@ -36,8 +36,65 @@ interface TerminalViewProps {
 
 const TEXT_ENCODER = new TextEncoder();
 
-function loadSavedFontSize(): number {
-  return clampTerminalFontSize(loadSettings().fontSize);
+function loadSavedFontSize(isMobile = window.innerWidth < 768): number {
+  const s = loadSettings();
+  return clampTerminalFontSize(isMobile ? s.fontSizeMobile : s.fontSize);
+}
+
+/**
+ * Proposes { cols, rows } for the terminal container.
+ * On mobile viewports (< 768px), computes columns directly from the full container width
+ * minus .xterm padding without subtracting xterm.js's hardcoded 15px fallback scrollbar gutter
+ * (`viewport.offsetWidth - scrollArea.offsetWidth || 15`), so the grid fills edge-to-edge.
+ */
+function proposeTerminalDims(
+  term: Terminal,
+  fitAddon: FitAddon,
+): { cols: number; rows: number } | undefined {
+  if (window.innerWidth >= 768) {
+    return fitAddon.proposeDimensions();
+  }
+  const el = term.element;
+  const parent = el?.parentElement;
+  if (!el || !parent) return undefined;
+  const core = (term as unknown as {
+    _core?: {
+      _renderService?: {
+        dimensions?: { css?: { cell?: { width?: number; height?: number } } };
+      };
+    };
+  })._core;
+  const cellW = core?._renderService?.dimensions?.css?.cell?.width ?? 0;
+  const cellH = core?._renderService?.dimensions?.css?.cell?.height ?? 0;
+  if (cellW <= 0 || cellH <= 0) return undefined;
+
+  const parentRect = parent.getBoundingClientRect();
+  const elStyle = window.getComputedStyle(el);
+  const padX = (parseFloat(elStyle.paddingLeft) || 0) + (parseFloat(elStyle.paddingRight) || 0);
+  const padY = (parseFloat(elStyle.paddingTop) || 0) + (parseFloat(elStyle.paddingBottom) || 0);
+  const availW = Math.max(0, parentRect.width - padX);
+  const availH = Math.max(0, parentRect.height - padY);
+  if (availW <= 0 || availH <= 0) return undefined;
+
+  return {
+    cols: Math.max(2, Math.floor(availW / cellW + 1e-6)),
+    rows: Math.max(1, Math.floor(availH / cellH + 1e-6)),
+  };
+}
+
+function fitTerminalToContainer(term: Terminal, fitAddon: FitAddon): void {
+  if (window.innerWidth >= 768) {
+    fitAddon.fit();
+    return;
+  }
+  const dims = proposeTerminalDims(term, fitAddon);
+  if (!dims || isNaN(dims.cols) || isNaN(dims.rows)) return;
+  if (term.cols === dims.cols && term.rows === dims.rows) return;
+  const core = (term as unknown as {
+    _core?: { _renderService?: { clear?: () => void } };
+  })._core;
+  core?._renderService?.clear?.();
+  term.resize(dims.cols, dims.rows);
 }
 
 export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
@@ -253,7 +310,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       core._charSizeService?.measure?.();
       core._renderService?.handleCharSizeChanged?.();
       if (!isParkedAtPhoneGrid) {
-        fitRef.current.fit();
+        fitTerminalToContainer(termRef.current, fitRef.current);
       }
       core.viewport?.syncScrollArea?.(true);
       if (termRef.current.rows > 0) {
@@ -353,7 +410,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
     fontSizeRef.current = clamped;
     if (persist) {
-      saveSettings({ fontSize: clamped });
+      if (window.innerWidth < 768) {
+        saveSettings({ fontSizeMobile: clamped });
+      } else {
+        saveSettings({ fontSize: clamped });
+      }
     }
     const term = termRef.current;
     const fitAddon = fitRef.current;
@@ -406,7 +467,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // so WebGL never paints an intermediate "stretched" local reflow before PTY repaint arrives.
     const renderedFont = renderedFontSizeRef.current;
     term.options.fontSize = clamped;
-    const proposed = fitAddon.proposeDimensions();
+    const proposed = proposeTerminalDims(term, fitAddon);
     term.options.fontSize = renderedFont;
 
     setPreviewTransform(clamped);
@@ -434,7 +495,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       renderedFontSizeRef.current = targetFont;
       clearPreviewTransform();
       termRef.current.options.fontSize = targetFont;
-      fitRef.current.fit();
+      fitTerminalToContainer(termRef.current, fitRef.current);
       enforceLockedScroll(termRef.current);
     };
 
@@ -452,14 +513,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     const isMobile = window.innerWidth < 768;
     const initSettings = loadSettings();
-    fontSizeRef.current = clampTerminalFontSize(initSettings.fontSize);
+    fontSizeRef.current = clampTerminalFontSize(isMobile ? initSettings.fontSizeMobile : initSettings.fontSize);
     renderedFontSizeRef.current = fontSizeRef.current;
     const term = new Terminal({
       cursorBlink: initSettings.cursorBlink,
       cursorStyle: initSettings.cursorStyle,
       cursorInactiveStyle: initSettings.cursorStyle === 'block' ? 'outline' : initSettings.cursorStyle,
       fontSize: fontSizeRef.current,
-      fontFamily: initSettings.fontFamily,
+      fontFamily: resolveTerminalFontFamily(initSettings.fontFamily, isMobile),
       fontWeight: '400',
       fontWeightBold: '700',
       drawBoldTextInBrightColors: true,
@@ -513,7 +574,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     } catch {
       // Graceful fallback to default DOM renderer
     }
-    fitAddon.fit();
+    fitTerminalToContainer(term, fitAddon);
 
     termRef.current = term;
     fitRef.current = fitAddon;
@@ -760,7 +821,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 onStatusChangeRef.current?.(msg.status, msg.role);
                 if (msg.role === 'controller') {
                   try {
-                    fitAddon.fit();
+                    fitTerminalToContainer(term, fitAddon);
                   } catch {
                     // ignore fit on disposed or hidden terminal
                   }
@@ -1011,13 +1072,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       const next = (ev as CustomEvent<TakoSettings>).detail;
       const term = termRef.current;
       if (!next || !term) return;
-      term.options.fontFamily = next.fontFamily;
+      const isMobileNow = window.innerWidth < 768;
+      term.options.fontFamily = resolveTerminalFontFamily(next.fontFamily, isMobileNow);
       term.options.cursorStyle = next.cursorStyle;
       term.options.cursorInactiveStyle = next.cursorStyle === 'block' ? 'outline' : next.cursorStyle;
       term.options.cursorBlink = next.cursorBlink;
-      term.options.scrollback = window.innerWidth < 768 ? next.scrollbackMobile : next.scrollbackDesktop;
-      if (Math.abs(next.fontSize - fontSizeRef.current) >= 0.1) {
-        applyFontSize(next.fontSize, false, false);
+      term.options.scrollback = isMobileNow ? next.scrollbackMobile : next.scrollbackDesktop;
+      const targetFont = isMobileNow ? next.fontSizeMobile : next.fontSize;
+      if (Math.abs(targetFont - fontSizeRef.current) >= 0.1) {
+        applyFontSize(targetFont, false, false);
       } else {
         syncResizeIfController();
       }
@@ -1408,9 +1471,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     let fitPayload: { cols: number; rows: number } | undefined;
     if (withFit && active && fitRef.current && termRef.current) {
       try {
-        const proposed = fitRef.current.proposeDimensions();
+        const proposed = proposeTerminalDims(termRef.current, fitRef.current);
         if (proposed && proposed.cols > 0 && proposed.rows > 0) {
-          fitRef.current.fit();
+          fitTerminalToContainer(termRef.current, fitRef.current);
           fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
           lastSentSizeRef.current = { cols: fitPayload.cols, rows: fitPayload.rows };
         }

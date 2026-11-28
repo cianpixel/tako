@@ -71,6 +71,7 @@ export interface TakoSettings {
 
   // Terminal Appearance & Behavior
   fontSize: number;
+  fontSizeMobile: number;
   fontFamily: string;
   syncTerminalZoomToGlobal: boolean;
   cursorStyle: CursorStyleType;
@@ -131,6 +132,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   },
   sourceControlAi: { ...DEFAULT_SOURCE_CONTROL_AI_SETTINGS },
   fontSize: 14,
+  fontSizeMobile: 13,
   fontFamily:
     '"Cascadia Mono", Consolas, "DejaVu Sans Mono", "Liberation Mono", "Tako Nerd Font Symbols", monospace',
   syncTerminalZoomToGlobal: true,
@@ -213,6 +215,13 @@ export function loadSettings(): TakoSettings {
               ? DEFAULT_SETTINGS.fontSize
               : legacyFont
             : DEFAULT_SETTINGS.fontSize,
+      fontSizeMobile:
+        typeof parsed.fontSizeMobile === 'number' &&
+        Number.isFinite(parsed.fontSizeMobile) &&
+        parsed.fontSizeMobile >= 8 &&
+        parsed.fontSizeMobile <= 32
+          ? parsed.fontSizeMobile
+          : DEFAULT_SETTINGS.fontSizeMobile,
       syncTerminalZoomToGlobal:
         typeof parsed.syncTerminalZoomToGlobal === 'boolean'
           ? parsed.syncTerminalZoomToGlobal
@@ -252,6 +261,13 @@ export function loadSettings(): TakoSettings {
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
+}
+
+export function resolveTerminalFontFamily(configuredFontFamily: string, isMobile: boolean): string {
+  if (!isMobile || configuredFontFamily !== DEFAULT_SETTINGS.fontFamily) {
+    return configuredFontFamily;
+  }
+  return `ui-monospace, "SF Mono", "Menlo", ${configuredFontFamily}`;
 }
 
 export function resolveEffectiveAgentPermission(
