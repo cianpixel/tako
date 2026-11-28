@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api, TerminalInfo } from '../api/client';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { useTranslation } from '../i18n';
+import { loadSettings } from '../utils/settings';
 import { AlertTriangle, CheckCircle2, Play, ShieldAlert, X } from 'lucide-react';
 
 interface ResumeAccountModalProps {
@@ -56,16 +57,20 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
     setSubmitting(true);
     setSubmitErr(null);
     try {
+      const { agentPermissionMode, agentConfigs } = loadSettings();
+      const agent_settings = { agentPermissionMode, agentConfigs };
       if (canNativeResume) {
         const trm = await api.resumeSession(sessionId, {
           account_id: selectedAccountId,
           cwd: cwd || undefined,
+          agent_settings,
         });
         onResumed(trm);
       } else if (canHandoff) {
         const res = await api.handoffSession(sessionId, {
           target_account_id: selectedAccountId,
           cwd: cwd || undefined,
+          agent_settings,
         });
         onResumed(res.terminal);
       }

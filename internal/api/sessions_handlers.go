@@ -1,4 +1,4 @@
-﻿package api
+package api
 
 import (
 	"encoding/json"
@@ -48,29 +48,35 @@ func (s *Server) handleSessionResumeOptions(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, opts)
 }
 
-func (s *Server) buildResumeCommand(provider, nativeID string) string {
+type agentLaunchSettings struct {
+	AgentPermissionMode string `json:"agentPermissionMode"`
+	AgentConfigs        map[string]struct {
+		PermissionOverride string `json:"permissionOverride"`
+		ExtraArgs          string `json:"extraArgs"`
+	} `json:"agentConfigs"`
+}
+
+func (s *Server) agentCommandPrefix(provider string, supplied *agentLaunchSettings) string {
 	permMode := "default"
 	extraArgs := ""
-	if s.DB != nil {
+	cfg := supplied
+	if cfg == nil && s.DB != nil {
 		if raw, ok, err := s.DB.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
-			var cfg struct {
-				AgentPermissionMode string `json:"agentPermissionMode"`
-				AgentConfigs        map[string]struct {
-					PermissionMode string `json:"permissionMode"`
-					ExtraArgs      string `json:"extraArgs"`
-				} `json:"agentConfigs"`
+			var stored agentLaunchSettings
+			if json.Unmarshal(raw, &stored) == nil {
+				cfg = &stored
 			}
-			if json.Unmarshal(raw, &cfg) == nil {
-				if cfg.AgentPermissionMode == "auto-edit" || cfg.AgentPermissionMode == "full-access" {
-					permMode = cfg.AgentPermissionMode
-				}
-				if ac, exists := cfg.AgentConfigs[provider]; exists {
-					if ac.PermissionMode == "default" || ac.PermissionMode == "auto-edit" || ac.PermissionMode == "full-access" {
-						permMode = ac.PermissionMode
-					}
-					extraArgs = strings.TrimSpace(ac.ExtraArgs)
-				}
+		}
+	}
+	if cfg != nil {
+		if cfg.AgentPermissionMode == "auto-edit" || cfg.AgentPermissionMode == "full-access" {
+			permMode = cfg.AgentPermissionMode
+		}
+		if ac, exists := cfg.AgentConfigs[provider]; exists {
+			if ac.PermissionOverride == "default" || ac.PermissionOverride == "auto-edit" || ac.PermissionOverride == "full-access" {
+				permMode = ac.PermissionOverride
 			}
+			extraArgs = strings.TrimSpace(ac.ExtraArgs)
 		}
 	}
 
@@ -86,7 +92,6 @@ func (s *Server) buildResumeCommand(provider, nativeID string) string {
 		if extraArgs != "" {
 			parts = append(parts, extraArgs)
 		}
-		parts = append(parts, "--conversation", nativeID)
 		return strings.Join(parts, " ")
 	}
 
@@ -95,23 +100,31 @@ func (s *Server) buildResumeCommand(provider, nativeID string) string {
 	case "full-access":
 		parts = append(parts, "--dangerously-bypass-approvals-and-sandbox")
 	case "auto-edit":
-		parts = append(parts, "--full-auto")
+		parts = append(parts, "--sandbox", "workspace-write", "--ask-for-approval", "on-request")
 	}
 	if extraArgs != "" {
 		parts = append(parts, extraArgs)
 	}
-	parts = append(parts, "resume", "--no-alt-screen", nativeID)
 	return strings.Join(parts, " ")
+}
+
+func (s *Server) buildResumeCommand(provider, nativeID string, settings *agentLaunchSettings) string {
+	prefix := s.agentCommandPrefix(provider, settings)
+	if provider == "antigravity" {
+		return prefix + " --conversation " + nativeID
+	}
+	return prefix + " resume --no-alt-screen " + nativeID
 }
 
 func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
-		AccountID string `json:"account_id"`
-		CWD       string `json:"cwd"`
-		Cols      int    `json:"cols"`
-		Rows      int    `json:"rows"`
-		ClientID  string `json:"client_id"`
+		AccountID     string               `json:"account_id"`
+		CWD           string               `json:"cwd"`
+		Cols          int                  `json:"cols"`
+		Rows          int                  `json:"rows"`
+		ClientID      string               `json:"client_id"`
+		AgentSettings *agentLaunchSettings `json:"agent_settings"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
@@ -174,7 +187,7 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 			AccountName:      accName,
 			ResumedSessionID: &id,
 			Title:            fmt.Sprintf("AGY Resume: %s", title),
-			Command:          s.buildResumeCommand("antigravity", nativeID),
+			Command:          s.buildResumeCommand("antigravity", nativeID, body.AgentSettings),
 			CWD:              cwd,
 			Cols:             body.Cols,
 			Rows:             body.Rows,
@@ -221,7 +234,7 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 		cwd, _ = os.UserHomeDir()
 	}
 
-	cmdStr := s.buildResumeCommand("codex", nativeID)
+	cmdStr := s.buildResumeCommand("codex", nativeID, body.AgentSettings)
 	trm, err := s.Terminals.Create(terminal.CreateRequest{
 		AccountID:        &acc.ID,
 		AccountName:      acc.DisplayName,
@@ -247,11 +260,12 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSessionHandoff(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
-		TargetAccountID string `json:"target_account_id"`
-		CWD             string `json:"cwd"`
-		Cols            int    `json:"cols"`
-		Rows            int    `json:"rows"`
-		ClientID        string `json:"client_id"`
+		TargetAccountID string               `json:"target_account_id"`
+		CWD             string               `json:"cwd"`
+		Cols            int                  `json:"cols"`
+		Rows            int                  `json:"rows"`
+		ClientID        string               `json:"client_id"`
+		AgentSettings   *agentLaunchSettings `json:"agent_settings"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "INVALID_JSON", err.Error())
@@ -287,7 +301,7 @@ func (s *Server) handleSessionHandoff(w http.ResponseWriter, r *http.Request) {
 		"`", "",
 	).Replace(singleLine)
 	singleLine = strings.ReplaceAll(singleLine, `'`, `''`)
-	cmdStr := fmt.Sprintf("codex --no-alt-screen '%s'", singleLine)
+	cmdStr := fmt.Sprintf("%s --no-alt-screen '%s'", s.agentCommandPrefix("codex", body.AgentSettings), singleLine)
 
 	trm, err := s.Terminals.Create(terminal.CreateRequest{
 		AccountID:   &acc.ID,
@@ -319,4 +333,3 @@ func (s *Server) handleRescanHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
-

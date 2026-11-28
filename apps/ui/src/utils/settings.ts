@@ -272,7 +272,7 @@ export function buildEffectiveAgentCommand(
     if (perm === 'full-access') {
       parts.push('--dangerously-bypass-approvals-and-sandbox');
     } else if (perm === 'auto-edit') {
-      parts.push('--full-auto');
+      parts.push('--sandbox', 'workspace-write', '--ask-for-approval', 'on-request');
     }
     if (opts?.model) {
       parts.push('-m', opts.model);

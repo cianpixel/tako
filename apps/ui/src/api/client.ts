@@ -1,3 +1,9 @@
+import type { AgentId, AgentLaunchConfig, AgentPermissionMode } from '../utils/settings';
+
+type AgentSettingsPayload = {
+  agentPermissionMode: AgentPermissionMode;
+  agentConfigs: Record<AgentId, AgentLaunchConfig>;
+};
 export interface Account {
   id: string;
   provider: string;
@@ -506,10 +512,10 @@ export const api = {
     request<{ account: Account | null }>('/api/v1/accounts/antigravity/sync', {
       method: 'POST',
     }),
-  addAntigravityAccount: () =>
+  addAntigravityAccount: (agent_settings?: AgentSettingsPayload) =>
     request<{ login_terminal_id: string; terminal: TerminalInfo }>('/api/v1/accounts/antigravity/add', {
       method: 'POST',
-      body: JSON.stringify({ client_id: CLIENT_ID }),
+      body: JSON.stringify({ client_id: CLIENT_ID, agent_settings }),
     }),
   switchAntigravityAccount: (id: string) =>
     request<Account>(`/api/v1/accounts/antigravity/${id}/switch`, {
@@ -579,12 +585,12 @@ export const api = {
     const qs = workspaceProjectId ? `?workspace_project_id=${encodeURIComponent(workspaceProjectId)}` : '';
     return request<ResumeOptions>(`/api/v1/sessions/${id}/resume-options${qs}`);
   },
-  resumeSession: (id: string, body: { account_id: string; cwd?: string; cols?: number; rows?: number }) =>
+  resumeSession: (id: string, body: { account_id: string; cwd?: string; cols?: number; rows?: number; agent_settings?: AgentSettingsPayload }) =>
     request<TerminalInfo>(`/api/v1/sessions/${id}/resume`, {
       method: 'POST',
       body: JSON.stringify({ ...body, client_id: CLIENT_ID }),
     }),
-  handoffSession: (id: string, body: { target_account_id: string; cwd?: string; cols?: number; rows?: number }) =>
+  handoffSession: (id: string, body: { target_account_id: string; cwd?: string; cols?: number; rows?: number; agent_settings?: AgentSettingsPayload }) =>
     request<{ handoff_id: string; mode: string; terminal: TerminalInfo }>(`/api/v1/sessions/${id}/handoff`, {
       method: 'POST',
       body: JSON.stringify({ ...body, client_id: CLIENT_ID }),

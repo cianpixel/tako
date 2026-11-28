@@ -9,6 +9,7 @@ import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
 import { normalizePathKey } from '../utils/workspaceNames';
+import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
 import {
   AlertCircle,
   ArchiveRestore,
@@ -168,9 +169,9 @@ function normalizePath(p?: string): string {
 
 function buildResumeCommand(sess: SessionSummary): string {
   if (sess.provider === 'antigravity') {
-    return `agy --resume ${sess.native_session_id}`;
+    return `${buildEffectiveAgentCommand('antigravity', loadSettings())} --resume ${sess.native_session_id}`;
   }
-  return `codex resume ${sess.native_session_id}`;
+  return `${buildEffectiveAgentCommand('codex', loadSettings())} resume ${sess.native_session_id}`;
 }
 
 function compactPathOf(p?: string): string {

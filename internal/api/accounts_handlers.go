@@ -1,4 +1,4 @@
-﻿package api
+package api
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/tako-dev/tako/internal/providers"
 	"github.com/tako-dev/tako/internal/terminal"
@@ -110,7 +111,8 @@ func (s *Server) handleSyncAntigravityAccount(w http.ResponseWriter, r *http.Req
 
 func (s *Server) handleAddAntigravityAccount(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		ClientID string `json:"client_id"`
+		ClientID      string               `json:"client_id"`
+		AgentSettings *agentLaunchSettings `json:"agent_settings"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
 	if err := s.Accounts.PrepareNewAntigravityLogin(r.Context()); err != nil {
@@ -120,7 +122,7 @@ func (s *Server) handleAddAntigravityAccount(w http.ResponseWriter, r *http.Requ
 	cwd, _ := os.UserHomeDir()
 	trm, err := s.Terminals.Create(terminal.CreateRequest{
 		Title:    "Login: Antigravity",
-		Command:  "agy",
+		Command:  s.agentCommandPrefix("antigravity", body.AgentSettings),
 		CWD:      cwd,
 		Cols:     100,
 		Rows:     30,
@@ -131,10 +133,36 @@ func (s *Server) handleAddAntigravityAccount(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	s.Events.Publish("account.changed", nil)
+	go s.watchAntigravityLogin(trm.ID)
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"login_terminal_id": trm.ID,
 		"terminal":          trm,
 	})
+}
+
+// The CLI remains interactive after OAuth, so its exit does not signal login.
+// Watch for the credential while the login terminal is running instead.
+func (s *Server) watchAntigravityLogin(terminalID string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			acc, err := s.Accounts.SyncActiveAntigravityAccount(ctx)
+			if err == nil && acc != nil {
+				s.Events.Publish("account.changed", acc)
+				return
+			}
+			info, err := s.Terminals.Get(terminalID)
+			if err != nil || info.Status != "running" {
+				return
+			}
+		}
+	}
 }
 
 func (s *Server) handleSwitchAntigravityAccount(w http.ResponseWriter, r *http.Request) {
@@ -192,4 +220,3 @@ func (s *Server) handleDeleteAccount(w http.ResponseWriter, r *http.Request) {
 	s.Events.Publish("account.changed", map[string]string{"id": id, "deleted": "true"})
 	writeJSON(w, http.StatusOK, map[string]string{"deleted": id})
 }
-

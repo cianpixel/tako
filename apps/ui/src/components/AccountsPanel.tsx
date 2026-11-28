@@ -166,12 +166,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
     setErr(null);
     setAgyNotice(null);
     try {
-      const res = await api.addAntigravityAccount();
+      const { agentPermissionMode, agentConfigs } = loadSettings();
+      const res = await api.addAntigravityAccount({ agentPermissionMode, agentConfigs });
       qc.invalidateQueries({ queryKey: ['accounts'] });
       setAgyNotice(
         t(
           'accounts.agyLoginStartedMsg',
-          'Current account backed up. Sign in to the new Google account in the terminal, then click "Sync current" to save it.',
+          'Sign in to the new Google account in the terminal. Tako will save it automatically.',
         ),
       );
       onOpenTerminal(res.terminal);
