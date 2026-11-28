@@ -10,8 +10,8 @@ import {
 } from '../utils/mobileTerminalKeys';
 
 const SHEET_CURVE = 'cubic-bezier(0.32, 0.72, 0, 1)';
-const SHEET_DURATION_MS = 320;
-const SHEET_CLOSE_MS = 240;
+const SHEET_SHOW_MS = 480;
+const SHEET_HIDE_MS = 300;
 
 /** Shared animated iOS-style bottom sheet shell (slide up/down on iOS sheet curve + drag handle to dismiss). */
 const AnimatedBottomSheet: React.FC<{
@@ -54,7 +54,7 @@ const AnimatedBottomSheet: React.FC<{
       setMounted(false);
       setDragY(0);
       setDragging(false);
-    }, SHEET_CLOSE_MS);
+    }, SHEET_HIDE_MS);
     return () => window.clearTimeout(timer);
   }, [open]);
 
@@ -93,12 +93,15 @@ const AnimatedBottomSheet: React.FC<{
       className={`fixed inset-0 ${zIndexClass} flex items-end sm:items-center justify-center`}
       onClick={onClose}
     >
-      {/* Backdrop */}
+      {/* Backdrop: exact rgba(0,0,0,0.55) with no blur, synced to sheet open/close curve */}
       <div
-        className="absolute inset-0 bg-black/60"
+        className="absolute inset-0"
         style={{
+          backgroundColor: 'rgba(0, 0, 0, 0.55)',
           opacity: entered ? Math.max(0, 1 - dragY / 320) : 0,
-          transition: dragging ? 'none' : `opacity ${entered ? 240 : SHEET_CLOSE_MS}ms ease-out`,
+          transition: dragging
+            ? 'none'
+            : `opacity ${entered ? SHEET_SHOW_MS : SHEET_HIDE_MS}ms ${SHEET_CURVE}`,
         }}
       />
       {/* Sheet surface */}
@@ -110,20 +113,21 @@ const AnimatedBottomSheet: React.FC<{
           transform: sheetTransform,
           transition: dragging
             ? 'none'
-            : `transform ${entered ? SHEET_DURATION_MS : SHEET_CLOSE_MS}ms ${SHEET_CURVE}`,
+            : `transform ${entered ? SHEET_SHOW_MS : SHEET_HIDE_MS}ms ${SHEET_CURVE}`,
+          boxShadow: '0 -2px 10px rgba(0, 0, 0, 0.2)',
           willChange: 'transform',
         }}
-        className={`relative w-full ${maxWidthClass} max-h-[88dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[#171717] shadow-2xl overflow-hidden text-[#fafafa]`}
+        className={`relative w-full ${maxWidthClass} max-h-[88dvh] flex flex-col rounded-t-[24px] sm:rounded-[24px] bg-[#171717] overflow-hidden text-[#fafafa]`}
       >
-        {/* Interactive drag handle */}
+        {/* Interactive drag handle (36x5, #898989 @ 0.5 opacity, pt-2 pb-3) */}
         <div
           onPointerDown={handleDragStart}
           onPointerMove={handleDragMove}
           onPointerUp={handleDragEnd}
           onPointerCancel={handleDragEnd}
-          className="flex justify-center pt-2.5 pb-1 shrink-0 touch-none cursor-grab active:cursor-grabbing"
+          className="flex justify-center pt-2 pb-3 shrink-0 touch-none cursor-grab active:cursor-grabbing"
         >
-          <div className="w-9 h-1 rounded-full bg-white/[0.18]" />
+          <div className="w-9 h-[5px] rounded-full bg-[#898989]/50" />
         </div>
         {children}
       </div>
