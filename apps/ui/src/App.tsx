@@ -18,6 +18,7 @@ import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import type { SettingsTabId } from './components/SettingsModal';
 import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
+import { MobileRightDrawer } from './components/MobileRightDrawer';
 import { notificationStore } from './utils/notifications';
 
 const ResumeAccountModal = lazy(() =>
@@ -146,6 +147,7 @@ export default function App() {
   });
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<'projects' | RightPanelTab>('projects');
   const [pairCodeInput, setPairCodeInput] = useState('');
   const [pairDeviceName, setPairDeviceName] = useState(() =>
@@ -1777,7 +1779,7 @@ function SidebarToggleIcon({
                 <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
                   <button
                     onClick={() => openSettings('general')}
-                    className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                    className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5" />
                   </button>
@@ -1793,12 +1795,14 @@ function SidebarToggleIcon({
                 </TakoTooltip>
               </>
             )}
-            <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
+            <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}>
               <button
-                onClick={() => openSettings('general')}
-                className="md:hidden p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
+                type="button"
+                onClick={() => setMobileRightDrawerOpen(true)}
+                aria-label={t('app.openRightInspector', 'Open Right Inspector')}
+                className="md:hidden inline-flex items-center justify-center p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.08] cursor-pointer"
               >
-                <Settings className="w-3.5 h-3.5" />
+                <SidebarToggleIcon side="right" size={16} />
               </button>
             </TakoTooltip>
           </div>
@@ -2023,6 +2027,42 @@ function SidebarToggleIcon({
           </aside>
         )}
       </div>
+
+      {/* Mobile Right Slide-Over Inspector Drawer */}
+      <MobileRightDrawer
+        open={mobileRightDrawerOpen}
+        onClose={() => setMobileRightDrawerOpen(false)}
+        onOpenSettings={() => openSettings('general')}
+      >
+        <RightInspectorSidebar
+          activeProjectId={activeProjectId}
+          activeWorktreePath={effectiveWorktreePath}
+          workspaceTabs={workspaceTabs}
+          focusExplorerSearchNonce={focusExplorerSearchNonce}
+          onExplorerSearchFocused={() => setFocusExplorerSearchNonce(0)}
+          onSelectTab={(id) => {
+            handleSelectTab(id);
+            setMobileRightDrawerOpen(false);
+          }}
+          onOpenFile={(cwd, relPath) => {
+            handleOpenFileTab(cwd, relPath);
+            setMobileRightDrawerOpen(false);
+          }}
+          onOpenDiff={(cwd, relPath, mode) => {
+            handleOpenDiffTab(cwd, relPath, mode);
+            setMobileRightDrawerOpen(false);
+          }}
+          onJumpToWorkspace={(projectId, cwd) => {
+            if (projectId) setActiveProjectId(projectId);
+            if (cwd) setActiveWorktreePath(cwd);
+            setMobileRightDrawerOpen(false);
+          }}
+          onRequestResume={(sid) => {
+            setMobileRightDrawerOpen(false);
+            setResumeSessionId(sid);
+          }}
+        />
+      </MobileRightDrawer>
 
       {/* Mobile Slide-Over Drawer */}
       {mobileDrawerOpen && (
