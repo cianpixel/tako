@@ -240,6 +240,8 @@ export default function App() {
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const didInitialRestoreRef = React.useRef(false);
   const knownTerminalIdsRef = React.useRef<Set<string>>(new Set());
+  const openTabsRef = React.useRef<TerminalInfo[]>(openTabs);
+  openTabsRef.current = openTabs;
 
   const openSettings = useCallback((tab: SettingsTabId = 'general') => {
     setSettingsTab(tab);
@@ -425,73 +427,72 @@ export default function App() {
       knownTerminalIdsRef.current.add(t.id);
     }
 
-    setOpenTabs((prev) => {
-      const removedIds = new Set<string>();
-      const kept = prev.filter((t) => {
-        if (previouslyKnown.has(t.id) && !liveIdSet.has(t.id)) {
-          removedIds.add(t.id);
-          return false;
-        }
-        return true;
-      });
-      const existingIds = new Set(kept.map((t) => t.id));
-      const toAdd = newlyCreatedRunning.filter((t) => !existingIds.has(t.id));
-      if (removedIds.size === 0 && toAdd.length === 0) {
-        return prev;
+    const currentTabs = openTabsRef.current;
+    const removedIds = new Set<string>();
+    const kept = currentTabs.filter((t) => {
+      if (previouslyKnown.has(t.id) && !liveIdSet.has(t.id)) {
+        removedIds.add(t.id);
+        return false;
       }
-      const nextTabs = [...kept, ...toAdd];
+      return true;
+    });
+    const existingIds = new Set(kept.map((t) => t.id));
+    const toAdd = newlyCreatedRunning.filter((t) => !existingIds.has(t.id));
+    if (removedIds.size === 0 && toAdd.length === 0) {
+      return;
+    }
 
-      // Update workspaceLayouts for any workspace that gained a first tab or lost its active/split tab.
-      setWorkspaceLayouts((prevLayouts) => {
-        let changed = false;
-        const nextLayouts = { ...prevLayouts };
+    const nextTabs = [...kept, ...toAdd];
+    setOpenTabs(nextTabs);
 
-        // 1. Clean up removed terminal IDs from split panes & activeTabId
-        if (removedIds.size > 0) {
-          for (const [k, lay] of Object.entries(nextLayouts)) {
-            const hadActive = lay.activeTabId ? removedIds.has(lay.activeTabId) : false;
-            const filteredSplits = lay.splitPaneIds.filter((pid) => !removedIds.has(pid));
-            if (hadActive || filteredSplits.length !== lay.splitPaneIds.length) {
-              changed = true;
-              const remainingInWs = nextTabs.filter(
-                (t) => (normalizePathKey(t.cwd) || '__global__') === k,
-              );
-              const nextActive = hadActive
-                ? (filteredSplits[0] ?? remainingInWs[remainingInWs.length - 1]?.id ?? null)
-                : lay.activeTabId;
-              const nextSplits =
-                filteredSplits.length > 0
-                  ? filteredSplits
-                  : nextActive
-                    ? [nextActive]
-                    : [];
-              nextLayouts[k] = {
-                ...lay,
-                activeTabId: nextActive,
-                splitPaneIds: nextSplits,
-              };
-            }
-          }
-        }
+    // Update workspaceLayouts for any workspace that gained a first tab or lost its active/split tab.
+    setWorkspaceLayouts((prevLayouts) => {
+      let changed = false;
+      const nextLayouts = { ...prevLayouts };
 
-        // 2. For newly created terminals, auto-activate only if that workspace has no active tab yet
-        for (const added of toAdd) {
-          const k = normalizePathKey(added.cwd) || '__global__';
-          const lay = nextLayouts[k];
-          if (!lay || !lay.activeTabId) {
+      // 1. Clean up removed terminal IDs from split panes & activeTabId
+      if (removedIds.size > 0) {
+        for (const [k, lay] of Object.entries(nextLayouts)) {
+          const hadActive = lay.activeTabId ? removedIds.has(lay.activeTabId) : false;
+          const filteredSplits = lay.splitPaneIds.filter((pid) => !removedIds.has(pid));
+          if (hadActive || filteredSplits.length !== lay.splitPaneIds.length) {
             changed = true;
+            const remainingInWs = nextTabs.filter(
+              (t) => (normalizePathKey(t.cwd) || '__global__') === k,
+            );
+            const nextActive = hadActive
+              ? (filteredSplits[0] ?? remainingInWs[remainingInWs.length - 1]?.id ?? null)
+              : lay.activeTabId;
+            const nextSplits =
+              filteredSplits.length > 0
+                ? filteredSplits
+                : nextActive
+                  ? [nextActive]
+                  : [];
             nextLayouts[k] = {
-              activeTabId: added.id,
-              splitPaneIds: [added.id],
-              splitDir: lay?.splitDir ?? 'vertical',
+              ...lay,
+              activeTabId: nextActive,
+              splitPaneIds: nextSplits,
             };
           }
         }
+      }
 
-        return changed ? nextLayouts : prevLayouts;
-      });
+      // 2. For newly created terminals, auto-activate only if that workspace has no active tab yet
+      for (const added of toAdd) {
+        const k = normalizePathKey(added.cwd) || '__global__';
+        const lay = nextLayouts[k];
+        if (!lay || !lay.activeTabId) {
+          changed = true;
+          nextLayouts[k] = {
+            activeTabId: added.id,
+            splitPaneIds: [added.id],
+            splitDir: lay?.splitDir ?? 'vertical',
+          };
+        }
+      }
 
-      return nextTabs;
+      return changed ? nextLayouts : prevLayouts;
     });
   }, [terminalsQ.data, activeWorktreePath, activeProject]);
 
@@ -1922,16 +1923,9 @@ function SidebarToggleIcon({
                       cwd={tab.cwd}
                       accountName={tab.account_name}
                       pid={tab.pid}
-                      agentCommand={
-                        terminalsQ.data?.items.find((x) => x.id === tab.id)?.command ?? tab.command
-                      }
-                      agentTitle={
-                        terminalsQ.data?.items.find((x) => x.id === tab.id)?.title ?? tab.title
-                      }
-                      activityState={
-                        terminalsQ.data?.items.find((x) => x.id === tab.id)?.activity_state ??
-                        tab.activity_state
-                      }
+                      agentCommand={liveTerminalMap.get(tab.id)?.command ?? tab.command}
+                      agentTitle={liveTerminalMap.get(tab.id)?.title ?? tab.title}
+                      activityState={liveTerminalMap.get(tab.id)?.activity_state ?? tab.activity_state}
                       active={isVisible}
                       onStatusChange={(st) => {
                         setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));

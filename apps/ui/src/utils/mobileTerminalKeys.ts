@@ -471,23 +471,27 @@ export function normalizeMobileKeyConfig(raw: unknown): MobileTerminalKeyConfig 
     }
   }
 
+  const MAX_CUSTOM_KEYS = 50;
+  const MAX_CUSTOM_LABEL_LEN = 24;
+  const MAX_CUSTOM_BYTES_LEN = 1024;
   const customKeys: CustomTerminalKey[] = [];
   if (Array.isArray(obj.customKeys)) {
     const customSeen = new Set<string>();
     for (const item of obj.customKeys) {
+      if (customKeys.length >= MAX_CUSTOM_KEYS) break;
       if (!item || typeof item !== 'object') continue;
       const c = item as Partial<CustomTerminalKey>;
-      if (typeof c.id !== 'string' || !c.id || customSeen.has(c.id)) continue;
+      if (typeof c.id !== 'string' || !c.id || c.id.length > 64 || customSeen.has(c.id)) continue;
       if (typeof c.label !== 'string' || !c.label.trim()) continue;
       if (typeof c.bytes !== 'string' || c.bytes.length === 0) continue;
       customSeen.add(c.id);
       customKeys.push({
         id: c.id,
         kind: c.kind === 'macro' ? 'macro' : 'combo',
-        label: c.label.trim(),
-        bytes: c.bytes,
+        label: c.label.trim().slice(0, MAX_CUSTOM_LABEL_LEN),
+        bytes: c.bytes.slice(0, MAX_CUSTOM_BYTES_LEN),
         hidden: Boolean(c.hidden),
-        command: typeof c.command === 'string' ? c.command : undefined,
+        command: typeof c.command === 'string' ? c.command.slice(0, MAX_CUSTOM_BYTES_LEN) : undefined,
         pressEnter: typeof c.pressEnter === 'boolean' ? c.pressEnter : undefined,
       });
     }
