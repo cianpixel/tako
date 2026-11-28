@@ -145,14 +145,45 @@ func matchesIncludeExclude(relPath string, includes, excludes []string) bool {
 	return true
 }
 
+type cachedFileIndex struct {
+	files     []string
+	fetchedAt time.Time
+}
+
+var (
+	workspaceFileIndexMu    sync.RWMutex
+	workspaceFileIndexCache = map[string]cachedFileIndex{}
+)
+
+func invalidateWorkspaceFileIndexCache(cwd string) {
+	prefix := strings.ToLower(filepath.Clean(cwd))
+	workspaceFileIndexMu.Lock()
+	for k := range workspaceFileIndexCache {
+		if k == prefix || strings.HasPrefix(k, prefix+"|") {
+			delete(workspaceFileIndexCache, k)
+		}
+	}
+	workspaceFileIndexMu.Unlock()
+}
+
 // listWorkspaceCandidateFiles uses `git ls-files` when available (respects .gitignore and is
-// orders of magnitude faster on large repos), falling back to filepath.WalkDir otherwise.
+// orders of magnitude faster on large repos), with a short-lived in-memory cache invalidated
+// instantaneously by the native FS watcher on file add/delete/rename.
 func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfiles bool) []string {
+	cacheKey := strings.ToLower(filepath.Clean(absRoot)) + "|" + strconv.FormatBool(showDotfiles)
+	workspaceFileIndexMu.RLock()
+	cached, ok := workspaceFileIndexCache[cacheKey]
+	workspaceFileIndexMu.RUnlock()
+	if ok && time.Since(cached.fetchedAt) < 15*time.Second {
+		return cached.files
+	}
+
+	var result []string
 	// Fast path: git ls-files (cached + untracked non-ignored)
 	if _, err := os.Stat(filepath.Join(absRoot, ".git")); err == nil {
 		cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
-		cmd := config.HideWindow(exec.CommandContext(cctx, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"))
+		cmd := config.HideWindow(exec.CommandContext(cctx, "git", "--no-optional-locks", "ls-files", "-z", "--cached", "--others", "--exclude-standard"))
 		cmd.Dir = absRoot
 		out, err := cmd.Output()
 		if err == nil && len(out) > 0 {
@@ -168,44 +199,57 @@ func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfil
 				}
 				files = append(files, rel)
 			}
-			return files
+			result = files
 		}
 	}
 
-	// Fallback: parallel-safe WalkDir skipping heavy/ignored directories
-	var files []string
-	const maxWalkFiles = 25000
-	_ = filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || ctx.Err() != nil {
-			return nil
-		}
-		if p == absRoot {
-			return nil
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if _, skip := defaultSkipSearchDirs[name]; skip {
-				return filepath.SkipDir
+	if result == nil {
+		// Fallback: WalkDir skipping heavy/ignored directories
+		var files []string
+		const maxWalkFiles = 25000
+		_ = filepath.WalkDir(absRoot, func(p string, d fs.DirEntry, err error) error {
+			if err != nil || ctx.Err() != nil {
+				return nil
+			}
+			if p == absRoot {
+				return nil
+			}
+			name := d.Name()
+			if d.IsDir() {
+				if _, skip := defaultSkipSearchDirs[name]; skip {
+					return filepath.SkipDir
+				}
+				if !showDotfiles && strings.HasPrefix(name, ".") {
+					return filepath.SkipDir
+				}
+				return nil
 			}
 			if !showDotfiles && strings.HasPrefix(name, ".") {
-				return filepath.SkipDir
+				return nil
+			}
+			rel, rerr := filepath.Rel(absRoot, p)
+			if rerr != nil {
+				return nil
+			}
+			files = append(files, filepath.ToSlash(rel))
+			if len(files) >= maxWalkFiles {
+				return fs.SkipAll
 			}
 			return nil
-		}
-		if !showDotfiles && strings.HasPrefix(name, ".") {
-			return nil
-		}
-		rel, rerr := filepath.Rel(absRoot, p)
-		if rerr != nil {
-			return nil
-		}
-		files = append(files, filepath.ToSlash(rel))
-		if len(files) >= maxWalkFiles {
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return files
+		})
+		result = files
+	}
+
+	workspaceFileIndexMu.Lock()
+	if len(workspaceFileIndexCache) > 32 {
+		workspaceFileIndexCache = map[string]cachedFileIndex{}
+	}
+	workspaceFileIndexCache[cacheKey] = cachedFileIndex{
+		files:     result,
+		fetchedAt: time.Now(),
+	}
+	workspaceFileIndexMu.Unlock()
+	return result
 }
 
 func hasHiddenSegment(rel string) bool {
@@ -302,6 +346,64 @@ func (s *Server) handleWorkspaceFindFiles(w http.ResponseWriter, r *http.Request
 	})
 }
 
+var (
+	rgPathOnce   sync.Once
+	rgPathCached string
+)
+
+func cachedRipgrepPath() string {
+	rgPathOnce.Do(func() {
+		if p, err := exec.LookPath("rg"); err == nil {
+			rgPathCached = p
+		}
+	})
+	return rgPathCached
+}
+
+// bytesContainsFoldASCII is a zero-allocation whole-file pre-filter for ASCII case-insensitive queries.
+// For non-ASCII queries it returns true so the caller falls back to full Unicode scanning.
+func bytesContainsFoldASCII(haystack, needleLower []byte) bool {
+	n := len(needleLower)
+	if n == 0 {
+		return true
+	}
+	if n > len(haystack) {
+		return false
+	}
+	for i := 0; i < n; i++ {
+		if needleLower[i] >= 0x80 {
+			return true
+		}
+	}
+	first := needleLower[0]
+	firstUpper := first
+	if first >= 'a' && first <= 'z' {
+		firstUpper = first - ('a' - 'A')
+	}
+	limit := len(haystack) - n
+	for i := 0; i <= limit; i++ {
+		c := haystack[i]
+		if c != first && c != firstUpper {
+			continue
+		}
+		matched := true
+		for j := 1; j < n; j++ {
+			hc := haystack[i+j]
+			if hc >= 'A' && hc <= 'Z' {
+				hc += 'a' - 'A'
+			}
+			if hc != needleLower[j] {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *Server) handleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 	started := time.Now()
 	cwd := r.URL.Query().Get("cwd")
@@ -356,8 +458,8 @@ func (s *Server) handleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Fast path: use ripgrep (`rg`) if installed in PATH
-	if rgPath, lookErr := exec.LookPath("rg"); lookErr == nil {
+	// Fast path: use ripgrep (`rg`) if installed in PATH (cached once at startup)
+	if rgPath := cachedRipgrepPath(); rgPath != "" {
 		if resp, rgErr := runRipgrepSearch(r.Context(), rgPath, absRoot, query, caseSensitive, wholeWord, useRegex, includes, excludes, maxResults, maxPerFile, started); rgErr == nil {
 			writeJSON(w, 200, resp)
 			return
@@ -439,9 +541,6 @@ func runRipgrepSearch(
 		}
 		rel := strings.TrimPrefix(filepath.ToSlash(evt.Data.Path.Text), "./")
 		lineText := strings.TrimRight(evt.Data.Lines.Text, "\r\n")
-		if len(lineText) > 400 {
-			lineText = lineText[:400]
-		}
 		fr, ok := fileMap[rel]
 		if !ok {
 			fr = &workspaceSearchFileResult{Path: rel}
@@ -456,11 +555,12 @@ func runRipgrepSearch(
 			}
 			colRune := utf8.RuneCountInString(lineText[:minInt(sm.Start, len(lineText))]) + 1
 			lenRune := utf8.RuneCountInString(lineText[minInt(sm.Start, len(lineText)):minInt(sm.End, len(lineText))])
+			dispLine, adjCol := clipLongLine(lineText, colRune, lenRune)
 			fr.Matches = append(fr.Matches, workspaceSearchMatch{
 				Line:        evt.Data.LineNumber,
-				Column:      colRune,
+				Column:      adjCol,
 				Length:      lenRune,
-				LineContent: lineText,
+				LineContent: dispLine,
 			})
 			totalMatches++
 		}
@@ -512,6 +612,7 @@ func runNativeGoSearch(
 
 	qLower := strings.ToLower(query)
 	qBytes := []byte(query)
+	qLowerBytes := []byte(qLower)
 	qRuneLen := utf8.RuneCountInString(query)
 
 	jobs := make(chan string, 128)
@@ -533,12 +634,13 @@ func runNativeGoSearch(
 					continue
 				}
 				fullPath := filepath.Join(absRoot, filepath.FromSlash(rel))
-				info, err := os.Stat(fullPath)
-				if err != nil || info.IsDir() || info.Size() == 0 || info.Size() > maxFileSize {
-					continue
-				}
 				f, err := os.Open(fullPath)
 				if err != nil {
+					continue
+				}
+				info, statErr := f.Stat()
+				if statErr != nil || info.IsDir() || info.Size() == 0 || info.Size() > maxFileSize {
+					_ = f.Close()
 					continue
 				}
 				data, err := io.ReadAll(io.LimitReader(f, maxFileSize))
@@ -554,8 +656,16 @@ func runNativeGoSearch(
 				if bytes.IndexByte(data[:probeLen], 0) >= 0 {
 					continue
 				}
-				// Fast whole-file literal pre-check
-				if re == nil && caseSensitive && !bytes.Contains(data, qBytes) {
+				// Fast zero-allocation whole-file pre-check before splitting lines
+				if re != nil {
+					if !re.Match(data) {
+						continue
+					}
+				} else if caseSensitive {
+					if !bytes.Contains(data, qBytes) {
+						continue
+					}
+				} else if !bytesContainsFoldASCII(data, qLowerBytes) {
 					continue
 				}
 
@@ -635,11 +745,12 @@ func scanFileContent(content, query, qLower string, qRuneLen int, re *regexp.Reg
 				}
 				col := utf8.RuneCountInString(line[:loc[0]]) + 1
 				mlen := utf8.RuneCountInString(line[loc[0]:loc[1]])
+				dispLine, adjCol := clipLongLine(line, col, mlen)
 				matches = append(matches, workspaceSearchMatch{
 					Line:        lineNum,
-					Column:      col,
+					Column:      adjCol,
 					Length:      mlen,
-					LineContent: trimDisplayLine(line, col, mlen),
+					LineContent: dispLine,
 				})
 				if len(matches) >= maxPerFile {
 					return matches
@@ -677,11 +788,6 @@ func scanFileContent(content, query, qLower string, qRuneLen int, re *regexp.Reg
 		}
 	}
 	return matches
-}
-
-func trimDisplayLine(line string, col, mlen int) string {
-	clipped, _ := clipLongLine(line, col, mlen)
-	return clipped
 }
 
 func clipLongLine(line string, col, mlen int) (string, int) {

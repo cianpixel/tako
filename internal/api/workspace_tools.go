@@ -145,7 +145,38 @@ type cachedRemoteURL struct {
 var (
 	gitRemoteCacheMu sync.RWMutex
 	gitRemoteCache   = map[string]cachedRemoteURL{}
+
+	gitIgnoreCacheMu sync.RWMutex
+	gitIgnoreCache   = map[string]cachedGitIgnoreDir{}
 )
+
+type cachedGitIgnoreDir struct {
+	ignored    map[string]bool
+	entryCount int
+	fetchedAt  time.Time
+}
+
+func invalidateWorkspaceCaches(cwd string, invalidateIgnore bool) {
+	prefix := strings.ToLower(filepath.Clean(cwd))
+	invalidateWorkspaceFileIndexCache(cwd)
+	if !invalidateIgnore {
+		return
+	}
+	gitIgnoreCacheMu.Lock()
+	for k := range gitIgnoreCache {
+		if k == prefix || strings.HasPrefix(k, prefix+"|") {
+			delete(gitIgnoreCache, k)
+		}
+	}
+	gitIgnoreCacheMu.Unlock()
+}
+
+func invalidateWorkspaceIgnoreDir(cwd, dirRel string) {
+	key := strings.ToLower(filepath.Clean(cwd)) + "|" + strings.ToLower(filepath.ToSlash(strings.TrimSpace(dirRel)))
+	gitIgnoreCacheMu.Lock()
+	delete(gitIgnoreCache, key)
+	gitIgnoreCacheMu.Unlock()
+}
 
 func getGitRemoteURLCached(ctx context.Context, cwd string) string {
 	key := strings.ToLower(filepath.Clean(cwd))
@@ -213,10 +244,14 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 			Hidden: strings.HasPrefix(name, "."),
 		})
 	}
-	// Batch-check .gitignore status for all entries in this directory with a single fast git call.
+	// Batch-check .gitignore status for all entries in this directory (cached 30s, auto-invalidated by FS watcher).
+	normRel := filepath.ToSlash(strings.TrimSpace(rel))
+	if normRel == "." {
+		normRel = ""
+	}
 	if len(out) > 0 {
 		if _, gitErr := os.Stat(filepath.Join(absRoot, ".git")); gitErr == nil {
-			ignoredSet := checkGitIgnoredBatch(r.Context(), absRoot, out)
+			ignoredSet := checkGitIgnoredBatchCached(r.Context(), absRoot, normRel, out)
 			for i := range out {
 				if ignoredSet[out[i].Path] {
 					out[i].Ignored = true
@@ -224,6 +259,7 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.gitWatcher.EnsureWatching(absRoot, nil)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].IsDir != out[j].IsDir {
 			return out[i].IsDir
@@ -232,9 +268,32 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, 200, map[string]any{
 		"root":  absRoot,
-		"rel":   filepath.ToSlash(strings.TrimSpace(rel)),
+		"rel":   normRel,
 		"items": out,
 	})
+}
+
+func checkGitIgnoredBatchCached(ctx context.Context, absRoot, dirRel string, entries []workspaceTreeEntry) map[string]bool {
+	cacheKey := strings.ToLower(filepath.Clean(absRoot)) + "|" + strings.ToLower(dirRel)
+	gitIgnoreCacheMu.RLock()
+	cached, ok := gitIgnoreCache[cacheKey]
+	gitIgnoreCacheMu.RUnlock()
+	if ok && cached.entryCount == len(entries) && time.Since(cached.fetchedAt) < 30*time.Second {
+		return cached.ignored
+	}
+	ignored := checkGitIgnoredBatch(ctx, absRoot, entries)
+	gitIgnoreCacheMu.Lock()
+	// Bound cache size to avoid unbounded growth across many workspaces.
+	if len(gitIgnoreCache) > 512 {
+		gitIgnoreCache = map[string]cachedGitIgnoreDir{}
+	}
+	gitIgnoreCache[cacheKey] = cachedGitIgnoreDir{
+		ignored:    ignored,
+		entryCount: len(entries),
+		fetchedAt:  time.Now(),
+	}
+	gitIgnoreCacheMu.Unlock()
+	return ignored
 }
 
 func checkGitIgnoredBatch(ctx context.Context, absRoot string, entries []workspaceTreeEntry) map[string]bool {
@@ -246,7 +305,7 @@ func checkGitIgnoredBatch(ctx context.Context, absRoot string, entries []workspa
 	}
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	cmd := config.HideWindow(exec.CommandContext(cctx, "git", "check-ignore", "--stdin"))
+	cmd := config.HideWindow(exec.CommandContext(cctx, "git", "--no-optional-locks", "check-ignore", "--stdin"))
 	cmd.Dir = absRoot
 	cmd.Stdin = &stdinBuf
 	out, _ := cmd.Output()
@@ -266,11 +325,12 @@ func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "INVALID_PATH", "file path is required")
 		return
 	}
-	_, targetFile, err := resolveSafeWorkspacePath(cwd, rel)
+	absRoot, targetFile, err := resolveSafeWorkspacePath(cwd, rel)
 	if err != nil {
 		writeErr(w, 400, "INVALID_PATH", err.Error())
 		return
 	}
+	s.gitWatcher.EnsureWatching(absRoot, nil)
 	info, err := os.Stat(targetFile)
 	if err != nil {
 		writeErr(w, 404, "FILE_NOT_FOUND", err.Error())

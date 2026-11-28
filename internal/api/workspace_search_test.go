@@ -40,3 +40,15 @@ func TestRunNativeGoSearch_FindsMatchesWithFilters(t *testing.T) {
 		t.Fatalf("expected 1 file / 1 match with exclude *.md, got %d files / %d matches", resWW.TotalFiles, resWW.TotalMatches)
 	}
 }
+
+func TestBytesContainsFoldASCII(t *testing.T) {
+	if !bytesContainsFoldASCII([]byte("Hello LocalStorage World"), []byte("localstorage")) {
+		t.Fatal("expected ASCII fold match")
+	}
+	if bytesContainsFoldASCII([]byte("Hello World"), []byte("localstorage")) {
+		t.Fatal("expected ASCII fold mismatch")
+	}
+	if !bytesContainsFoldASCII([]byte("Tiếng Việt"), []byte("việt")) {
+		t.Fatal("expected non-ASCII query to pass through to Unicode scanner")
+	}
+}

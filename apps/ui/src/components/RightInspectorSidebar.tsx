@@ -155,6 +155,9 @@ function loadTabOrder(): RightInspectorTabId[] {
  * 1. FILE EXPLORER TAB PANEL
  * ============================================================================ */
 
+const FILE_PREVIEW_ROW_HEIGHT = 20;
+const FILE_PREVIEW_OVERSCAN = 24;
+
 const FilePreviewModal: React.FC<{
   cwd: string;
   filePath: string;
@@ -163,19 +166,73 @@ const FilePreviewModal: React.FC<{
 }> = ({ cwd, filePath, highlightLine, onClose }) => {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const highlightRowRef = React.useRef<HTMLTableRowElement>(null);
+  const scrollContainerRef = React.useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(600);
+
   const fileQ = useQuery({
     queryKey: ['workspace-file', cwd, filePath],
     queryFn: () => api.workspaceFile(cwd, filePath),
+    // Kernel FS watcher invalidates ['workspace-file', cwd, filePath] instantaneously on disk save.
+    staleTime: 30_000,
   });
 
   const lines = useMemo(() => (fileQ.data?.content ?? '').split(/\r?\n/), [fileQ.data?.content]);
 
+  // Close modal on Escape
   React.useEffect(() => {
-    if (highlightLine && highlightRowRef.current) {
-      highlightRowRef.current.scrollIntoView({ block: 'center', behavior: 'instant' as ScrollBehavior });
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
+
+  // Track viewport height for windowed virtualization
+  React.useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const updateHeight = () => {
+      if (el.clientHeight > 0) setViewportHeight(el.clientHeight);
+    };
+    updateHeight();
+    const ro = new ResizeObserver(updateHeight);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Reset scroll position only when switching to a different file.
+  const jumpedKeyRef = React.useRef<string>('');
+  React.useEffect(() => {
+    jumpedKeyRef.current = '';
+    const el = scrollContainerRef.current;
+    if (el && !highlightLine) {
+      el.scrollTop = 0;
+      setScrollTop(0);
     }
-  }, [highlightLine, fileQ.data?.content]);
+  }, [filePath]);
+
+  // Jump to highlightLine once per (filePath, highlightLine) without yanking scroll on live reloads.
+  React.useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el || !highlightLine || lines.length === 0) return;
+    const key = `${filePath}:${highlightLine}`;
+    if (jumpedKeyRef.current === key) return;
+    jumpedKeyRef.current = key;
+    const targetTop = Math.max(
+      0,
+      (highlightLine - 1) * FILE_PREVIEW_ROW_HEIGHT - Math.floor(el.clientHeight / 2),
+    );
+    el.scrollTop = targetTop;
+    setScrollTop(targetTop);
+  }, [highlightLine, filePath, lines.length]);
+
+  const totalLines = lines.length;
+  const startIdx = Math.max(0, Math.floor(scrollTop / FILE_PREVIEW_ROW_HEIGHT) - FILE_PREVIEW_OVERSCAN);
+  const visibleCount = Math.ceil(viewportHeight / FILE_PREVIEW_ROW_HEIGHT) + FILE_PREVIEW_OVERSCAN * 2;
+  const endIdx = Math.min(totalLines, startIdx + visibleCount);
+  const topSpacerHeight = startIdx * FILE_PREVIEW_ROW_HEIGHT;
+  const bottomSpacerHeight = Math.max(0, (totalLines - endIdx) * FILE_PREVIEW_ROW_HEIGHT);
 
   return (
     <div
@@ -220,7 +277,11 @@ const FilePreviewModal: React.FC<{
           </div>
         </div>
 
-        <div className="flex-1 min-h-0 overflow-auto bg-[#0a0a0a] font-mono text-[11.5px] leading-5">
+        <div
+          ref={scrollContainerRef}
+          onScroll={(e) => setScrollTop(e.currentTarget.scrollTop)}
+          className="flex-1 min-h-0 overflow-auto bg-[#0a0a0a] font-mono text-[11.5px] leading-5"
+        >
           {fileQ.isLoading && (
             <div className="p-6 text-center text-[#737373]">{t('inspector.loadingFile', 'Loading file...')}</div>
           )}
@@ -235,22 +296,32 @@ const FilePreviewModal: React.FC<{
           {fileQ.data && !fileQ.data.is_binary && (
             <table className="w-full border-collapse">
               <tbody>
-                {lines.map((line, i) => {
-                  const lineNo = i + 1;
+                {topSpacerHeight > 0 && (
+                  <tr aria-hidden="true" style={{ height: topSpacerHeight }}>
+                    <td colSpan={2} />
+                  </tr>
+                )}
+                {lines.slice(startIdx, endIdx).map((line, offset) => {
+                  const lineNo = startIdx + offset + 1;
                   const isTarget = highlightLine === lineNo;
                   return (
                     <tr
-                      key={i}
-                      ref={isTarget ? highlightRowRef : undefined}
+                      key={lineNo}
+                      style={{ height: FILE_PREVIEW_ROW_HEIGHT }}
                       className={isTarget ? 'bg-amber-400/15' : 'hover:bg-white/[0.03]'}
                     >
-                      <td className="w-11 select-none text-right pr-3 pl-2 text-[#525252] border-r border-white/[0.05] align-top">
+                      <td className="w-12 min-w-[48px] select-none text-right pr-3 pl-2 text-[#525252] border-r border-white/[0.05] align-top tabular-nums">
                         {lineNo}
                       </td>
                       <td className="pl-3 pr-4 whitespace-pre text-[#e5e5e5]">{line || ' '}</td>
                     </tr>
                   );
                 })}
+                {bottomSpacerHeight > 0 && (
+                  <tr aria-hidden="true" style={{ height: bottomSpacerHeight }}>
+                    <td colSpan={2} />
+                  </tr>
+                )}
               </tbody>
             </table>
           )}
@@ -300,7 +371,7 @@ const ExplorerDirectoryNode: React.FC<{
   gitStatusMap: Map<string, string>;
   onSelectPath: (path: string) => void;
   onOpenFile: (path: string) => void;
-}> = ({
+}> = React.memo(({
   cwd,
   entry,
   depth,
@@ -443,7 +514,7 @@ const ExplorerDirectoryNode: React.FC<{
       )}
     </div>
   );
-};
+});
 
 const INITIAL_MATCHES_PER_FILE = 50;
 
@@ -770,6 +841,10 @@ const FileExplorerPanel: React.FC<{
       setCollapseRev((n) => n + 1);
     }
   };
+
+  const handleOpenFile = React.useCallback((path: string) => {
+    setPreviewTarget({ path });
+  }, []);
 
   const handleRefresh = () => {
     if (viewMode === 'contents') {
@@ -1133,7 +1208,7 @@ const FileExplorerPanel: React.FC<{
                     selectedPath={selectedPath}
                     gitStatusMap={gitStatusMap}
                     onSelectPath={setSelectedPath}
-                    onOpenFile={(path) => setPreviewTarget({ path })}
+                    onOpenFile={handleOpenFile}
                   />
                 ))}
             </>

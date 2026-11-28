@@ -36,16 +36,22 @@ type gitWatchManager struct {
 }
 
 type workspaceGitWatcher struct {
-	cwd       string
-	normKey   string
-	events    *EventBus
-	cancel    context.CancelFunc
-	triggerCh chan struct{}
+	cwd           string
+	normKey       string
+	events        *EventBus
+	cancel        context.CancelFunc
+	triggerCh     chan struct{}
+	treeTriggerCh chan struct{}
 
 	mu         sync.Mutex
 	lastAccess time.Time
 	lastJSON   string
 	gen        uint64
+
+	treeMu        sync.Mutex
+	pendingFull   bool
+	pendingDirs   map[string]struct{}
+	pendingFiles  map[string]struct{}
 }
 
 func newGitWatchManager(events *EventBus) *gitWatchManager {
@@ -148,18 +154,22 @@ func (m *gitWatchManager) EnsureWatching(cwd string, initialStatus *gitStatusRes
 
 	ctx, cancel := context.WithCancel(context.Background())
 	w := &workspaceGitWatcher{
-		cwd:        cleanCwd,
-		normKey:    key,
-		events:     m.events,
-		cancel:     cancel,
-		triggerCh:  make(chan struct{}, 1),
-		lastAccess: time.Now(),
-		lastJSON:   initialSnap,
+		cwd:           cleanCwd,
+		normKey:       key,
+		events:        m.events,
+		cancel:        cancel,
+		triggerCh:     make(chan struct{}, 1),
+		treeTriggerCh: make(chan struct{}, 1),
+		lastAccess:    time.Now(),
+		lastJSON:      initialSnap,
+		pendingDirs:   make(map[string]struct{}),
+		pendingFiles:  make(map[string]struct{}),
 	}
 	m.watchers[key] = w
 	m.mu.Unlock()
 
 	go w.debounceLoop(ctx)
+	go w.treeDebounceLoop(ctx)
 	go w.watchDirectoryTree(ctx, cleanCwd, false)
 
 	// If this workspace is a linked Git worktree, `.git` is a file pointing to an external gitdir.
@@ -206,6 +216,103 @@ func (w *workspaceGitWatcher) signalChange() {
 	select {
 	case w.triggerCh <- struct{}{}:
 	default:
+	}
+}
+
+func (w *workspaceGitWatcher) recordTreeChange(full bool, dirs []string, modifiedFiles []string) {
+	if !full && len(dirs) == 0 && len(modifiedFiles) == 0 {
+		return
+	}
+	w.treeMu.Lock()
+	if full {
+		w.pendingFull = true
+	} else {
+		for _, d := range dirs {
+			if len(w.pendingDirs) < 64 {
+				w.pendingDirs[d] = struct{}{}
+			} else {
+				w.pendingFull = true
+				break
+			}
+		}
+	}
+	for _, f := range modifiedFiles {
+		if len(w.pendingFiles) < 64 {
+			w.pendingFiles[f] = struct{}{}
+		}
+	}
+	w.treeMu.Unlock()
+
+	select {
+	case w.treeTriggerCh <- struct{}{}:
+	default:
+	}
+}
+
+func (w *workspaceGitWatcher) treeDebounceLoop(ctx context.Context) {
+	var timer *time.Timer
+	var timerCh <-chan time.Time
+
+	flush := func() {
+		timer = nil
+		timerCh = nil
+
+		w.treeMu.Lock()
+		full := w.pendingFull
+		w.pendingFull = false
+		var dirs []string
+		if !full && len(w.pendingDirs) > 0 {
+			dirs = make([]string, 0, len(w.pendingDirs))
+			for d := range w.pendingDirs {
+				dirs = append(dirs, d)
+			}
+		}
+		w.pendingDirs = make(map[string]struct{})
+		var modFiles []string
+		if len(w.pendingFiles) > 0 {
+			modFiles = make([]string, 0, len(w.pendingFiles))
+			for f := range w.pendingFiles {
+				modFiles = append(modFiles, f)
+			}
+		}
+		w.pendingFiles = make(map[string]struct{})
+		w.treeMu.Unlock()
+
+		if !full && len(dirs) == 0 && len(modFiles) == 0 {
+			return
+		}
+		if full {
+			invalidateWorkspaceCaches(w.cwd, true)
+		} else if len(dirs) > 0 {
+			invalidateWorkspaceCaches(w.cwd, false)
+			for _, d := range dirs {
+				invalidateWorkspaceIgnoreDir(w.cwd, d)
+			}
+		}
+		w.events.Publish("workspace.tree.changed", map[string]any{
+			"cwd":            w.cwd,
+			"full":           full,
+			"dirs":           dirs,
+			"modified_files": modFiles,
+		})
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			return
+		case <-w.treeTriggerCh:
+			if timer != nil {
+				timer.Stop()
+			}
+			timer = time.NewTimer(100 * time.Millisecond)
+			timerCh = timer.C
+		case <-timerCh:
+			flush()
+		}
 	}
 }
 
@@ -354,6 +461,7 @@ func (w *workspaceGitWatcher) watchDirectoryTree(ctx context.Context, dir string
 			// ERROR_NOTIFY_ENUM_DIR: kernel buffer overflowed during massive burst; trigger a refresh.
 			if err == syscall.Errno(1022) {
 				w.signalChange()
+				w.recordTreeChange(true, nil, nil)
 				continue
 			}
 			return
@@ -364,16 +472,37 @@ func (w *workspaceGitWatcher) watchDirectoryTree(ctx context.Context, dir string
 
 		if bytesReturned == 0 {
 			w.signalChange()
+			w.recordTreeChange(true, nil, nil)
 			continue
 		}
 
-		if parseNotifyBufferHasRelevantChange(buf[:bytesReturned], isExternalGitDir) {
+		batch := parseNotifyBuffer(buf[:bytesReturned], isExternalGitDir)
+		if batch.gitRelevant {
 			w.signalChange()
+		}
+		if batch.treeFull || len(batch.treeDirs) > 0 || len(batch.modifiedFiles) > 0 {
+			w.recordTreeChange(batch.treeFull, batch.treeDirs, batch.modifiedFiles)
 		}
 	}
 }
 
-func parseNotifyBufferHasRelevantChange(buf []byte, isExternalGitDir bool) bool {
+type fsNotifyBatch struct {
+	gitRelevant   bool
+	treeFull      bool
+	treeDirs      []string
+	modifiedFiles []string
+}
+
+func parentRelDir(relPath string) string {
+	idx := strings.LastIndexByte(relPath, '/')
+	if idx <= 0 {
+		return ""
+	}
+	return relPath[:idx]
+}
+
+func parseNotifyBuffer(buf []byte, isExternalGitDir bool) fsNotifyBatch {
+	var batch fsNotifyBatch
 	offset := uint32(0)
 	for int(offset)+int(unsafe.Sizeof(windows.FileNotifyInformation{})) <= len(buf) {
 		info := (*windows.FileNotifyInformation)(unsafe.Pointer(&buf[offset]))
@@ -381,13 +510,43 @@ func parseNotifyBufferHasRelevantChange(buf []byte, isExternalGitDir bool) bool 
 		nameStart := offset + uint32(unsafe.Offsetof(info.FileName))
 		if nameBytes > 0 && int(nameStart+nameBytes) <= len(buf) {
 			u16 := unsafe.Slice((*uint16)(unsafe.Pointer(&buf[nameStart])), nameBytes/2)
-			relPath := filepath.ToSlash(windows.UTF16ToString(u16))
+			relPath := strings.TrimPrefix(filepath.ToSlash(windows.UTF16ToString(u16)), "/")
+			lower := strings.ToLower(relPath)
+
 			if isExternalGitDir {
 				if isRelevantGitInternalPath(relPath) {
-					return true
+					batch.gitRelevant = true
+					if lower == "head" || lower == "info/exclude" {
+						batch.treeFull = true
+					}
 				}
 			} else if !shouldIgnoreGitWatchPath(relPath) {
-				return true
+				batch.gitRelevant = true
+				if strings.HasPrefix(lower, ".git/") {
+					sub := strings.TrimPrefix(lower, ".git/")
+					if sub == "head" || sub == "info/exclude" {
+						batch.treeFull = true
+					}
+				} else {
+					base := lower
+					if idx := strings.LastIndexByte(lower, '/'); idx >= 0 {
+						base = lower[idx+1:]
+					}
+					if base == ".gitignore" {
+						batch.treeFull = true
+					}
+					switch info.Action {
+					case windows.FILE_ACTION_ADDED,
+						windows.FILE_ACTION_REMOVED,
+						windows.FILE_ACTION_RENAMED_OLD_NAME,
+						windows.FILE_ACTION_RENAMED_NEW_NAME:
+						batch.treeDirs = append(batch.treeDirs, parentRelDir(relPath))
+						// Also notify file preview for atomic-save editors (write temp + rename) or deletes.
+						batch.modifiedFiles = append(batch.modifiedFiles, relPath)
+					case windows.FILE_ACTION_MODIFIED:
+						batch.modifiedFiles = append(batch.modifiedFiles, relPath)
+					}
+				}
 			}
 		}
 		if info.NextEntryOffset == 0 {
@@ -395,7 +554,7 @@ func parseNotifyBufferHasRelevantChange(buf []byte, isExternalGitDir bool) bool 
 		}
 		offset += info.NextEntryOffset
 	}
-	return false
+	return batch
 }
 
 func resolveExternalGitDir(cwd string) string {

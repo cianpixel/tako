@@ -113,6 +113,45 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 }
                 break;
               }
+              case 'workspace.tree.changed': {
+                const payload = msg.payload as
+                  | { cwd?: string; full?: boolean; dirs?: string[]; modified_files?: string[] }
+                  | undefined;
+                if (isFreshLiveEvent && payload?.cwd) {
+                  const watchedCwd = payload.cwd;
+                  const treeQueries = qc.getQueryCache().findAll({ queryKey: ['workspace-tree'] });
+                  if (payload.full) {
+                    for (const q of treeQueries) {
+                      const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
+                      if (qCwd && pathsMatch(qCwd, watchedCwd)) {
+                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+                      }
+                    }
+                  } else if (Array.isArray(payload.dirs) && payload.dirs.length > 0) {
+                    const dirSet = new Set(payload.dirs.map((d) => d.replace(/\\/g, '/').toLowerCase()));
+                    for (const q of treeQueries) {
+                      const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
+                      const qRel = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';
+                      if (qCwd && pathsMatch(qCwd, watchedCwd) && dirSet.has(qRel)) {
+                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+                      }
+                    }
+                  }
+                  // Refresh open File Preview modal if its file was modified on disk.
+                  if (Array.isArray(payload.modified_files) && payload.modified_files.length > 0) {
+                    const fileSet = new Set(payload.modified_files.map((f) => f.replace(/\\/g, '/').toLowerCase()));
+                    const fileQueries = qc.getQueryCache().findAll({ queryKey: ['workspace-file'] });
+                    for (const q of fileQueries) {
+                      const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
+                      const qPath = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';
+                      if (qCwd && pathsMatch(qCwd, watchedCwd) && fileSet.has(qPath)) {
+                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+                      }
+                    }
+                  }
+                }
+                break;
+              }
               case 'settings.updated':
                 void pullSyncedPrefs();
                 break;

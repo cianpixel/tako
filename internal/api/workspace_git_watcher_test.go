@@ -73,28 +73,39 @@ func TestGitWatchManagerLiveLatency(t *testing.T) {
 	}
 
 	deadline := time.After(3 * time.Second)
+	var sawGit, sawTree bool
 	for {
 		select {
 		case ev := <-ch:
-			if ev.Type != "workspace.git.changed" {
-				continue
-			}
-			m, ok := ev.Payload.(map[string]any)
-			if !ok {
-				continue
-			}
-			st, ok := m["status"].(gitStatusResponse)
-			if !ok {
-				continue
-			}
-			for _, u := range st.Untracked {
-				if u.Path == "src/nested/hello.txt" {
-					t.Logf("Live kernel FS watcher -> EventBus latency: %v", time.Since(start))
-					return
+			if ev.Type == "workspace.tree.changed" {
+				if m, ok := ev.Payload.(map[string]any); ok {
+					if dirs, ok := m["dirs"].([]string); ok {
+						for _, d := range dirs {
+							if d == "src/nested" {
+								sawTree = true
+								t.Logf("Live kernel FS watcher -> workspace.tree.changed latency: %v", time.Since(start))
+							}
+						}
+					}
 				}
 			}
+			if ev.Type == "workspace.git.changed" {
+				if m, ok := ev.Payload.(map[string]any); ok {
+					if st, ok := m["status"].(gitStatusResponse); ok {
+						for _, u := range st.Untracked {
+							if u.Path == "src/nested/hello.txt" {
+								sawGit = true
+								t.Logf("Live kernel FS watcher -> workspace.git.changed latency: %v", time.Since(start))
+							}
+						}
+					}
+				}
+			}
+			if sawGit && sawTree {
+				return
+			}
 		case <-deadline:
-			t.Fatalf("timed out waiting for workspace.git.changed event after %v", time.Since(start))
+			t.Fatalf("timed out waiting for events (sawGit=%v, sawTree=%v) after %v", sawGit, sawTree, time.Since(start))
 		}
 	}
 }
