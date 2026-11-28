@@ -55,6 +55,7 @@ type gitStatusResponse struct {
 	Staged    []gitFileChange `json:"staged"`
 	Unstaged  []gitFileChange `json:"unstaged"`
 	Untracked []gitFileChange `json:"untracked"`
+	Committed []gitFileChange `json:"committed,omitempty"`
 }
 
 type gitCommitSummary struct {
@@ -403,7 +404,74 @@ func parseGitPorcelainStatus(ctx context.Context, cwd string) gitStatusResponse 
 			})
 		}
 	}
+	if res.Ahead > 0 && res.Upstream != "" {
+		res.Committed = parseGitCommittedOnBranch(ctx, cwd, res.Upstream)
+	}
 	return res
+}
+
+func parseGitCommittedOnBranch(ctx context.Context, cwd, upstream string) []gitFileChange {
+	rangeSpec := upstream + "...HEAD"
+	numStats := map[string][2]int{}
+	if numOut, _, nErr := runGitCommand(ctx, cwd, "diff", "--numstat", rangeSpec); nErr == nil {
+		for _, line := range strings.Split(strings.ReplaceAll(numOut, "\r\n", "\n"), "\n") {
+			if line == "" {
+				continue
+			}
+			parts := strings.SplitN(line, "\t", 3)
+			if len(parts) < 3 {
+				continue
+			}
+			add, _ := strconv.Atoi(parts[0])
+			del, _ := strconv.Atoi(parts[1])
+			rawP := strings.TrimSpace(parts[2])
+			if idx := strings.Index(rawP, " => "); idx >= 0 {
+				if lbrace := strings.Index(rawP, "{"); lbrace >= 0 {
+					if rbrace := strings.Index(rawP, "}"); rbrace > idx {
+						rawP = rawP[:lbrace] + rawP[idx+4:rbrace] + rawP[rbrace+1:]
+					}
+				} else {
+					rawP = rawP[idx+4:]
+				}
+			}
+			p := filepath.ToSlash(strings.ReplaceAll(rawP, "//", "/"))
+			numStats[p] = [2]int{add, del}
+		}
+	}
+	nameOut, _, err := runGitCommand(ctx, cwd, "diff", "--name-status", rangeSpec)
+	if err != nil || strings.TrimSpace(nameOut) == "" {
+		return nil
+	}
+	var out []gitFileChange
+	for _, line := range strings.Split(strings.ReplaceAll(nameOut, "\r\n", "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 2 {
+			continue
+		}
+		code := strings.TrimSpace(parts[0])
+		if len(code) > 1 {
+			code = code[:1]
+		}
+		var normPath, origPath string
+		if (code == "R" || code == "C") && len(parts) >= 3 {
+			origPath = filepath.ToSlash(strings.TrimSpace(parts[1]))
+			normPath = filepath.ToSlash(strings.TrimSpace(parts[2]))
+		} else {
+			normPath = filepath.ToSlash(strings.TrimSpace(parts[1]))
+		}
+		st := numStats[normPath]
+		out = append(out, gitFileChange{
+			Path:      normPath,
+			Status:    code,
+			OrigPath:  origPath,
+			Additions: st[0],
+			Deletions: st[1],
+		})
+	}
+	return out
 }
 
 func (s *Server) handleWorkspaceGitStatus(w http.ResponseWriter, r *http.Request) {
@@ -422,12 +490,39 @@ func (s *Server) handleWorkspaceGitDiff(w http.ResponseWriter, r *http.Request) 
 	filePath := strings.TrimSpace(r.URL.Query().Get("path"))
 	staged := r.URL.Query().Get("staged") == "true"
 	untracked := r.URL.Query().Get("untracked") == "true"
+	committed := r.URL.Query().Get("committed") == "true"
 	absRoot, targetFile, err := resolveSafeWorkspacePath(cwd, filePath)
 	if err != nil {
 		writeErr(w, 400, "INVALID_PATH", err.Error())
 		return
 	}
+	if committed {
+		upOut, _, uErr := runGitCommand(r.Context(), absRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+		upstream := strings.TrimSpace(upOut)
+		if uErr != nil || upstream == "" {
+			writeJSON(w, 200, map[string]any{"path": filePath, "diff": ""})
+			return
+		}
+		args := []string{"diff", upstream + "...HEAD"}
+		label := "Committed on Branch"
+		if filePath != "" {
+			args = append(args, "--", filePath)
+			label = filePath
+		}
+		stdout, stderr, dErr := runGitCommand(r.Context(), absRoot, args...)
+		if dErr != nil && stdout == "" {
+			writeErr(w, 400, "GIT_DIFF_FAILED", strings.TrimSpace(stderr))
+			return
+		}
+		writeJSON(w, 200, map[string]any{"path": label, "diff": stdout})
+		return
+	}
 	if filePath == "" {
+		if staged {
+			outStaged, _, _ := runGitCommand(r.Context(), absRoot, "diff", "--cached")
+			writeJSON(w, 200, map[string]any{"path": "Staged changes", "diff": outStaged})
+			return
+		}
 		var combined strings.Builder
 		if outStaged, _, _ := runGitCommand(r.Context(), absRoot, "diff", "--cached"); strings.TrimSpace(outStaged) != "" {
 			combined.WriteString(outStaged)
@@ -437,6 +532,15 @@ func (s *Server) handleWorkspaceGitDiff(w http.ResponseWriter, r *http.Request) 
 		}
 		if outUnstaged, _, _ := runGitCommand(r.Context(), absRoot, "diff"); strings.TrimSpace(outUnstaged) != "" {
 			combined.WriteString(outUnstaged)
+		}
+		if combined.Len() == 0 {
+			if upOut, _, uErr := runGitCommand(r.Context(), absRoot, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"); uErr == nil {
+				if upstream := strings.TrimSpace(upOut); upstream != "" {
+					if outCommitted, _, _ := runGitCommand(r.Context(), absRoot, "diff", upstream+"...HEAD"); strings.TrimSpace(outCommitted) != "" {
+						combined.WriteString(outCommitted)
+					}
+				}
+			}
 		}
 		writeJSON(w, 200, map[string]any{"path": "All changes", "diff": combined.String()})
 		return

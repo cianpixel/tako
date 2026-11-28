@@ -1145,12 +1145,13 @@ const DiffViewerModal: React.FC<{
   filePath: string;
   staged: boolean;
   untracked: boolean;
+  committed?: boolean;
   onClose: () => void;
-}> = ({ cwd, filePath, staged, untracked, onClose }) => {
+}> = ({ cwd, filePath, staged, untracked, committed, onClose }) => {
   const { t } = useTranslation();
   const diffQ = useQuery({
-    queryKey: ['workspace-git-diff', cwd, filePath, staged, untracked],
-    queryFn: () => api.workspaceGitDiff(cwd, filePath, { staged, untracked }),
+    queryKey: ['workspace-git-diff', cwd, filePath, staged, untracked, committed],
+    queryFn: () => api.workspaceGitDiff(cwd, filePath, { staged, untracked, committed }),
   });
 
   const lines = useMemo(() => (diffQ.data?.diff ?? '').split(/\r?\n/), [diffQ.data?.diff]);
@@ -1167,13 +1168,15 @@ const DiffViewerModal: React.FC<{
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.08]">
           <div className="flex items-center gap-2 min-w-0">
             <GitBranchIcon className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
-            <span className="font-mono text-xs text-[#f0f0f0] truncate">{filePath}</span>
+            <span className="font-mono text-xs text-[#f0f0f0] truncate">{filePath || diffQ.data?.path || 'Diff'}</span>
             <span className="px-1.5 py-0.5 rounded bg-white/[0.07] text-[10px] text-[#acacac]">
-              {staged
-                ? t('inspector.stagedBadge', 'Staged')
-                : untracked
-                  ? t('inspector.untrackedBadge', 'Untracked')
-                  : t('inspector.workingTreeBadge', 'Working Tree')}
+              {committed
+                ? t('inspector.committedBadge', 'Committed')
+                : staged
+                  ? t('inspector.stagedBadge', 'Staged')
+                  : untracked
+                    ? t('inspector.untrackedBadge', 'Untracked')
+                    : t('inspector.workingTreeBadge', 'Working Tree')}
             </span>
           </div>
           <button
@@ -1248,7 +1251,7 @@ const SourceControlPanel: React.FC<{
   const [commitMsg, setCommitMsg] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
-  const [diffTarget, setDiffTarget] = useState<{ path: string; staged: boolean; untracked: boolean } | null>(null);
+  const [diffTarget, setDiffTarget] = useState<{ path: string; staged: boolean; untracked: boolean; committed?: boolean } | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
   const [fileFilter, setFileFilter] = useState('');
   const [scopeMode, setScopeMode] = useState<'all' | 'staged' | 'unstaged'>('all');
@@ -1264,6 +1267,7 @@ const SourceControlPanel: React.FC<{
   const [collapsedDirs, setCollapsedDirs] = useState<Record<string, boolean>>({});
   const [stagedCollapsed, setStagedCollapsed] = useState(false);
   const [changesCollapsed, setChangesCollapsed] = useState(false);
+  const [committedCollapsed, setCommittedCollapsed] = useState(false);
 
   const scopeMenuRef = React.useRef<HTMLDivElement>(null);
   const overflowMenuRef = React.useRef<HTMLDivElement>(null);
@@ -1339,7 +1343,13 @@ const SourceControlPanel: React.FC<{
     [st?.unstaged, st?.untracked, qLower],
   );
 
+  const committedList = useMemo(
+    () => (st?.committed ?? []).filter((f) => !qLower || f.path.toLowerCase().includes(qLower)),
+    [st?.committed, qLower],
+  );
+
   const totalChanges = (st?.staged.length ?? 0) + (st?.unstaged.length ?? 0) + (st?.untracked.length ?? 0);
+  const totalCommitted = st?.committed?.length ?? 0;
   const hasStaged = (st?.staged.length ?? 0) > 0;
   const hasUnstaged = (st?.unstaged.length ?? 0) + (st?.untracked.length ?? 0) > 0;
 
@@ -1347,6 +1357,25 @@ const SourceControlPanel: React.FC<{
     const items = [
       ...(scopeMode === 'all' || scopeMode === 'staged' ? stagedList : []),
       ...(scopeMode === 'all' || scopeMode === 'unstaged' ? unstagedCombined.map((x) => x.item) : []),
+      ...(scopeMode === 'all' ? committedList : []),
+    ];
+    let added = 0;
+    let removed = 0;
+    const uniquePaths = new Set<string>();
+    for (const item of items) {
+      uniquePaths.add(item.path);
+      added += item.additions ?? 0;
+      removed += item.deletions ?? 0;
+    }
+    return { added, removed, files: uniquePaths.size };
+  }, [scopeMode, stagedList, unstagedCombined, committedList]);
+
+  const branchTotals = useMemo(() => {
+    const items = [
+      ...(st?.staged ?? []),
+      ...(st?.unstaged ?? []),
+      ...(st?.untracked ?? []),
+      ...(st?.committed ?? []),
     ];
     let added = 0;
     let removed = 0;
@@ -1354,19 +1383,8 @@ const SourceControlPanel: React.FC<{
       added += item.additions ?? 0;
       removed += item.deletions ?? 0;
     }
-    return { added, removed, files: items.length };
-  }, [scopeMode, stagedList, unstagedCombined]);
-
-  const branchTotals = useMemo(() => {
-    const items = [...(st?.staged ?? []), ...(st?.unstaged ?? []), ...(st?.untracked ?? [])];
-    let added = 0;
-    let removed = 0;
-    for (const item of items) {
-      added += item.additions ?? 0;
-      removed += item.deletions ?? 0;
-    }
     return { added, removed };
-  }, [st?.staged, st?.unstaged, st?.untracked]);
+  }, [st?.staged, st?.unstaged, st?.untracked, st?.committed]);
 
   const refreshAll = () => {
     qc.invalidateQueries({ queryKey: ['workspace-git-status', cwd] });
@@ -1455,17 +1473,24 @@ const SourceControlPanel: React.FC<{
 
   const renderFileRow = (
     item: GitFileChange,
-    opts: { staged: boolean; untracked: boolean; hideDir?: boolean; indentPx?: number },
+    opts: { staged: boolean; untracked: boolean; committed?: boolean; hideDir?: boolean; indentPx?: number },
   ) => {
     const { fileName, dirPath } = splitFilePath(item.path);
     const statusChar = opts.untracked ? 'U' : item.status;
     const adds = item.additions ?? 0;
     const dels = item.deletions ?? 0;
 
-  return (
+    return (
       <div
-        key={`${opts.staged ? 's' : opts.untracked ? 'u' : 'm'}-${item.path}`}
-        onClick={() => setDiffTarget({ path: item.path, staged: opts.staged, untracked: opts.untracked })}
+        key={`${opts.committed ? 'c' : opts.staged ? 's' : opts.untracked ? 'u' : 'm'}-${item.path}`}
+        onClick={() =>
+          setDiffTarget({
+            path: item.path,
+            staged: opts.staged,
+            untracked: opts.untracked,
+            committed: opts.committed,
+          })
+        }
         style={opts.indentPx !== undefined ? { paddingLeft: opts.indentPx } : undefined}
         className={`group relative flex cursor-pointer items-center gap-1.5 ${opts.indentPx !== undefined ? '' : 'pl-5'} pr-3 py-1 transition-colors hover:bg-white/[0.06]`}
       >
@@ -1489,64 +1514,69 @@ const SourceControlPanel: React.FC<{
           {statusChar}
         </span>
 
-        {/* Hover action overlay â€” zero layout shift */}
-        <div className="absolute right-0 top-0 bottom-0 flex shrink-0 items-center gap-1 bg-[#222222] pr-3 pl-2 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto">
-          {opts.staged ? (
-            <TakoTooltip content={t('inspector.unstage', 'Unstage')} side="top">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (cwd) runAction('unstage', () => api.workspaceGitUnstage(cwd, [item.path]));
-                }}
-                className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-white cursor-pointer"
-              >
-                <Minus className="size-3.5" />
-              </button>
-            </TakoTooltip>
-          ) : (
-            <>
-              <TakoTooltip
-                content={opts.untracked ? t('inspector.deleteUntracked', 'Delete untracked file') : t('inspector.discardBtn', 'Discard changes')}
-                side="top"
-              >
+        {/* Hover action overlay — zero layout shift (read-only for committed rows) */}
+        {!opts.committed && (
+          <div className="absolute right-0 top-0 bottom-0 flex shrink-0 items-center gap-1 bg-[#222222] pr-3 pl-2 opacity-0 pointer-events-none transition-opacity group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto">
+            {opts.staged ? (
+              <TakoTooltip content={t('inspector.unstage', 'Unstage')} side="top">
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    handleDiscard(item, opts.untracked);
-                  }}
-                  className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-rose-400 cursor-pointer"
-                >
-                  {opts.untracked ? <Trash2 className="size-3.5" /> : <Undo2 className="size-3.5" />}
-                </button>
-              </TakoTooltip>
-              <TakoTooltip content={t('inspector.stage', 'Stage')} side="top">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (cwd) runAction('stage', () => api.workspaceGitStage(cwd, [item.path]));
+                    if (cwd) runAction('unstage', () => api.workspaceGitUnstage(cwd, [item.path]));
                   }}
                   className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-white cursor-pointer"
                 >
-                  <Plus className="size-3.5" />
+                  <Minus className="size-3.5" />
                 </button>
               </TakoTooltip>
-            </>
-          )}
-        </div>
+            ) : (
+              <>
+                <TakoTooltip
+                  content={opts.untracked ? t('inspector.deleteUntracked', 'Delete untracked file') : t('inspector.discardBtn', 'Discard changes')}
+                  side="top"
+                >
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleDiscard(item, opts.untracked);
+                    }}
+                    className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-rose-400 cursor-pointer"
+                  >
+                    {opts.untracked ? <Trash2 className="size-3.5" /> : <Undo2 className="size-3.5" />}
+                  </button>
+                </TakoTooltip>
+                <TakoTooltip content={t('inspector.stage', 'Stage')} side="top">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (cwd) runAction('stage', () => api.workspaceGitStage(cwd, [item.path]));
+                    }}
+                    className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-white cursor-pointer"
+                  >
+                    <Plus className="size-3.5" />
+                  </button>
+                </TakoTooltip>
+              </>
+            )}
+          </div>
+        )}
       </div>
     );
   };
 
   const renderSectionItems = (
     rows: { item: GitFileChange; untracked: boolean }[],
-    sectionKey: 'staged' | 'changes',
+    sectionKey: 'staged' | 'changes' | 'committed',
   ) => {
     const isStaged = sectionKey === 'staged';
+    const isCommitted = sectionKey === 'committed';
     if (viewMode === 'list') {
-      return rows.map(({ item, untracked }) => renderFileRow(item, { staged: isStaged, untracked }));
+      return rows.map(({ item, untracked }) =>
+        renderFileRow(item, { staged: isStaged, untracked, committed: isCommitted }),
+      );
     }
     const groups = new Map<string, { item: GitFileChange; untracked: boolean }[]>();
     for (const row of rows) {
@@ -1561,12 +1591,12 @@ const SourceControlPanel: React.FC<{
       const items = groups.get(dir)!;
       if (dir === '.') {
         return items.map(({ item, untracked }) =>
-          renderFileRow(item, { staged: isStaged, untracked, hideDir: true, indentPx: 20 }),
+          renderFileRow(item, { staged: isStaged, untracked, committed: isCommitted, hideDir: true, indentPx: 20 }),
         );
       }
       const dirKey = `${sectionKey}:${dir}`;
       const isDirCollapsed = !!collapsedDirs[dirKey];
-          return (
+      return (
         <div key={dirKey}>
           <button
             type="button"
@@ -1583,7 +1613,7 @@ const SourceControlPanel: React.FC<{
           </button>
           {!isDirCollapsed &&
             items.map(({ item, untracked }) =>
-              renderFileRow(item, { staged: isStaged, untracked, hideDir: true, indentPx: 32 }),
+              renderFileRow(item, { staged: isStaged, untracked, committed: isCommitted, hideDir: true, indentPx: 32 }),
             )}
         </div>
       );
@@ -2117,9 +2147,16 @@ const SourceControlPanel: React.FC<{
             <div className="ml-auto flex shrink-0">
               <button
                 type="button"
-                disabled={totalChanges === 0}
-                onClick={() => setDiffTarget({ path: '', staged: false, untracked: false })}
-                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] disabled:opacity-40 px-2 text-xs font-medium text-[#f0f0f0] cursor-pointer"
+                disabled={lineTotals.files === 0}
+                onClick={() =>
+                  setDiffTarget({
+                    path: '',
+                    staged: scopeMode === 'staged',
+                    untracked: false,
+                    committed: scopeMode === 'all' && totalChanges === 0 && totalCommitted > 0,
+                  })
+                }
+                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs font-medium text-[#f0f0f0] cursor-pointer"
               >
                 <FileDiff className="size-3.5" />
                 <span>{t('inspector.openDiff', 'Open diff')}</span>
@@ -2132,6 +2169,14 @@ const SourceControlPanel: React.FC<{
               {lineTotals.files === 1
                 ? t('inspector.filesCountOne', '1 file')
                 : t('inspector.filesCount', '{{count}} files', { count: lineTotals.files })}
+              {scopeMode === 'all' && ahead > 0 && (
+                <>
+                  {' · '}
+                  {ahead === 1
+                    ? t('inspector.commitsCountOne', '1 commit')
+                    : t('inspector.commitsCount', '{{count}} commits', { count: ahead })}
+                </>
+              )}
             </span>
             {(lineTotals.added > 0 || lineTotals.removed > 0) && (
               <>
@@ -2157,11 +2202,15 @@ const SourceControlPanel: React.FC<{
       <div className="flex-1 min-h-0 overflow-y-auto pt-1 pb-3">
         {(() => {
           const normalizedFilter = fileFilter.trim();
-          const hasVisibleChanges = stagedList.length > 0 || unstagedCombined.length > 0;
+          const hasVisibleChanges =
+            stagedList.length > 0 ||
+            unstagedCombined.length > 0 ||
+            (scopeMode === 'all' && committedList.length > 0);
           const showGenericEmptyState =
             Boolean(cwd && st?.is_git) &&
             scopeMode === 'all' &&
             totalChanges === 0 &&
+            totalCommitted === 0 &&
             ahead === 0;
           const showComposer = !showGenericEmptyState;
 
@@ -2461,7 +2510,7 @@ const SourceControlPanel: React.FC<{
             {t('inspector.notGitRepoDesc', 'This folder is not a Git repository.')}
           </div>
         )}
-        {cwd && st?.is_git && totalChanges === 0 && !showGenericEmptyState && !normalizedFilter && (
+        {cwd && st?.is_git && scopeMode !== 'all' && totalChanges === 0 && !normalizedFilter && (
           <div className="px-4 py-3 text-xs text-[#acacac]">
             {t('inspector.noUncommittedChanges', 'No uncommitted changes.')}
           </div>
@@ -2573,6 +2622,50 @@ const SourceControlPanel: React.FC<{
             {!changesCollapsed && <div>{renderSectionItems(unstagedCombined, 'changes')}</div>}
           </div>
         )}
+
+        {/* COMMITTED ON BRANCH (ahead of upstream) */}
+        {cwd && st && scopeMode === 'all' && committedList.length > 0 && (
+          <div>
+            <div className="pl-1 pr-3 pt-2 pb-1">
+              <div className="group/section flex items-center gap-x-1 rounded-md pr-1 hover:bg-white/[0.05]">
+                <button
+                  type="button"
+                  onClick={() => setCommittedCollapsed((v) => !v)}
+                  className="flex min-h-6 min-w-0 flex-1 items-center gap-1 px-1.5 text-left cursor-pointer"
+                >
+                  <ChevronDown
+                    className={`size-3.5 shrink-0 text-[#acacac] transition-transform ${committedCollapsed ? '-rotate-90' : ''}`}
+                  />
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-[#acacac] group-hover/section:text-[#f0f0f0] truncate">
+                    {t('inspector.committedOnBranch', 'COMMITTED ON BRANCH')}
+                  </span>
+                  <span className="shrink-0 text-[10.5px] font-medium tabular-nums text-[#acacac]">
+                    {committedList.length}
+                  </span>
+                </button>
+                <div className="ml-auto flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDiffTarget({ path: '', staged: false, untracked: false, committed: true })
+                    }
+                    className="px-1.5 py-0.5 rounded hover:bg-white/[0.08] text-xs font-medium text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
+                  >
+                    {t('inspector.viewAll', 'View all')}
+                  </button>
+                </div>
+              </div>
+            </div>
+            {!committedCollapsed && (
+              <div>
+                {renderSectionItems(
+                  committedList.map((item) => ({ item, untracked: false })),
+                  'committed',
+                )}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {cwd && diffTarget && (
@@ -2581,6 +2674,7 @@ const SourceControlPanel: React.FC<{
           filePath={diffTarget.path}
           staged={diffTarget.staged}
           untracked={diffTarget.untracked}
+          committed={diffTarget.committed}
           onClose={() => setDiffTarget(null)}
         />
       )}

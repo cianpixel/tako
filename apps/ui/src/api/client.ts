@@ -305,6 +305,7 @@ export interface GitStatusResponse {
   staged: GitFileChange[];
   unstaged: GitFileChange[];
   untracked: GitFileChange[];
+  committed?: GitFileChange[];
 }
 
 export interface GitCommitSummary {
@@ -668,10 +669,15 @@ export const api = {
   },
   workspaceGitStatus: (cwd: string) =>
     request<GitStatusResponse>(`/api/v1/workspace/git/status?${new URLSearchParams({ cwd }).toString()}`),
-  workspaceGitDiff: (cwd: string, filePath: string, opts?: { staged?: boolean; untracked?: boolean }) => {
+  workspaceGitDiff: (
+    cwd: string,
+    filePath: string,
+    opts?: { staged?: boolean; untracked?: boolean; committed?: boolean },
+  ) => {
     const sp = new URLSearchParams({ cwd, path: filePath });
     if (opts?.staged) sp.set('staged', 'true');
     if (opts?.untracked) sp.set('untracked', 'true');
+    if (opts?.committed) sp.set('committed', 'true');
     return request<{ path: string; diff: string }>(`/api/v1/workspace/git/diff?${sp.toString()}`);
   },
   workspaceGitStage: (cwd: string, paths?: string[], all?: boolean) =>
