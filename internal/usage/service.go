@@ -658,7 +658,10 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 				q.Error = "Failed to back up active keyring credential: " + berr.Error()
 				return q
 			}
+			origHostMeta := providers.ReadAntigravityIdentityFromBytes(origKeyringBytes)
+			providers.SetAntigravityProbePinnedIdentity(&origHostMeta)
 			if werr := providers.WriteAntigravityKeyringToken(raw); werr != nil {
+				providers.SetAntigravityProbePinnedIdentity(nil)
 				_ = os.Remove(recoveryPath)
 				q.Status = "error"
 				q.Error = "Failed to load account credential for quota probe: " + werr.Error()
@@ -669,6 +672,7 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 				if rerr := providers.WriteAntigravityKeyringToken(origKeyringBytes); rerr == nil {
 					_ = os.Remove(recoveryPath)
 				}
+				providers.SetAntigravityProbePinnedIdentity(nil)
 			}()
 			env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
 		} else {

@@ -109,6 +109,9 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusInternalServerError, "RESUME_PTY_FAILED", err.Error())
 			return
 		}
+		if accIDPtr != nil && *accIDPtr != "" {
+			s.History.MarkResumed(id, *accIDPtr)
+		}
 		writeJSON(w, http.StatusCreated, trm)
 		return
 	}

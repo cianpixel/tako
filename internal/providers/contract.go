@@ -264,6 +264,25 @@ func ReadCodexIdentity(codexHome string) CodexIdentityMetadata {
 // switching, syncing, and multi-account quota probing.
 var AntigravityKeyringMu sync.Mutex
 
+var (
+	agyProbeIdentityMu     sync.RWMutex
+	agyProbePinnedIdentity *AntigravityIdentityMetadata
+)
+
+// SetAntigravityProbePinnedIdentity pins the true host Antigravity identity while
+// a temporary keyring swap is in progress for multi-account quota probing, so concurrent
+// readers (e.g. Session History, Resume Options) never observe the temporarily swapped account.
+func SetAntigravityProbePinnedIdentity(meta *AntigravityIdentityMetadata) {
+	agyProbeIdentityMu.Lock()
+	defer agyProbeIdentityMu.Unlock()
+	if meta == nil {
+		agyProbePinnedIdentity = nil
+		return
+	}
+	cp := *meta
+	agyProbePinnedIdentity = &cp
+}
+
 // AntigravityIdentityMetadata holds public non-secret identity claims extracted from
 // an Antigravity OAuth token (OS keyring or ~/.gemini/jetski-standalone-oauth-token).
 // Never exposes tokens or secrets.
@@ -333,6 +352,14 @@ func CompactAntigravityKeyringToken(raw []byte) []byte {
 // currently active Antigravity credential (OS keyring first, then token file).
 // Never exposes or returns tokens or secret keys.
 func ReadAntigravityIdentity() AntigravityIdentityMetadata {
+	agyProbeIdentityMu.RLock()
+	if agyProbePinnedIdentity != nil {
+		cp := *agyProbePinnedIdentity
+		agyProbeIdentityMu.RUnlock()
+		return cp
+	}
+	agyProbeIdentityMu.RUnlock()
+
 	raw, _, err := ReadActiveAntigravityToken()
 	if err != nil || len(raw) == 0 {
 		return AntigravityIdentityMetadata{}
