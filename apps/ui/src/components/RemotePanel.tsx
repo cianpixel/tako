@@ -18,11 +18,16 @@ export const RemotePanel: React.FC = () => {
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [lanEnabled, setLanEnabled] = useState<boolean>(() => loadSettings().allowLanAccess);
+  const [autoRestoreMs, setAutoRestoreMs] = useState<number | null>(
+    () => loadSettings().mobileAutoRestoreFitMs ?? null,
+  );
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
 
   useEffect(() => {
     const onSettingsUpdated = () => {
-      setLanEnabled(loadSettings().allowLanAccess);
+      const s = loadSettings();
+      setLanEnabled(s.allowLanAccess);
+      setAutoRestoreMs(s.mobileAutoRestoreFitMs ?? null);
       void refetchNet();
     };
     window.addEventListener('tako:settings-updated', onSettingsUpdated);
@@ -185,6 +190,35 @@ export const RemotePanel: React.FC = () => {
             <Copy className="w-3 h-3" />
           </button>
         </div>
+      </div>
+
+      {/* Mobile terminal auto-restore fit preference */}
+      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#1c1c1c] space-y-2">
+        <div className="flex items-center gap-2 font-medium text-[#e5e5e5]">
+          <Smartphone className="w-3.5 h-3.5 text-[#a3a3a3]" />
+          <span>{t('remote.whenLeaveMobileTitle', 'When you leave the mobile app')}</span>
+        </div>
+        <p className="text-[11px] leading-relaxed text-[#a3a3a3]">
+          {t(
+            'remote.whenLeaveMobileDesc',
+            "While you're using a terminal on your phone, Tako shrinks it to fit your phone screen. When you close the app or switch away, choose whether it stays at phone size (so interactive CLI tools don't reflow) or resizes back to your desktop.",
+          )}
+        </p>
+        <select
+          value={autoRestoreMs === null ? 'manual' : String(autoRestoreMs)}
+          onChange={(e) => {
+            const v = e.target.value;
+            const nextMs = v === 'manual' ? null : Number(v);
+            setAutoRestoreMs(nextMs);
+            saveSettings({ mobileAutoRestoreFitMs: nextMs });
+          }}
+          className="w-full sm:w-auto min-w-[220px] rounded-md border border-white/[0.1] bg-[#141414] px-2.5 py-1.5 text-xs text-[#f0f0f0] outline-none focus:border-white/25 cursor-pointer"
+        >
+          <option value="manual">{t('remote.autoRestoreManual', 'Keep phone size (manual Restore)')}</option>
+          <option value="0">{t('remote.autoRestoreImmediate', 'Restore immediately')}</option>
+          <option value="5000">{t('remote.autoRestore5s', 'Restore after 5 seconds')}</option>
+          <option value="30000">{t('remote.autoRestore30s', 'Restore after 30 seconds')}</option>
+        </select>
       </div>
 
       <div className="space-y-2">

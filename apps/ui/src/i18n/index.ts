@@ -699,6 +699,22 @@ const VI_DICTIONARY: Record<string, string> = {
   'worktree.deleteBtn': 'Xóa Worktree',
   'worktree.launchAgySub': 'Mở Antigravity CLI',
   'worktree.setupScriptToggle': 'Setup script (tự chạy trong worktree mới)',
+  'terminal.phoneInControlTitle': 'Điện thoại đang điều khiển',
+  'terminal.phoneInControlBody': 'Tạm dừng gõ trên máy tính. Output vẫn đang stream trực tiếp.',
+  'terminal.stillSizedForPhoneTitle': 'Vẫn đang giữ kích thước điện thoại',
+  'terminal.stillSizedForPhoneBody': 'Phiên trên điện thoại đã kết thúc. Khôi phục để vừa cửa sổ này.',
+  'terminal.phoneDrivingChip': 'Điện thoại đang điều khiển',
+  'terminal.takeBack': 'Lấy lại quyền',
+  'terminal.takeBackAll': 'Lấy lại tất cả',
+  'terminal.restoreFit': 'Khôi phục',
+  'terminal.restoreAllFit': 'Khôi phục tất cả',
+  'terminal.minimizeOverlay': 'Thu gọn',
+  'remote.whenLeaveMobileTitle': 'Khi bạn rời khỏi ứng dụng trên điện thoại',
+  'remote.whenLeaveMobileDesc': 'Khi dùng terminal trên điện thoại, Tako thu nhỏ khung về kích thước màn hình điện thoại. Chọn giữ nguyên kích thước (để CLI TUI không bị vỡ dòng) hoặc tự động khôi phục về kích thước máy tính khi bạn đóng app.',
+  'remote.autoRestoreManual': 'Giữ kích thước điện thoại (tự bấm Khôi phục)',
+  'remote.autoRestoreImmediate': 'Khôi phục ngay lập tức',
+  'remote.autoRestore5s': 'Khôi phục sau 5 giây',
+  'remote.autoRestore30s': 'Khôi phục sau 30 giây',
 };
 
 export function getCurrentLanguage(): UILanguage {

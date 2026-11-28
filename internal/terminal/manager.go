@@ -40,12 +40,15 @@ type Info struct {
 	LastActiveAt       string  `json:"last_active_at,omitempty"`
 	ExitCode           *int    `json:"exit_code,omitempty"`
 	ControllerClientID string  `json:"controller_client_id,omitempty"`
+	ControllerDevice   string  `json:"controller_device,omitempty"` // "desktop" | "mobile"
+	HeldAtPhoneFit     bool    `json:"held_at_phone_fit,omitempty"`
 	CreatedAt          string  `json:"created_at"`
 	ExitedAt           string  `json:"exited_at,omitempty"`
 }
 
 type Subscriber struct {
 	ClientID string
+	Device   string // "desktop" | "mobile"
 	Out      chan []byte
 	Ctrl     chan ControlEvent
 }
@@ -53,6 +56,8 @@ type Subscriber struct {
 type ControlEvent struct {
 	Type               string `json:"type"`
 	ControllerClientID string `json:"controller_client_id,omitempty"`
+	ControllerDevice   string `json:"controller_device,omitempty"`
+	HeldAtPhoneFit     bool   `json:"held_at_phone_fit,omitempty"`
 	Role               string `json:"role,omitempty"`
 	Cols               int    `json:"cols,omitempty"`
 	Rows               int    `json:"rows,omitempty"`
@@ -422,7 +427,14 @@ func (m *Manager) Get(id string) (*Info, error) {
 	return &cp, nil
 }
 
-func (m *Manager) Attach(id, clientID string, afterSeq int64, requestRedraw bool) (*Subscriber, []byte, int64, Info, string, error) {
+func normalizeDeviceKind(device string) string {
+	if strings.EqualFold(strings.TrimSpace(device), "mobile") {
+		return "mobile"
+	}
+	return "desktop"
+}
+
+func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRedraw bool) (*Subscriber, []byte, int64, Info, string, error) {
 	m.mu.RLock()
 	mt, ok := m.sessions[id]
 	m.mu.RUnlock()
@@ -430,16 +442,30 @@ func (m *Manager) Attach(id, clientID string, afterSeq int64, requestRedraw bool
 		return nil, nil, 0, Info{}, "", ErrNotFound
 	}
 
+	devKind := normalizeDeviceKind(device)
 	sub := &Subscriber{
 		ClientID: clientID,
+		Device:   devKind,
 		Out:      make(chan []byte, 256),
 		Ctrl:     make(chan ControlEvent, 16),
 	}
 
+	var broadcastControl bool
+	var infoCopy Info
 	mt.mu.Lock()
-	// If no controller is active yet, promote the attaching client automatically
-	if mt.info.ControllerClientID == "" {
+	if devKind == "mobile" {
+		// When a phone opens a terminal, it takes control so the PTY fits the phone screen
+		// and desktop switches into "Your phone is in control" mode.
+		if mt.info.ControllerClientID != clientID || mt.info.ControllerDevice != "mobile" || mt.info.HeldAtPhoneFit {
+			mt.info.ControllerClientID = clientID
+			mt.info.ControllerDevice = "mobile"
+			mt.info.HeldAtPhoneFit = false
+			broadcastControl = true
+		}
+	} else if mt.info.ControllerClientID == "" && !mt.info.HeldAtPhoneFit {
+		// Desktop auto-claims only when no controller is active AND not parked in held-at-phone-fit.
 		mt.info.ControllerClientID = clientID
+		mt.info.ControllerDevice = "desktop"
 	}
 	role := "viewer"
 	if mt.info.ControllerClientID == clientID {
@@ -447,15 +473,44 @@ func (m *Manager) Attach(id, clientID string, afterSeq int64, requestRedraw bool
 	}
 	if oldSub, exists := mt.subs[clientID]; exists && oldSub != nil {
 		select {
-		case oldSub.Ctrl <- ControlEvent{Type: "replaced", ControllerClientID: mt.info.ControllerClientID, Role: "viewer"}:
+		case oldSub.Ctrl <- ControlEvent{
+			Type:               "replaced",
+			ControllerClientID: mt.info.ControllerClientID,
+			ControllerDevice:   mt.info.ControllerDevice,
+			HeldAtPhoneFit:     mt.info.HeldAtPhoneFit,
+			Role:               "viewer",
+		}:
 		default:
 		}
 	}
 	mt.subs[clientID] = sub
+	if broadcastControl {
+		for cid, s := range mt.subs {
+			if cid == clientID {
+				continue
+			}
+			select {
+			case s.Ctrl <- ControlEvent{
+				Type:               "control_changed",
+				ControllerClientID: mt.info.ControllerClientID,
+				ControllerDevice:   mt.info.ControllerDevice,
+				HeldAtPhoneFit:     mt.info.HeldAtPhoneFit,
+				Role:               "viewer",
+				Cols:               mt.info.Cols,
+				Rows:               mt.info.Rows,
+			}:
+			default:
+			}
+		}
+	}
 	replay, curSeq := mt.ring.Snapshot(afterSeq)
-	infoCopy := mt.info
+	infoCopy = mt.info
 	cols, rows := mt.info.Cols, mt.info.Rows
 	mt.mu.Unlock()
+
+	if broadcastControl && m.onEvent != nil {
+		m.onEvent("terminal.control_changed", infoCopy)
+	}
 
 	// Trigger a gentle ConPTY resize refresh on reconnect without holding mt.mu across sleep
 	if requestRedraw && infoCopy.Status == "running" && cols > 2 && rows > 2 {
@@ -488,19 +543,40 @@ func (m *Manager) Detach(id, clientID string) {
 	if !ok {
 		return
 	}
+	var controlCleared bool
+	var infoCopy Info
 	mt.mu.Lock()
 	delete(mt.subs, clientID)
-	// Clear controller when it disconnects so the next attaching client (or viewer Take Control) can claim cleanly
+	// Clear controller when it disconnects. If it was a mobile driver, keep the PTY
+	// parked at phone dimensions (HeldAtPhoneFit = true) so TUI CLIs don't reflow until Desktop restores.
 	if mt.info.ControllerClientID == clientID {
+		wasMobile := mt.info.ControllerDevice == "mobile"
 		mt.info.ControllerClientID = ""
+		mt.info.ControllerDevice = ""
+		if wasMobile && mt.info.Status == "running" {
+			mt.info.HeldAtPhoneFit = true
+		}
+		controlCleared = true
+		infoCopy = mt.info
 		for _, sub := range mt.subs {
 			select {
-			case sub.Ctrl <- ControlEvent{Type: "control_changed", ControllerClientID: "", Role: "viewer"}:
+			case sub.Ctrl <- ControlEvent{
+				Type:               "control_changed",
+				ControllerClientID: "",
+				ControllerDevice:   "",
+				HeldAtPhoneFit:     mt.info.HeldAtPhoneFit,
+				Role:               "viewer",
+				Cols:               mt.info.Cols,
+				Rows:               mt.info.Rows,
+			}:
 			default:
 			}
 		}
 	}
 	mt.mu.Unlock()
+	if controlCleared && m.onEvent != nil {
+		m.onEvent("terminal.control_changed", infoCopy)
+	}
 }
 
 func isGenericTerminalTitle(title string) bool {
@@ -668,7 +744,7 @@ func (m *Manager) Resize(id, clientID string, cols, rows int) error {
 	return nil
 }
 
-func (m *Manager) TakeControl(id, clientID string, fitCols, fitRows int) (*Info, error) {
+func (m *Manager) TakeControl(id, clientID, device string, fitCols, fitRows int) (*Info, error) {
 	m.mu.RLock()
 	mt, ok := m.sessions[id]
 	m.mu.RUnlock()
@@ -676,7 +752,16 @@ func (m *Manager) TakeControl(id, clientID string, fitCols, fitRows int) (*Info,
 		return nil, ErrNotFound
 	}
 	mt.mu.Lock()
+	devKind := strings.TrimSpace(device)
+	if devKind == "" {
+		if sub, exists := mt.subs[clientID]; exists && sub != nil && sub.Device != "" {
+			devKind = sub.Device
+		}
+	}
+	devKind = normalizeDeviceKind(devKind)
 	mt.info.ControllerClientID = clientID
+	mt.info.ControllerDevice = devKind
+	mt.info.HeldAtPhoneFit = false
 	if fitCols > 0 && fitRows > 0 && mt.info.Status == "running" {
 		if err := mt.pty.Resize(fitCols, fitRows); err == nil {
 			mt.info.Cols = fitCols
@@ -692,6 +777,8 @@ func (m *Manager) TakeControl(id, clientID string, fitCols, fitRows int) (*Info,
 		case sub.Ctrl <- ControlEvent{
 			Type:               "control_changed",
 			ControllerClientID: clientID,
+			ControllerDevice:   devKind,
+			HeldAtPhoneFit:     false,
 			Role:               role,
 			Cols:               mt.info.Cols,
 			Rows:               mt.info.Rows,

@@ -65,6 +65,7 @@ export interface TakoSettings {
   defaultAgentId: AgentId;
   agentStatusHooksEnabled: boolean;
   allowLanAccess: boolean;
+  mobileAutoRestoreFitMs: number | null;
   agentConfigs: Record<AgentId, AgentLaunchConfig>;
   sourceControlAi: SourceControlAiSettings;
 
@@ -123,6 +124,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   defaultAgentId: 'codex',
   agentStatusHooksEnabled: true,
   allowLanAccess: false,
+  mobileAutoRestoreFitMs: null,
   agentConfigs: {
     codex: { ...DEFAULT_AGENT_CONFIGS.codex },
     antigravity: { ...DEFAULT_AGENT_CONFIGS.antigravity },

@@ -12,6 +12,7 @@ import {
   type RafWriter,
 } from '../utils/terminalGestures';
 import { loadSettings, saveSettings, TakoSettings } from '../utils/settings';
+import { MobileDriverOverlay } from './MobileDriverOverlay';
 import { useTranslation } from '../i18n';
 import { ArrowDown, Check, ClipboardPaste, Copy, CornerDownLeft, Ellipsis, Eye, FileUp, Hand, ImagePlus, Keyboard, Loader2, Maximize2, Paperclip, RefreshCw, Trash2, X } from 'lucide-react';
 
@@ -140,6 +141,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   }>({ until: 0, toBottom: true, distanceFromBottom: 0, anchorText: '', anchorOffset: 0 });
 
   const [role, setRole] = useState<'controller' | 'viewer'>('controller');
+  const [controllerClientId, setControllerClientId] = useState<string>('');
+  const [controllerDevice, setControllerDevice] = useState<'desktop' | 'mobile' | ''>('');
+  const [heldAtPhoneFit, setHeldAtPhoneFit] = useState<boolean>(false);
   const [connState, setConnState] = useState<'connecting' | 'connected' | 'reconnecting' | 'exited'>('connecting');
   const [dims, setDims] = useState<{ cols: number; rows: number }>({ cols: 120, rows: 36 });
   const [flashTakeControl, setFlashTakeControl] = useState(false);
@@ -151,8 +155,17 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const livePrevRef = useRef('');
   const liveInputRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const clientDeviceRef = useRef<'desktop' | 'mobile'>(
+    window.innerWidth < 768 || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+      ? 'mobile'
+      : 'desktop',
+  );
   const roleRef = useRef(role);
   roleRef.current = role;
+  const controllerDeviceRef = useRef(controllerDevice);
+  controllerDeviceRef.current = controllerDevice;
+  const heldAtPhoneFitRef = useRef(heldAtPhoneFit);
+  heldAtPhoneFitRef.current = heldAtPhoneFit;
 
   const sendPtyResize = (cols: number, rows: number): boolean => {
     if (roleRef.current !== 'controller') return false;
@@ -686,10 +699,24 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         const { ticket } = await api.wsTicket();
         if (cancelled) return;
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
+        const dev = clientDeviceRef.current;
+        const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
         const ws = new WebSocket(url);
         ws.binaryType = 'arraybuffer';
         wsRef.current = ws;
+
+        const parkGridAtPhoneDims = (cols?: number, rows?: number, devKind?: string, held?: boolean) => {
+          if (clientDeviceRef.current !== 'desktop') return;
+          if ((devKind === 'mobile' || held) && cols && rows && cols > 0 && rows > 0) {
+            try {
+              if (term.cols !== cols || term.rows !== rows) {
+                term.resize(cols, rows);
+              }
+            } catch {
+              // ignore resize on disposed terminal
+            }
+          }
+        };
 
         ws.onopen = () => setConnState('connected');
         ws.onmessage = (ev) => {
@@ -705,6 +732,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             switch (msg.type) {
               case 'hello':
                 setRole(msg.role);
+                setControllerClientId(msg.controller_client_id || '');
+                setControllerDevice(msg.controller_device || '');
+                setHeldAtPhoneFit(Boolean(msg.held_at_phone_fit));
                 setDims({ cols: msg.cols, rows: msg.rows });
                 if (typeof msg.seq === 'number') seqRef.current = msg.seq;
                 if (msg.status === 'exited') {
@@ -720,12 +750,20 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                   }
                   lastSentSizeRef.current = { cols: term.cols, rows: term.rows };
                   ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
+                } else {
+                  parkGridAtPhoneDims(msg.cols, msg.rows, msg.controller_device, Boolean(msg.held_at_phone_fit));
                 }
                 break;
               case 'control_changed':
                 setRole(msg.role);
+                setControllerClientId(msg.controller_client_id || '');
+                setControllerDevice(msg.controller_device || '');
+                setHeldAtPhoneFit(Boolean(msg.held_at_phone_fit));
                 if (msg.cols && msg.rows) setDims({ cols: msg.cols, rows: msg.rows });
                 onStatusChangeRef.current?.('running', msg.role);
+                if (msg.role !== 'controller') {
+                  parkGridAtPhoneDims(msg.cols, msg.rows, msg.controller_device, Boolean(msg.held_at_phone_fit));
+                }
                 break;
               case 'replay_end':
                 requestAnimationFrame(() => {
@@ -741,6 +779,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 break;
               case 'resized':
                 setDims({ cols: msg.cols, rows: msg.rows });
+                if (roleRef.current !== 'controller') {
+                  parkGridAtPhoneDims(
+                    msg.cols,
+                    msg.rows,
+                    controllerDeviceRef.current,
+                    heldAtPhoneFitRef.current,
+                  );
+                }
                 break;
               case 'exited':
                 exited = true;
@@ -1213,16 +1259,61 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const handleTakeControl = async (withFit: boolean) => {
     let fitPayload: { cols: number; rows: number } | undefined;
     if (withFit && fitRef.current && termRef.current) {
-      fitRef.current.fit();
-      fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
+      try {
+        fitRef.current.fit();
+        fitPayload = { cols: termRef.current.cols, rows: termRef.current.rows };
+      } catch {
+        // ignore fit on hidden terminal
+      }
     }
-    await api.takeControl(terminalId, fitPayload);
-    termRef.current?.focus();
+    await api.takeControl(terminalId, fitPayload, clientDeviceRef.current);
+    setHeldAtPhoneFit(false);
+    if (active) {
+      termRef.current?.focus();
+    }
   };
+
+  // Support "Restore all" (held-fit only, never cutting an active phone) and "Take back all"
+  useEffect(() => {
+    if (clientDeviceRef.current !== 'desktop') return;
+    const onPhoneFitAction = (ev: Event) => {
+      const mode = (ev as CustomEvent<{ mode?: 'restore-all' | 'take-back-all' }>).detail?.mode;
+      if (mode === 'restore-all') {
+        if (heldAtPhoneFitRef.current && controllerDeviceRef.current !== 'mobile') {
+          void handleTakeControl(true);
+        }
+      } else if (mode === 'take-back-all') {
+        if (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current) {
+          void handleTakeControl(true);
+        }
+      }
+    };
+    window.addEventListener('tako:phone-fit-action', onPhoneFitAction);
+    return () => window.removeEventListener('tako:phone-fit-action', onPhoneFitAction);
+  }, [terminalId, active]);
+
+  // Optional auto-restore when leaving the mobile app (configured in Settings -> Mobile Remote)
+  useEffect(() => {
+    if (clientDeviceRef.current !== 'desktop') return;
+    if (!heldAtPhoneFit || controllerDevice === 'mobile' || connState === 'exited') return;
+    const delayMs = loadSettings().mobileAutoRestoreFitMs;
+    if (delayMs === null || delayMs === undefined) return;
+    const timer = window.setTimeout(() => {
+      if (heldAtPhoneFitRef.current && controllerDeviceRef.current !== 'mobile') {
+        void handleTakeControl(true);
+      }
+    }, Math.max(0, delayMs));
+    return () => window.clearTimeout(timer);
+  }, [heldAtPhoneFit, controllerDevice, connState]);
+
+  const showMobileDriverOverlay =
+    clientDeviceRef.current === 'desktop' &&
+    connState !== 'exited' &&
+    (controllerDevice === 'mobile' || heldAtPhoneFit);
 
   return (
     <div className="flex flex-col h-full w-full bg-[#282c34]" style={{ display: active ? 'flex' : 'none' }}>
-      {role === 'viewer' && connState !== 'exited' && (
+      {role === 'viewer' && !showMobileDriverOverlay && connState !== 'exited' && (
         <div
           className={`flex items-center justify-between px-3 py-1.5 text-xs border-b transition-colors ${
             flashTakeControl ? 'bg-amber-500/25 border-amber-400 text-amber-200' : 'bg-zinc-900/90 border-zinc-800 text-zinc-300'
@@ -1257,6 +1348,22 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
       <div ref={wrapperRef} className="flex-1 min-h-0 w-full relative overflow-hidden">
         <div ref={containerRef} className="absolute top-0 left-0 right-0 h-full overflow-hidden" />
+        {showMobileDriverOverlay && (
+          <MobileDriverOverlay
+            mode={controllerDevice === 'mobile' ? 'driving' : 'held'}
+            driverClientId={controllerDevice === 'mobile' ? controllerClientId || 'mobile' : null}
+            onAction={() => handleTakeControl(true)}
+            onAllAction={() => {
+              window.dispatchEvent(
+                new CustomEvent('tako:phone-fit-action', {
+                  detail: {
+                    mode: controllerDevice === 'mobile' ? 'take-back-all' : 'restore-all',
+                  },
+                }),
+              );
+            }}
+          />
+        )}
         {zoomHudSize !== null && (
           <div className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-3 py-1 rounded-full bg-zinc-900/90 border border-zinc-700/80 text-zinc-100 text-xs font-mono shadow-lg backdrop-blur-xs">
             {zoomHudSize}px

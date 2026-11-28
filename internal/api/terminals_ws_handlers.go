@@ -432,6 +432,7 @@ func (s *Server) handleControlTerminal(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var body struct {
 		ClientID string `json:"client_id"`
+		Device   string `json:"device"`
 		Fit      *struct {
 			Cols int `json:"cols"`
 			Rows int `json:"rows"`
@@ -445,7 +446,7 @@ func (s *Server) handleControlTerminal(w http.ResponseWriter, r *http.Request) {
 	if body.Fit != nil {
 		fitCols, fitRows = body.Fit.Cols, body.Fit.Rows
 	}
-	info, err := s.Terminals.TakeControl(id, body.ClientID, fitCols, fitRows)
+	info, err := s.Terminals.TakeControl(id, body.ClientID, body.Device, fitCols, fitRows)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 		return
@@ -588,10 +589,11 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 	if clientID == "" {
 		clientID = "cli_" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	}
+	device := r.URL.Query().Get("device")
 	afterSeq, _ := strconv.ParseInt(r.URL.Query().Get("after_seq"), 10, 64)
 	redraw := r.URL.Query().Get("redraw") == "true"
 
-	sub, replay, curSeq, info, role, err := s.Terminals.Attach(id, clientID, afterSeq, redraw)
+	sub, replay, curSeq, info, role, err := s.Terminals.Attach(id, clientID, device, afterSeq, redraw)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 		return
@@ -615,6 +617,8 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 		"client_id":            clientID,
 		"role":                 role,
 		"controller_client_id": info.ControllerClientID,
+		"controller_device":    info.ControllerDevice,
+		"held_at_phone_fit":    info.HeldAtPhoneFit,
 		"cols":                 info.Cols,
 		"rows":                 info.Rows,
 		"seq":                  curSeq,

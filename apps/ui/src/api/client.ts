@@ -143,6 +143,8 @@ export interface TerminalInfo {
   last_active_at?: string;
   exit_code?: number | null;
   controller_client_id?: string;
+  controller_device?: 'desktop' | 'mobile' | '';
+  held_at_phone_fit?: boolean;
   created_at: string;
 }
 
@@ -622,10 +624,10 @@ export const api = {
       body: JSON.stringify({ title }),
     }),
   killTerminal: (id: string) => request<{ killed: string }>(`/api/v1/terminals/${id}`, { method: 'DELETE' }),
-  takeControl: (id: string, fit?: { cols: number; rows: number }) =>
+  takeControl: (id: string, fit?: { cols: number; rows: number }, device?: 'desktop' | 'mobile') =>
     request<TerminalInfo>(`/api/v1/terminals/${id}/control`, {
       method: 'POST',
-      body: JSON.stringify({ client_id: CLIENT_ID, fit }),
+      body: JSON.stringify({ client_id: CLIENT_ID, device, fit }),
     }),
 
   startPairing: () => request<{ pair_code: string; expires_at: string }>('/api/v1/remote/pair/start', { method: 'POST' }),
