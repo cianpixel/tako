@@ -610,7 +610,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     });
 
     // Capture-phase native `paste` handler on terminal container:
-    // handles both pasted clipboard images/files (uploaded + path injected) and text (via term.paste for bracketed paste).
+    // - Local desktop + clipboard image: forward Ctrl+V (\x16) to PTY so native TUI agents
+    //   (agy, codex, etc.) read the Windows clipboard directly and attach [Image #1].
+    // - Remote/LAN or non-image files: upload to host temp dir and inject via bracketed paste.
+    // - Text: forward via term.paste for bracketed paste.
+    const isLocalClient = (() => {
+      const h = window.location.hostname;
+      return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === 'wails.localhost' || h === '';
+    })();
+
     const onNativePaste = (ev: ClipboardEvent) => {
       const cd = ev.clipboardData;
       if (!cd) return;
@@ -627,7 +635,12 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (files.length > 0) {
         ev.preventDefault();
         ev.stopPropagation();
-        void clipboardActionsRef.current.uploadFiles(files);
+        const allImages = files.every((f) => f.type.startsWith('image/'));
+        if (isLocalClient && allImages) {
+          clipboardActionsRef.current.sendCtrlV();
+        } else {
+          void clipboardActionsRef.current.uploadFiles(files);
+        }
         return;
       }
       const text = cd.getData('text/plain');
@@ -641,11 +654,19 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     const onContextMenu = (ev: MouseEvent) => {
       ev.preventDefault();
-      setTermContextMenu({
-        x: Math.min(ev.clientX, window.innerWidth - 188),
-        y: Math.min(ev.clientY, window.innerHeight - 168),
-        hasSelection: term.hasSelection(),
-      });
+      if (ev.shiftKey) {
+        setTermContextMenu({
+          x: Math.min(ev.clientX, window.innerWidth - 188),
+          y: Math.min(ev.clientY, window.innerHeight - 168),
+          hasSelection: term.hasSelection(),
+        });
+        return;
+      }
+      if (term.hasSelection()) {
+        void clipboardActionsRef.current.copySelection();
+      } else {
+        void clipboardActionsRef.current.pasteFromClipboard();
+      }
     };
     el.addEventListener('contextmenu', onContextMenu);
 
@@ -1051,7 +1072,12 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       );
       if (paths.length > 0) {
         resetLiveInput();
-        sendRawSequence(paths.join(' ') + ' ');
+        const joined = paths.join(' ');
+        if (termRef.current) {
+          termRef.current.paste(joined);
+        } else {
+          sendRawSequence(joined + ' ');
+        }
         const label =
           res.items.length === 1
             ? t('terminal.attachedSingle', 'Attached {{name}}', { name: res.items[0].name })
@@ -1113,7 +1139,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           }
         }
         if (imageFiles.length > 0) {
-          await uploadFilesArray(imageFiles);
+          const h = window.location.hostname;
+          const isLocal = h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === 'wails.localhost' || h === '';
+          if (isLocal) {
+            resetLiveInput();
+            sendRawSequence('\x16');
+          } else {
+            await uploadFilesArray(imageFiles);
+          }
           return;
         }
       } catch {
@@ -1139,11 +1172,19 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     copySelection: copySelectionToClipboard,
     pasteFromClipboard,
     uploadFiles: uploadFilesArray,
+    sendCtrlV: () => {
+      resetLiveInput();
+      sendRawSequence('\x16');
+    },
   });
   clipboardActionsRef.current = {
     copySelection: copySelectionToClipboard,
     pasteFromClipboard,
     uploadFiles: uploadFilesArray,
+    sendCtrlV: () => {
+      resetLiveInput();
+      sendRawSequence('\x16');
+    },
   };
 
   useEffect(() => {

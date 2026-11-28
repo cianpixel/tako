@@ -1617,7 +1617,7 @@ const SourceControlPanel: React.FC<{
       return {
         kind: 'commit',
         label: t('inspector.committing', 'Committing...'),
-        tooltip: t('inspector.committing', 'Commit in progressâ€¦'),
+        tooltip: t('inspector.committing', 'Commit in progress…'),
         disabled: true,
         onClick: () => {},
       };
@@ -1667,7 +1667,7 @@ const SourceControlPanel: React.FC<{
     if (ahead > 0 && behind > 0) {
       return {
         kind: 'sync',
-        label: t('inspector.syncChanges', 'Sync Changes (â†“{{behind}} â†‘{{ahead}})', { behind, ahead }),
+        label: t('inspector.syncChanges', 'Sync Changes (↓{{behind}} ↑{{ahead}})', { behind, ahead }),
         tooltip: t('inspector.syncChangesTooltip', 'Pull {{behind}} and push {{ahead}} commits', { behind, ahead }),
         disabled: !!busyAction,
         onClick: () =>
@@ -1749,7 +1749,7 @@ const SourceControlPanel: React.FC<{
                   setFilterOpen(false);
                 }
               }}
-              placeholder={t('inspector.filterFilesPlaceholder', 'Filter filesâ€¦')}
+              placeholder={t('inspector.filterFilesPlaceholder', 'Filter files…')}
               className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
             />
             <button
@@ -1953,7 +1953,7 @@ const SourceControlPanel: React.FC<{
                     </div>
                     <div className="max-h-52 overflow-y-auto space-y-0.5">
                       {branchesQ.isLoading && (
-                        <div className="px-2 py-2 text-[11px] text-[#737373] text-center">Loadingâ€¦</div>
+                        <div className="px-2 py-2 text-[11px] text-[#737373] text-center">Loading…</div>
                       )}
                       {filteredBranches.map((b) => (
                         <div
@@ -2033,8 +2033,8 @@ const SourceControlPanel: React.FC<{
             </div>
             <div className="flex min-w-0 items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 text-[#acacac]/70" aria-hidden="true">â†’</span>
-                <span className="min-w-0 truncate font-mono text-[10.5px] font-medium text-[#f0f0f0]/90 underline decoration-white/20 underline-offset-2">
+                <span className="shrink-0 text-[#acacac]/70" aria-hidden="true">→</span>
+                <span className="min-w-0 truncate font-mono text-[11px] font-medium text-[#f0f0f0]/90">
                   {st.upstream || 'local'}
                 </span>
               </div>
@@ -2058,8 +2058,8 @@ const SourceControlPanel: React.FC<{
                     t('inspector.upToDate', 'Up to date')
                   ) : (
                     <span className="text-[#f0f0f0]">
-                      {st.ahead > 0 ? `â†‘${st.ahead} ` : ''}
-                      {st.behind > 0 ? `â†“${st.behind}` : ''}
+                      {st.ahead > 0 ? `↑${st.ahead} ` : ''}
+                      {st.behind > 0 ? `↓${st.behind}` : ''}
                     </span>
                   )}
                 </span>
@@ -2153,49 +2153,91 @@ const SourceControlPanel: React.FC<{
         </div>
       )}
 
-      {/* Scrollable Body: Commit Composer + Collapsible Change Sections */}
-      <div className="flex-1 min-h-0 overflow-y-auto pt-2 pb-3">
-        {/* Commit Composer + Smart Split Button */}
-        {cwd && st?.is_git && (
-          <div className="px-3 pb-2">
-            <div className="relative">
-              <textarea
-                rows={Math.min(5, Math.max(2, commitMsg.split('\n').length))}
-                value={commitMsg}
-                disabled={isCommitFieldDisabled}
-                onChange={(e) => setCommitMsg(e.target.value)}
-                onKeyDown={(e) => {
-                  if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && hasStaged && hasMessage && !busyAction) {
-                    e.preventDefault();
-                    void handleCommit(false, false);
-                  }
-                }}
-                placeholder={t('inspector.commitPlaceholder', 'Message')}
-                className="mt-0.5 min-h-14 w-full resize-none rounded-md bg-[#1f1f1f]/60 border border-white/[0.12] px-2 py-1.5 pr-8 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none focus:border-white/25 disabled:cursor-not-allowed disabled:border-white/[0.12] disabled:bg-[#1f1f1f]/60"
-              />
-              <TakoTooltip content={generateTooltip} side="top">
-                <button
-                  type="button"
-                  aria-disabled={isGenerateDisabled}
-                  onClick={(e) => {
-                    if (isGenerateDisabled) {
-                      e.preventDefault();
-                      return;
-                    }
-                    suggestCommitMessage();
-                  }}
-                  className={`absolute right-1.5 top-2 inline-flex size-5 items-center justify-center rounded transition-colors ${
-                    isGenerateDisabled
-                      ? 'text-[#acacac] opacity-40 cursor-not-allowed'
-                      : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer'
-                  }`}
-                >
-                  <Sparkles className="size-3.5" />
-                </button>
-              </TakoTooltip>
-            </div>
+      {/* Scrollable Body: Empty State + Commit Surface + Collapsible Change Sections */}
+      <div className="flex-1 min-h-0 overflow-y-auto pt-1 pb-3">
+        {(() => {
+          const normalizedFilter = fileFilter.trim();
+          const hasVisibleChanges = stagedList.length > 0 || unstagedCombined.length > 0;
+          const showGenericEmptyState =
+            Boolean(cwd && st?.is_git) &&
+            scopeMode === 'all' &&
+            totalChanges === 0 &&
+            ahead === 0;
+          const showComposer = !showGenericEmptyState;
 
-            <div ref={splitMenuRef} className="relative mt-1 flex items-center">
+          return (
+            <>
+              {showGenericEmptyState && !normalizedFilter && (
+                <div className="px-4 py-6">
+                  <div className="text-sm font-medium text-[#f0f0f0]">
+                    {t('inspector.noChangesOnBranch', 'No changes on this branch')}
+                  </div>
+                  <div className="mt-1 text-xs text-[#acacac] leading-relaxed">
+                    {t(
+                      'inspector.noChangesOnBranchDesc',
+                      'This workspace is clean and this branch has no changes ahead of {{base}}',
+                      { base: st?.upstream || 'base' },
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {Boolean(cwd && st?.is_git) && normalizedFilter && !hasVisibleChanges && (
+                <div className="px-4 py-6">
+                  <div className="text-sm font-medium text-[#f0f0f0]">
+                    {t('inspector.noMatchingFiles', 'No matching files')}
+                  </div>
+                  <div className="mt-1 text-xs text-[#acacac]">
+                    {t('inspector.noMatchingFilesDesc', 'No changed files match "{{query}}"', {
+                      query: fileFilter,
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Commit Composer + Smart Split Button */}
+              {cwd && st?.is_git && (
+                <div className="px-3 pb-2">
+                  {showComposer && (
+                    <div className="relative">
+                      <textarea
+                        rows={Math.min(5, Math.max(2, commitMsg.split('\n').length))}
+                        value={commitMsg}
+                        disabled={isCommitFieldDisabled}
+                        onChange={(e) => setCommitMsg(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && hasStaged && hasMessage && !busyAction) {
+                            e.preventDefault();
+                            void handleCommit(false, false);
+                          }
+                        }}
+                        placeholder={t('inspector.commitPlaceholder', 'Message')}
+                        className="mt-0.5 min-h-14 w-full resize-none rounded-md bg-[#1f1f1f]/60 border border-white/[0.12] px-2 py-1.5 pr-8 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none focus:border-white/25 disabled:cursor-not-allowed disabled:border-white/[0.12] disabled:bg-[#1f1f1f]/60"
+                      />
+                      <TakoTooltip content={generateTooltip} side="top">
+                        <button
+                          type="button"
+                          aria-disabled={isGenerateDisabled}
+                          onClick={(e) => {
+                            if (isGenerateDisabled) {
+                              e.preventDefault();
+                              return;
+                            }
+                            suggestCommitMessage();
+                          }}
+                          className={`absolute right-1.5 top-2 inline-flex size-5 items-center justify-center rounded transition-colors ${
+                            isGenerateDisabled
+                              ? 'text-[#acacac] opacity-40 cursor-not-allowed'
+                              : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer'
+                          }`}
+                        >
+                          <Sparkles className="size-3.5" />
+                        </button>
+                      </TakoTooltip>
+                    </div>
+                  )}
+
+                  <div ref={splitMenuRef} className={`relative ${showComposer ? 'mt-1' : ''} flex items-center`}>
               <TakoTooltip content={primaryAction.tooltip} side="top">
                 <span className="flex min-w-0 flex-1">
                   <button
@@ -2272,7 +2314,7 @@ const SourceControlPanel: React.FC<{
                   primaryRows.push({
                     id: 'push',
                     label: t('inspector.gitPush', 'Push'),
-                    badge: `â†‘${ahead}`,
+                    badge: `↑${ahead}`,
                     onClick: () =>
                       void runAction('push', () => api.workspaceGitSync(cwd, 'push'), t('inspector.pushSuccess', 'Pushed to remote.')),
                   });
@@ -2281,7 +2323,7 @@ const SourceControlPanel: React.FC<{
                   primaryRows.push({
                     id: 'pull',
                     label: t('inspector.gitPull', 'Pull'),
-                    badge: `â†“${behind}`,
+                    badge: `↓${behind}`,
                     onClick: () =>
                       void runAction('pull', () => api.workspaceGitSync(cwd, 'pull'), t('inspector.pullSuccess', 'Pulled latest changes.')),
                   });
@@ -2290,7 +2332,7 @@ const SourceControlPanel: React.FC<{
                   primaryRows.push({
                     id: 'sync',
                     label: t('inspector.syncChangesShort', 'Sync'),
-                    badge: `â†“${behind} â†‘${ahead}`,
+                    badge: `↓${behind} ↑${ahead}`,
                     onClick: () =>
                       void runAction('sync', () => api.workspaceGitSync(cwd, 'sync'), t('inspector.syncSuccess', 'Synced with remote.')),
                   });
@@ -2419,12 +2461,14 @@ const SourceControlPanel: React.FC<{
             {t('inspector.notGitRepoDesc', 'This folder is not a Git repository.')}
           </div>
         )}
-        {cwd && st?.is_git && totalChanges === 0 && (
-          <div className="text-xs text-[#737373] text-center py-8 px-3 flex flex-col items-center gap-1.5">
-            <CheckCircle2 className="w-5 h-5 text-emerald-500/70" />
-            <span>{t('inspector.workingTreeClean', 'Working tree clean.')}</span>
+        {cwd && st?.is_git && totalChanges === 0 && !showGenericEmptyState && !normalizedFilter && (
+          <div className="px-4 py-3 text-xs text-[#acacac]">
+            {t('inspector.noUncommittedChanges', 'No uncommitted changes.')}
           </div>
         )}
+            </>
+          );
+        })()}
 
         {/* STAGED CHANGES */}
         {cwd && st && (scopeMode === 'all' || scopeMode === 'staged') && stagedList.length > 0 && (
