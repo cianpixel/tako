@@ -417,10 +417,12 @@ export function attachTerminalTouchGestures(
   },
 ): () => void {
   let lastTouchX = 0;
+  let startTouchX = 0;
   let lastTouchY: number | null = null;
   let lastTouchTime = 0;
   let startTouchY = 0;
   let isDragging = false;
+  let isHorizontalPan = false;
   let velocityPxPerMs = 0;
   let momentumRafId: number | null = null;
   let pendingDy = 0;
@@ -487,11 +489,13 @@ export function attachTerminalTouchGestures(
       return;
     }
     if (pinchStartDist === null && e.touches.length === 1) {
-      lastTouchX = e.touches[0].clientX;
+      startTouchX = e.touches[0].clientX;
+      lastTouchX = startTouchX;
       startTouchY = e.touches[0].clientY;
       lastTouchY = startTouchY;
       lastTouchTime = performance.now();
       isDragging = false;
+      isHorizontalPan = false;
       velocityPxPerMs = 0;
     }
   };
@@ -518,9 +522,18 @@ export function attachTerminalTouchGestures(
     lastTouchY = curY;
     lastTouchTime = now;
 
-    if (!isDragging && Math.abs(curY - startTouchY) > 6) {
-      isDragging = true;
-      opts.onUserScroll?.();
+    if (isHorizontalPan) return;
+    if (!isDragging) {
+      const dxTotal = Math.abs(curX - startTouchX);
+      const dyTotal = Math.abs(curY - startTouchY);
+      if (dxTotal > 8 && dxTotal > dyTotal * 1.2) {
+        isHorizontalPan = true;
+        return;
+      }
+      if (dyTotal > 6) {
+        isDragging = true;
+        opts.onUserScroll?.();
+      }
     }
     if (!isDragging) return;
 

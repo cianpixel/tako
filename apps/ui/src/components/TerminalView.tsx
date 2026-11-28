@@ -251,18 +251,17 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       })._core;
       const cellW = core?._renderService?.dimensions?.css?.cell?.width || fontSizeRef.current * 0.6;
       const cellH = core?._renderService?.dimensions?.css?.cell?.height || fontSizeRef.current * 1.35;
-      const availW = Math.max(100, wrapper.clientWidth);
       const availH = Math.max(100, mobileHeightRef.current || wrapper.clientHeight);
-      const neededW = Math.ceil(targetCols * cellW + 8);
-      const scale = Math.min(1, availW / neededW);
-      const unscaledH = Math.ceil(availH / scale);
-      const targetRows = Math.max(30, Math.floor((unscaledH - 8) / cellH));
+      const neededW = Math.max(wrapper.clientWidth, Math.ceil(targetCols * cellW + 12));
+      const targetRows = Math.max(20, Math.floor((availH - 8) / cellH));
 
+      // Native 1:1 desktop-width layout with smooth horizontal panning (zero CSS scale blur or blank bottom gap)
+      wrapper.style.overflowX = 'auto';
       el.style.right = 'auto';
       el.style.width = `${neededW}px`;
-      el.style.height = `${unscaledH}px`;
-      el.style.transformOrigin = '0 0';
-      el.style.transform = `scale(${scale.toFixed(4)})`;
+      el.style.height = `${availH}px`;
+      el.style.transform = '';
+      el.style.transformOrigin = '';
 
       if (term.cols !== targetCols || term.rows !== targetRows) {
         term.resize(targetCols, targetRows);
@@ -270,7 +269,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (roleRef.current === 'controller') {
         sendPtyResize(targetCols, targetRows);
       }
+      requestAnimationFrame(() => {
+        term.scrollToBottom();
+        syncMobileKeyboardShift();
+      });
     } else {
+      wrapper.style.overflowX = 'hidden';
+      wrapper.scrollLeft = 0;
       el.style.right = '0';
       el.style.width = '';
       el.style.transform = '';
