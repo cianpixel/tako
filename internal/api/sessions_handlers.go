@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/tako-dev/tako/internal/accounts"
 	"github.com/tako-dev/tako/internal/providers"
@@ -138,7 +139,19 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusBadRequest, "ACCOUNT_NOT_FOUND", "Selected Antigravity account not found")
 				return
 			}
-			if !targetAcc.IsGlobalDefault {
+			// Wait for any in-flight quota probe to restore the host keyring, then check the REAL active email.
+			providers.AntigravityKeyringMu.Lock()
+			activeEmail := providers.ReadAntigravityIdentity().Email
+			providers.AntigravityKeyringMu.Unlock()
+
+			targetEmail := targetAcc.Email
+			if targetEmail == "" {
+				targetEmail = targetAcc.DisplayName
+			}
+			needsSwitch := !targetAcc.IsGlobalDefault ||
+				activeEmail == "" ||
+				(targetEmail != "" && !strings.EqualFold(activeEmail, targetEmail))
+			if needsSwitch {
 				if switched, serr := s.Accounts.SwitchAntigravityAccount(r.Context(), targetAcc.ID); serr != nil {
 					writeErr(w, http.StatusInternalServerError, "SWITCH_FAILED", serr.Error())
 					return
@@ -149,7 +162,13 @@ func (s *Server) handleSessionResume(w http.ResponseWriter, r *http.Request) {
 			accIDCopy := targetAcc.ID
 			accIDPtr = &accIDCopy
 			accName = targetAcc.DisplayName
+		} else {
+			// Ensure no background quota probe is mid-swap before launching agy.
+			providers.AntigravityKeyringMu.Lock()
+			providers.AntigravityKeyringMu.Unlock()
 		}
+		// Prevent background quota probes from swapping the keyring while agy boots and reads auth.
+		providers.MarkAntigravityLaunchCooldown(4 * time.Second)
 		trm, err := s.Terminals.Create(terminal.CreateRequest{
 			AccountID:        accIDPtr,
 			AccountName:      accName,

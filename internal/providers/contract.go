@@ -267,7 +267,42 @@ var AntigravityKeyringMu sync.Mutex
 var (
 	agyProbeIdentityMu     sync.RWMutex
 	agyProbePinnedIdentity *AntigravityIdentityMetadata
+
+	agyLaunchCooldownMu    sync.Mutex
+	agyLaunchCooldownUntil time.Time
 )
+
+// MarkAntigravityLaunchCooldown reserves a short window after spawning `agy` so
+// background multi-account quota probes wait until `agy` finishes reading the host
+// OS keyring during startup.
+func MarkAntigravityLaunchCooldown(d time.Duration) {
+	agyLaunchCooldownMu.Lock()
+	until := time.Now().Add(d)
+	if until.After(agyLaunchCooldownUntil) {
+		agyLaunchCooldownUntil = until
+	}
+	agyLaunchCooldownMu.Unlock()
+}
+
+// WaitAntigravityLaunchCooldown blocks until any active `agy` startup window elapses
+// (or ctx is canceled) before a background quota probe temporarily swaps the keyring.
+func WaitAntigravityLaunchCooldown(ctx context.Context) {
+	for {
+		agyLaunchCooldownMu.Lock()
+		rem := time.Until(agyLaunchCooldownUntil)
+		agyLaunchCooldownMu.Unlock()
+		if rem <= 0 {
+			return
+		}
+		t := time.NewTimer(rem)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+	}
+}
 
 // SetAntigravityProbePinnedIdentity pins the true host Antigravity identity while
 // a temporary keyring swap is in progress for multi-account quota probing, so concurrent

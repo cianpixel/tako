@@ -248,6 +248,13 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Ensure no background quota probe has the Antigravity OS keyring swapped while launching agy.
+	if cmdLower == "agy" || strings.HasPrefix(cmdLower, "agy ") {
+		providers.AntigravityKeyringMu.Lock()
+		providers.AntigravityKeyringMu.Unlock()
+		providers.MarkAntigravityLaunchCooldown(4 * time.Second)
+	}
+
 	info, err := s.Terminals.Create(terminal.CreateRequest{
 		ProjectID:   body.ProjectID,
 		AccountID:   accIDPtr,

@@ -611,6 +611,7 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 		return q
 	}
 
+	providers.WaitAntigravityLaunchCooldown(ctx)
 	providers.AntigravityKeyringMu.Lock()
 	defer providers.AntigravityKeyringMu.Unlock()
 
