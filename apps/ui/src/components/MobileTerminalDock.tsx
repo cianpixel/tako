@@ -4,9 +4,8 @@ import {
   ImagePlus,
   Keyboard,
   Loader2,
-  Mic,
-  MicOff,
   Monitor,
+  Paperclip,
   Plus,
   Smartphone,
   Sparkles,
@@ -28,29 +27,6 @@ import {
   useMobileTerminalKeyConfig,
 } from '../utils/mobileTerminalKeys';
 import { MobileCustomKeyModal, MobileRemoveKeySheet } from './MobileCustomKeyModal';
-
-interface SpeechRecognitionAlternativeLike {
-  transcript: string;
-}
-interface SpeechRecognitionResultLike {
-  isFinal: boolean;
-  0: SpeechRecognitionAlternativeLike;
-}
-interface SpeechRecognitionEventLike {
-  resultIndex: number;
-  results: ArrayLike<SpeechRecognitionResultLike>;
-}
-interface SpeechRecognitionLike {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
 
 interface MobileTerminalDockProps {
   terminalId: string;
@@ -79,7 +55,6 @@ interface MobileTerminalDockProps {
 const REPEAT_DELAY_MS = 400;
 const REPEAT_INTERVAL_MS = 45;
 const LONG_PRESS_CUSTOM_MS = 400;
-const LONG_PRESS_ATTACH_MS = 350;
 const MOVE_CANCEL_PX = 8;
 const RELEASE_SETTLE_MS = 300;
 
@@ -104,7 +79,6 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   onLiveKeyDown,
   uploadingFiles,
   onUploadFiles,
-  onNotify,
 }) => {
   const { t } = useTranslation();
   const { config, addCustomKey, removeCustomKey, setSmartRailEnabled } = useMobileTerminalKeyConfig();
@@ -253,8 +227,6 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<CustomTerminalKey | null>(null);
   const [showPaste, setShowPaste] = useState(true);
-  const [voiceActive, setVoiceActive] = useState(false);
-  const speechRef = useRef<SpeechRecognitionLike | null>(null);
 
   // Check clipboard content when possible; default to visible if browser requires a direct user gesture.
   useEffect(() => {
@@ -308,18 +280,6 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       cancelled = true;
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVis);
-    };
-  }, []);
-
-  // Cleanup speech recognition on unmount
-  useEffect(() => {
-    return () => {
-      try {
-        speechRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      speechRef.current = null;
     };
   }, []);
 
@@ -412,88 +372,6 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   }, []);
 
   useEffect(() => cancelCustomPress, [cancelCustomPress]);
-
-  // Attach button tap = photo picker, long-press (350ms) = any file picker
-  const attachTimerRef = useRef<number | null>(null);
-  const attachLongPressedRef = useRef(false);
-
-  const cancelAttachTimer = useCallback(() => {
-    if (attachTimerRef.current !== null) {
-      window.clearTimeout(attachTimerRef.current);
-      attachTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => cancelAttachTimer, [cancelAttachTimer]);
-
-  const handleAttachPointerDown = () => {
-    cancelAttachTimer();
-    attachLongPressedRef.current = false;
-    attachTimerRef.current = window.setTimeout(() => {
-      attachLongPressedRef.current = true;
-      fileInputRef.current?.click();
-    }, LONG_PRESS_ATTACH_MS);
-  };
-
-  const handleAttachPointerUp = () => {
-    cancelAttachTimer();
-    if (!attachLongPressedRef.current) {
-      imageInputRef.current?.click();
-    }
-    attachLongPressedRef.current = false;
-  };
-
-  const handleToggleVoice = () => {
-    if (voiceActive) {
-      try {
-        speechRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      setVoiceActive(false);
-      return;
-    }
-    const win = window as unknown as {
-      SpeechRecognition?: SpeechRecognitionCtor;
-      webkitSpeechRecognition?: SpeechRecognitionCtor;
-    };
-    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Ctor) {
-      onNotify('err', t('mobileKeys.voiceUnsupported', 'Voice input is not supported in this browser'));
-      return;
-    }
-    try {
-      const recognition = new Ctor();
-      recognition.continuous = false;
-      recognition.interimResults = false;
-      recognition.lang = navigator.language || 'en-US';
-      recognition.onresult = (event) => {
-        let text = '';
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const res = event.results[i];
-          if (res?.isFinal && res[0]?.transcript) {
-            text += res[0].transcript;
-          }
-        }
-        if (text.trim()) {
-          onSendSequence(text, false);
-        }
-      };
-      recognition.onerror = () => {
-        setVoiceActive(false);
-      };
-      recognition.onend = () => {
-        setVoiceActive(false);
-        speechRef.current = null;
-      };
-      speechRef.current = recognition;
-      setVoiceActive(true);
-      recognition.start();
-    } catch {
-      setVoiceActive(false);
-      onNotify('err', t('mobileKeys.voiceFailed', 'Could not start voice input'));
-    }
-  };
 
   // Build ordered built-in list with sticky modifiers spliced immediately after Tab
   const visibleBuiltins = useMemo(() => {
@@ -888,21 +766,14 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           </div>
         </div>
 
-        {/* Circular 38x38 Attach button: tap = photo, long-press 350ms = file */}
+        {/* Circular 38x38 Attach Photo button */}
         <button
           type="button"
           disabled={!canSend || uploadingFiles}
           onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={handleAttachPointerDown}
-          onPointerUp={handleAttachPointerUp}
-          onPointerCancel={cancelAttachTimer}
-          onPointerLeave={cancelAttachTimer}
-          onContextMenu={(e) => {
-            e.preventDefault();
-            if (canSend && !uploadingFiles) fileInputRef.current?.click();
-          }}
-          title={t('mobileKeys.attachHint', 'Tap for photo, hold for file')}
-          aria-label={t('mobileKeys.attachHint', 'Tap for photo, hold for file')}
+          onClick={() => imageInputRef.current?.click()}
+          title={t('terminal.attachImage', 'Photo / Image')}
+          aria-label={t('terminal.attachImage', 'Photo / Image')}
           className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity ${
             !canSend || uploadingFiles ? 'opacity-40 pointer-events-none' : ''
           }`}
@@ -914,25 +785,19 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           )}
         </button>
 
-        {/* Circular 38x38 Voice / Mic button */}
+        {/* Circular 38x38 Attach File button */}
         <button
           type="button"
-          disabled={!canSend && !voiceActive}
+          disabled={!canSend || uploadingFiles}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={handleToggleVoice}
-          aria-pressed={voiceActive}
-          aria-label={t('mobileKeys.voiceInput', 'Voice input')}
-          className={`w-[38px] h-[38px] rounded-full flex items-center justify-center shrink-0 transition-opacity active:opacity-70 ${
-            voiceActive
-              ? 'bg-red-500/20 text-[#ff6568] animate-pulse'
-              : 'bg-[#262626] text-[#acacac]'
-          } ${!canSend && !voiceActive ? 'opacity-40 pointer-events-none' : ''}`}
+          onClick={() => fileInputRef.current?.click()}
+          title={t('terminal.attachFile', 'Send File')}
+          aria-label={t('terminal.attachFile', 'Send File')}
+          className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity ${
+            !canSend || uploadingFiles ? 'opacity-40 pointer-events-none' : ''
+          }`}
         >
-          {voiceActive ? (
-            <MicOff size={17} strokeWidth={2.4} />
-          ) : (
-            <Mic size={17} strokeWidth={2.4} />
-          )}
+          <Paperclip size={17} strokeWidth={2.4} className="text-[#acacac]" />
         </button>
       </div>
 
