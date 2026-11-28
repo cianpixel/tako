@@ -2248,7 +2248,7 @@ const SourceControlPanel: React.FC<{
                       primaryAction.kind === 'commit' && !primaryAction.disabled
                         ? 'bg-[#f0f0f0] hover:bg-white text-[#0a0a0a] font-semibold cursor-pointer'
                         : primaryAction.disabled
-                          ? 'bg-[#1c1c1c] text-[#737373] opacity-55 cursor-not-allowed'
+                          ? 'bg-[#1f1f1f]/60 text-[#e5e5e5] opacity-50 cursor-not-allowed'
                           : 'bg-[#1f1f1f] hover:bg-white/[0.08] text-[#f0f0f0] cursor-pointer'
                     }`}
                   >
