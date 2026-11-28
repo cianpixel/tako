@@ -233,6 +233,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const syncResizeIfController = () => {
     if (!fitRef.current || !termRef.current) return;
+    // Never un-park Desktop's xterm grid while a phone is driving or the PTY is held at phone fit.
+    const isParkedAtPhoneGrid =
+      clientDeviceRef.current === 'desktop' &&
+      (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
     if (window.innerWidth < 768 && mobileHeightRef.current === 0 && wrapperRef.current && containerRef.current) {
       const wh = wrapperRef.current.clientHeight;
       if (wh >= 10) {
@@ -254,12 +258,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     try {
       core._charSizeService?.measure?.();
       core._renderService?.handleCharSizeChanged?.();
-      fitRef.current.fit();
+      if (!isParkedAtPhoneGrid) {
+        fitRef.current.fit();
+      }
       core.viewport?.syncScrollArea?.(true);
       if (termRef.current.rows > 0) {
         termRef.current.refresh(0, termRef.current.rows - 1);
       }
-      if (roleRef.current === 'controller') {
+      if (roleRef.current === 'controller' && !isParkedAtPhoneGrid) {
         sendPtyResize(termRef.current.cols, termRef.current.rows);
       }
     } catch {
@@ -390,6 +396,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       };
     } else {
       scrollLockRef.current.until = now + 2200;
+    }
+
+    // If Desktop is parked at phone grid, update fontSize visually without un-parking cols/rows.
+    const isParkedAtPhoneGrid =
+      clientDeviceRef.current === 'desktop' &&
+      (controllerDeviceRef.current === 'mobile' || heldAtPhoneFitRef.current);
+    if (isParkedAtPhoneGrid) {
+      renderedFontSizeRef.current = clamped;
+      term.options.fontSize = clamped;
+      return;
     }
 
     // Probe exact target dimensions synchronously and restore rendered fontSize in the same tick
@@ -1023,6 +1039,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const sendRawSequence = (seq: string) => {
     if (roleRef.current !== 'controller') {
+      // On mobile, deliberate typing automatically reclaims control from Desktop (matching reference UX).
+      if (clientDeviceRef.current === 'mobile') {
+        void handleTakeControl(true).then(() => {
+          if (wsRef.current?.readyState === WebSocket.OPEN) {
+            wsRef.current.send(TEXT_ENCODER.encode(seq));
+          }
+        });
+        return;
+      }
       setFlashTakeControl(true);
       if (flashControlTimerRef.current !== null) {
         window.clearTimeout(flashControlTimerRef.current);
@@ -1284,6 +1309,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   // Support "Restore all" (held-fit only, never cutting an active phone) and "Take back all"
+  // Backend handles all terminals (including unmounted tabs); mounted desktop panes refit cleanly.
   useEffect(() => {
     if (clientDeviceRef.current !== 'desktop') return;
     const onPhoneFitAction = (ev: Event) => {
@@ -1301,20 +1327,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     window.addEventListener('tako:phone-fit-action', onPhoneFitAction);
     return () => window.removeEventListener('tako:phone-fit-action', onPhoneFitAction);
   }, [terminalId, active]);
-
-  // Optional auto-restore when leaving the mobile app (configured in Settings -> Mobile Remote)
-  useEffect(() => {
-    if (clientDeviceRef.current !== 'desktop') return;
-    if (!heldAtPhoneFit || controllerDevice === 'mobile' || connState === 'exited') return;
-    const delayMs = loadSettings().mobileAutoRestoreFitMs;
-    if (delayMs === null || delayMs === undefined) return;
-    const timer = window.setTimeout(() => {
-      if (heldAtPhoneFitRef.current && controllerDeviceRef.current !== 'mobile') {
-        void handleTakeControl(true);
-      }
-    }, Math.max(0, delayMs));
-    return () => window.clearTimeout(timer);
-  }, [heldAtPhoneFit, controllerDevice, connState]);
 
   const showMobileDriverOverlay =
     clientDeviceRef.current === 'desktop' &&
@@ -1361,13 +1373,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         {showMobileDriverOverlay && (
           <MobileDriverOverlay
             mode={controllerDevice === 'mobile' ? 'driving' : 'held'}
-            driverClientId={controllerDevice === 'mobile' ? controllerClientId || 'mobile' : null}
+            driverClientId={controllerDevice === 'mobile' ? (controllerClientId || null) : null}
             onAction={() => handleTakeControl(true)}
-            onAllAction={() => {
+            onAllAction={async () => {
+              const isDriving = controllerDevice === 'mobile';
+              await api.phoneControlAll(isDriving ? 'take_back_all' : 'restore_all');
               window.dispatchEvent(
                 new CustomEvent('tako:phone-fit-action', {
                   detail: {
-                    mode: controllerDevice === 'mobile' ? 'take-back-all' : 'restore-all',
+                    mode: isDriving ? 'take-back-all' : 'restore-all',
                   },
                 }),
               );

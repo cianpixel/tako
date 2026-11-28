@@ -102,21 +102,75 @@ func (r *ringBuffer) Snapshot(afterSeq int64) ([]byte, int64) {
 }
 
 type ManagedTerminal struct {
-	mu       sync.Mutex
-	info     Info
-	pty      PTYProcess
-	ring     *ringBuffer
-	subs     map[string]*Subscriber
-	activity *activityTracker
+	mu               sync.Mutex
+	info             Info
+	pty              PTYProcess
+	ring             *ringBuffer
+	subs             map[string]*Subscriber
+	activity         *activityTracker
+	resizedByMobile  bool
+	desktopReclaimed bool
+	lastDesktopCols  int
+	lastDesktopRows  int
+	restoreTimer     *time.Timer
 }
 
 type Manager struct {
-	db        *sql.DB
-	onEvent   func(eventType string, payload any)
-	mu        sync.RWMutex
-	sessions  map[string]*ManagedTerminal
-	hookURL   string
-	hookToken string
+	db               *sql.DB
+	onEvent          func(eventType string, payload any)
+	mu               sync.RWMutex
+	sessions         map[string]*ManagedTerminal
+	hookURL          string
+	hookToken        string
+	autoRestoreFitMs *int64
+}
+
+const (
+	minAutoRestoreFitMs = 5_000
+	maxAutoRestoreFitMs = 3_600_000
+)
+
+// SetAutoRestoreFitMs configures the backend auto-restore delay after a mobile driver leaves.
+// Passing nil keeps terminals at phone size until manually restored and cancels all pending timers.
+func (m *Manager) SetAutoRestoreFitMs(ms *int64) {
+	m.mu.Lock()
+	if ms == nil {
+		m.autoRestoreFitMs = nil
+	} else {
+		v := *ms
+		if v < minAutoRestoreFitMs {
+			v = minAutoRestoreFitMs
+		} else if v > maxAutoRestoreFitMs {
+			v = maxAutoRestoreFitMs
+		}
+		m.autoRestoreFitMs = &v
+	}
+	sessions := make([]*ManagedTerminal, 0, len(m.sessions))
+	for _, mt := range m.sessions {
+		sessions = append(sessions, mt)
+	}
+	m.mu.Unlock()
+
+	if ms == nil {
+		for _, mt := range sessions {
+			mt.mu.Lock()
+			if mt.restoreTimer != nil {
+				mt.restoreTimer.Stop()
+				mt.restoreTimer = nil
+			}
+			mt.mu.Unlock()
+		}
+	}
+}
+
+func (m *Manager) getAutoRestoreFitMs() *int64 {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.autoRestoreFitMs == nil {
+		return nil
+	}
+	v := *m.autoRestoreFitMs
+	return &v
 }
 
 func NewManager(db *sql.DB, onEvent func(eventType string, payload any)) *Manager {
@@ -374,11 +428,20 @@ exited:
 	now := time.Now().UTC().Format(time.RFC3339)
 
 	mt.mu.Lock()
+	if mt.restoreTimer != nil {
+		mt.restoreTimer.Stop()
+		mt.restoreTimer = nil
+	}
 	mt.info.Status = "exited"
 	mt.info.ActivityState = "exited"
 	mt.info.LastActiveAt = now
 	mt.info.ExitCode = &exitCode
 	mt.info.ExitedAt = now
+	mt.info.ControllerClientID = ""
+	mt.info.ControllerDevice = ""
+	mt.info.HeldAtPhoneFit = false
+	mt.resizedByMobile = false
+	mt.desktopReclaimed = false
 	for _, sub := range mt.subs {
 		select {
 		case sub.Ctrl <- ControlEvent{Type: "exited", ExitCode: &exitCode}:
@@ -454,18 +517,27 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 	var infoCopy Info
 	mt.mu.Lock()
 	if devKind == "mobile" {
-		// When a phone opens a terminal, it takes control so the PTY fits the phone screen
-		// and desktop switches into "Your phone is in control" mode.
-		if mt.info.ControllerClientID != clientID || mt.info.ControllerDevice != "mobile" || mt.info.HeldAtPhoneFit {
+		// If Desktop explicitly reclaimed this terminal ("Take back"), a passive mobile reconnect
+		// stays viewer until the user deliberately interacts (types or taps Take Control).
+		blockedByDesktopReclaim := mt.desktopReclaimed && mt.info.ControllerDevice == "desktop" && mt.info.ControllerClientID != ""
+		if !blockedByDesktopReclaim && (mt.info.ControllerClientID != clientID || mt.info.ControllerDevice != "mobile" || mt.info.HeldAtPhoneFit) {
+			if mt.restoreTimer != nil {
+				mt.restoreTimer.Stop()
+				mt.restoreTimer = nil
+			}
 			mt.info.ControllerClientID = clientID
 			mt.info.ControllerDevice = "mobile"
 			mt.info.HeldAtPhoneFit = false
 			broadcastControl = true
 		}
-	} else if mt.info.ControllerClientID == "" && !mt.info.HeldAtPhoneFit {
-		// Desktop auto-claims only when no controller is active AND not parked in held-at-phone-fit.
-		mt.info.ControllerClientID = clientID
-		mt.info.ControllerDevice = "desktop"
+	} else {
+		if mt.info.ControllerClientID == clientID && mt.info.ControllerDevice == "" {
+			mt.info.ControllerDevice = "desktop"
+		} else if mt.info.ControllerClientID == "" && !mt.info.HeldAtPhoneFit {
+			// Desktop auto-claims only when no controller is active AND not parked in held-at-phone-fit.
+			mt.info.ControllerClientID = clientID
+			mt.info.ControllerDevice = "desktop"
+		}
 	}
 	role := "viewer"
 	if mt.info.ControllerClientID == clientID {
@@ -547,35 +619,138 @@ func (m *Manager) Detach(id, clientID string) {
 	var infoCopy Info
 	mt.mu.Lock()
 	delete(mt.subs, clientID)
-	// Clear controller when it disconnects. If it was a mobile driver, keep the PTY
-	// parked at phone dimensions (HeldAtPhoneFit = true) so TUI CLIs don't reflow until Desktop restores.
 	if mt.info.ControllerClientID == clientID {
 		wasMobile := mt.info.ControllerDevice == "mobile"
-		mt.info.ControllerClientID = ""
-		mt.info.ControllerDevice = ""
+		// Multi-mobile handoff: if another phone subscriber is still attached, hand control to it
+		// instead of dropping into held-fit.
+		var nextMobileID string
 		if wasMobile && mt.info.Status == "running" {
-			mt.info.HeldAtPhoneFit = true
+			for cid, s := range mt.subs {
+				if s != nil && s.Device == "mobile" {
+					nextMobileID = cid
+					break
+				}
+			}
 		}
-		controlCleared = true
-		infoCopy = mt.info
-		for _, sub := range mt.subs {
-			select {
-			case sub.Ctrl <- ControlEvent{
-				Type:               "control_changed",
-				ControllerClientID: "",
-				ControllerDevice:   "",
-				HeldAtPhoneFit:     mt.info.HeldAtPhoneFit,
-				Role:               "viewer",
-				Cols:               mt.info.Cols,
-				Rows:               mt.info.Rows,
-			}:
-			default:
+		if nextMobileID != "" {
+			mt.info.ControllerClientID = nextMobileID
+			mt.info.ControllerDevice = "mobile"
+			mt.info.HeldAtPhoneFit = false
+			controlCleared = true
+			infoCopy = mt.info
+			for cid, sub := range mt.subs {
+				role := "viewer"
+				if cid == nextMobileID {
+					role = "controller"
+				}
+				select {
+				case sub.Ctrl <- ControlEvent{
+					Type:               "control_changed",
+					ControllerClientID: nextMobileID,
+					ControllerDevice:   "mobile",
+					HeldAtPhoneFit:     false,
+					Role:               role,
+					Cols:               mt.info.Cols,
+					Rows:               mt.info.Rows,
+				}:
+				default:
+				}
+			}
+		} else {
+			mt.info.ControllerClientID = ""
+			mt.info.ControllerDevice = ""
+			// Only hold at phone dimensions if mobile actually resized the PTY.
+			if wasMobile && mt.resizedByMobile && mt.info.Status == "running" {
+				mt.info.HeldAtPhoneFit = true
+				if delayPtr := m.getAutoRestoreFitMs(); delayPtr != nil {
+					delay := time.Duration(*delayPtr) * time.Millisecond
+					if mt.restoreTimer != nil {
+						mt.restoreTimer.Stop()
+					}
+					termID := id
+					mt.restoreTimer = time.AfterFunc(delay, func() {
+						m.autoRestoreHeldTerminal(termID)
+					})
+				}
+			}
+			controlCleared = true
+			infoCopy = mt.info
+			for _, sub := range mt.subs {
+				select {
+				case sub.Ctrl <- ControlEvent{
+					Type:               "control_changed",
+					ControllerClientID: "",
+					ControllerDevice:   "",
+					HeldAtPhoneFit:     mt.info.HeldAtPhoneFit,
+					Role:               "viewer",
+					Cols:               mt.info.Cols,
+					Rows:               mt.info.Rows,
+				}:
+				default:
+				}
 			}
 		}
 	}
 	mt.mu.Unlock()
 	if controlCleared && m.onEvent != nil {
 		m.onEvent("terminal.control_changed", infoCopy)
+	}
+}
+
+func (m *Manager) autoRestoreHeldTerminal(id string) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return
+	}
+	mt.mu.Lock()
+	mt.restoreTimer = nil
+	if !mt.info.HeldAtPhoneFit || mt.info.ControllerDevice == "mobile" || mt.info.Status != "running" {
+		mt.mu.Unlock()
+		return
+	}
+	mt.info.HeldAtPhoneFit = false
+	mt.resizedByMobile = false
+	if mt.lastDesktopCols > 0 && mt.lastDesktopRows > 0 {
+		if err := mt.pty.Resize(mt.lastDesktopCols, mt.lastDesktopRows); err == nil {
+			mt.info.Cols = mt.lastDesktopCols
+			mt.info.Rows = mt.lastDesktopRows
+		}
+	}
+	var nextDesktopID string
+	for cid, sub := range mt.subs {
+		if sub != nil && sub.Device == "desktop" {
+			nextDesktopID = cid
+			break
+		}
+	}
+	if nextDesktopID != "" {
+		mt.info.ControllerClientID = nextDesktopID
+		mt.info.ControllerDevice = "desktop"
+	}
+	for cid, sub := range mt.subs {
+		role := "viewer"
+		if cid == nextDesktopID && nextDesktopID != "" {
+			role = "controller"
+		}
+		select {
+		case sub.Ctrl <- ControlEvent{
+			Type:               "control_changed",
+			ControllerClientID: mt.info.ControllerClientID,
+			ControllerDevice:   mt.info.ControllerDevice,
+			HeldAtPhoneFit:     false,
+			Role:               role,
+			Cols:               mt.info.Cols,
+			Rows:               mt.info.Rows,
+		}:
+		default:
+		}
+	}
+	cp := mt.info
+	mt.mu.Unlock()
+	if m.onEvent != nil {
+		m.onEvent("terminal.control_changed", cp)
 	}
 }
 
@@ -735,6 +910,12 @@ func (m *Manager) Resize(id, clientID string, cols, rows int) error {
 	}
 	mt.info.Cols = cols
 	mt.info.Rows = rows
+	if mt.info.ControllerDevice == "mobile" {
+		mt.resizedByMobile = true
+	} else {
+		mt.lastDesktopCols = cols
+		mt.lastDesktopRows = rows
+	}
 	for _, sub := range mt.subs {
 		select {
 		case sub.Ctrl <- ControlEvent{Type: "resized", Cols: cols, Rows: rows}:
@@ -759,13 +940,34 @@ func (m *Manager) TakeControl(id, clientID, device string, fitCols, fitRows int)
 		}
 	}
 	devKind = normalizeDeviceKind(devKind)
+	if mt.restoreTimer != nil {
+		mt.restoreTimer.Stop()
+		mt.restoreTimer = nil
+	}
 	mt.info.ControllerClientID = clientID
 	mt.info.ControllerDevice = devKind
 	mt.info.HeldAtPhoneFit = false
+	if devKind == "desktop" {
+		mt.desktopReclaimed = true
+		mt.resizedByMobile = false
+	} else {
+		mt.desktopReclaimed = false
+	}
 	if fitCols > 0 && fitRows > 0 && mt.info.Status == "running" {
 		if err := mt.pty.Resize(fitCols, fitRows); err == nil {
 			mt.info.Cols = fitCols
 			mt.info.Rows = fitRows
+			if devKind == "mobile" {
+				mt.resizedByMobile = true
+			} else {
+				mt.lastDesktopCols = fitCols
+				mt.lastDesktopRows = fitRows
+			}
+		}
+	} else if devKind == "desktop" && mt.lastDesktopCols > 0 && mt.lastDesktopRows > 0 && mt.info.Status == "running" {
+		if err := mt.pty.Resize(mt.lastDesktopCols, mt.lastDesktopRows); err == nil {
+			mt.info.Cols = mt.lastDesktopCols
+			mt.info.Rows = mt.lastDesktopRows
 		}
 	}
 	for cid, sub := range mt.subs {
@@ -793,6 +995,78 @@ func (m *Manager) TakeControl(id, clientID, device string, fitCols, fitRows int)
 		m.onEvent("terminal.control_changed", cp)
 	}
 	return &cp, nil
+}
+
+// PhoneControlAll handles global "restore_all" (held-fit terminals only, never cutting an active phone)
+// or "take_back_all" (both active mobile-driven and held-fit terminals) across all workspaces/tabs.
+func (m *Manager) PhoneControlAll(clientID, mode string) []Info {
+	m.mu.RLock()
+	all := make([]*ManagedTerminal, 0, len(m.sessions))
+	for _, mt := range m.sessions {
+		all = append(all, mt)
+	}
+	m.mu.RUnlock()
+
+	var updated []Info
+	for _, mt := range all {
+		mt.mu.Lock()
+		if mt.info.Status != "running" {
+			mt.mu.Unlock()
+			continue
+		}
+		match := false
+		if mode == "restore_all" {
+			match = mt.info.HeldAtPhoneFit && mt.info.ControllerDevice != "mobile"
+		} else if mode == "take_back_all" {
+			match = mt.info.ControllerDevice == "mobile" || mt.info.HeldAtPhoneFit
+		}
+		if !match {
+			mt.mu.Unlock()
+			continue
+		}
+		if mt.restoreTimer != nil {
+			mt.restoreTimer.Stop()
+			mt.restoreTimer = nil
+		}
+		mt.info.ControllerClientID = clientID
+		mt.info.ControllerDevice = "desktop"
+		mt.info.HeldAtPhoneFit = false
+		mt.resizedByMobile = false
+		if mode == "take_back_all" {
+			mt.desktopReclaimed = true
+		}
+		if mt.lastDesktopCols > 0 && mt.lastDesktopRows > 0 {
+			if err := mt.pty.Resize(mt.lastDesktopCols, mt.lastDesktopRows); err == nil {
+				mt.info.Cols = mt.lastDesktopCols
+				mt.info.Rows = mt.lastDesktopRows
+			}
+		}
+		for cid, sub := range mt.subs {
+			role := "viewer"
+			if cid == clientID {
+				role = "controller"
+			}
+			select {
+			case sub.Ctrl <- ControlEvent{
+				Type:               "control_changed",
+				ControllerClientID: clientID,
+				ControllerDevice:   "desktop",
+				HeldAtPhoneFit:     false,
+				Role:               role,
+				Cols:               mt.info.Cols,
+				Rows:               mt.info.Rows,
+			}:
+			default:
+			}
+		}
+		cp := mt.info
+		mt.mu.Unlock()
+		updated = append(updated, cp)
+		if m.onEvent != nil {
+			m.onEvent("terminal.control_changed", cp)
+		}
+	}
+	return updated
 }
 
 func (m *Manager) Rename(id, title string) (*Info, error) {

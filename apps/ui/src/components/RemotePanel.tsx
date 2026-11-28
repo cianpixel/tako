@@ -201,23 +201,23 @@ export const RemotePanel: React.FC = () => {
         <p className="text-[11px] leading-relaxed text-[#a3a3a3]">
           {t(
             'remote.whenLeaveMobileDesc',
-            "While you're using a terminal on your phone, Tako shrinks it to fit your phone screen. When you close the app or switch away, choose whether it stays at phone size (so interactive CLI tools don't reflow) or resizes back to your desktop.",
+            "While you're using a terminal on your phone, Tako shrinks it to fit your phone screen. When you close the app or switch away, this controls whether it stays at phone size (so interactive CLI tools don't reflow) or resizes back to your desktop. You can always use Restore or Restore all on the banner to resize manually.",
           )}
         </p>
         <select
-          value={autoRestoreMs === null ? 'manual' : String(autoRestoreMs)}
+          value={autoRestoreMs === null ? 'indefinite' : String(autoRestoreMs)}
           onChange={(e) => {
             const v = e.target.value;
-            const nextMs = v === 'manual' ? null : Number(v);
+            const nextMs = v === 'indefinite' ? null : Number(v);
             setAutoRestoreMs(nextMs);
             saveSettings({ mobileAutoRestoreFitMs: nextMs });
           }}
           className="w-full sm:w-auto min-w-[220px] rounded-md border border-white/[0.1] bg-[#141414] px-2.5 py-1.5 text-xs text-[#f0f0f0] outline-none focus:border-white/25 cursor-pointer"
         >
-          <option value="manual">{t('remote.autoRestoreManual', 'Keep phone size (manual Restore)')}</option>
-          <option value="0">{t('remote.autoRestoreImmediate', 'Restore immediately')}</option>
-          <option value="5000">{t('remote.autoRestore5s', 'Restore after 5 seconds')}</option>
-          <option value="30000">{t('remote.autoRestore30s', 'Restore after 30 seconds')}</option>
+          <option value="indefinite">{t('remote.autoRestoreIndefinite', 'Keep at phone size (default)')}</option>
+          <option value="60000">{t('remote.autoRestore1m', 'After 1 minute')}</option>
+          <option value="300000">{t('remote.autoRestore5m', 'After 5 minutes')}</option>
+          <option value="1800000">{t('remote.autoRestore30m', 'After 30 minutes')}</option>
         </select>
       </div>
 

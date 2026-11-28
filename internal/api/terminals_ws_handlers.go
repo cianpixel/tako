@@ -454,6 +454,23 @@ func (s *Server) handleControlTerminal(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, info)
 }
 
+func (s *Server) handlePhoneControlAll(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ClientID string `json:"client_id"`
+		Mode     string `json:"mode"` // "restore_all" | "take_back_all"
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.ClientID == "" {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "client_id and mode are required")
+		return
+	}
+	if body.Mode != "restore_all" && body.Mode != "take_back_all" {
+		writeErr(w, http.StatusBadRequest, "INVALID_MODE", "mode must be restore_all or take_back_all")
+		return
+	}
+	updated := s.Terminals.PhoneControlAll(body.ClientID, body.Mode)
+	writeJSON(w, http.StatusOK, map[string]any{"updated": len(updated), "items": updated})
+}
+
 func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	termID := strings.TrimSpace(r.Header.Get("X-Tako-Terminal-Id"))
 	if termID == "" {

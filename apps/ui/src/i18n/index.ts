@@ -710,11 +710,11 @@ const VI_DICTIONARY: Record<string, string> = {
   'terminal.restoreAllFit': 'Khôi phục tất cả',
   'terminal.minimizeOverlay': 'Thu gọn',
   'remote.whenLeaveMobileTitle': 'Khi bạn rời khỏi ứng dụng trên điện thoại',
-  'remote.whenLeaveMobileDesc': 'Khi dùng terminal trên điện thoại, Tako thu nhỏ khung về kích thước màn hình điện thoại. Chọn giữ nguyên kích thước (để CLI TUI không bị vỡ dòng) hoặc tự động khôi phục về kích thước máy tính khi bạn đóng app.',
-  'remote.autoRestoreManual': 'Giữ kích thước điện thoại (tự bấm Khôi phục)',
-  'remote.autoRestoreImmediate': 'Khôi phục ngay lập tức',
-  'remote.autoRestore5s': 'Khôi phục sau 5 giây',
-  'remote.autoRestore30s': 'Khôi phục sau 30 giây',
+  'remote.whenLeaveMobileDesc': 'Khi dùng terminal trên điện thoại, Tako thu nhỏ khung về kích thước màn hình điện thoại. Khi bạn đóng app hoặc chuyển ứng dụng, tuỳ chọn này quyết định giữ nguyên kích thước điện thoại (để CLI TUI không bị vỡ dòng) hay tự khôi phục về kích thước máy tính. Bạn luôn có thể bấm Khôi phục hoặc Khôi phục tất cả trên banner để chỉnh thủ công.',
+  'remote.autoRestoreIndefinite': 'Giữ kích thước điện thoại (mặc định)',
+  'remote.autoRestore1m': 'Sau 1 phút',
+  'remote.autoRestore5m': 'Sau 5 phút',
+  'remote.autoRestore30m': 'Sau 30 phút',
 };
 
 export function getCurrentLanguage(): UILanguage {

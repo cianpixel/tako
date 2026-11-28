@@ -629,6 +629,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ client_id: CLIENT_ID, device, fit }),
     }),
+  phoneControlAll: (mode: 'restore_all' | 'take_back_all') =>
+    request<{ updated: number; items: TerminalInfo[] }>('/api/v1/terminals/phone-control', {
+      method: 'POST',
+      body: JSON.stringify({ client_id: CLIENT_ID, mode }),
+    }),
 
   startPairing: () => request<{ pair_code: string; expires_at: string }>('/api/v1/remote/pair/start', { method: 'POST' }),
   completePairing: async (pair_code: string, device_name: string) => {

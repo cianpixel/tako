@@ -123,6 +123,16 @@ func (s *Server) syncCodexHooksSetting() {
 		if s.lanApplyFn != nil {
 			s.lanApplyFn(lanEnabled)
 		}
+		if s.Terminals != nil {
+			if raw, ok, err := s.DB.GetSetting("app_settings"); err == nil && ok && len(raw) > 0 {
+				var stored struct {
+					MobileAutoRestoreFitMs *int64 `json:"mobileAutoRestoreFitMs"`
+				}
+				if json.Unmarshal(raw, &stored) == nil {
+					s.Terminals.SetAutoRestoreFitMs(stored.MobileAutoRestoreFitMs)
+				}
+			}
+		}
 	}
 	if s.Accounts == nil {
 		return
