@@ -2880,7 +2880,7 @@ function SidebarToggleIcon({
           role="dialog"
           aria-modal="true"
           aria-label={t('app.closePinnedTabTitle', 'Close pinned tab?')}
-          className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
+          className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4"
           onClick={() => setPinnedClosePromptTab(null)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') setPinnedClosePromptTab(null);
@@ -2974,7 +2974,7 @@ function SidebarToggleIcon({
             role="dialog"
             aria-modal="true"
             aria-label={dialogTitle}
-            className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
+            className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4"
             onClick={() => setClosePromptTab(null)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setClosePromptTab(null);
