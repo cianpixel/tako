@@ -277,9 +277,9 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	}
 
 	// Ignore startup banners, resumed session transcript replays, resize redraws, and typing echo.
-	// Before a prompt is submitted in this session, replayed historical output must never trigger
+	// Before any prompt is submitted in this session, replayed historical output must never trigger
 	// false "working", "permission" (?), or "failed" (red dot) badges.
-	if !a.promptSubmitted {
+	if a.lastSubmitAt.IsZero() && !a.promptSubmitted {
 		return a.state, false, 0, newTitle
 	}
 	if !a.lastResizeAt.IsZero() && now.Sub(a.lastResizeAt) < resizeGraceWindow {
@@ -289,8 +289,8 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, 0, newTitle
 	}
 
-	// 1. Detect permission / approval prompts (highest priority)
-	if hasPermissionPrompt(plainLower) {
+	// 1. Detect permission / approval prompts (highest priority, only after prompt submission)
+	if a.promptSubmitted && hasPermissionPrompt(plainLower) {
 		if a.state != "permission" {
 			a.state = "permission"
 			return a.state, true, -1, newTitle
@@ -302,6 +302,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	// 2. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
 	if activeCue {
 		a.lastActiveCueAt = now
+		a.promptSubmitted = true
 		if a.state != "working" {
 			a.state = "working"
 			return a.state, true, activeIdleTimeout, newTitle
@@ -310,7 +311,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	}
 
 	// 3. Substantial output after a prompt was submitted indicates active generation
-	if len(strings.TrimSpace(plain)) >= 20 {
+	if a.promptSubmitted && len(strings.TrimSpace(plain)) >= 20 {
 		timeout := normalIdleTimeout
 		if !a.lastActiveCueAt.IsZero() && now.Sub(a.lastActiveCueAt) < 15*time.Second {
 			timeout = activeIdleTimeout
@@ -330,8 +331,9 @@ func (a *activityTracker) OnIdleTimeout() (nextState string, changed bool) {
 	if !a.isAgent || a.hookAuthoritative || a.state != "working" {
 		return a.state, false
 	}
-	// Silence is not evidence of a finished turn. Keep the submission armed
-	// so subsequent output can resume the working indicator.
+	// Clear promptSubmitted so subsequent passive redraws (e.g. phone resize/footer repaint)
+	// do not re-trigger fake "working"; explicit spinners still resume via lastSubmitAt.
+	a.promptSubmitted = false
 	a.state = "idle"
 	return a.state, true
 }

@@ -310,3 +310,38 @@ func TestAnonymousTurnNeedsCorroboration(t *testing.T) {
 		t.Fatal("repeated prompt is ambiguous without a turn ID")
 	}
 }
+
+func TestUncorroboratedSameSessionStopClearsWorkingWithoutNotification(t *testing.T) {
+	var completed []Info
+	m := NewManager(nil, func(event string, payload any) {
+		if event == "terminal.turn_completed" {
+			completed = append(completed, payload.(Info))
+		}
+	})
+	mt := &ManagedTerminal{info: Info{ID: "agy1", Status: "running", NativeSessionID: "conv-1"}, activity: newActivityTracker("agy", "agy")}
+	m.sessions["agy1"] = mt
+
+	// First turn with prompt "ok"
+	m.ApplyHookEvent("agy1", AgentHook{Event: "PreInvocation", SessionID: "conv-1", Prompt: "ok"})
+	if mt.info.ActivityState != "working" {
+		t.Fatalf("expected working, got %q", mt.info.ActivityState)
+	}
+	m.ApplyHookEvent("agy1", AgentHook{Event: "Stop", SessionID: "conv-1", Prompt: "ok", ProviderIdle: true})
+	if mt.info.ActivityState != "done" || len(completed) != 1 {
+		t.Fatalf("expected done + 1 notification, got state=%q completed=%d", mt.info.ActivityState, len(completed))
+	}
+
+	// Second turn repeating the same prompt "ok" (no TurnID): Stop must still clear working -> done
+	// so the yellow spinner never gets stuck, while avoiding an unverified notification toast.
+	m.ApplyHookEvent("agy1", AgentHook{Event: "PreInvocation", SessionID: "conv-1", Prompt: "ok"})
+	if mt.info.ActivityState != "working" {
+		t.Fatalf("expected working on repeated prompt, got %q", mt.info.ActivityState)
+	}
+	m.ApplyHookEvent("agy1", AgentHook{Event: "Stop", SessionID: "conv-1", Prompt: "ok", ProviderIdle: true})
+	if mt.info.ActivityState != "done" {
+		t.Fatalf("expected working cleared to done on same-session Stop, got %q", mt.info.ActivityState)
+	}
+	if len(completed) != 1 {
+		t.Fatalf("expected unverified stop not to emit extra notification, got %d", len(completed))
+	}
+}

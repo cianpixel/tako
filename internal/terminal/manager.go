@@ -827,9 +827,22 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 		ev := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(h.Event))
 		var accepted bool
 		turnChanged, accepted = tr.acceptTurn(&mt.info, h, ev)
+		verifiedCompletion := accepted
 		if !accepted {
-			mt.mu.Unlock()
-			return Info{}, false
+			// An uncorroborated same-session Stop/TurnFailed (e.g. repeated prompt without a native
+			// TurnID on Antigravity) must still clear the live "working" spinner to "done"/"failed"
+			// even though it must not emit a verified completion notification toast.
+			sid := strings.TrimSpace(h.SessionID)
+			tid := strings.TrimSpace(h.TurnID)
+			sameSession := sid == "" || mt.info.NativeSessionID == "" || sid == mt.info.NativeSessionID
+			if (ev == "stop" || ev == "agentturncomplete" || ev == "turnfailed") &&
+				tid == "" && strings.HasPrefix(mt.info.ActivityTurnID, "local/") &&
+				sameSession && !tr.turnClosed && mt.info.ActivityState == "working" {
+				accepted = true
+			} else {
+				mt.mu.Unlock()
+				return Info{}, false
+			}
 		}
 		sid := strings.TrimSpace(h.SessionID)
 		stop := ev == "stop" || ev == "agentturncomplete"
@@ -840,7 +853,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 		nextState, changed, newTitle := tr.OnHookEvent(ev, h.Tool, h.Prompt)
 		if stop || ev == "interrupt" || ev == "turnfailed" {
 			tr.turnClosed = true
-			completed = stop && changed && nextState == "done"
+			completed = verifiedCompletion && stop && changed && nextState == "done"
 		}
 
 		if changed || turnChanged {
