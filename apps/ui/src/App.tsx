@@ -2346,13 +2346,19 @@ function SidebarToggleIcon({
               (isActiveAgyTab ? activeTab?.account_name : undefined) ||
               activeAgyAccount?.display_name ||
               '';
+            const activeAgyAccId =
+              (isActiveAgyTab ? activeTab?.account_id : undefined) || activeAgyAccount?.id;
             const activeQuota = usageQ.data?.codex_accounts?.find((q) => q.account_id === activeCodexAccId);
-            const agyQuota = usageQ.data?.antigravity;
+            const agyQuota =
+              (activeAgyAccId
+                ? usageQ.data?.antigravity_accounts?.find((q) => q.account_id === activeAgyAccId)
+                : undefined) ?? usageQ.data?.antigravity;
             const mode = usagePercentMode;
             const c5h = activeQuota?.session_window;
             const c7d = activeQuota?.weekly_window;
+            const agy5h = agyQuota?.session_window;
             const agy7d = agyQuota?.weekly_window;
-            const hasQuota = Boolean(c5h || c7d || agy7d);
+            const hasQuota = Boolean(c5h || c7d || agy5h || agy7d);
             const usageSummaryTip =
               usageQ.data?.summary && usageQ.data.summary.total_tokens > 0
                 ? ` · ${formatCompactTokens(usageQ.data.summary.total_tokens)} (${formatUSD(usageQ.data.summary.estimated_cost_usd)})`
@@ -2399,18 +2405,37 @@ function SidebarToggleIcon({
                           )}
                         </span>
                       )}
-                      {agy7d && (
-                        <span className="flex items-center gap-1">
+                      {(agy5h || agy7d) && (
+                        <span className="flex items-center gap-1.5">
                           <AntigravityIcon className="w-3 h-3" />
-                          <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                            <span
-                              className="block h-full bg-[#e5e5e5]"
-                              style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
-                            />
-                          </span>
-                          <span className="text-[#e5e5e5]">
-                            {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
-                          </span>
+                          {agy5h && (
+                            <span className="flex items-center gap-1">
+                              <span className="text-[10px] text-[#737373]">5h</span>
+                              <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                                <span
+                                  className="block h-full bg-[#e5e5e5]"
+                                  style={{ width: `${mode === 'remaining' ? agy5h.remaining_percent : agy5h.used_percent}%` }}
+                                />
+                              </span>
+                              <span className="text-[#e5e5e5]">
+                                {Math.round(mode === 'remaining' ? agy5h.remaining_percent : agy5h.used_percent)}%
+                              </span>
+                            </span>
+                          )}
+                          {agy7d && (
+                            <span className="flex items-center gap-1">
+                              <span className="text-[10px] text-[#737373]">7d</span>
+                              <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
+                                <span
+                                  className="block h-full bg-[#e5e5e5]"
+                                  style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
+                                />
+                              </span>
+                              <span className="text-[#e5e5e5]">
+                                {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
+                              </span>
+                            </span>
+                          )}
                         </span>
                       )}
                     </button>

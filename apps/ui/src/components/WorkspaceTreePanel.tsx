@@ -1014,6 +1014,7 @@ const ProjectWorkspacesGroup: React.FC<{
   };
 
   const codexAccounts = accounts.filter((a) => a.provider === 'codex');
+  const agyAccounts = accounts.filter((a) => a.provider === 'antigravity');
 
   return (
     <div className="space-y-1 relative">
@@ -1925,6 +1926,44 @@ const ProjectWorkspacesGroup: React.FC<{
                           {wm.accountId === acc.id && <Check className="w-3 h-3 text-[#f0f0f0] shrink-0" />}
                         </button>
                       ))}
+                      {agyAccounts.length > 0 && (
+                        <>
+                          <div className="my-1 border-t border-white/[0.07]" />
+                          <div className="px-2 py-1 text-[10px] uppercase text-[#737373] flex items-center gap-1.5">
+                            <AntigravityIcon className="w-3 h-3 shrink-0" />
+                            <span>Antigravity Account</span>
+                          </div>
+                          {agyAccounts.map((acc) => (
+                            <button
+                              key={acc.id}
+                              onClick={() => {
+                                setWtMenu(null);
+                                if (!acc.is_global_default) {
+                                  void api.switchAntigravityAccount(acc.id).then(() => {
+                                    qc.invalidateQueries({ queryKey: ['accounts'] });
+                                    qc.invalidateQueries({ queryKey: ['usage'] });
+                                  });
+                                }
+                              }}
+                              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
+                            >
+                              <div className="min-w-0">
+                                <div className="truncate font-medium text-[#f0f0f0]">{acc.display_name}</div>
+                                {(() => {
+                                  const sameEmail =
+                                    !!acc.email &&
+                                    acc.display_name.trim().toLowerCase() === acc.email.trim().toLowerCase();
+                                  const sub = sameEmail
+                                    ? acc.plan_label || ''
+                                    : [acc.email, acc.plan_label].filter(Boolean).join(' · ');
+                                  return sub ? <div className="text-[10px] text-[#acacac] truncate">{sub}</div> : null;
+                                })()}
+                              </div>
+                              {acc.is_global_default && <Check className="w-3 h-3 text-[#f0f0f0] shrink-0" />}
+                            </button>
+                          ))}
+                        </>
+                      )}
                     </ContextSubMenu>
                   )}
                 </div>
