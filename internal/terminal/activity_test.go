@@ -32,6 +32,23 @@ func TestActivityTrackerFiltersStartupResizeAndTypingEcho(t *testing.T) {
 	}
 }
 
+func TestResumedSessionTranscriptReplayStaysIdle(t *testing.T) {
+	// 1. Resumed Codex replaying historical spinner + past quota error must stay idle (no false red failed dot)
+	codex := newActivityTracker("codex resume 019d-session", "Phân tích UX")
+	t0 := codex.startedAt.Add(3 * time.Second)
+	st, changed, _, _ := codex.OnOutput([]byte("⠋ Running command...\r\n■ You've hit your usage limit. Try again later.\r\n"), t0)
+	if changed || st != "idle" {
+		t.Fatalf("resumed codex transcript replay must stay idle, got %q (changed=%v)", st, changed)
+	}
+
+	// 2. Resumed AGY replaying historical approval prompt text must stay idle (no false ? permission badge)
+	agy := newActivityTracker("agy resume 9148-session", "Antigravity")
+	st, changed, _, _ = agy.OnOutput([]byte("Previous turn asked: Would you like to run `git status`? Waiting for approval.\r\n"), t0)
+	if changed || st != "idle" {
+		t.Fatalf("resumed agy transcript replay must stay idle, got %q (changed=%v)", st, changed)
+	}
+}
+
 func TestActivityTrackerWorkingPermissionInstantDoneAndTitleCapture(t *testing.T) {
 	tr := newActivityTracker("codex", "codex")
 	t1 := tr.startedAt.Add(3 * time.Second)

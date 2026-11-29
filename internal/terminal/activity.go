@@ -118,6 +118,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	if hasEnter {
 		a.promptSubmitted = true
 		a.lastSubmitAt = now
+		a.lastKeyAt = time.Time{}
 		if a.isAgent && !a.manualTitle && a.capturedTitle == "" {
 			candidate := strings.TrimSpace(string(a.inputBuf))
 			a.inputBuf = a.inputBuf[:0]
@@ -275,6 +276,19 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, 0, newTitle
 	}
 
+	// Ignore startup banners, resumed session transcript replays, resize redraws, and typing echo.
+	// Before a prompt is submitted in this session, replayed historical output must never trigger
+	// false "working", "permission" (?), or "failed" (red dot) badges.
+	if !a.promptSubmitted {
+		return a.state, false, 0, newTitle
+	}
+	if !a.lastResizeAt.IsZero() && now.Sub(a.lastResizeAt) < resizeGraceWindow {
+		return a.state, false, 0, newTitle
+	}
+	if !a.lastKeyAt.IsZero() && now.Sub(a.lastKeyAt) < keyEchoGraceWindow && a.state != "working" {
+		return a.state, false, 0, newTitle
+	}
+
 	// 1. Detect permission / approval prompts (highest priority)
 	if hasPermissionPrompt(plainLower) {
 		if a.state != "permission" {
@@ -285,10 +299,9 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	}
 
 	activeCue := hasActiveWorkCue(plain, plainLower)
-	// 3. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
+	// 2. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
 	if activeCue {
 		a.lastActiveCueAt = now
-		a.promptSubmitted = true
 		if a.state != "working" {
 			a.state = "working"
 			return a.state, true, activeIdleTimeout, newTitle
@@ -296,19 +309,8 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, activeIdleTimeout, newTitle
 	}
 
-	// 4. Ignore startup banner, resize redraw, and recent typing echo noise
-	if now.Sub(a.startedAt) < startupGraceWindow && !a.promptSubmitted {
-		return a.state, false, 0, newTitle
-	}
-	if !a.lastResizeAt.IsZero() && now.Sub(a.lastResizeAt) < resizeGraceWindow {
-		return a.state, false, 0, newTitle
-	}
-	if !a.lastKeyAt.IsZero() && now.Sub(a.lastKeyAt) < keyEchoGraceWindow && a.state != "working" {
-		return a.state, false, 0, newTitle
-	}
-
-	// 5. Substantial output after a prompt was submitted indicates active generation
-	if a.promptSubmitted && len(strings.TrimSpace(plain)) >= 20 {
+	// 3. Substantial output after a prompt was submitted indicates active generation
+	if len(strings.TrimSpace(plain)) >= 20 {
 		timeout := normalIdleTimeout
 		if !a.lastActiveCueAt.IsZero() && now.Sub(a.lastActiveCueAt) < 15*time.Second {
 			timeout = activeIdleTimeout
