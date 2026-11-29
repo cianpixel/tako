@@ -40,7 +40,6 @@ import {
   GitCommitHorizontal,
   GitGraph,
   GitMerge,
-  GitPullRequestArrow,
   List,
   ListChecks,
   ListCollapse,
@@ -2037,190 +2036,12 @@ const SourceControlPanel: React.FC<{
 
   return (
     <div className="flex flex-col h-full bg-[#171717] select-none">
-      {/* Header Toolbar + Branch Context Row */}
-      <div className="border-b border-white/[0.07] px-3 pt-1.5 pb-1.5 shrink-0">
-        {filterOpen ? (
-          <div className="flex min-w-0 w-full items-center gap-1.5 h-7">
-            <Search className="size-3.5 shrink-0 text-[#acacac]" />
-            <input
-              autoFocus
-              value={fileFilter}
-              onChange={(e) => setFileFilter(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  setFilterOpen(false);
-                }
-              }}
-              placeholder={t('inspector.filterFilesPlaceholder', 'Filter files…')}
-              className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
-            />
-            <button
-              type="button"
-              onClick={() => {
-                setFileFilter('');
-                setFilterOpen(false);
-              }}
-              className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
-            >
-              <X className="size-3.5" />
-            </button>
-          </div>
-        ) : (
-          <div className="flex min-w-0 items-center gap-1">
-            <TakoTooltip content={t('inspector.createPrTooltip', 'Create pull request on remote')}>
-              <button
-                type="button"
-                disabled={!cwd || !st?.is_git || !!busyAction}
-                onClick={() => {
-                  const br = (st?.branch || '').trim();
-                  if (br === 'main' || br === 'master') {
-                    setFeedback({
-                      kind: 'err',
-                      text: t(
-                        'inspector.createPrFeatureBranchErr',
-                        'Create PR failed: choose a feature branch before creating a pull request.',
-                      ),
-                    });
-                    return;
-                  }
-                  const prUrl = buildCreatePrUrl(st?.remote_url, br);
-                  if (prUrl) {
-                    window.open(prUrl, '_blank', 'noopener,noreferrer');
-                  } else {
-                    setFeedback({
-                      kind: 'err',
-                      text: t('inspector.noRemoteForPr', 'No remote origin URL configured for this repository.'),
-                    });
-                  }
-                }}
-                className="inline-flex h-6 items-center gap-1.5 rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 px-2.5 text-[11px] font-medium text-[#0a0a0a] transition-colors cursor-pointer shrink-0"
-              >
-                <GitPullRequestArrow className="size-3.5" />
-                <span>{t('inspector.createPr', 'Create PR')}</span>
-              </button>
-            </TakoTooltip>
-
-            <span className="min-w-0 flex-1" aria-hidden="true" />
-
-            <TakoTooltip content={t('inspector.gitGraph', 'Commit graph & history')}>
-              <button
-                type="button"
-                onClick={onOpenChecksTab}
-                className="inline-flex h-6 items-center gap-1 rounded-md px-2 text-xs font-medium text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
-              >
-                <GitGraph className="size-3.5" />
-                <span>Graph</span>
-              </button>
-            </TakoTooltip>
-
-            <TakoTooltip content={t('inspector.filterFilesPlaceholder', 'Filter files by name')}>
-              <button
-                type="button"
-                onClick={() => setFilterOpen(true)}
-                className={`relative inline-flex size-7 shrink-0 items-center justify-center rounded-sm transition-colors cursor-pointer ${
-                  fileFilter
-                    ? 'bg-white/[0.12] text-[#f0f0f0]'
-                    : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-                }`}
-              >
-                <Search className="size-3.5" />
-                {fileFilter.trim() && (
-                  <span className="absolute right-1 top-1 size-1.5 rounded-full bg-[#f0f0f0]" />
-                )}
-              </button>
-            </TakoTooltip>
-
-            <div ref={overflowMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setOverflowOpen((v) => !v)}
-                className={`inline-flex size-7 shrink-0 items-center justify-center rounded-sm transition-colors cursor-pointer ${
-                  overflowOpen
-                    ? 'bg-white/[0.12] text-[#f0f0f0]'
-                    : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-                }`}
-              >
-                <Ellipsis className="size-3.5" />
-              </button>
-              {overflowOpen && cwd && st?.is_git && (
-                <div className="absolute right-0 top-8 z-40 w-48 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOverflowOpen(false);
-                      toggleViewMode();
-                    }}
-                    className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-                  >
-                    {viewMode === 'tree' ? (
-                      <List className="size-3.5 text-[#acacac]" />
-                    ) : (
-                      <ListTree className="size-3.5 text-[#acacac]" />
-                    )}
-                    <span>
-                      {viewMode === 'tree'
-                        ? t('inspector.viewAsList', 'View as list')
-                        : t('inspector.viewAsTree', 'View as tree')}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOverflowOpen(false);
-                      refreshAll();
-                    }}
-                    className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-                  >
-                    <RefreshCw className="size-3.5 text-[#acacac]" />
-                    <span>{t('common.refresh', 'Refresh')}</span>
-                  </button>
-                  <div className="-mx-[5px] my-1 h-px bg-white/10" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOverflowOpen(false);
-                      runAction('fetch', () => api.workspaceGitSync(cwd, 'fetch'), 'Fetched remote.');
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-                  >
-                    {t('inspector.gitFetch', 'Fetch remote')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOverflowOpen(false);
-                      runAction('pull', () => api.workspaceGitSync(cwd, 'pull'), t('inspector.pullSuccess', 'Pulled latest changes.'));
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-                  >
-                    {t('inspector.gitPull', 'Pull')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOverflowOpen(false);
-                      runAction(
-                        hasUpstream ? 'push' : 'publish',
-                        () => api.workspaceGitSync(cwd, hasUpstream ? 'push' : 'publish'),
-                        t('inspector.pushSuccess', 'Pushed to remote.'),
-                      );
-                    }}
-                    className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
-                  >
-                    {hasUpstream ? t('inspector.gitPush', 'Push') : t('inspector.publishBranch', 'Publish Branch')}
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Branch Context Row + Interactive Branch Picker */}
-        {st?.is_git && (
-          <div className="mt-1.5 flex min-w-0 flex-col gap-0.5 text-[11px] text-[#acacac]">
-            <div className="flex min-w-0 items-center justify-between gap-2">
-              <div ref={branchMenuRef} className="relative min-w-0">
+      {/* Compact Top Header: Branch Picker + Create PR + Quiet Diffstat Line */}
+      {st?.is_git && (
+        <div className="flex flex-col border-b border-white/[0.07] px-3 py-1 shrink-0">
+          <div className="flex min-w-0 flex-col text-[11px] text-[#acacac]">
+            <div className="flex min-h-7 min-w-0 items-center gap-2">
+              <div ref={branchMenuRef} className="relative flex min-w-0 flex-1 items-center">
                 <button
                   type="button"
                   onClick={() => {
@@ -2323,160 +2144,66 @@ const SourceControlPanel: React.FC<{
                   </div>
                 )}
               </div>
-              {(branchTotals.added > 0 || branchTotals.removed > 0) && (
-                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums">
-                  {branchTotals.added > 0 && (
-                    <span className="text-[#81b88b]">+{branchTotals.added.toLocaleString()}</span>
-                  )}
-                  {branchTotals.removed > 0 && (
-                    <span className="text-[#c74e39]">-{branchTotals.removed.toLocaleString()}</span>
-                  )}
-                </span>
-              )}
+
+              <TakoTooltip content={t('inspector.createPrTooltip', 'Create pull request on remote')} side="bottom">
+                <button
+                  type="button"
+                  disabled={!cwd || !st?.is_git || !!busyAction}
+                  onClick={() => {
+                    const br = (st?.branch || '').trim();
+                    if (br === 'main' || br === 'master') {
+                      setFeedback({
+                        kind: 'err',
+                        text: t(
+                          'inspector.createPrFeatureBranchErr',
+                          'Create PR failed: choose a feature branch before creating a pull request.',
+                        ),
+                      });
+                      return;
+                    }
+                    const prUrl = buildCreatePrUrl(st?.remote_url, br);
+                    if (prUrl) {
+                      window.open(prUrl, '_blank', 'noopener,noreferrer');
+                    } else {
+                      setFeedback({
+                        kind: 'err',
+                        text: t('inspector.noRemoteForPr', 'No remote origin URL configured for this repository.'),
+                      });
+                    }
+                  }}
+                  className="inline-flex h-6 shrink-0 items-center rounded-md bg-[#e5e5e5] hover:bg-white disabled:opacity-40 px-2 text-[11px] font-medium text-[#0a0a0a] transition-colors cursor-pointer"
+                >
+                  <span>{t('inspector.createPr', 'Create PR')}</span>
+                </button>
+              </TakoTooltip>
             </div>
-            <div className="flex min-w-0 items-center justify-between gap-1.5">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 text-[#acacac]/70" aria-hidden="true">→</span>
-                <span className="min-w-0 truncate font-mono text-[11px] font-medium text-[#f0f0f0]/90">
-                  {st.upstream || 'local'}
-                </span>
+
+            {(st.ahead > 0 || st.behind > 0 || branchTotals.added > 0 || branchTotals.removed > 0) && (
+              <div className="flex h-5 min-w-0 items-center gap-1.5">
+                {st.ahead > 0 && (
+                  <span className="shrink-0 tabular-nums text-[#acacac]">↑{st.ahead}</span>
+                )}
+                {st.behind > 0 && (
+                  <span className="shrink-0 tabular-nums text-[#acacac]">↓{st.behind}</span>
+                )}
+                <span className="min-w-0 flex-1" aria-hidden="true" />
+                {(branchTotals.added > 0 || branchTotals.removed > 0) && (
+                  <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] tabular-nums">
+                    {branchTotals.added > 0 && (
+                      <span className="text-[#81b88b]">+{branchTotals.added.toLocaleString()}</span>
+                    )}
+                    {branchTotals.removed > 0 && (
+                      <span className="text-[#c74e39]">-{branchTotals.removed.toLocaleString()}</span>
+                    )}
+                  </span>
+                )}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {st.remote_url && (
-                  <TakoTooltip content={t('inspector.openRemoteRepo', 'Open remote repository in browser')} side="bottom">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = buildCreatePrUrl(st.remote_url, st.branch)?.replace(/\/compare\/.*$/, '');
-                        if (url) window.open(url, '_blank', 'noopener,noreferrer');
-                      }}
-                      className="inline-flex size-5 items-center justify-center rounded-sm text-[#acacac]/70 hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
-                    >
-                      <ExternalLink className="size-3" />
-                    </button>
-                  </TakoTooltip>
-                )}
-                <span className="shrink-0 text-[11px] tabular-nums text-[#acacac]/70">
-                  {st.ahead === 0 && st.behind === 0 ? (
-                    t('inspector.upToDate', 'Up to date')
-                  ) : (
-                    <span className="text-[#f0f0f0]">
-                      {st.ahead > 0 ? `↑${st.ahead} ` : ''}
-                      {st.behind > 0 ? `↓${st.behind}` : ''}
-                    </span>
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Change Scope Bar */}
-      {cwd && st?.is_git && (
-        <div className="flex shrink-0 flex-col gap-1 border-b border-white/[0.07] py-1.5">
-          <div className="flex min-w-0 items-center gap-1 px-2.5">
-            <div ref={scopeMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => setScopeMenuOpen((v) => !v)}
-                className="inline-flex h-6 items-center gap-1 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] px-2 text-xs font-medium text-[#e5e5e5] cursor-pointer"
-              >
-                <span className="truncate">
-                  {scopeMode === 'all'
-                    ? t('inspector.allChanges', 'All changes')
-                    : scopeMode === 'staged'
-                      ? t('inspector.stagedChanges', 'Staged')
-                      : t('inspector.changes', 'Changes')}
-                </span>
-                <ChevronDown className="size-3 text-[#acacac]" />
-              </button>
-              {scopeMenuOpen && (
-                <div className="absolute left-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
-                  {(
-                    [
-                      { id: 'all', label: t('inspector.allChanges', 'All changes') },
-                      { id: 'staged', label: t('inspector.stagedChanges', 'Staged') },
-                      { id: 'unstaged', label: t('inspector.changes', 'Changes') },
-                    ] as const
-                  ).map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => {
-                        setScopeMode(opt.id);
-                        setScopeMenuOpen(false);
-                      }}
-                      className="w-full flex items-center justify-between px-2 py-1 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
-                    >
-                      <span>{opt.label}</span>
-                      {scopeMode === opt.id && <Check className="size-3 text-[#f0f0f0]" />}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="ml-auto flex shrink-0">
-              <button
-                type="button"
-                disabled={lineTotals.files === 0}
-                onClick={() => {
-                  const target = {
-                    path: '',
-                    staged: scopeMode === 'staged',
-                    untracked: false,
-                    committed: scopeMode === 'all' && totalChanges === 0 && totalCommitted > 0,
-                  };
-                  if (onOpenDiff && cwd) {
-                    onOpenDiff(cwd, target, { preview: false });
-                  } else {
-                    setDiffTarget(target);
-                  }
-                }}
-                className="inline-flex h-6 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#1c1c1c] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed px-2 text-xs font-medium text-[#f0f0f0] cursor-pointer"
-              >
-                <FileDiff className="size-3.5" />
-                <span>{t('inspector.openDiff', 'Open diff')}</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="truncate px-2.5 text-[11px] text-[#acacac] tabular-nums">
-            <span>
-              {lineTotals.files === 1
-                ? t('inspector.filesCountOne', '1 file')
-                : t('inspector.filesCount', '{{count}} files', { count: lineTotals.files })}
-              {scopeMode === 'all' && ahead > 0 && (
-                <>
-                  {' · '}
-                  {ahead === 1
-                    ? t('inspector.commitsCountOne', '1 commit')
-                    : t('inspector.commitsCount', '{{count}} commits', { count: ahead })}
-                </>
-              )}
-            </span>
-            {(lineTotals.added > 0 || lineTotals.removed > 0) && (
-              <>
-                {lineTotals.added > 0 && (
-                  <>
-                    {' '}
-                    <span className="font-mono text-[10.5px] text-[#81b88b]">+{lineTotals.added}</span>
-                  </>
-                )}
-                {lineTotals.removed > 0 && (
-                  <>
-                    {' '}
-                    <span className="font-mono text-[10.5px] text-[#c74e39]">-{lineTotals.removed}</span>
-                  </>
-                )}
-              </>
             )}
           </div>
         </div>
       )}
 
-      {/* Scrollable Body: Empty State + Commit Surface + Collapsible Change Sections */}
+      {/* Scrollable Body: Empty State + Commit Surface + Sticky Scope/Tools Header + Collapsible Change Sections */}
       <div className="flex-1 min-h-0 overflow-y-auto pt-1 pb-3">
         {(() => {
           const normalizedFilter = fileFilter.trim();
@@ -2491,6 +2218,18 @@ const SourceControlPanel: React.FC<{
             totalCommitted === 0 &&
             ahead === 0;
           const showComposer = !showGenericEmptyState;
+          const scopeLabel =
+            scopeMode === 'all'
+              ? t('inspector.allChanges', 'All changes')
+              : scopeMode === 'staged'
+                ? t('inspector.stagedChanges', 'Staged')
+                : t('inspector.changes', 'Changes');
+          const scopeCountTitle =
+            lineTotals.files > 0 && (lineTotals.added > 0 || lineTotals.removed > 0)
+              ? `${lineTotals.files === 1 ? t('inspector.filesCountOne', '1 file') : t('inspector.filesCount', '{{count}} files', { count: lineTotals.files })} · +${lineTotals.added.toLocaleString()} -${lineTotals.removed.toLocaleString()}`
+              : lineTotals.files === 1
+                ? t('inspector.filesCountOne', '1 file')
+                : t('inspector.filesCount', '{{count}} files', { count: lineTotals.files });
 
           return (
             <>
@@ -2505,19 +2244,6 @@ const SourceControlPanel: React.FC<{
                       'This workspace is clean and this branch has no changes ahead of {{base}}',
                       { base: st?.upstream || 'base' },
                     )}
-                  </div>
-                </div>
-              )}
-
-              {Boolean(cwd && st?.is_git) && normalizedFilter && !hasVisibleChanges && (
-                <div className="px-4 py-6">
-                  <div className="text-sm font-medium text-[#f0f0f0]">
-                    {t('inspector.noMatchingFiles', 'No matching files')}
-                  </div>
-                  <div className="mt-1 text-xs text-[#acacac]">
-                    {t('inspector.noMatchingFilesDesc', 'No changed files match "{{query}}"', {
-                      query: fileFilter,
-                    })}
                   </div>
                 </div>
               )}
@@ -2804,6 +2530,306 @@ const SourceControlPanel: React.FC<{
                 {generateError}
               </p>
             )}
+          </div>
+        )}
+
+        {/* Sticky File-List Header: Change Scope + File Count + Search Filter + Overflow Menu */}
+        {cwd && st?.is_git && (
+          <div className="sticky -top-1 z-10 bg-[#171717] border-t border-white/[0.07]">
+            <div className="flex h-[34px] shrink-0 items-center px-3">
+              {filterOpen ? (
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <Search className="size-3.5 shrink-0 text-[#acacac]" />
+                  <input
+                    autoFocus
+                    value={fileFilter}
+                    onChange={(e) => setFileFilter(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setFilterOpen(false);
+                      }
+                    }}
+                    placeholder={t('inspector.filterFilesPlaceholder', 'Filter files…')}
+                    className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
+                  />
+                  <button
+                    type="button"
+                    aria-label={t('inspector.clearFilter', 'Clear and close filter')}
+                    onClick={() => {
+                      setFileFilter('');
+                      setFilterOpen(false);
+                    }}
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
+                  >
+                    <X className="size-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <div className="flex min-w-0 flex-1 items-center gap-0.5">
+                  <div ref={scopeMenuRef} className="relative flex min-w-0 shrink items-center">
+                    <TakoTooltip content={`${scopeLabel} · ${scopeCountTitle}`} side="bottom">
+                      <button
+                        type="button"
+                        onClick={() => setScopeMenuOpen((v) => !v)}
+                        className="-ml-0.5 inline-flex h-6 min-w-0 shrink items-center gap-0.5 rounded-md px-0.5 text-xs font-medium text-[#f0f0f0] outline-none transition-colors hover:bg-white/[0.08] cursor-pointer"
+                      >
+                        <span className="min-w-0 truncate">{scopeLabel}</span>
+                        <ChevronDown className="size-3 shrink-0 text-[#acacac]" />
+                      </button>
+                    </TakoTooltip>
+                    {scopeMenuOpen && (
+                      <div className="absolute left-0 top-7 z-40 w-48 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
+                        {(
+                          [
+                            {
+                              id: 'all',
+                              label: t('inspector.allChanges', 'All changes'),
+                              detail:
+                                ahead > 0
+                                  ? `${totalChanges + totalCommitted === 1 ? t('inspector.filesCountOne', '1 file') : t('inspector.filesCount', '{{count}} files', { count: totalChanges + totalCommitted })} · ${ahead === 1 ? t('inspector.commitsCountOne', '1 commit') : t('inspector.commitsCount', '{{count}} commits', { count: ahead })}`
+                                  : totalChanges + totalCommitted === 1
+                                    ? t('inspector.filesCountOne', '1 file')
+                                    : t('inspector.filesCount', '{{count}} files', { count: totalChanges + totalCommitted }),
+                            },
+                            {
+                              id: 'staged',
+                              label: t('inspector.stagedChanges', 'Staged'),
+                              detail:
+                                stagedList.length === 1
+                                  ? t('inspector.filesCountOne', '1 file')
+                                  : t('inspector.filesCount', '{{count}} files', { count: stagedList.length }),
+                            },
+                            {
+                              id: 'unstaged',
+                              label: t('inspector.changes', 'Changes'),
+                              detail:
+                                unstagedCombined.length === 1
+                                  ? t('inspector.filesCountOne', '1 file')
+                                  : t('inspector.filesCount', '{{count}} files', { count: unstagedCombined.length }),
+                            },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => {
+                              setScopeMode(opt.id);
+                              setScopeMenuOpen(false);
+                            }}
+                            className="w-full flex items-start justify-between gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+                          >
+                            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                              <span className="truncate">{opt.label}</span>
+                              <span className="truncate text-[10px] text-[#acacac]">{opt.detail}</span>
+                            </span>
+                            {scopeMode === opt.id && <Check className="size-3 shrink-0 mt-0.5 text-[#f0f0f0]" />}
+                          </button>
+                        ))}
+                        <div className="-mx-[5px] my-1 h-px bg-white/10" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setScopeMenuOpen(false);
+                            onOpenChecksTab?.();
+                          }}
+                          className="w-full flex items-center gap-2 px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
+                        >
+                          <GitGraph className="size-3.5 text-[#acacac] shrink-0" />
+                          <span className="truncate">{t('inspector.gitGraph', 'Commit graph & history')}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
+                  {scopeMode !== 'all' && (
+                    <TakoTooltip content={t('inspector.showAllChanges', 'Show all changes')} side="bottom">
+                      <button
+                        type="button"
+                        onClick={() => setScopeMode('all')}
+                        className="-ml-0.5 inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </TakoTooltip>
+                  )}
+
+                  <span
+                    aria-hidden="true"
+                    className="ml-0.5 shrink-0 text-[10px] tabular-nums text-[#acacac]"
+                  >
+                    {lineTotals.files.toLocaleString()}
+                  </span>
+
+                  <div className="ml-auto flex shrink-0 items-center gap-0.5">
+                    <TakoTooltip content={t('inspector.filterFilesPlaceholder', 'Filter files by name')} side="bottom">
+                      <button
+                        type="button"
+                        onClick={() => setFilterOpen(true)}
+                        className={`relative inline-flex size-5 shrink-0 items-center justify-center rounded-sm transition-colors cursor-pointer ${
+                          fileFilter
+                            ? 'bg-white/[0.12] text-[#f0f0f0]'
+                            : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <Search className="size-3.5" />
+                        {fileFilter.trim() && (
+                          <span className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-[#f0f0f0]" />
+                        )}
+                      </button>
+                    </TakoTooltip>
+
+                    <div ref={overflowMenuRef} className="relative">
+                      <TakoTooltip content={t('inspector.moreSourceControlActions', 'More source control actions')} side="bottom">
+                        <button
+                          type="button"
+                          onClick={() => setOverflowOpen((v) => !v)}
+                          className={`inline-flex size-5 shrink-0 items-center justify-center rounded-sm transition-colors cursor-pointer ${
+                            overflowOpen
+                              ? 'bg-white/[0.12] text-[#f0f0f0]'
+                              : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
+                          }`}
+                        >
+                          <Ellipsis className="size-3.5" />
+                        </button>
+                      </TakoTooltip>
+                      {overflowOpen && (
+                        <div className="absolute right-0 top-6 z-40 w-48 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              toggleViewMode();
+                            }}
+                            className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            {viewMode === 'tree' ? (
+                              <List className="size-3.5 text-[#acacac]" />
+                            ) : (
+                              <ListTree className="size-3.5 text-[#acacac]" />
+                            )}
+                            <span>
+                              {viewMode === 'tree'
+                                ? t('inspector.viewAsList', 'View as list')
+                                : t('inspector.viewAsTree', 'View as tree')}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              onOpenChecksTab?.();
+                            }}
+                            className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            <GitGraph className="size-3.5 text-[#acacac]" />
+                            <span>Graph</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={lineTotals.files === 0}
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              const target = {
+                                path: '',
+                                staged: scopeMode === 'staged',
+                                untracked: false,
+                                committed: scopeMode === 'all' && totalChanges === 0 && totalCommitted > 0,
+                              };
+                              if (onOpenDiff && cwd) {
+                                onOpenDiff(cwd, target, { preview: false });
+                              } else {
+                                setDiffTarget(target);
+                              }
+                            }}
+                            className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                          >
+                            <FileDiff className="size-3.5 text-[#acacac]" />
+                            <span>{t('inspector.openDiff', 'Open diff')}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              refreshAll();
+                            }}
+                            className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            <RefreshCw className="size-3.5 text-[#acacac]" />
+                            <span>{t('common.refresh', 'Refresh')}</span>
+                          </button>
+                          <div className="-mx-[5px] my-1 h-px bg-white/10" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              runAction('fetch', () => api.workspaceGitSync(cwd, 'fetch'), 'Fetched remote.');
+                            }}
+                            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            {t('inspector.gitFetch', 'Fetch remote')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              runAction('pull', () => api.workspaceGitSync(cwd, 'pull'), t('inspector.pullSuccess', 'Pulled latest changes.'));
+                            }}
+                            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            {t('inspector.gitPull', 'Pull')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setOverflowOpen(false);
+                              runAction(
+                                hasUpstream ? 'push' : 'publish',
+                                () => api.workspaceGitSync(cwd, hasUpstream ? 'push' : 'publish'),
+                                t('inspector.pushSuccess', 'Pushed to remote.'),
+                              );
+                            }}
+                            className="w-full text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                          >
+                            {hasUpstream ? t('inspector.gitPush', 'Push') : t('inspector.publishBranch', 'Publish Branch')}
+                          </button>
+                          {st.remote_url && (
+                            <>
+                              <div className="-mx-[5px] my-1 h-px bg-white/10" />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setOverflowOpen(false);
+                                  const url = buildCreatePrUrl(st.remote_url, st.branch)?.replace(/\/compare\/.*$/, '');
+                                  if (url) window.open(url, '_blank', 'noopener,noreferrer');
+                                }}
+                                className="w-full flex items-center gap-2 text-left px-2 py-1.5 rounded-md hover:bg-white/[0.08] cursor-pointer"
+                              >
+                                <ExternalLink className="size-3.5 text-[#acacac]" />
+                                <span className="truncate">{t('inspector.openRemoteRepo', 'Open remote repository')}</span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {Boolean(cwd && st?.is_git) && normalizedFilter && !hasVisibleChanges && (
+          <div className="px-4 py-6">
+            <div className="text-sm font-medium text-[#f0f0f0]">
+              {t('inspector.noMatchingFiles', 'No matching files')}
+            </div>
+            <div className="mt-1 text-xs text-[#acacac]">
+              {t('inspector.noMatchingFilesDesc', 'No changed files match "{{query}}"', {
+                query: fileFilter,
+              })}
+            </div>
           </div>
         )}
 
