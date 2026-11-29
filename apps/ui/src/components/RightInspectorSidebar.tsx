@@ -2539,20 +2539,22 @@ const SourceControlPanel: React.FC<{
             <div className="flex h-[34px] shrink-0 items-center px-3">
               {filterOpen ? (
                 <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                  <Search className="size-3.5 shrink-0 text-[#acacac]" />
-                  <input
-                    autoFocus
-                    value={fileFilter}
-                    onChange={(e) => setFileFilter(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape') {
-                        e.preventDefault();
-                        setFilterOpen(false);
-                      }
-                    }}
-                    placeholder={t('inspector.filterFilesPlaceholder', 'Filter files…')}
-                    className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#737373] outline-none"
-                  />
+                  <div className="flex min-w-0 w-full flex-1 items-center gap-1.5">
+                    <Search className="size-3.5 shrink-0 text-[#acacac]" />
+                    <input
+                      autoFocus
+                      value={fileFilter}
+                      onChange={(e) => setFileFilter(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          e.preventDefault();
+                          setFilterOpen(false);
+                        }
+                      }}
+                      placeholder={t('inspector.filterFilesPlaceholder', 'Filter files…')}
+                      className="min-w-0 w-full flex-1 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#acacac] outline-none"
+                    />
+                  </div>
                   <button
                     type="button"
                     aria-label={t('inspector.clearFilter', 'Clear and close filter')}
@@ -2560,7 +2562,7 @@ const SourceControlPanel: React.FC<{
                       setFileFilter('');
                       setFilterOpen(false);
                     }}
-                    className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
+                    className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
                   >
                     <X className="size-3.5" />
                   </button>
