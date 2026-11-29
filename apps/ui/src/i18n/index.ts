@@ -141,6 +141,9 @@ const VI_DICTIONARY: Record<string, string> = {
   'settings.projectDefaultAccLabel': 'Tài khoản Codex mặc định cho Project "{{project}}"',
   'settings.projectDefaultAccDesc':
     'Tự động gắn CODEX_HOME này cho mọi Worktree và tab Codex mở trong dự án hiện tại',
+  'settings.activeAgyAccLabel': 'Tài khoản Antigravity mặc định',
+  'settings.activeAgyAccDesc':
+    'Tài khoản Antigravity đang hoạt động dùng cho các phiên Antigravity mới trên mọi workspace',
   'settings.confirmCloseLabel': 'Hỏi xác nhận trước khi đóng tab đang chạy',
   'settings.confirmCloseDesc': 'Hiển thị hộp thoại xác nhận "Dừng câu lệnh đang chạy?" trước khi đóng tab',
   'settings.autoRestoreLabel': 'Tự động khôi phục các terminal đang chạy khi mở ứng dụng',

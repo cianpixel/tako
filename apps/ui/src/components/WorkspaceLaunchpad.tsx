@@ -42,6 +42,7 @@ interface WorkspaceLaunchpadProps {
   worktreePath?: string;
   worktreeBranch?: string;
   workspaceAccountName?: string;
+  workspaceAgyAccountName?: string;
   onAddProject?: () => void;
   onNewShell: () => void;
   onStartCodex: () => void;
@@ -71,6 +72,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   worktreePath,
   worktreeBranch,
   workspaceAccountName,
+  workspaceAgyAccountName,
   onAddProject,
   onNewShell,
   onStartCodex,
@@ -213,8 +215,15 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
                 </span>
               )}
               {workspaceAccountName && (
-                <span className="px-2 py-0.5 rounded-md text-[11px] sm:text-xs bg-white/[0.04] text-[#acacac] border border-white/[0.07] truncate max-w-[150px] sm:max-w-none">
-                  {workspaceAccountName}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] sm:text-xs bg-white/[0.04] text-[#acacac] border border-white/[0.07] max-w-[160px] sm:max-w-none">
+                  <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                  <span className="truncate">{workspaceAccountName}</span>
+                </span>
+              )}
+              {workspaceAgyAccountName && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] sm:text-xs bg-white/[0.04] text-[#acacac] border border-white/[0.07] max-w-[160px] sm:max-w-none">
+                  <AntigravityIcon className="w-3 h-3 shrink-0" />
+                  <span className="truncate">{workspaceAgyAccountName}</span>
                 </span>
               )}
             </div>

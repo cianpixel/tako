@@ -488,6 +488,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
+  const agyAccounts = accountsQ.data?.items.filter((a) => a.provider === 'antigravity') ?? [];
+  const activeAgyAccount = agyAccounts.find((a) => a.is_global_default) ?? agyAccounts[0];
+
+  const handleActiveAgyAccount = async (accountId: string) => {
+    if (!accountId || accountId === activeAgyAccount?.id) return;
+    await api.switchAntigravityAccount(accountId);
+    qc.invalidateQueries({ queryKey: ['accounts'] });
+    qc.invalidateQueries({ queryKey: ['usage'] });
+    triggerSaved();
+  };
 
   const updateAgentConfig = (agentId: AgentId, patch: Partial<AgentLaunchConfig>) => {
     const nextConfigs: Record<AgentId, AgentLaunchConfig> = {
@@ -822,6 +832,36 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               label: `${acc.display_name} (${acc.status})`,
                             })),
                           ]}
+                        />
+                      }
+                    />
+                  )}
+
+                  {agyAccounts.length > 0 && (
+                    <SettingRow
+                      stackOnMobile
+                      title={
+                        <span className="inline-flex items-center gap-2">
+                          <AntigravityIcon className="size-3.5" />
+                          <span>
+                            {t('settings.activeAgyAccLabel', 'Default Antigravity Account')}
+                          </span>
+                        </span>
+                      }
+                      description={t(
+                        'settings.activeAgyAccDesc',
+                        'Active Antigravity login used for new Antigravity sessions across workspaces.',
+                      )}
+                      control={
+                        <TakoSelect
+                          value={activeAgyAccount?.id ?? ''}
+                          onChange={handleActiveAgyAccount}
+                          align="right"
+                          className="w-full sm:w-auto sm:min-w-[215px] rounded-lg bg-[#141414] border-white/[0.09]"
+                          options={agyAccounts.map((acc) => ({
+                            value: acc.id,
+                            label: `${acc.display_name} (${acc.status})`,
+                          }))}
                         />
                       }
                     />

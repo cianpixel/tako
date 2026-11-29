@@ -493,6 +493,8 @@ export default function App() {
   }, [terminalsQ.data, activeWorktreePath, activeProject]);
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
+  const agyAccounts = accountsQ.data?.items.filter((a) => a.provider === 'antigravity') ?? [];
+  const activeAgyAccount = agyAccounts.find((a) => a.is_global_default) ?? agyAccounts[0];
 
   // Workspace-scoped Workspace-scoped tabs: only tabs belonging to the currently active worktree are shown in the tab strip!
   // Also merge live status/activity_state from terminalsQ so spinners and checkmarks update in real time.
@@ -2016,6 +2018,7 @@ function SidebarToggleIcon({
                   workspaceAccountName={
                     codexAccounts.find((a) => a.id === effectiveWorkspaceCodexAccountId)?.display_name
                   }
+                  workspaceAgyAccountName={activeAgyAccount?.display_name}
                   onAddProject={handleNativeFolderPick}
                   onNewShell={() => handleNewTerminal()}
                   onStartCodex={() =>
@@ -2312,16 +2315,38 @@ function SidebarToggleIcon({
         <div className="flex items-center gap-2.5 shrink-0">
           {(() => {
             const activeTab = activeTabId ? workspaceTabs.find((t) => t.id === activeTabId) : undefined;
-            const activeAccId =
-              activeTab?.account_id ||
+            const activeCmd = (activeTab?.command ?? '').toLowerCase();
+            const activeTitle = (activeTab?.title ?? '').toLowerCase();
+            const isActiveAgyTab = Boolean(
+              activeTab &&
+                (activeCmd.startsWith('agy') ||
+                  activeCmd.includes(' agy') ||
+                  activeTitle.includes('agy') ||
+                  activeTitle.includes('antigravity') ||
+                  agyAccounts.some((a) => a.id === activeTab.account_id)),
+            );
+            const isActiveCodexTab = Boolean(
+              activeTab &&
+                !isActiveAgyTab &&
+                (activeCmd.startsWith('codex') ||
+                  activeCmd.includes(' codex') ||
+                  activeTitle.includes('codex') ||
+                  codexAccounts.some((a) => a.id === activeTab.account_id)),
+            );
+            const activeCodexAccId =
+              (isActiveCodexTab ? activeTab?.account_id : undefined) ||
               effectiveWorkspaceCodexAccountId ||
               codexAccounts.find((a) => a.is_global_default)?.id ||
               codexAccounts[0]?.id;
-            const activeAccLabel =
-              activeTab?.account_name ||
-              codexAccounts.find((a) => a.id === activeAccId)?.display_name ||
-              'Default';
-            const activeQuota = usageQ.data?.codex_accounts?.find((q) => q.account_id === activeAccId);
+            const activeCodexLabel =
+              (isActiveCodexTab ? activeTab?.account_name : undefined) ||
+              codexAccounts.find((a) => a.id === activeCodexAccId)?.display_name ||
+              '';
+            const activeAgyLabel =
+              (isActiveAgyTab ? activeTab?.account_name : undefined) ||
+              activeAgyAccount?.display_name ||
+              '';
+            const activeQuota = usageQ.data?.codex_accounts?.find((q) => q.account_id === activeCodexAccId);
             const agyQuota = usageQ.data?.antigravity;
             const mode = usagePercentMode;
             const c5h = activeQuota?.session_window;
@@ -2395,10 +2420,43 @@ function SidebarToggleIcon({
                 <button
                   onClick={() => openSettings('accounts')}
                   title={t('app.activeTabAccountTooltip', 'Active terminal account — click to manage accounts')}
-                  className="flex items-center gap-1.5 px-1.5 py-0.5 rounded hover:bg-white/[0.06] text-[#c4c4c4] hover:text-[#f0f0f0] transition-colors cursor-pointer max-w-52"
+                  className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-white/[0.06] text-[#c4c4c4] hover:text-[#f0f0f0] transition-colors cursor-pointer"
                 >
-                  <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
-                  <span className="truncate">{activeAccLabel}</span>
+                  {isActiveAgyTab ? (
+                    <span className="flex items-center gap-1.5 max-w-52">
+                      <AntigravityIcon className="w-3 h-3 shrink-0" />
+                      <span className="truncate">{activeAgyLabel || 'AGY Active'}</span>
+                    </span>
+                  ) : isActiveCodexTab ? (
+                    <span className="flex items-center gap-1.5 max-w-52">
+                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                      <span className="truncate">{activeCodexLabel || 'Default'}</span>
+                    </span>
+                  ) : (
+                    <>
+                      {activeCodexLabel && (
+                        <span className="flex items-center gap-1.5 max-w-40">
+                          <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                          <span className="truncate">{activeCodexLabel}</span>
+                        </span>
+                      )}
+                      {activeCodexLabel && activeAgyLabel && (
+                        <span className="text-white/[0.14]">·</span>
+                      )}
+                      {activeAgyLabel && (
+                        <span className="flex items-center gap-1.5 max-w-40">
+                          <AntigravityIcon className="w-3 h-3 shrink-0" />
+                          <span className="truncate">{activeAgyLabel}</span>
+                        </span>
+                      )}
+                      {!activeCodexLabel && !activeAgyLabel && (
+                        <span className="flex items-center gap-1.5">
+                          <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                          <span>Default</span>
+                        </span>
+                      )}
+                    </>
+                  )}
                 </button>
               </>
             );
@@ -2739,7 +2797,13 @@ function SidebarToggleIcon({
                   </div>
                   {sheetTab.account_name && (
                     <div className="mt-1 flex items-center gap-1.5 text-xs text-[#acacac]">
-                      <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                      {agyAccounts.some((a) => a.id === sheetTab.account_id) ||
+                      (sheetTab.command ?? '').toLowerCase().includes('agy') ||
+                      sheetTab.title.toLowerCase().includes('agy') ? (
+                        <AntigravityIcon className="w-3 h-3 shrink-0" />
+                      ) : (
+                        <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                      )}
                       <span className="truncate">{sheetTab.account_name}</span>
                     </div>
                   )}
