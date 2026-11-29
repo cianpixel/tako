@@ -1884,14 +1884,17 @@ const ProjectWorkspacesGroup: React.FC<{
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
-                      <OpenAIIcon className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                      <Users className="w-3.5 h-3.5 text-[#a3a3a3]" />
                       <span>Agent accounts</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
                   </button>
                   {subMenu === 'accounts' && (
                     <ContextSubMenu className="w-60">
-                      <div className="px-2 py-1 text-[10px] uppercase text-[#737373]">Codex Account for Workspace</div>
+                      <div className="px-2 py-1 text-[10px] uppercase text-[#737373] flex items-center gap-1.5">
+                        <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
+                        <span>Codex Account for Workspace</span>
+                      </div>
                       <button
                         onClick={() => {
                           onUpdateWtMeta(targetWt.path, { accountId: undefined });
