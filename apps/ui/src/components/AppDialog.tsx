@@ -99,11 +99,10 @@ export const AppDialogHost: React.FC = () => {
 
   const finish = (result: any) => {
     const cur = activeReq;
+    if (!cur || cur !== req) return;
     activeReq = null;
     setReq(null);
-    if (cur) {
-      (cur.resolve as (v: any) => void)(result);
-    }
+    (cur.resolve as (v: any) => void)(result);
     pumpQueue();
   };
 
@@ -117,6 +116,7 @@ export const AppDialogHost: React.FC = () => {
         else if (req.kind === 'prompt') finish(null);
         else finish(undefined);
       } else if (e.key === 'Enter' && req.kind !== 'prompt') {
+        if (e.target instanceof HTMLButtonElement) return;
         e.preventDefault();
         e.stopPropagation();
         if (req.kind === 'confirm') finish(true);

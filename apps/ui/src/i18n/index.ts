@@ -208,6 +208,7 @@ const VI_DICTIONARY: Record<string, string> = {
 
   // Accounts Panel
   'accounts.renamePromptTitle': 'Đổi tên tài khoản Codex',
+  'accounts.autoEmailName': 'Dùng email tài khoản',
   'accounts.renamePromptDesc': 'Nhập tên hiển thị mới cho "{{name}}":',
   'accounts.removeConfirmTitle': 'Gỡ tài khoản "{{name}}"?',
   'accounts.removeConfirmDesc':

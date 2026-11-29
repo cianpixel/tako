@@ -82,10 +82,11 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
       title: t('accounts.renamePromptTitle', 'Rename Codex Account'),
       description: t('accounts.renamePromptDesc', 'Enter a new display name for "{{name}}":', { name: acc.display_name }),
       defaultValue: acc.display_name,
-      placeholder: 'Codex Account...',
+      allowEmpty: true,
+      placeholder: t('accounts.autoEmailName', 'Use account email'),
       confirmLabel: t('app.saveName', 'Save name'),
     });
-    if (!next || !next.trim() || next.trim() === acc.display_name) return;
+    if (next === null || next.trim() === acc.display_name) return;
     setBusyId(`rename:${acc.id}`);
     try {
       await api.updateAccount(acc.id, { display_name: next.trim() });
@@ -230,11 +231,10 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
   const handleAddCodex = async (e: React.FormEvent) => {
     e.preventDefault();
-    const label = newName.trim() || `Codex Account ${accounts.length + 1}`;
     setBusyId('adding');
     setErr(null);
     try {
-      const res = await api.createCodexAccount(label, authMethod === 'device');
+      const res = await api.createCodexAccount(newName.trim(), authMethod === 'device');
       setNewName('');
       setMode('idle');
       qc.invalidateQueries({ queryKey: ['accounts'] });
@@ -262,8 +262,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
     setBusyId('importing');
     setErr(null);
     try {
-      const fallbackName = cleanPath.split(/[\\/]/).filter(Boolean).pop() || 'Imported Codex';
-      await api.importCodexHome(importName.trim() || fallbackName, cleanPath);
+      await api.importCodexHome(importName.trim(), cleanPath);
       setImportName('');
       setImportPath('');
       setMode('idle');
@@ -880,7 +879,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                   <input
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    placeholder={`Codex Account ${accounts.length + 1}`}
+                    placeholder={t('accounts.autoEmailName', 'Use account email')}
                     autoFocus
                     className="w-full px-3 py-2 rounded-lg bg-[#0a0a0a] border border-white/[0.1] text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/[0.25]"
                   />

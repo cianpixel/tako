@@ -1621,7 +1621,7 @@ const SourceControlPanel: React.FC<{
     );
   };
 
-  const handleDiscard = async (item: GitFileChange, untracked: boolean) => {
+  const handleDiscard = async (item: GitFileChange, untracked: boolean, trigger: HTMLButtonElement) => {
     if (!cwd) return;
     const ok = await showConfirm({
       title: t('inspector.discardTitle', 'Discard changes?'),
@@ -1631,7 +1631,10 @@ const SourceControlPanel: React.FC<{
       confirmLabel: t('inspector.discardBtn', 'Discard'),
       danger: true,
     });
-    if (!ok) return;
+    if (!ok) {
+      trigger.focus({ preventScroll: true });
+      return;
+    }
     await runAction('discard', () => api.workspaceGitDiscard(cwd, item.path, untracked));
   };
 
@@ -1804,7 +1807,7 @@ const SourceControlPanel: React.FC<{
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
-                      handleDiscard(item, opts.untracked);
+                      void handleDiscard(item, opts.untracked, e.currentTarget);
                     }}
                     className="p-0.5 rounded hover:bg-white/[0.12] text-[#acacac] hover:text-rose-400 cursor-pointer"
                   >

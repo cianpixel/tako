@@ -175,9 +175,15 @@ func (s *Service) enrichCodexIdentity(a *Account) {
 			a.IdentityLabel = meta.IdentityLabel
 			_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)
 		}
-		if meta.Email != "" && (isRawHexFolderName(a.DisplayName) || a.DisplayName == "" || a.DisplayName == "Antigravity") {
+		if meta.Email != "" && (isRawHexFolderName(a.DisplayName) || a.DisplayName == "Antigravity") {
 			a.DisplayName = meta.Email
 			_, _ = s.db.Exec(`UPDATE accounts SET display_name=? WHERE id=?`, meta.Email, a.ID)
+		}
+		if a.DisplayName == "" {
+			a.DisplayName = meta.Email
+			if a.DisplayName == "" {
+				a.DisplayName = "Antigravity"
+			}
 		}
 		return
 	}
@@ -208,6 +214,12 @@ func (s *Service) enrichCodexIdentity(a *Account) {
 		a.DisplayName = meta.Email
 		_, _ = s.db.Exec(`UPDATE accounts SET display_name=? WHERE id=?`, meta.Email, a.ID)
 	}
+	if a.DisplayName == "" {
+		a.DisplayName = meta.Email
+		if a.DisplayName == "" {
+			a.DisplayName = filepath.Base(a.HomePath)
+		}
+	}
 }
 
 func (s *Service) GetGlobalDefault(provider string) (*Account, error) {
@@ -221,9 +233,6 @@ func (s *Service) GetGlobalDefault(provider string) (*Account, error) {
 
 func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName string) (*Account, error) {
 	displayName = strings.TrimSpace(displayName)
-	if displayName == "" {
-		return nil, fmt.Errorf("display_name is required")
-	}
 	id := "acc_" + uuid.NewString()[:8]
 	homePath := filepath.Join(s.codexHomesDir, id)
 	if err := os.MkdirAll(homePath, 0o700); err != nil {
@@ -262,12 +271,8 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 	now := time.Now().UTC().Format(time.RFC3339)
 	status, reason := providers.CheckCodexLoginStatus(ctx, cleanPath)
 	meta := providers.ReadCodexIdentity(cleanPath)
-	if displayName == "" || isRawHexFolderName(displayName) {
-		if meta.Email != "" {
-			displayName = meta.Email
-		} else if displayName == "" {
-			displayName = filepath.Base(homePath)
-		}
+	if isRawHexFolderName(displayName) && meta.Email != "" {
+		displayName = meta.Email
 	}
 
 	_, err = s.db.Exec(`INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
@@ -287,7 +292,7 @@ func (s *Service) Update(id string, displayName *string, isGlobalDefault *bool) 
 		return nil, err
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
-	if displayName != nil && strings.TrimSpace(*displayName) != "" {
+	if displayName != nil {
 		_, err = s.db.Exec(`UPDATE accounts SET display_name=?, updated_at=? WHERE id=?`, strings.TrimSpace(*displayName), now, id)
 		if err != nil {
 			return nil, err
