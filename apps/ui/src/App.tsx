@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, TerminalInfo } from './api/client';
 import { TerminalView } from './components/TerminalView';
+import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
 import {
   WorkspaceTreePanel,
@@ -2264,7 +2265,7 @@ function SidebarToggleIcon({
       </MobileRightDrawer>
 
       {/* Compact Bottom Status Bar (Desktop) */}
-      <footer className="hidden md:flex h-6 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#171717] text-[11px] text-[#acacac] select-none">
+      <footer className="hidden md:flex min-h-6 flex-wrap gap-x-3 gap-y-1 py-0.5 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#171717] text-[11px] text-[#acacac] select-none">
         <div className="flex items-center gap-3 min-w-0">
           <span className="flex items-center gap-1.5 shrink-0">
             <span className={`w-1.5 h-1.5 rounded-full ${healthQ.isSuccess ? 'bg-emerald-400' : 'bg-red-500'}`} />
@@ -2312,7 +2313,7 @@ function SidebarToggleIcon({
             );
           })()}
         </div>
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 min-w-0 max-w-full ml-auto">
           {(() => {
             const activeTab = activeTabId ? workspaceTabs.find((t) => t.id === activeTabId) : undefined;
             const activeCmd = (activeTab?.command ?? '').toLowerCase();
@@ -2356,9 +2357,7 @@ function SidebarToggleIcon({
             const mode = usagePercentMode;
             const c5h = activeQuota?.session_window;
             const c7d = activeQuota?.weekly_window;
-            const agy5h = agyQuota?.session_window;
-            const agy7d = agyQuota?.weekly_window;
-            const hasQuota = Boolean(c5h || c7d || agy5h || agy7d);
+            const hasQuota = Boolean(c5h || c7d || agyQuota);
             const usageSummaryTip =
               usageQ.data?.summary && usageQ.data.summary.total_tokens > 0
                 ? ` · ${formatCompactTokens(usageQ.data.summary.total_tokens)} (${formatUSD(usageQ.data.summary.estimated_cost_usd)})`
@@ -2370,7 +2369,7 @@ function SidebarToggleIcon({
                     <button
                       onClick={() => openSettings('usage')}
                       title={`${t('app.openUsageTooltip', 'Click to open Usage, Rate Limits & Token Analytics')}${usageSummaryTip}`}
-                      className="flex items-center gap-2 px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
+                      className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 max-w-full px-1.5 py-0.5 rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer font-mono"
                     >
                       {(c5h || c7d) && (
                         <span className="flex items-center gap-1.5">
@@ -2405,41 +2404,16 @@ function SidebarToggleIcon({
                           )}
                         </span>
                       )}
-                      {(agy5h || agy7d) && (
-                        <span className="flex items-center gap-1.5">
-                          <AntigravityIcon className="w-3 h-3" />
-                          {agy5h && (
-                            <span className="flex items-center gap-1">
-                              <span className="text-[10px] text-[#737373]">5h</span>
-                              <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                                <span
-                                  className="block h-full bg-[#e5e5e5]"
-                                  style={{ width: `${mode === 'remaining' ? agy5h.remaining_percent : agy5h.used_percent}%` }}
-                                />
-                              </span>
-                              <span className="text-[#e5e5e5]">
-                                {Math.round(mode === 'remaining' ? agy5h.remaining_percent : agy5h.used_percent)}%
-                              </span>
-                            </span>
+                      {agyQuota && (
+                        <span className="flex items-center min-w-0">
+                          {(c5h || c7d) && (
+                            <span className="h-2.5 w-px shrink-0 bg-white/[0.18] ml-0.5 mr-2.5" aria-hidden="true" />
                           )}
-                          {agy7d && (
-                            <span className="flex items-center gap-1">
-                              <span className="text-[10px] text-[#737373]">7d</span>
-                              <span className="w-5 h-1 rounded-full bg-white/[0.1] overflow-hidden inline-block">
-                                <span
-                                  className="block h-full bg-[#e5e5e5]"
-                                  style={{ width: `${mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent}%` }}
-                                />
-                              </span>
-                              <span className="text-[#e5e5e5]">
-                                {Math.round(mode === 'remaining' ? agy7d.remaining_percent : agy7d.used_percent)}%
-                              </span>
-                            </span>
-                          )}
+                          <AntigravityStatusUsage quota={agyQuota} mode={mode} />
                         </span>
                       )}
                     </button>
-                    <span className="text-white/[0.14]">·</span>
+                    <span className="h-3.5 w-px shrink-0 bg-white/[0.28] mx-0.5" aria-hidden="true" />
                   </>
                 )}
                 <button

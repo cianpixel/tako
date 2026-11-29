@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Terminal, type IMarker } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
+import { attachTerminalImages } from '../utils/terminalImages';
 import { api, CLIENT_ID } from '../api/client';
 import {
   attachTerminalTouchGestures,
@@ -739,6 +740,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     fontSizeRef.current = zoomPreference(terminalId, initSettings).size;
     renderedFontSizeRef.current = fontSizeRef.current;
     const term = new Terminal({
+      allowProposedApi: true, // ImageAddon uses the parser and buffer APIs.
       cursorBlink: initSettings.cursorBlink,
       cursorStyle: initSettings.cursorStyle,
       cursorInactiveStyle: initSettings.cursorStyle === 'block' ? 'outline' : initSettings.cursorStyle,
@@ -797,6 +799,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     } catch {
       // Graceful fallback to default DOM renderer
     }
+    // Load after the renderer so image tiles follow the active canvas, including
+    // alternate-screen changes, scrolling, and terminal resizes. Terminal.dispose
+    // owns the addon's parser handlers and image storage.
+    const { images, ready: imagesReady } = attachTerminalImages(term, isMobile);
     fitTerminalToContainer(term, fitAddon);
 
     termRef.current = term;
@@ -1000,6 +1006,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (cancelled) return;
       setConnState(isReconnect ? 'reconnecting' : 'connecting');
       try {
+        await imagesReady;
+        if (cancelled) return;
         const { ticket } = await api.wsTicket();
         if (cancelled) return;
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -1371,6 +1379,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (core?.viewport) {
         core.viewport.syncScrollArea = () => {};
       }
+      images.dispose();
       try {
         webglAddon?.dispose();
       } catch {

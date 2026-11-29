@@ -12,7 +12,7 @@ import (
 	"time"
 	"unsafe"
 
-	"github.com/UserExistsError/conpty"
+	"github.com/tako-dev/tako/internal/conpty"
 	"golang.org/x/sys/windows"
 )
 

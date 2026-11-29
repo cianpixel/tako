@@ -11,9 +11,10 @@
   "dependencies": {
     "@tanstack/react-query": "^5.75.0",
     "@tanstack/react-virtual": "^3.14.26",
-    "@xterm/addon-fit": "^0.10.0",
-    "@xterm/addon-webgl": "^0.19.0",
-    "@xterm/xterm": "^5.5.0",
+    "@xterm/addon-fit": "0.12.0-beta.336",
+    "@xterm/addon-image": "0.10.0-beta.335",
+    "@xterm/addon-webgl": "0.20.0-beta.333",
+    "@xterm/xterm": "6.1.0-beta.340",
     "lucide-react": "^0.511.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0"

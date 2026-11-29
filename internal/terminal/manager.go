@@ -238,7 +238,7 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 	hookToken := m.hookToken
 	m.mu.RUnlock()
 
-	spawnEnv := req.Env
+	spawnEnv := terminalEnvironment(req.Env)
 	if hookURL != "" {
 		if len(spawnEnv) == 0 {
 			spawnEnv = os.Environ()
