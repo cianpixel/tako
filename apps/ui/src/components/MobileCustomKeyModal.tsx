@@ -306,26 +306,26 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
     <AnimatedBottomSheet open={open} onClose={onClose} zIndexClass="z-[130]">
       {pickingKey ? (
         <>
-          {/* SheetHeader: circular back button + centered title "Key" */}
-          <div className="flex items-center justify-between px-4 pb-2 shrink-0 min-h-[44px]">
-            <div className="w-[44px] flex items-center justify-start">
+          {/* SheetHeader: 52px height, 36x36 circular back button + centered 16px semibold title "Key" */}
+          <div className="h-[52px] flex items-center justify-between px-1 shrink-0">
+            <div className="w-[44px] flex items-center justify-start pl-1">
               <button
                 type="button"
                 onClick={() => setPickingKey(false)}
                 aria-label={t('common.back', 'Back')}
                 className="w-9 h-9 rounded-full bg-[#262626] active:opacity-70 inline-flex items-center justify-center text-[#fafafa] transition-opacity cursor-pointer"
               >
-                <ChevronLeft size={18} strokeWidth={2.2} />
+                <ChevronLeft size={18} strokeWidth={2.1} />
               </button>
             </div>
-            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#fafafa] text-center truncate">
+            <h3 className="flex-1 min-w-0 text-[16px] font-semibold text-[#fafafa] text-center truncate">
               {t('mobileKeys.keyLabel', 'Key')}
             </h3>
             <div className="w-[44px]" />
           </div>
 
           <div className="flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
-            <div className="px-4 pt-1 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+            <div className="px-4 pt-1 pb-[6px] text-[13px] font-medium text-[#acacac]">
               {t('mobileKeys.letterOrSymbol', 'Letter, number or symbol')}
             </div>
             <input
@@ -348,8 +348,8 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
             />
 
             {COMBO_PICKER_GROUPS.map((group) => (
-              <div key={group.id} className="mt-4">
-                <div className="px-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+              <div key={group.id}>
+                <div className="px-4 pt-4 pb-[6px] text-[13px] font-medium text-[#acacac]">
                   {t(group.titleKey, group.defaultTitle)}
                 </div>
                 <div
@@ -382,31 +382,31 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
         </>
       ) : (
         <>
-          {/* SheetHeader: Cancel | "Add a key" + live preview subtitle | Add */}
-          <div className="flex items-center justify-between px-4 pb-2 shrink-0 min-h-[44px]">
-            <div className="min-w-[68px] flex items-center justify-start">
+          {/* SheetHeader: 52px height, 84px side slots, 16px #fafafa Cancel / Add + 16px title + 12px subtitle */}
+          <div className="h-[52px] flex items-center justify-between px-1 shrink-0">
+            <div className="w-[84px] flex items-center justify-start">
               <button
                 type="button"
                 onClick={onClose}
-                className="py-1.5 text-[15px] font-normal text-[#acacac] active:opacity-70 cursor-pointer"
+                className="min-h-[44px] px-3 rounded-[12px] text-[16px] font-normal text-[#fafafa] active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
               >
                 {t('common.cancel', 'Cancel')}
               </button>
             </div>
-            <div className="flex-1 min-w-0 flex flex-col items-center justify-center px-2">
-              <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#fafafa] leading-tight truncate">
+            <div className="flex-1 min-w-0 flex flex-col items-center justify-center px-1">
+              <h3 className="text-[16px] font-semibold text-[#fafafa] leading-tight truncate">
                 {t('mobileKeys.addAKey', 'Add a key')}
               </h3>
-              <span className="text-[12px] font-mono text-[#acacac] leading-[16px] min-h-[16px] truncate max-w-full">
+              <span className="text-[12px] text-[#acacac] leading-[16px] min-h-[16px] truncate max-w-full">
                 {kind === 'combo' ? shortcutLabel : macroName}
               </span>
             </div>
-            <div className="min-w-[68px] flex items-center justify-end">
+            <div className="w-[84px] flex items-center justify-end">
               <button
                 type="button"
                 disabled={!canAdd}
                 onClick={handleAdd}
-                className="py-1.5 text-[15px] font-semibold text-[#fafafa] active:opacity-70 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                className="min-h-[44px] px-3 rounded-[12px] text-[16px] font-semibold text-[#fafafa] active:bg-[rgba(120,120,128,0.36)] disabled:opacity-40 transition-colors cursor-pointer disabled:cursor-not-allowed"
               >
                 {t('mobileKeys.add', 'Add')}
               </button>
@@ -453,7 +453,7 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
                     <div
                       key={mod.id}
                       onClick={() => toggleModifier(mod.id, !isOn)}
-                      className="min-h-[48px] px-4 flex items-center justify-between border-b border-white/[0.07] cursor-pointer active:bg-white/[0.04]"
+                      className="relative min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 cursor-pointer active:bg-[rgba(120,120,128,0.36)]"
                     >
                       <span className="text-[15px] font-normal text-[#fafafa]">{mod.label}</span>
                       <MobileSwitch
@@ -461,18 +461,19 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
                         onChange={(next) => toggleModifier(mod.id, next)}
                         ariaLabel={mod.label}
                       />
+                      <span className="pointer-events-none absolute bottom-0 left-4 right-0 h-px bg-white/[0.07]" />
                     </div>
                   );
                 })}
                 <button
                   type="button"
                   onClick={() => setPickingKey(true)}
-                  className="w-full min-h-[48px] px-4 flex items-center justify-between text-left active:bg-white/[0.06] transition-colors cursor-pointer"
+                  className="w-full min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 text-left active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
                 >
                   <span className="text-[15px] font-normal text-[#fafafa]">
                     {t('mobileKeys.keyLabel', 'Key')}
                   </span>
-                  <span className="inline-flex items-center gap-1.5 text-[15px] text-[#acacac] font-mono">
+                  <span className="inline-flex items-center gap-1.5 text-[15px] text-[#acacac]">
                     <span>{previewKeyLabel}</span>
                     <ChevronRight size={16} className="text-[#898989]" />
                   </span>
@@ -480,7 +481,7 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
               </div>
             ) : (
               <div>
-                <div className="px-4 pt-1 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+                <div className="px-4 pt-1 pb-[6px] text-[13px] font-medium text-[#acacac]">
                   {t('mobileKeys.text', 'Text')}
                 </div>
                 <input
@@ -494,7 +495,7 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
                   className="w-full min-h-[48px] px-4 rounded-[16px] bg-[#262626] font-mono text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
                 />
 
-                <div className="px-4 pt-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+                <div className="px-4 pt-4 pb-[6px] text-[13px] font-medium text-[#acacac]">
                   {t('mobileKeys.nameOnKey', 'Name on the key')}
                 </div>
                 <input
@@ -514,7 +515,7 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
                 <div className="mt-4 rounded-[16px] bg-[#262626] overflow-hidden">
                   <div
                     onClick={() => setMacroEnter((v) => !v)}
-                    className="min-h-[48px] px-4 flex items-center justify-between cursor-pointer active:bg-white/[0.04]"
+                    className="min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 cursor-pointer active:bg-[rgba(120,120,128,0.36)]"
                   >
                     <span className="text-[15px] font-normal text-[#fafafa]">
                       {t('mobileKeys.pressEnter', 'Press Enter')}

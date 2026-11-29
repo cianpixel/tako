@@ -146,28 +146,30 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
       }}
       zIndexClass="z-[120]"
     >
-      {/* SheetHeader: centered "More keys" */}
-      <div className="flex items-center justify-center px-4 pb-2 shrink-0 min-h-[40px]">
-        <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#fafafa] text-center">
+      {/* SheetHeader: 52px height, centered 16px semibold "More keys" */}
+      <div className="h-[52px] flex items-center justify-center px-1 shrink-0">
+        <h3 className="text-[16px] font-semibold text-[#fafafa] text-center">
           {t('mobileMoreKeys.title', 'More keys')}
         </h3>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+18px)]">
-        {/* Group 1: Paste, Photo, File, Desktop width */}
+      <div className="flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+        {/* Group 1: Paste, Photo, File, Desktop width (24px leading icon slot, 52px separator inset) */}
         <div className="rounded-[16px] bg-[#262626] overflow-hidden">
           {canPaste && (
             <button
               type="button"
               disabled={!canSend}
               onClick={() => closeThen(onPaste)}
-              className="relative w-full min-h-[48px] px-4 flex items-center gap-3 text-left active:bg-white/[0.06] disabled:opacity-40 transition-colors cursor-pointer"
+              className="relative w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left active:bg-[rgba(120,120,128,0.36)] disabled:opacity-40 transition-colors cursor-pointer"
             >
-              <ClipboardPaste size={16} className="text-[#acacac] shrink-0" />
+              <span className="w-6 flex items-center justify-center shrink-0">
+                <ClipboardPaste size={16} className="text-[#acacac]" />
+              </span>
               <span className="flex-1 text-[15px] text-[#fafafa]">
                 {t('mobileMoreKeys.paste', 'Paste')}
               </span>
-              <span className="pointer-events-none absolute bottom-0 left-[44px] right-0 h-px bg-white/[0.07]" />
+              <span className="pointer-events-none absolute bottom-0 left-[52px] right-0 h-px bg-white/[0.07]" />
             </button>
           )}
 
@@ -175,39 +177,45 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
             type="button"
             disabled={!canSend || isAttaching}
             onClick={() => closeThen(onAttachImage)}
-            className="relative w-full min-h-[48px] px-4 flex items-center gap-3 text-left active:bg-white/[0.06] disabled:opacity-40 transition-colors cursor-pointer"
+            className="relative w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left active:bg-[rgba(120,120,128,0.36)] disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <Image size={16} className="text-[#acacac] shrink-0" />
+            <span className="w-6 flex items-center justify-center shrink-0">
+              <Image size={16} className="text-[#acacac]" />
+            </span>
             <span className="flex-1 text-[15px] text-[#fafafa]">
               {isAttaching
                 ? t('mobileMoreKeys.uploading', 'Uploading…')
                 : t('mobileMoreKeys.photo', 'Photo')}
             </span>
-            <span className="pointer-events-none absolute bottom-0 left-[44px] right-0 h-px bg-white/[0.07]" />
+            <span className="pointer-events-none absolute bottom-0 left-[52px] right-0 h-px bg-white/[0.07]" />
           </button>
 
           <button
             type="button"
             disabled={!canSend || isAttaching}
             onClick={() => closeThen(onAttachFile)}
-            className="relative w-full min-h-[48px] px-4 flex items-center gap-3 text-left active:bg-white/[0.06] disabled:opacity-40 transition-colors cursor-pointer"
+            className="relative w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left active:bg-[rgba(120,120,128,0.36)] disabled:opacity-40 transition-colors cursor-pointer"
           >
-            <Paperclip size={16} className="text-[#acacac] shrink-0" />
+            <span className="w-6 flex items-center justify-center shrink-0">
+              <Paperclip size={16} className="text-[#acacac]" />
+            </span>
             <span className="flex-1 text-[15px] text-[#fafafa]">
               {t('mobileMoreKeys.file', 'File')}
             </span>
-            <span className="pointer-events-none absolute bottom-0 left-[44px] right-0 h-px bg-white/[0.07]" />
+            <span className="pointer-events-none absolute bottom-0 left-[52px] right-0 h-px bg-white/[0.07]" />
           </button>
 
           <div
             onClick={() => {
               if (canSend) onToggleDisplay();
             }}
-            className={`w-full min-h-[48px] px-4 flex items-center gap-3 cursor-pointer ${
-              !canSend ? 'opacity-40 pointer-events-none' : 'active:bg-white/[0.04]'
+            className={`w-full min-h-[48px] px-4 py-2 flex items-center gap-3 cursor-pointer ${
+              !canSend ? 'opacity-40 pointer-events-none' : 'active:bg-[rgba(120,120,128,0.36)]'
             }`}
           >
-            <Monitor size={16} className="text-[#acacac] shrink-0" />
+            <span className="w-6 flex items-center justify-center shrink-0">
+              <Monitor size={16} className="text-[#acacac]" />
+            </span>
             <span className="flex-1 text-[15px] text-[#fafafa]">
               {t('mobileMoreKeys.desktopWidth', 'Desktop width')}
             </span>
@@ -220,10 +228,10 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
           </div>
         </div>
 
-        {/* Group 2: Named Ctrl Shortcuts */}
+        {/* Group 2: Named Ctrl Shortcuts (13px sentence-case SectionHeader, 16px inset separators) */}
         {namedShortcuts.length > 0 && (
-          <div className="mt-4">
-            <div className="px-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+          <div>
+            <div className="px-4 pt-4 pb-[6px] text-[13px] font-medium text-[#acacac]">
               {t('mobileMoreKeys.shortcuts', 'Shortcuts')}
             </div>
             <div className="rounded-[16px] bg-[#262626] overflow-hidden">
@@ -236,14 +244,15 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
                     onBuiltInKey(shortcut);
                     onClose();
                   }}
-                  className={`w-full min-h-[48px] px-4 flex items-center justify-between text-left active:bg-white/[0.06] disabled:opacity-40 transition-colors cursor-pointer ${
-                    idx < namedShortcuts.length - 1 ? 'border-b border-white/[0.07]' : ''
-                  }`}
+                  className="relative w-full min-h-[48px] px-4 py-2 flex items-center justify-between gap-3 text-left active:bg-[rgba(120,120,128,0.36)] disabled:opacity-40 transition-colors cursor-pointer"
                 >
                   <span className="text-[15px] text-[#fafafa]">{name}</span>
-                  <span className="font-mono text-[14px] text-[#acacac]">
+                  <span className="text-[15px] text-[#acacac]">
                     {shortcut.label.replace('Ctrl+', '⌃')}
                   </span>
+                  {idx < namedShortcuts.length - 1 && (
+                    <span className="pointer-events-none absolute bottom-0 left-4 right-0 h-px bg-white/[0.07]" />
+                  )}
                 </button>
               ))}
             </div>
@@ -251,8 +260,8 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
         )}
 
         {/* Group 3: Keys grid */}
-        <div className="mt-4">
-          <div className="px-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+        <div>
+          <div className="px-4 pt-4 pb-[6px] text-[13px] font-medium text-[#acacac]">
             {t('mobileMoreKeys.keys', 'Keys')}
           </div>
           <div className="flex flex-wrap gap-2">
@@ -288,8 +297,8 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
         </div>
 
         {/* Group 4: Your keys + ghost "+ Add" */}
-        <div className="mt-4">
-          <div className="px-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+        <div>
+          <div className="px-4 pt-4 pb-[6px] text-[13px] font-medium text-[#acacac]">
             {t('mobileMoreKeys.yourKeys', 'Your keys')}
           </div>
           <div className="flex flex-wrap gap-2">

@@ -522,7 +522,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
               cancelRowPendingPresses();
             }
           }}
-          className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-[7px]"
+          className="flex-1 min-w-0 h-full flex items-center gap-2 overflow-x-auto no-scrollbar"
         >
           {/* Optional Smart Rail: Agent-contextual capsule at front of row */}
           {shownSmartKeys && (
@@ -717,9 +717,13 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             aria-label={t('mobileKeys.dismissKeyboard', 'Dismiss keyboard')}
             className="w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#fafafa] shrink-0 select-none transition-opacity"
           >
-            <span className="relative flex flex-col items-center justify-start w-[18px] h-[18px]">
+            <span className="relative inline-flex items-start justify-center w-[18px] h-[18px]">
               <Keyboard size={15} strokeWidth={2} className="text-[#fafafa]" />
-              <ChevronDown size={10} strokeWidth={2.5} className="text-[#fafafa] -mt-[3px]" />
+              <ChevronDown
+                size={10}
+                strokeWidth={2.5}
+                className="text-[#fafafa] absolute -bottom-[2px]"
+              />
             </span>
           </button>
         ) : (
@@ -815,10 +819,13 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
                 attachAfterCloseRef.current = () => imageInputRef.current?.click();
                 setAttachSheetOpen(false);
               }}
-              className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[15px] text-[#fafafa] active:bg-white/[0.06] border-b border-white/[0.07] cursor-pointer"
+              className="relative w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left text-[15px] text-[#fafafa] active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
             >
-              <Image size={16} className="text-[#acacac] shrink-0" />
+              <span className="w-6 flex items-center justify-center shrink-0">
+                <Image size={16} className="text-[#acacac]" />
+              </span>
               <span>{t('mobileMoreKeys.photo', 'Photo')}</span>
+              <span className="pointer-events-none absolute bottom-0 left-[52px] right-0 h-px bg-white/[0.07]" />
             </button>
             <button
               type="button"
@@ -826,9 +833,11 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
                 attachAfterCloseRef.current = () => fileInputRef.current?.click();
                 setAttachSheetOpen(false);
               }}
-              className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[15px] text-[#fafafa] active:bg-white/[0.06] cursor-pointer"
+              className="w-full min-h-[48px] px-4 py-2 flex items-center gap-3 text-left text-[15px] text-[#fafafa] active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
             >
-              <Paperclip size={16} className="text-[#acacac] shrink-0" />
+              <span className="w-6 flex items-center justify-center shrink-0">
+                <Paperclip size={16} className="text-[#acacac]" />
+              </span>
               <span>{t('mobileMoreKeys.file', 'File')}</span>
             </button>
           </div>
@@ -836,7 +845,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             <button
               type="button"
               onClick={() => setAttachSheetOpen(false)}
-              className="w-full min-h-[48px] px-4 flex items-center justify-center text-[15px] font-medium text-[#fafafa] active:bg-white/[0.06] cursor-pointer"
+              className="w-full min-h-[48px] px-4 flex items-center justify-center text-[15px] font-medium text-[#fafafa] active:bg-[rgba(120,120,128,0.36)] transition-colors cursor-pointer"
             >
               {t('common.cancel', 'Cancel')}
             </button>
