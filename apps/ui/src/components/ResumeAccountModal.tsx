@@ -29,9 +29,20 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   const [cwd, setCwd] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [submitErr, setSubmitErr] = useState<string | null>(null);
+  const initializedSessionRef = React.useRef<string | null>(null);
 
   useEffect(() => {
+    if (!sessionId) {
+      initializedSessionRef.current = null;
+      return;
+    }
     if (!data) return;
+    const isNewSession = initializedSessionRef.current !== sessionId;
+    const stillValid = data.candidates.some((c) => c.account.id === selectedAccountId);
+    if (!isNewSession && selectedAccountId && stillValid) {
+      return;
+    }
+    initializedSessionRef.current = sessionId;
     setCwd(data.session.cwd || '');
     const rec =
       data.candidates.find(
@@ -42,7 +53,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
       data.candidates[0];
     setSelectedAccountId(rec?.account.id ?? '');
     setSubmitErr(null);
-  }, [data]);
+  }, [data, sessionId, selectedAccountId]);
 
   if (!sessionId) return null;
 

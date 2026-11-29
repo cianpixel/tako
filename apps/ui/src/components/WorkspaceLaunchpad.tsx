@@ -6,6 +6,7 @@ import {
   Clock,
   Copy,
   FolderPlus,
+  Loader2,
   Play,
   Search,
   Terminal as TerminalIcon,
@@ -47,6 +48,7 @@ interface WorkspaceLaunchpadProps {
   onStartAntigravity: () => void;
   onCreateWorktree: () => void;
   onResumeSession: (sessionId: string) => void;
+  launchingAction?: 'codex' | 'antigravity' | 'shell' | null;
 }
 
 function formatRelativeShort(iso?: string): string {
@@ -75,6 +77,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   onStartAntigravity,
   onCreateWorktree,
   onResumeSession,
+  launchingAction = null,
 }) => {
   const { t } = useTranslation();
   const [sessionFilter, setSessionFilter] = useState('');
@@ -241,11 +244,16 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
         <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
           <button
             type="button"
+            disabled={Boolean(launchingAction)}
             onClick={onStartCodex}
-            className="group text-left p-3 sm:p-4 rounded-xl border border-white/[0.1] bg-[#171717] hover:bg-[#222222] active:bg-[#222222] hover:border-white/[0.18] transition-all space-y-1.5 sm:space-y-2 cursor-pointer"
+            className="group text-left p-3 sm:p-4 rounded-xl border border-white/[0.1] bg-[#171717] hover:bg-[#222222] active:bg-[#222222] hover:border-white/[0.18] disabled:opacity-60 disabled:pointer-events-none transition-all space-y-1.5 sm:space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
+              {launchingAction === 'codex' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#f0f0f0]" />
+              ) : (
+                <OpenAIIcon className="w-4 h-4 text-[#f0f0f0]" />
+              )}
               <kbd className="hidden sm:inline text-[10px] font-mono text-[#737373] group-hover:text-[#acacac]">⌃⇧K</kbd>
             </div>
             <div className="text-[12.5px] sm:text-xs font-semibold text-[#f0f0f0] leading-snug">
@@ -258,11 +266,16 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
 
           <button
             type="button"
+            disabled={Boolean(launchingAction)}
             onClick={onStartAntigravity}
-            className="group text-left p-3 sm:p-4 rounded-xl border border-white/[0.1] bg-[#171717] hover:bg-[#222222] active:bg-[#222222] hover:border-white/[0.18] transition-all space-y-1.5 sm:space-y-2 cursor-pointer"
+            className="group text-left p-3 sm:p-4 rounded-xl border border-white/[0.1] bg-[#171717] hover:bg-[#222222] active:bg-[#222222] hover:border-white/[0.18] disabled:opacity-60 disabled:pointer-events-none transition-all space-y-1.5 sm:space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              <AntigravityIcon className="w-4 h-4" />
+              {launchingAction === 'antigravity' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#f0f0f0]" />
+              ) : (
+                <AntigravityIcon className="w-4 h-4" />
+              )}
               <kbd className="hidden sm:inline text-[10px] font-mono text-[#737373] group-hover:text-[#acacac]">AGY</kbd>
             </div>
             <div className="text-[12.5px] sm:text-xs font-semibold text-[#f0f0f0] leading-snug">
@@ -275,11 +288,14 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
 
           <button
             type="button"
+            disabled={Boolean(launchingAction)}
             onClick={onNewShell}
-            className="group text-left p-3 sm:p-4 rounded-xl border border-white/[0.07] bg-[#171717] hover:bg-[#1b1b1f] active:bg-[#222222] hover:border-white/[0.14] transition-all space-y-1.5 sm:space-y-2 cursor-pointer"
+            className="group text-left p-3 sm:p-4 rounded-xl border border-white/[0.07] bg-[#171717] hover:bg-[#1b1b1f] active:bg-[#222222] hover:border-white/[0.14] disabled:opacity-60 disabled:pointer-events-none transition-all space-y-1.5 sm:space-y-2 cursor-pointer"
           >
             <div className="flex items-center justify-between">
-              {defaultShell === 'cmd' ? (
+              {launchingAction === 'shell' ? (
+                <Loader2 className="w-4 h-4 animate-spin text-[#f0f0f0]" />
+              ) : defaultShell === 'cmd' ? (
                 <CmdIcon className="w-4 h-4" />
               ) : defaultShell === 'powershell' || defaultShell === 'pwsh' ? (
                 <PowerShellIcon className="w-4 h-4" />

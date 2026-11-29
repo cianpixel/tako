@@ -405,7 +405,7 @@ export default function App() {
         }
         setWorkspaceLayouts(layouts);
         const curKey = normalizePathKey(activeWorktreePath || activeProject?.display_path);
-        if (!curKey || !layouts[curKey]) {
+        if (!activeProjectId && !curKey) {
           const first = running[0];
           if (first.project_id) setActiveProjectId(first.project_id);
           if (first.cwd) setActiveWorktreePath(first.cwd);
@@ -509,16 +509,18 @@ export default function App() {
       const live = liveTerminalMap.get(t.id);
       return live ? { ...t, ...live } : t;
     });
-    const scoped = !effectiveWorktreePath
-      ? merged
-      : merged.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
+    const scoped = effectiveWorktreePath
+      ? merged.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath))
+      : activeProjectId
+        ? merged.filter((t) => t.project_id === activeProjectId)
+        : merged;
     // Keep pinned tabs grouped on the left while preserving relative order
     return [...scoped].sort((a, b) => {
       const ap = tabMeta[a.id]?.pinned ? 1 : 0;
       const bp = tabMeta[b.id]?.pinned ? 1 : 0;
       return bp - ap;
     });
-  }, [openTabs, liveTerminalMap, effectiveWorktreePath, tabMeta]);
+  }, [openTabs, liveTerminalMap, effectiveWorktreePath, activeProjectId, tabMeta]);
 
   const workspaceEditorTabs = useMemo(() => {
     if (!effectiveWorktreePath) return openEditorTabs;
@@ -828,6 +830,9 @@ export default function App() {
     return undefined;
   }, [wtMetaVersion, effectiveWorktreePath, activeProject?.default_codex_account_id, codexAccounts]);
 
+  const creatingTerminalRef = React.useRef(false);
+  const [launchingAction, setLaunchingAction] = useState<'codex' | 'antigravity' | 'shell' | null>(null);
+
   const handleNewTerminal = useCallback(
     async (
       command?: string,
@@ -839,6 +844,16 @@ export default function App() {
       shellOverride?: string,
       titleOverride?: string,
     ) => {
+      if (creatingTerminalRef.current) return;
+      creatingTerminalRef.current = true;
+      const trimmedCmd = (command ?? '').trim().toLowerCase();
+      setLaunchingAction(
+        trimmedCmd.startsWith('agy')
+          ? 'antigravity'
+          : trimmedCmd.startsWith('codex')
+            ? 'codex'
+            : 'shell',
+      );
       const targetProjectId = projectOverride ?? activeProjectId;
       const targetCwd = cwdOverride ?? effectiveWorktreePath;
       // Only send account_id when explicitly chosen by the user; otherwise let the Go backend
@@ -882,6 +897,9 @@ export default function App() {
           title: t('app.createTerminalFailedTitle', 'Failed to open terminal'),
           description: msg,
         });
+      } finally {
+        creatingTerminalRef.current = false;
+        setLaunchingAction(null);
       }
     },
     [activeProjectId, effectiveWorktreePath, attachTab, codexAccounts, t],
@@ -2008,6 +2026,7 @@ function SidebarToggleIcon({
                   }
                   onCreateWorktree={() => activeProjectId && setCreateWTProjectId(activeProjectId)}
                   onResumeSession={(sid) => setResumeSessionId(sid)}
+                  launchingAction={launchingAction}
                 />
               </div>
             )}
@@ -2018,7 +2037,11 @@ function SidebarToggleIcon({
               style={{ display: totalWorkspaceTabCount > 0 ? 'flex' : 'none' }}
             >
               {openTabs.map((tab) => {
-                const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(tab.cwd, effectiveWorktreePath);
+                const inCurrentWorkspace = effectiveWorktreePath
+                  ? pathsMatch(tab.cwd, effectiveWorktreePath)
+                  : activeProjectId
+                    ? tab.project_id === activeProjectId
+                    : true;
                 const isVisible = inCurrentWorkspace && visiblePanes.includes(tab.id);
                 const isFocused = inCurrentWorkspace && tab.id === activeTabId;
                 return (
