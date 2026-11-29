@@ -704,36 +704,32 @@ const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }>
   children,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
-  const offsetRef = useRef(0);
   const [offsetY, setOffsetY] = useState(0);
   const [flipLeft, setFlipLeft] = useState(false);
 
+  // Position from the anchor row every render so the result never depends on a
+  // previously applied offset or on where the parent menu was before it clamped.
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
+    const anchor = el?.parentElement;
+    if (!el || !anchor) return;
     const topPad = 12;
     const bottomPad = 28;
     const sidePad = 10;
-    // Measure from the unshifted position so an applied offset never reads as "fits"
-    // and resets itself on the next render.
-    const naturalTop = rect.top - offsetRef.current;
-    const naturalBottom = naturalTop + rect.height;
+    const anchorTop = anchor.getBoundingClientRect().top;
+    const height = el.offsetHeight;
     const limit = window.innerHeight - bottomPad;
     let next = 0;
-    if (naturalBottom > limit) {
-      const overflow = naturalBottom - limit;
-      const maxUp = Math.max(0, naturalTop - topPad);
-      next = -Math.min(overflow, maxUp);
+    if (anchorTop + height > limit) {
+      next = Math.max(topPad - anchorTop, limit - height - anchorTop);
+      next = Math.min(0, Math.round(next));
     }
-    if (next !== offsetRef.current) {
-      offsetRef.current = next;
-      setOffsetY(next);
-    }
-    if (rect.right > window.innerWidth - sidePad) {
+    setOffsetY((prev) => (prev === next ? prev : next));
+    const rect = el.getBoundingClientRect();
+    if (!flipLeft && rect.right > window.innerWidth - sidePad) {
       setFlipLeft(true);
     }
-  }, [children]);
+  });
 
   return (
     <div
