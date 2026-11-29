@@ -16,7 +16,6 @@
     "build:cli": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -SkipUI -SkipDesktop -IncludeCLI",
     "build:zip": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Release",
     "build:nsis": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Installer",
-    "build:msi": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -MSI",
     "build:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Clean",
     "typecheck": "pnpm --filter @tako/ui exec tsc --noEmit",
     "check": "go vet ./... && pnpm typecheck",
