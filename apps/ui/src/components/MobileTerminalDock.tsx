@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
-  ImagePlus,
+  ClipboardPaste,
+  Ellipsis,
+  Image,
   Keyboard,
   Loader2,
-  Monitor,
   Paperclip,
   Plus,
-  Smartphone,
   Sparkles,
 } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -26,7 +26,12 @@ import {
   type SmartRailKeyName,
   useMobileTerminalKeyConfig,
 } from '../utils/mobileTerminalKeys';
-import { MobileCustomKeyModal, MobileRemoveKeySheet } from './MobileCustomKeyModal';
+import {
+  AnimatedBottomSheet,
+  MobileCustomKeyModal,
+  MobileRemoveKeySheet,
+} from './MobileCustomKeyModal';
+import { encodeSpecialMoreKey, MobileMoreKeysSheet } from './MobileMoreKeysSheet';
 
 interface MobileTerminalDockProps {
   terminalId: string;
@@ -35,7 +40,7 @@ interface MobileTerminalDockProps {
   onDismissKeyboard: () => void;
   displayMode: 'phone' | 'desktop';
   onToggleDisplayMode: () => void;
-  onZoom: (step: number) => void;
+  onZoom?: (step: number) => void;
   agentCommand?: string;
   agentTitle?: string;
   activityState?: string;
@@ -59,6 +64,13 @@ const LONG_PRESS_CUSTOM_MS = 400;
 const MOVE_CANCEL_PX = 8;
 const RELEASE_SETTLE_MS = 300;
 
+const LEADING_KEY_IDS = ['esc', 'tab'] as const;
+const ARROW_KEY_IDS = ['up', 'down', 'left', 'right'] as const;
+const LATCH_MODIFIERS: readonly { id: 'ctrl' | 'alt'; label: string }[] = [
+  { id: 'ctrl', label: 'Ctrl' },
+  { id: 'alt', label: 'Alt' },
+];
+
 export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   terminalId,
   canSend,
@@ -66,7 +78,6 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   onDismissKeyboard,
   displayMode,
   onToggleDisplayMode,
-  onZoom,
   agentCommand,
   agentTitle,
   activityState,
@@ -83,7 +94,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   onUploadFiles,
 }) => {
   const { t } = useTranslation();
-  const { config, addCustomKey, removeCustomKey, setSmartRailEnabled } = useMobileTerminalKeyConfig();
+  const { config, addCustomKey, removeCustomKey } = useMobileTerminalKeyConfig();
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const terminalIdRef = useRef(terminalId);
@@ -226,12 +237,13 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [showZoom, setShowZoom] = useState(false);
+  const [moreKeysOpen, setMoreKeysOpen] = useState(false);
+  const [attachSheetOpen, setAttachSheetOpen] = useState(false);
+  const attachAfterCloseRef = useRef<(() => void) | null>(null);
   const [addModalOpen, setAddModalOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<CustomTerminalKey | null>(null);
   const [showPaste, setShowPaste] = useState(true);
 
-  // Check clipboard content when possible; default to visible if browser requires a direct user gesture.
   useEffect(() => {
     let cancelled = false;
     const probeClipboard = async () => {
@@ -248,73 +260,29 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             if (!cancelled) setShowPaste(true);
             return;
           }
-        } else {
-          if (!cancelled) setShowPaste(true);
-          return;
         }
-        let hasContent = false;
-        if ('read' in navigator.clipboard) {
-          try {
-            const items = await navigator.clipboard.read();
-            hasContent = items.some((it) =>
-              it.types.some((tp) => tp.startsWith('image/') || tp === 'text/plain'),
-            );
-          } catch {
-            // fallback to readText below
-          }
-        }
-        if (!hasContent && 'readText' in navigator.clipboard) {
-          const txt = await navigator.clipboard.readText();
-          hasContent = txt.length > 0;
-        }
-        if (!cancelled) setShowPaste(hasContent);
+        const text = await navigator.clipboard.readText();
+        if (!cancelled) setShowPaste(text.length > 0);
       } catch {
         if (!cancelled) setShowPaste(true);
       }
     };
     void probeClipboard();
     const onFocus = () => void probeClipboard();
-    const onVis = () => {
-      if (document.visibilityState === 'visible') void probeClipboard();
-    };
     window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVis);
+    document.addEventListener('visibilitychange', onFocus);
     return () => {
       cancelled = true;
       window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVis);
+      document.removeEventListener('visibilitychange', onFocus);
     };
   }, []);
 
-  const hasActiveMod =
-    modifiers.shift !== 'off' || modifiers.ctrl !== 'off' || modifiers.alt !== 'off';
-
-  const sendBuiltinKey = useCallback(
-    (def: BuiltinTerminalKey) => {
-      if (hasActiveMod && def.baseKey) {
-        const encoded = encodeKeyCombo(def.baseKey, {
-          ctrl: modifiers.ctrl !== 'off',
-          alt: modifiers.alt !== 'off',
-          shift: modifiers.shift !== 'off',
-        });
-        onSendSequence(encoded || def.bytes, def.resetInput);
-        onClearOnceModifiers();
-        return;
-      }
-      onSendSequence(def.bytes, def.resetInput);
-      if (hasActiveMod) {
-        onClearOnceModifiers();
-      }
-    },
-    [hasActiveMod, modifiers, onClearOnceModifiers, onSendSequence],
-  );
-
-  // Repeatable key hold management (400ms delay, 45ms interval)
+  // Repeatable key hold state (Backspace & Arrows)
   const repeatTimeoutRef = useRef<number | null>(null);
   const repeatIntervalRef = useRef<number | null>(null);
-  const repeatMovedRef = useRef(false);
-  const repeatDidFireRef = useRef(false);
-  const repeatStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const didRepeatRef = useRef(false);
+  const repeatStartRef = useRef({ x: 0, y: 0 });
 
   const stopRepeat = useCallback(() => {
     if (repeatTimeoutRef.current !== null) {
@@ -327,45 +295,18 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
     }
   }, []);
 
-  useEffect(() => stopRepeat, [stopRepeat]);
+  useEffect(() => () => stopRepeat(), [stopRepeat]);
 
-  const handleRepeatablePointerDown = (
-    def: BuiltinTerminalKey,
-    e: React.PointerEvent<HTMLButtonElement>,
-  ) => {
+  const cancelRowPendingPresses = useCallback(() => {
+    pressRevisionRef.current += 1;
+    armedRef.current.clear();
     stopRepeat();
-    repeatMovedRef.current = false;
-    repeatDidFireRef.current = false;
-    repeatStartRef.current = { x: e.clientX, y: e.clientY };
+  }, [stopRepeat]);
 
-    repeatTimeoutRef.current = window.setTimeout(() => {
-      if (repeatMovedRef.current) return;
-      repeatDidFireRef.current = true;
-      sendBuiltinKey(def);
-      repeatIntervalRef.current = window.setInterval(() => {
-        if (repeatMovedRef.current) {
-          stopRepeat();
-          return;
-        }
-        sendBuiltinKey(def);
-      }, REPEAT_INTERVAL_MS);
-    }, REPEAT_DELAY_MS);
-  };
-
-  const handleRepeatablePointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (
-      Math.abs(e.clientX - repeatStartRef.current.x) > MOVE_CANCEL_PX ||
-      Math.abs(e.clientY - repeatStartRef.current.y) > MOVE_CANCEL_PX
-    ) {
-      repeatMovedRef.current = true;
-      stopRepeat();
-    }
-  };
-
-  // Custom key long-press (400ms -> remove sheet)
+  // Long-press state for custom key deletion
   const customPressTimerRef = useRef<number | null>(null);
   const customLongPressedRef = useRef(false);
-  const customStartRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const customStartRef = useRef({ x: 0, y: 0 });
 
   const cancelCustomPress = useCallback(() => {
     if (customPressTimerRef.current !== null) {
@@ -374,9 +315,53 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
     }
   }, []);
 
-  useEffect(() => cancelCustomPress, [cancelCustomPress]);
+  useEffect(() => () => cancelCustomPress(), [cancelCustomPress]);
 
-  // Build ordered built-in list with sticky modifiers spliced immediately after Tab
+  const anyModifierActive =
+    modifiers.shift !== 'off' || modifiers.ctrl !== 'off' || modifiers.alt !== 'off';
+
+  const sendBuiltinKey = useCallback(
+    (key: BuiltinTerminalKey) => {
+      if (!canSend) return;
+      if (anyModifierActive && key.baseKey) {
+        const seq = encodeKeyCombo(key.baseKey, {
+          ctrl: modifiers.ctrl !== 'off',
+          alt: modifiers.alt !== 'off',
+          shift: modifiers.shift !== 'off',
+        });
+        onClearOnceModifiers();
+        if (seq) onSendSequence(seq, key.resetInput);
+        return;
+      }
+      onSendSequence(key.bytes, key.resetInput);
+    },
+    [canSend, anyModifierActive, modifiers, onClearOnceModifiers, onSendSequence],
+  );
+
+  const startRepeatForKey = (key: BuiltinTerminalKey, e: React.PointerEvent) => {
+    if (!canSend) return;
+    stopRepeat();
+    didRepeatRef.current = false;
+    repeatStartRef.current = { x: e.clientX, y: e.clientY };
+    if (!key.repeatable) return;
+    repeatTimeoutRef.current = window.setTimeout(() => {
+      didRepeatRef.current = true;
+      sendBuiltinKey(key);
+      repeatIntervalRef.current = window.setInterval(() => {
+        sendBuiltinKey(key);
+      }, REPEAT_INTERVAL_MS);
+    }, REPEAT_DELAY_MS);
+  };
+
+  const handleRepeatMove = (e: React.PointerEvent) => {
+    if (
+      Math.abs(e.clientX - repeatStartRef.current.x) > MOVE_CANCEL_PX ||
+      Math.abs(e.clientY - repeatStartRef.current.y) > MOVE_CANCEL_PX
+    ) {
+      stopRepeat();
+    }
+  };
+
   const visibleBuiltins = useMemo(() => {
     const hidden = new Set(config.hiddenBuiltins);
     return config.builtinOrder
@@ -385,81 +370,75 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       .filter((k): k is BuiltinTerminalKey => Boolean(k));
   }, [config.builtinOrder, config.hiddenBuiltins]);
 
-  const tabIndex = visibleBuiltins.findIndex((k) => k.id === 'tab');
-  const beforeModifiers = tabIndex >= 0 ? visibleBuiltins.slice(0, tabIndex + 1) : [];
-  const afterModifiers = tabIndex >= 0 ? visibleBuiltins.slice(tabIndex + 1) : visibleBuiltins;
+  const leadingKeys = useMemo(
+    () =>
+      LEADING_KEY_IDS.map((id) => BUILTIN_KEY_MAP.get(id)).filter((k): k is BuiltinTerminalKey =>
+        Boolean(k),
+      ),
+    [],
+  );
+  const arrowKeys = useMemo(
+    () =>
+      ARROW_KEY_IDS.map((id) => BUILTIN_KEY_MAP.get(id)).filter((k): k is BuiltinTerminalKey =>
+        Boolean(k),
+      ),
+    [],
+  );
+  const backspaceKey = BUILTIN_KEY_MAP.get('backspace');
 
   const visibleCustomKeys = useMemo(
     () => config.customKeys.filter((k) => !k.hidden),
     [config.customKeys],
   );
 
-  const renderBuiltinKey = (def: BuiltinTerminalKey) => {
-    const disabledCls = !canSend ? 'opacity-40 pointer-events-none' : '';
-    if (def.repeatable) {
-      return (
-        <button
-          key={def.id}
-          type="button"
-          disabled={!canSend}
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => {
-            armRowKey(def.id);
-            handleRepeatablePointerDown(def, e);
-          }}
-          onPointerMove={handleRepeatablePointerMove}
-          onPointerUp={stopRepeat}
-          onPointerCancel={stopRepeat}
-          onPointerLeave={stopRepeat}
-          onClick={(e) => {
-            if (repeatDidFireRef.current) {
-              repeatDidFireRef.current = false;
-              settleRow();
-              return;
-            }
-            fireRowKey(def.id, e, () => sendBuiltinKey(def));
-          }}
-          className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${disabledCls}`}
-        >
-          {def.label}
-        </button>
-      );
-    }
+  const renderBuiltInButton = (key: BuiltinTerminalKey) => (
+    <button
+      key={key.id}
+      type="button"
+      disabled={!canSend}
+      onMouseDown={(e) => e.preventDefault()}
+      onPointerDown={(e) => {
+        armRowKey(`builtin:${key.id}`);
+        startRepeatForKey(key, e);
+      }}
+      onPointerMove={handleRepeatMove}
+      onPointerUp={stopRepeat}
+      onPointerCancel={stopRepeat}
+      onPointerLeave={stopRepeat}
+      onClick={(e) => {
+        if (didRepeatRef.current) {
+          didRepeatRef.current = false;
+          settleRow();
+          return;
+        }
+        fireRowKey(`builtin:${key.id}`, e, () => sendBuiltinKey(key));
+      }}
+      className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${
+        !canSend ? 'opacity-40 pointer-events-none' : ''
+      }`}
+    >
+      {key.label}
+    </button>
+  );
 
-    return (
-      <button
-        key={def.id}
-        type="button"
-        disabled={!canSend}
-        onMouseDown={(e) => e.preventDefault()}
-        onPointerDown={() => armRowKey(def.id)}
-        onClick={(e) => fireRowKey(def.id, e, () => sendBuiltinKey(def))}
-        className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${disabledCls}`}
-      >
-        {def.label}
-      </button>
-    );
-  };
-
-  const renderModifierKey = (name: ModifierName, label: string) => {
-    const state = modifiers[name];
-    const cls =
+  const renderLatchKey = (mod: 'ctrl' | 'alt', label: string) => {
+    const state = modifiers[mod];
+    const visual =
       state === 'locked'
-        ? 'bg-[#fafafa] border-[#fafafa] text-[#0a0a0a]'
+        ? 'bg-[#fafafa] text-[#0a0a0a] border border-transparent'
         : state === 'once'
-          ? 'bg-[#262626] border-[#fafafa] text-[#fafafa]'
-          : 'bg-[#262626] active:opacity-70 border-transparent text-[#fafafa]';
-
+          ? 'bg-[#262626] text-[#fafafa] border border-[#fafafa]'
+          : 'bg-[#262626] text-[#fafafa] border border-transparent';
     return (
       <button
-        key={`mod-${name}`}
+        key={mod}
         type="button"
         disabled={!canSend}
-        aria-pressed={state !== 'off'}
         onMouseDown={(e) => e.preventDefault()}
-        onPointerDown={() => armRowKey(`mod:${name}`)}
-        onClick={(e) => fireRowKey(`mod:${name}`, e, () => onToggleModifier(name))}
-        className={`h-8 min-w-[34px] px-[9px] rounded-[12px] border font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-colors ${cls} ${
+        onPointerDown={() => armRowKey(`mod:${mod}`)}
+        onClick={(e) => fireRowKey(`mod:${mod}`, e, () => onToggleModifier(mod))}
+        aria-pressed={state !== 'off'}
+        className={`h-8 min-w-[34px] px-[9px] rounded-[12px] active:opacity-70 font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-all ${visual} ${
           !canSend ? 'opacity-40 pointer-events-none' : ''
         }`}
       >
@@ -469,12 +448,8 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
   };
 
   return (
-    <div
-      className={`md:hidden relative shrink-0 flex flex-col bg-[#171717] ${
-        kbOpen ? '' : 'pb-[env(safe-area-inset-bottom)]'
-      }`}
-    >
-      {/* Hidden Native Photo & File Pickers */}
+    <div className="md:hidden flex flex-col bg-[#171717] pb-[env(safe-area-inset-bottom)] shrink-0 z-20">
+      {/* Hidden File Inputs */}
       <input
         ref={imageInputRef}
         type="file"
@@ -497,102 +472,69 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         }}
       />
 
-      {showZoom && (
-        <div className="absolute bottom-full right-2 z-30 mb-1 flex rounded-xl border border-white/15 bg-[#262626] p-1 text-white shadow-lg">
-          {[
-            { step: -1, label: t('terminal.zoomOut', 'Zoom out'), text: '−' },
-            { step: 0, label: t('terminal.resetZoom', 'Reset zoom'), text: t('terminal.resetZoom', 'Reset zoom') },
-            { step: 1, label: t('terminal.zoomIn', 'Zoom in'), text: '+' },
-          ].map(({ step, label, text }) => (
-            <button key={step} type="button" aria-label={label}
-              className="min-h-11 min-w-11 rounded-lg px-2 text-sm active:bg-white/10"
-              onMouseDown={(e) => e.preventDefault()} onClick={() => onZoom(step)}>
-              {text}
-            </button>
-          ))}
-        </div>
-      )}
-
-      {/* Row 1: Accessory Key Bar (46px, exact tokens: bgPanel #171717, key bgRaised #262626, height 32, radius 12) */}
+      {/* Row 1: Virtual Key Rail (46px) + Pinned right-side ⋯ More Keys button */}
       <div
         className="h-[46px] flex items-center gap-2 px-2 border-t border-white/[0.07] bg-[#171717]"
         onTouchStart={(e) => {
-          const touch = e.touches[0];
-          if (!touch) return;
-          rowTouchRef.current = { down: true, moved: false, x: touch.pageX, y: touch.pageY };
           clearSettleTimer();
+          const t0 = e.touches[0];
+          rowTouchRef.current = {
+            down: true,
+            moved: false,
+            x: t0 ? t0.clientX : 0,
+            y: t0 ? t0.clientY : 0,
+          };
         }}
         onTouchMove={(e) => {
-          const touch = e.touches[0];
-          if (!touch) return;
-          const start = rowTouchRef.current;
-          if (!start.moved && Math.hypot(touch.pageX - start.x, touch.pageY - start.y) > MOVE_CANCEL_PX) {
-            start.moved = true;
-            pressRevisionRef.current += 1;
-            stopRepeat();
-            cancelCustomPress();
+          const t0 = e.touches[0];
+          if (!t0 || rowTouchRef.current.moved) return;
+          if (
+            Math.hypot(t0.clientX - rowTouchRef.current.x, t0.clientY - rowTouchRef.current.y) >
+            MOVE_CANCEL_PX
+          ) {
+            rowTouchRef.current.moved = true;
+            cancelRowPendingPresses();
           }
         }}
         onTouchEnd={() => {
           rowTouchRef.current.down = false;
-          if (settleTimerRef.current === null) {
-            settleTimerRef.current = window.setTimeout(settleRow, RELEASE_SETTLE_MS);
-          }
+          rowTouchRef.current.moved = false;
+          clearSettleTimer();
+          settleTimerRef.current = window.setTimeout(() => {
+            settleTimerRef.current = null;
+            commitShownSmartKeys();
+          }, RELEASE_SETTLE_MS);
         }}
         onTouchCancel={() => {
-          pressRevisionRef.current += 1;
-          stopRepeat();
-          cancelCustomPress();
           rowTouchRef.current.down = false;
-          if (settleTimerRef.current === null) {
-            settleTimerRef.current = window.setTimeout(settleRow, RELEASE_SETTLE_MS);
-          }
+          rowTouchRef.current.moved = false;
+          cancelRowPendingPresses();
+          settleRow();
         }}
       >
-        {/* Fixed leading Dismiss Keyboard button (visible only when soft keyboard is open) */}
-        {kbOpen && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDismissKeyboard();
-            }}
-            aria-label={t('mobileKeys.dismissKeyboard', 'Dismiss keyboard')}
-            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
-          >
-            <span className="inline-flex flex-col items-center justify-center leading-none">
-              <Keyboard size={15} strokeWidth={2} className="text-[#fafafa]" />
-              <ChevronDown size={10} strokeWidth={2.5} className="text-[#fafafa] -mt-0.5" />
-            </span>
-          </button>
-        )}
-
-        {/* Horizontally scrollable strip (h-full so 40px Smart Rail capsule is never vertically clipped) */}
+        {/* Scrollable key rail */}
         <div
           ref={scrollRef}
           onScroll={(e) => {
             const x = e.currentTarget.scrollLeft;
-            const moved = x !== lastScrollLeftRef.current;
-            lastScrollLeftRef.current = x;
-            if (moved && rowTouchRef.current.down) {
-              pressRevisionRef.current += 1;
-              stopRepeat();
-              cancelCustomPress();
+            if (Math.abs(x - lastScrollLeftRef.current) > 0.5) {
+              lastScrollLeftRef.current = x;
+              cancelRowPendingPresses();
             }
           }}
-          className="flex-1 min-w-0 h-full flex items-center gap-2 overflow-x-auto no-scrollbar"
+          className="flex-1 min-w-0 flex items-center gap-2 overflow-x-auto no-scrollbar py-[7px]"
         >
-          {/* 0. Smart Rail Capsule (when enabled and an AI agent is running in this tab) */}
+          {/* Optional Smart Rail: Agent-contextual capsule at front of row */}
           {shownSmartKeys && (
             <>
-              <div className="h-10 flex items-center gap-1 pl-2 pr-1 rounded-[16px] border border-[#fafafa]/[0.09] bg-[#1f1f1f] shrink-0">
-                <span className="inline-flex items-center justify-center text-[#acacac] shrink-0">
+              <div className="h-[40px] flex items-center gap-1 pl-2 pr-1 rounded-[16px] border border-[#fafafa]/[0.09] bg-[#1f1f1f] shrink-0">
+                <span className="inline-flex items-center justify-center shrink-0 text-[#acacac]">
                   {shownSmartKeys.agent === 'codex' ? (
-                    <OpenAIIcon className="w-[13px] h-[13px]" />
+                    <OpenAIIcon className="w-[13px] h-[13px] text-[#fafafa]" />
                   ) : shownSmartKeys.agent === 'antigravity' ? (
                     <AntigravityIcon className="w-[13px] h-[13px]" />
                   ) : (
-                    <Sparkles size={13} strokeWidth={2} />
+                    <Sparkles size={13} className="text-[#fafafa]" />
                   )}
                 </span>
                 {shownSmartKeys.keys.map((sk) => {
@@ -639,43 +581,54 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             </>
           )}
 
-          {/* 1. Phone / Desktop Display Mode Toggle */}
-          <button
-            type="button"
-            disabled={!canSend}
-            onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={() => armRowKey('displayMode')}
-            onClick={(e) => fireRowKey('displayMode', e, onToggleDisplayMode)}
-            title={
-              displayMode === 'phone'
-                ? t('mobileKeys.switchToDesktopFit', 'Switch to desktop view')
-                : t('mobileKeys.switchToPhoneFit', 'Fit terminal to phone')
-            }
-            aria-label={
-              displayMode === 'phone'
-                ? t('mobileKeys.switchToDesktopFit', 'Switch to desktop view')
-                : t('mobileKeys.switchToPhoneFit', 'Fit terminal to phone')
-            }
-            className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity ${
+          {/* 1. Leading keys: Esc, Tab */}
+          {leadingKeys.map(renderBuiltInButton)}
+
+          {/* 2. Latch modifiers: Ctrl, Alt */}
+          {LATCH_MODIFIERS.map(({ id, label }) => renderLatchKey(id, label))}
+
+          {/* 3. Grouped 4-arrow cluster (↑ | ↓ | ← | →) */}
+          <div
+            className={`h-8 inline-flex items-center rounded-[12px] bg-[#262626] overflow-hidden shrink-0 ${
               !canSend ? 'opacity-40 pointer-events-none' : ''
             }`}
           >
-            {displayMode === 'phone' ? (
-              <Monitor size={15} strokeWidth={2} className="text-[#fafafa]" />
-            ) : (
-              <Smartphone size={15} strokeWidth={2} className="text-[#fafafa]" />
-            )}
-          </button>
+            {arrowKeys.map((key, idx) => (
+              <button
+                key={key.id}
+                type="button"
+                disabled={!canSend}
+                onMouseDown={(e) => e.preventDefault()}
+                onPointerDown={(e) => {
+                  armRowKey(`arrow:${key.id}`);
+                  startRepeatForKey(key, e);
+                }}
+                onPointerMove={handleRepeatMove}
+                onPointerUp={stopRepeat}
+                onPointerCancel={stopRepeat}
+                onPointerLeave={stopRepeat}
+                onClick={(e) => {
+                  if (didRepeatRef.current) {
+                    didRepeatRef.current = false;
+                    settleRow();
+                    return;
+                  }
+                  fireRowKey(`arrow:${key.id}`, e, () => sendBuiltinKey(key));
+                }}
+                aria-label={key.label}
+                className={`w-[28px] h-8 inline-flex items-center justify-center font-mono text-[13px] font-medium text-[#fafafa] active:bg-[rgba(120,120,128,0.36)] select-none transition-colors ${
+                  idx > 0 ? 'border-l border-[rgba(120,120,128,0.36)]' : ''
+                }`}
+              >
+                {key.label}
+              </button>
+            ))}
+          </div>
 
-          <button type="button" aria-label={t('terminal.zoom', 'Terminal zoom')} aria-expanded={showZoom}
-            className="h-11 min-w-11 shrink-0 rounded-lg text-sm text-white active:bg-white/10"
-            onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={() => armRowKey('zoom')}
-            onClick={(e) => fireRowKey('zoom', e, () => setShowZoom((shown) => !shown))}>
-            Aa
-          </button>
+          {/* 4. Backspace (⌫) */}
+          {backspaceKey && renderBuiltInButton(backspaceKey)}
 
-          {/* 2. Conditional Paste pill */}
+          {/* 5. Paste icon key */}
           {showPaste && (
             <button
               type="button"
@@ -683,22 +636,16 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
               onMouseDown={(e) => e.preventDefault()}
               onPointerDown={() => armRowKey('paste')}
               onClick={(e) => fireRowKey('paste', e, () => void onPaste())}
-              className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] font-mono text-[13px] font-medium shrink-0 select-none inline-flex items-center justify-center transition-opacity ${
+              aria-label={t('terminal.paste', 'Paste')}
+              className={`h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 select-none inline-flex items-center justify-center transition-opacity ${
                 !canSend ? 'opacity-40 pointer-events-none' : ''
               }`}
             >
-              {t('terminal.paste', 'Paste')}
+              <ClipboardPaste size={15} strokeWidth={2} className="text-[#fafafa]" />
             </button>
           )}
 
-          {/* 3. Built-in keys (up to Tab) + Sticky Modifiers (Shift, Ctrl, Alt) + remaining built-ins */}
-          {beforeModifiers.map(renderBuiltinKey)}
-          {renderModifierKey('shift', 'Shift')}
-          {renderModifierKey('ctrl', 'Ctrl')}
-          {renderModifierKey('alt', 'Alt')}
-          {afterModifiers.map(renderBuiltinKey)}
-
-          {/* 4. Custom Keys (subtle border to tell apart from built-in; long-press 400ms opens remove sheet) */}
+          {/* 6. Custom Keys (subtle border; long-press 400ms opens remove sheet) */}
           {visibleCustomKeys.map((item) => (
             <button
               key={item.id}
@@ -745,74 +692,94 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
               {item.label}
             </button>
           ))}
+        </div>
 
-          {/* 5. Always-last "+" Add Custom Shortcut button */}
+        {/* Pinned outside scroll: ⋯ More keys button */}
+        <button
+          type="button"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setMoreKeysOpen(true)}
+          aria-label={t('mobileMoreKeys.title', 'More keys')}
+          className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
+        >
+          <Ellipsis size={16} strokeWidth={2.2} className="text-[#fafafa]" />
+        </button>
+      </div>
+
+      {/* Row 2: Leading (+ / Hide keyboard) | Filled "Type into terminal" field | Trailing File button */}
+      <div className="flex items-center gap-2 px-3 py-2 bg-[#171717]">
+        {/* Leading 38x38 round button: hide keyboard when keyboard is up, otherwise + for Photo/File */}
+        {kbOpen ? (
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={() => armRowKey('addKey')}
-            onClick={(e) => fireRowKey('addKey', e, () => setAddModalOpen(true))}
-            aria-label={t('mobileKeys.addShortcut', 'Add Shortcut')}
-            className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
+            onClick={onDismissKeyboard}
+            aria-label={t('mobileKeys.dismissKeyboard', 'Dismiss keyboard')}
+            className="w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#fafafa] shrink-0 select-none transition-opacity"
           >
-            <Plus size={15} strokeWidth={2.2} className="text-[#fafafa]" />
+            <span className="relative flex flex-col items-center justify-start w-[18px] h-[18px]">
+              <Keyboard size={15} strokeWidth={2} className="text-[#fafafa]" />
+              <ChevronDown size={10} strokeWidth={2.5} className="text-[#fafafa] -mt-[3px]" />
+            </span>
           </button>
-        </div>
-      </div>
+        ) : (
+          <button
+            type="button"
+            disabled={!canSend || uploadingFiles}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setAttachSheetOpen(true)}
+            aria-label={
+              uploadingFiles
+                ? t('mobileMoreKeys.uploading', 'Uploading…')
+                : t('terminal.attachPhotoOrFile', 'Attach a photo or file')
+            }
+            className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#fafafa] shrink-0 select-none transition-opacity ${
+              !canSend || uploadingFiles ? 'opacity-40 pointer-events-none' : ''
+            }`}
+          >
+            {uploadingFiles ? (
+              <Loader2 size={17} strokeWidth={2.2} className="animate-spin text-[#acacac]" />
+            ) : (
+              <Plus size={19} strokeWidth={2} className="text-[#fafafa]" />
+            )}
+          </button>
+        )}
 
-      {/* Row 2: Live Input Bar (composerSurface #1f1f1f, inputBorder #737373, 16px mono) + Circular 38x38 Attach & Mic */}
-      <div className="flex items-center gap-2 px-3 py-2 bg-[#171717]">
+        {/* Filled single-line live input field (44px, translucentFill, 16px mono, no border/label) */}
         <div
           onClick={() => {
             if (canSend) liveInputRef.current?.focus();
           }}
-          className={`flex-1 min-w-0 min-h-[44px] flex items-center gap-2 px-3 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus-within:border-[#3276f2] focus-within:ring-1 focus-within:ring-[#3276f2] cursor-text ${
+          className={`relative flex-1 min-w-0 min-h-[44px] flex items-center px-3 rounded-[12px] bg-[rgba(120,120,128,0.36)] cursor-text ${
             !canSend ? 'opacity-40 pointer-events-none' : ''
           }`}
         >
-          <Keyboard size={17} strokeWidth={2} className="text-[#acacac] shrink-0" />
-          <div className="flex-1 min-w-0 flex flex-col justify-center py-1">
-            <span className="text-[12px] font-semibold text-[#fafafa] leading-tight select-none truncate">
-              {t('terminal.liveInput', 'Live input')}
-            </span>
-            <textarea
-              ref={liveInputRef}
-              rows={1}
-              disabled={!canSend}
-              value={liveValue}
-              onChange={onLiveChange}
-              onKeyDown={onLiveKeyDown}
-              enterKeyHint="send"
-              autoComplete="off"
-              autoCorrect="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              placeholder={t('terminal.tapToType', 'Tap to show keyboard')}
-              className="w-full bg-transparent font-mono text-[16px] leading-[20px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none resize-none overflow-hidden whitespace-nowrap"
-            />
-          </div>
+          <textarea
+            ref={liveInputRef}
+            rows={1}
+            disabled={!canSend}
+            value={liveValue}
+            onChange={onLiveChange}
+            onKeyDown={onLiveKeyDown}
+            enterKeyHint="send"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="none"
+            spellCheck={false}
+            placeholder={t('terminal.typeIntoTerminal', 'Type into terminal')}
+            aria-label={t('terminal.liveInput', 'Live terminal input')}
+            className="w-full bg-transparent font-mono text-[16px] leading-[22px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none resize-none overflow-hidden whitespace-nowrap py-0 m-0"
+          />
+          {uploadingFiles && (
+            <div className="pointer-events-none absolute inset-0 rounded-[12px] bg-[#262626] px-3 flex items-center">
+              <span className="text-[14px] text-[#acacac] truncate">
+                {t('mobileMoreKeys.uploading', 'Uploading…')}
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Circular 38x38 Attach Photo button */}
-        <button
-          type="button"
-          disabled={!canSend || uploadingFiles}
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => imageInputRef.current?.click()}
-          title={t('terminal.attachImage', 'Photo / Image')}
-          aria-label={t('terminal.attachImage', 'Photo / Image')}
-          className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity ${
-            !canSend || uploadingFiles ? 'opacity-40 pointer-events-none' : ''
-          }`}
-        >
-          {uploadingFiles ? (
-            <Loader2 size={17} strokeWidth={2.4} className="animate-spin text-[#acacac]" />
-          ) : (
-            <ImagePlus size={17} strokeWidth={2.4} className="text-[#acacac]" />
-          )}
-        </button>
-
-        {/* Circular 38x38 Attach File button */}
+        {/* Trailing 38x38 round button: quick 1-tap File attach */}
         <button
           type="button"
           disabled={!canSend || uploadingFiles}
@@ -820,31 +787,95 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
           onClick={() => fileInputRef.current?.click()}
           title={t('terminal.attachFile', 'Send File')}
           aria-label={t('terminal.attachFile', 'Send File')}
-          className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#acacac] shrink-0 select-none transition-opacity ${
+          className={`w-[38px] h-[38px] rounded-full bg-[#262626] active:opacity-70 flex items-center justify-center text-[#fafafa] shrink-0 select-none transition-opacity ${
             !canSend || uploadingFiles ? 'opacity-40 pointer-events-none' : ''
           }`}
         >
-          <Paperclip size={17} strokeWidth={2.4} className="text-[#acacac]" />
+          <Paperclip size={17} strokeWidth={2.2} className="text-[#fafafa]" />
         </button>
       </div>
 
-      {/* Add Shortcut Modal (Shortcut Combo / Text Macro / Manage Shortcuts / Smart Rail) */}
+      {/* Attach Action Sheet (Photo / File), opened by leading + button */}
+      <AnimatedBottomSheet
+        open={attachSheetOpen}
+        onClose={() => setAttachSheetOpen(false)}
+        onAfterClose={() => {
+          const run = attachAfterCloseRef.current;
+          attachAfterCloseRef.current = null;
+          run?.();
+        }}
+        zIndexClass="z-[120]"
+        maxWidthClass="sm:max-w-[380px]"
+      >
+        <div className="px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] space-y-2.5">
+          <div className="rounded-[16px] bg-[#262626] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => {
+                attachAfterCloseRef.current = () => imageInputRef.current?.click();
+                setAttachSheetOpen(false);
+              }}
+              className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[15px] text-[#fafafa] active:bg-white/[0.06] border-b border-white/[0.07] cursor-pointer"
+            >
+              <Image size={16} className="text-[#acacac] shrink-0" />
+              <span>{t('mobileMoreKeys.photo', 'Photo')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                attachAfterCloseRef.current = () => fileInputRef.current?.click();
+                setAttachSheetOpen(false);
+              }}
+              className="w-full min-h-[48px] px-4 flex items-center gap-3 text-left text-[15px] text-[#fafafa] active:bg-white/[0.06] cursor-pointer"
+            >
+              <Paperclip size={16} className="text-[#acacac] shrink-0" />
+              <span>{t('mobileMoreKeys.file', 'File')}</span>
+            </button>
+          </div>
+          <div className="rounded-[16px] bg-[#262626] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setAttachSheetOpen(false)}
+              className="w-full min-h-[48px] px-4 flex items-center justify-center text-[15px] font-medium text-[#fafafa] active:bg-white/[0.06] cursor-pointer"
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
+          </div>
+        </div>
+      </AnimatedBottomSheet>
+
+      {/* More keys sheet (opened by pinned ⋯ button) */}
+      <MobileMoreKeysSheet
+        open={moreKeysOpen}
+        onClose={() => setMoreKeysOpen(false)}
+        canSend={canSend}
+        canPaste={showPaste}
+        isAttaching={uploadingFiles}
+        phoneDisplay={displayMode === 'phone'}
+        builtInKeys={visibleBuiltins}
+        customKeys={config.customKeys}
+        onPaste={() => void onPaste()}
+        onAttachImage={() => imageInputRef.current?.click()}
+        onAttachFile={() => fileInputRef.current?.click()}
+        onToggleDisplay={onToggleDisplayMode}
+        onBuiltInKey={sendBuiltinKey}
+        onSpecialKey={(id) => {
+          const seq = encodeSpecialMoreKey(id);
+          if (seq) onSendSequence(seq, false);
+        }}
+        onCustomKey={(item) => onSendSequence(item.bytes, item.pressEnter)}
+        onDeleteCustomKey={(item) => setRemoveTarget(item)}
+        onAddCustomKey={() => setAddModalOpen(true)}
+      />
+
+      {/* Add a key modal (Key combo | Text segmented control) */}
       <MobileCustomKeyModal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         onAdd={addCustomKey}
-        onManageShortcuts={() => {
-          window.dispatchEvent(
-            new CustomEvent('tako:open-settings', { detail: { tab: 'terminal' } }),
-          );
-        }}
-        smartRail={{
-          enabled: config.smartRailEnabled,
-          onChange: setSmartRailEnabled,
-        }}
       />
 
-      {/* Long-press Remove Custom Shortcut Sheet */}
+      {/* Long-press Remove Custom Key Sheet */}
       <MobileRemoveKeySheet
         target={removeTarget}
         onCancel={() => setRemoveTarget(null)}

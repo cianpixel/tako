@@ -14,15 +14,17 @@ const SHEET_SHOW_MS = 480;
 const SHEET_HIDE_MS = 300;
 
 /** Shared animated iOS-style bottom sheet shell (slide up/down on iOS sheet curve + drag handle to dismiss). */
-const AnimatedBottomSheet: React.FC<{
+export const AnimatedBottomSheet: React.FC<{
   open: boolean;
   onClose: () => void;
+  onAfterClose?: () => void;
   zIndexClass?: string;
   maxWidthClass?: string;
   children: React.ReactNode;
 }> = ({
   open,
   onClose,
+  onAfterClose,
   zIndexClass = 'z-[120]',
   maxWidthClass = 'sm:max-w-[420px]',
   children,
@@ -33,6 +35,8 @@ const AnimatedBottomSheet: React.FC<{
   const [dragging, setDragging] = useState(false);
   const dragStartYRef = useRef(0);
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  const onAfterCloseRef = useRef(onAfterClose);
+  onAfterCloseRef.current = onAfterClose;
 
   useEffect(() => {
     if (open) {
@@ -46,6 +50,7 @@ const AnimatedBottomSheet: React.FC<{
       setMounted(false);
       setDragY(0);
       setDragging(false);
+      onAfterCloseRef.current?.();
     }, SHEET_HIDE_MS);
     return () => window.clearTimeout(timer);
   }, [open]);
@@ -140,13 +145,48 @@ const AnimatedBottomSheet: React.FC<{
   );
 };
 
-type Step = 'choose-type' | 'shortcut-combo' | 'special-keys' | 'text-macro';
+/** Shared mobile switch: 51x31 track, 27px thumb, foreground-on-canvas contrast in dark mode. */
+export const MobileSwitch: React.FC<{
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+  ariaLabel: string;
+}> = ({ checked, disabled = false, onChange, ariaLabel }) => (
+  <button
+    type="button"
+    role="switch"
+    aria-checked={checked}
+    aria-label={ariaLabel}
+    disabled={disabled}
+    onClick={(e) => {
+      e.stopPropagation();
+      if (!disabled) onChange(!checked);
+    }}
+    style={{
+      transition: `background-color 260ms ${SHEET_CURVE}`,
+    }}
+    className={`relative inline-flex items-center w-[51px] h-[31px] rounded-full shrink-0 cursor-pointer ${
+      checked ? 'bg-[#fafafa]' : 'bg-[rgba(120,120,128,0.36)]'
+    } ${disabled ? 'opacity-40 pointer-events-none' : 'active:opacity-70'}`}
+  >
+    <span
+      style={{
+        transform: checked ? 'translateX(22px)' : 'translateX(2px)',
+        transition: `transform 260ms ${SHEET_CURVE}, background-color 260ms ${SHEET_CURVE}`,
+      }}
+      className={`block w-[27px] h-[27px] rounded-full shadow-xs ${
+        checked ? 'bg-[#0a0a0a]' : 'bg-[#fafafa]'
+      }`}
+    />
+  </button>
+);
 
+type Kind = 'combo' | 'text';
 type ShortcutModId = 'ctrl' | 'alt' | 'shift';
 
-const SHORTCUT_MODIFIERS: readonly { id: ShortcutModId; label: string; glyph?: string }[] = [
+const SHORTCUT_MODIFIERS: readonly { id: ShortcutModId; label: string }[] = [
   { id: 'ctrl', label: 'Ctrl' },
-  { id: 'alt', label: 'Alt', glyph: '⌥' },
+  { id: 'alt', label: 'Alt' },
   { id: 'shift', label: 'Shift' },
 ];
 
@@ -158,32 +198,31 @@ interface MobileCustomKeyModalProps {
   open: boolean;
   onClose: () => void;
   onAdd: (item: Omit<CustomTerminalKey, 'id'>) => void;
-  onManageShortcuts?: () => void;
-  smartRail?: { enabled: boolean; onChange: (enabled: boolean) => void };
 }
 
+/** Add a key to the terminal's row: a key combo built from switches, or text to type. */
 export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
   open,
   onClose,
   onAdd,
-  onManageShortcuts,
-  smartRail,
 }) => {
   const { t } = useTranslation();
-  const [step, setStep] = useState<Step>('choose-type');
+  const [kind, setKind] = useState<Kind>('combo');
+  const [pickingKey, setPickingKey] = useState(false);
 
-  // Shortcut Combo draft (matches reference: defaults to Ctrl + C)
+  // Key combo draft (defaults to Ctrl+C)
   const [shortcutKey, setShortcutKey] = useState('c');
   const [shortcutModifiers, setShortcutModifiers] = useState<ShortcutModId[]>(['ctrl']);
 
-  // Text Macro draft
+  // Text macro draft
   const [macroLabel, setMacroLabel] = useState('');
   const [macroText, setMacroText] = useState('');
   const [macroEnter, setMacroEnter] = useState(true);
 
   useEffect(() => {
     if (!open) return;
-    setStep('choose-type');
+    setKind('combo');
+    setPickingKey(false);
     setShortcutKey('c');
     setShortcutModifiers(['ctrl']);
     setMacroLabel('');
@@ -194,16 +233,17 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (pickingKey) {
+          setPickingKey(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
-
-  const orderedActiveModifiers = useMemo(
-    () => SHORTCUT_MODIFIERS.filter((m) => shortcutModifiers.includes(m.id)),
-    [shortcutModifiers],
-  );
+  }, [open, pickingKey, onClose]);
 
   const previewKeyLabel = useMemo(() => {
     const special = SPECIAL_KEY_BY_ID.get(shortcutKey);
@@ -220,387 +260,277 @@ export const MobileCustomKeyModal: React.FC<MobileCustomKeyModalProps> = ({
     });
   }, [shortcutKey, shortcutModifiers]);
 
-  const toggleModifier = (mod: ShortcutModId) => {
-    setShortcutModifiers((cur) =>
-      cur.includes(mod) ? cur.filter((x) => x !== mod) : [...cur, mod],
-    );
-  };
-
-  const handleShortcutSave = () => {
-    if (!shortcutKey || !shortcutBytes) return;
-    const label = formatComboLabel(previewKeyLabel || shortcutKey, {
+  const shortcutLabel = useMemo(() => {
+    if (!shortcutKey || !shortcutBytes) return '';
+    return formatComboLabel(previewKeyLabel || shortcutKey, {
       ctrl: shortcutModifiers.includes('ctrl'),
       alt: shortcutModifiers.includes('alt'),
       shift: shortcutModifiers.includes('shift'),
     });
-    onAdd({ kind: 'combo', label, bytes: shortcutBytes });
-    onClose();
+  }, [shortcutKey, shortcutBytes, previewKeyLabel, shortcutModifiers]);
+
+  const macroName = macroLabel.trim() || macroText.trim().slice(0, 12);
+  const canAdd = kind === 'combo' ? Boolean(shortcutKey && shortcutBytes) : macroText.trim().length > 0;
+
+  const toggleModifier = (modifier: ShortcutModId, on: boolean) => {
+    setShortcutModifiers((cur) =>
+      on ? (cur.includes(modifier) ? cur : [...cur, modifier]) : cur.filter((x) => x !== modifier),
+    );
   };
 
-  const handleMacroSave = () => {
-    const text = macroText;
-    const label = macroLabel.trim() || text.trim().slice(0, 12);
-    if (!label || !text.trim()) return;
-    const bytes = macroEnter ? `${text}\r` : text;
-    onAdd({ kind: 'macro', label, bytes, command: text, pressEnter: macroEnter });
-    onClose();
+  const pickKey = (key: string) => {
+    setShortcutKey(key);
+    setPickingKey(false);
   };
 
-  const showBack = step !== 'choose-type';
-  const handleBack = () => {
-    if (step === 'special-keys') {
-      setStep('shortcut-combo');
-    } else {
-      setStep('choose-type');
+  const handleAdd = () => {
+    if (kind === 'combo') {
+      if (!shortcutKey || !shortcutBytes) return;
+      onAdd({ kind: 'combo', label: shortcutLabel, bytes: shortcutBytes });
+      onClose();
+      return;
     }
+    if (!macroName || !macroText.trim()) return;
+    const bytes = macroEnter ? `${macroText}\r` : macroText;
+    onAdd({
+      kind: 'macro',
+      label: macroName,
+      bytes,
+      command: macroText,
+      pressEnter: macroEnter,
+    });
+    onClose();
   };
-
-  const specialSelected = SPECIAL_KEY_BY_ID.get(shortcutKey);
 
   return (
-    <AnimatedBottomSheet open={open} onClose={onClose} zIndexClass="z-[120]">
-        {/* Header: Back (30x30) | Centered 15px semibold title | 30px spacer (no border, no X) */}
-        <div className="flex items-center px-4 pb-2 pt-1 shrink-0">
-          {showBack ? (
-            <button
-              type="button"
-              onClick={handleBack}
-              aria-label={t('common.back', 'Back')}
-              className="w-[30px] h-[30px] rounded-[12px] inline-flex items-center justify-center text-[#acacac] active:bg-white/[0.07] cursor-pointer"
-            >
-              <ChevronLeft size={18} />
-            </button>
-          ) : (
-            <div className="w-[30px]" />
-          )}
-          <h3 className="flex-1 text-center text-[15px] font-semibold text-[#fafafa] truncate">
-            {step === 'choose-type' && t('mobileKeys.addShortcut', 'Add Shortcut')}
-            {step === 'shortcut-combo' && t('mobileKeys.shortcutCombo', 'Shortcut Combo')}
-            {step === 'special-keys' && t('mobileKeys.pickKey', 'Pick a key')}
-            {step === 'text-macro' && t('mobileKeys.textMacro', 'Text Macro')}
-          </h3>
-          <div className="w-[30px]" />
-        </div>
-
-        {/* Body */}
-        <div className="overflow-y-auto px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {/* Step 1: Choose Type (iOS-style grouped ListGroup) */}
-          {step === 'choose-type' && (
-            <div className="rounded-[16px] bg-[#262626] overflow-hidden divide-y divide-white/[0.07]">
+    <AnimatedBottomSheet open={open} onClose={onClose} zIndexClass="z-[130]">
+      {pickingKey ? (
+        <>
+          {/* SheetHeader: circular back button + centered title "Key" */}
+          <div className="flex items-center justify-between px-4 pb-2 shrink-0 min-h-[44px]">
+            <div className="w-[44px] flex items-center justify-start">
               <button
                 type="button"
-                onClick={() => setStep('shortcut-combo')}
-                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-white/[0.05] transition-colors cursor-pointer"
+                onClick={() => setPickingKey(false)}
+                aria-label={t('common.back', 'Back')}
+                className="w-9 h-9 rounded-full bg-[#262626] active:opacity-70 inline-flex items-center justify-center text-[#fafafa] transition-opacity cursor-pointer"
               >
-                <div className="min-w-0">
-                  <div className="text-[14px] font-medium text-[#fafafa]">
-                    {t('mobileKeys.shortcutCombo', 'Shortcut Combo')}
-                  </div>
-                  <div className="text-[12px] text-[#898989] mt-0.5">
-                    {t('mobileKeys.shortcutComboDesc', 'Build Ctrl, Alt, and Shift key chords')}
-                  </div>
-                </div>
-                <ChevronRight size={16} className="text-[#898989] shrink-0" />
+                <ChevronLeft size={18} strokeWidth={2.2} />
               </button>
+            </div>
+            <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#fafafa] text-center truncate">
+              {t('mobileKeys.keyLabel', 'Key')}
+            </h3>
+            <div className="w-[44px]" />
+          </div>
 
-              <button
-                type="button"
-                onClick={() => setStep('text-macro')}
-                className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-white/[0.05] transition-colors cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="text-[14px] font-medium text-[#fafafa]">
-                    {t('mobileKeys.textMacro', 'Text Macro')}
-                  </div>
-                  <div className="text-[12px] text-[#898989] mt-0.5">
-                    {t('mobileKeys.textMacroDesc', 'Send custom text command')}
-                  </div>
+          <div className="flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+            <div className="px-4 pt-1 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+              {t('mobileKeys.letterOrSymbol', 'Letter, number or symbol')}
+            </div>
+            <input
+              type="text"
+              value=""
+              autoFocus
+              maxLength={1}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              onChange={(e) => {
+                const raw = e.target.value;
+                const ch = raw.slice(-1);
+                if (ch && ch.trim().length === 1) {
+                  pickKey(ch.toLowerCase());
+                }
+              }}
+              placeholder={shortcutKey.length === 1 ? previewKeyLabel : 'C'}
+              className="w-full h-[56px] rounded-[16px] bg-[#262626] text-center font-mono text-[22px] font-semibold text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
+            />
+
+            {COMBO_PICKER_GROUPS.map((group) => (
+              <div key={group.id} className="mt-4">
+                <div className="px-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+                  {t(group.titleKey, group.defaultTitle)}
                 </div>
-                <ChevronRight size={16} className="text-[#898989] shrink-0" />
-              </button>
-
-              {onManageShortcuts && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onClose();
-                    onManageShortcuts();
+                <div
+                  className="grid gap-1"
+                  style={{
+                    gridTemplateColumns: `repeat(${group.cols}, minmax(0, 1fr))`,
                   }}
-                  className="w-full flex items-center justify-between gap-3 px-4 py-3.5 text-left active:bg-white/[0.05] transition-colors cursor-pointer"
                 >
-                  <div className="min-w-0">
-                    <div className="text-[14px] font-medium text-[#fafafa]">
-                      {t('mobileKeys.manageShortcuts', 'Manage Shortcuts')}
-                    </div>
-                    <div className="text-[12px] text-[#898989] mt-0.5">
-                      {t('mobileKeys.manageShortcutsDesc', 'Show, hide, or reorder shortcut keys')}
-                    </div>
-                  </div>
-                  <ChevronRight size={16} className="text-[#898989] shrink-0" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {step === 'choose-type' && smartRail && (
-            <div className="mt-3 rounded-[16px] bg-[#262626] overflow-hidden">
-              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
-                <div className="min-w-0">
-                  <div className="text-[14px] font-medium text-[#fafafa]">
-                    {t('mobileKeys.smartRailTitle', 'Smart rail')}
-                  </div>
-                  <div className="text-[12px] text-[#898989] mt-0.5">
-                    {t('mobileKeys.smartRailDesc', 'Shows keys for what your agent is doing')}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={smartRail.enabled}
-                  aria-label={t('mobileKeys.smartRailTitle', 'Smart rail')}
-                  onClick={() => smartRail.onChange(!smartRail.enabled)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                    smartRail.enabled ? 'bg-[#3276f2]' : 'bg-[rgba(120,120,128,0.36)]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                      smartRail.enabled ? 'translate-x-5.5' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Step 2: Shortcut Combo */}
-          {step === 'shortcut-combo' && (
-            <div className="pt-2">
-              {/* Live Keycap Preview (no outer card, centered 48px keycaps) */}
-              <div className="flex items-center justify-center flex-wrap gap-2 py-5">
-                {orderedActiveModifiers.map((mod, idx) => (
-                  <React.Fragment key={mod.id}>
-                    {idx > 0 && <span className="text-[16px] text-[#898989]">+</span>}
-                    <span className="h-12 px-3 rounded-[12px] bg-[#262626] border border-white/[0.07] inline-flex items-center justify-center font-mono text-[14px] font-semibold text-[#acacac]">
-                      {mod.label}
-                    </span>
-                  </React.Fragment>
-                ))}
-                {orderedActiveModifiers.length > 0 && (
-                  <span className="text-[16px] text-[#898989]">+</span>
-                )}
-                <span
-                  className={`min-w-[48px] h-12 px-3 rounded-[12px] bg-[#262626] border inline-flex items-center justify-center font-mono text-[17px] font-semibold ${
-                    shortcutBytes
-                      ? 'border-white/[0.07] text-[#fafafa]'
-                      : 'border-[#eab308] text-[#eab308]'
-                  }`}
-                >
-                  {previewKeyLabel}
-                </span>
-              </div>
-
-              {/* Modifiers Section (40px pill chips) */}
-              <div className="mt-3">
-                <div className="text-[11px] uppercase tracking-[0.8px] text-[#898989] mb-2 pl-0.5">
-                  {t('mobileKeys.modifiers', 'Modifiers')}
-                </div>
-                <div className="flex items-center gap-2">
-                  {SHORTCUT_MODIFIERS.map((mod) => {
-                    const selected = shortcutModifiers.includes(mod.id);
+                  {group.keys.map((k) => {
+                    const selected = shortcutKey === k.id;
                     return (
                       <button
-                        key={mod.id}
+                        key={k.id}
                         type="button"
-                        aria-pressed={selected}
-                        onClick={() => toggleModifier(mod.id)}
-                        className={`flex-1 h-10 rounded-full inline-flex items-center justify-center gap-1 transition-colors cursor-pointer ${
+                        onClick={() => pickKey(k.id)}
+                        className={`h-[44px] rounded-[12px] font-mono text-[13px] font-semibold inline-flex items-center justify-center select-none transition-colors cursor-pointer ${
                           selected
-                            ? 'bg-[#fafafa]'
-                            : 'bg-[#262626] active:bg-white/[0.07]'
+                            ? 'bg-[#e5e5e5] text-[#0a0a0a]'
+                            : 'bg-[#262626] text-[#fafafa] active:bg-[rgba(120,120,128,0.36)]'
                         }`}
                       >
-                        <span
-                          className={`text-[14px] font-medium ${
-                            selected ? 'text-[#0a0a0a]' : 'text-[#acacac]'
-                          }`}
-                        >
-                          {mod.label}
-                        </span>
-                        {mod.glyph && (
-                          <span
-                            className={`font-mono text-[13px] ${
-                              selected ? 'text-[#0a0a0a]/50' : 'text-[#898989]'
-                            }`}
-                          >
-                            {mod.glyph}
-                          </span>
-                        )}
+                        {k.label}
                       </button>
                     );
                   })}
                 </div>
               </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          {/* SheetHeader: Cancel | "Add a key" + live preview subtitle | Add */}
+          <div className="flex items-center justify-between px-4 pb-2 shrink-0 min-h-[44px]">
+            <div className="min-w-[68px] flex items-center justify-start">
+              <button
+                type="button"
+                onClick={onClose}
+                className="py-1.5 text-[15px] font-normal text-[#acacac] active:opacity-70 cursor-pointer"
+              >
+                {t('common.cancel', 'Cancel')}
+              </button>
+            </div>
+            <div className="flex-1 min-w-0 flex flex-col items-center justify-center px-2">
+              <h3 className="text-[17px] font-semibold tracking-[-0.01em] text-[#fafafa] leading-tight truncate">
+                {t('mobileKeys.addAKey', 'Add a key')}
+              </h3>
+              <span className="text-[12px] font-mono text-[#acacac] leading-[16px] min-h-[16px] truncate max-w-full">
+                {kind === 'combo' ? shortcutLabel : macroName}
+              </span>
+            </div>
+            <div className="min-w-[68px] flex items-center justify-end">
+              <button
+                type="button"
+                disabled={!canAdd}
+                onClick={handleAdd}
+                className="py-1.5 text-[15px] font-semibold text-[#fafafa] active:opacity-70 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              >
+                {t('mobileKeys.add', 'Add')}
+              </button>
+            </div>
+          </div>
 
-              {/* Key Input Section (56px centered 22px mono input + underlined More keys link) */}
-              <div className="mt-3">
-                <div className="text-[11px] uppercase tracking-[0.8px] text-[#898989] mb-2 pl-0.5">
-                  {t('mobileKeys.key', 'Key')}
+          <div className="flex-1 overflow-y-auto px-4 pb-[calc(env(safe-area-inset-bottom)+16px)]">
+            {/* Segmented Control (onSheet): Key combo | Text */}
+            <div
+              role="radiogroup"
+              className="mt-1 mb-3 flex items-center rounded-[12px] bg-[#262626] p-[3px]"
+            >
+              {(
+                [
+                  { value: 'combo' as const, label: t('mobileKeys.keyCombo', 'Key combo') },
+                  { value: 'text' as const, label: t('mobileKeys.text', 'Text') },
+                ] as const
+              ).map((seg) => {
+                const active = kind === seg.value;
+                return (
+                  <button
+                    key={seg.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setKind(seg.value)}
+                    className={`flex-1 min-h-[34px] rounded-[9px] text-[13px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[rgba(120,120,128,0.36)] text-[#fafafa]'
+                        : 'text-[#acacac] active:opacity-70'
+                    }`}
+                  >
+                    {seg.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {kind === 'combo' ? (
+              <div className="rounded-[16px] bg-[#262626] overflow-hidden">
+                {SHORTCUT_MODIFIERS.map((mod) => {
+                  const isOn = shortcutModifiers.includes(mod.id);
+                  return (
+                    <div
+                      key={mod.id}
+                      onClick={() => toggleModifier(mod.id, !isOn)}
+                      className="min-h-[48px] px-4 flex items-center justify-between border-b border-white/[0.07] cursor-pointer active:bg-white/[0.04]"
+                    >
+                      <span className="text-[15px] font-normal text-[#fafafa]">{mod.label}</span>
+                      <MobileSwitch
+                        checked={isOn}
+                        onChange={(next) => toggleModifier(mod.id, next)}
+                        ariaLabel={mod.label}
+                      />
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setPickingKey(true)}
+                  className="w-full min-h-[48px] px-4 flex items-center justify-between text-left active:bg-white/[0.06] transition-colors cursor-pointer"
+                >
+                  <span className="text-[15px] font-normal text-[#fafafa]">
+                    {t('mobileKeys.keyLabel', 'Key')}
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 text-[15px] text-[#acacac] font-mono">
+                    <span>{previewKeyLabel}</span>
+                    <ChevronRight size={16} className="text-[#898989]" />
+                  </span>
+                </button>
+              </div>
+            ) : (
+              <div>
+                <div className="px-4 pt-1 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+                  {t('mobileKeys.text', 'Text')}
                 </div>
                 <input
                   type="text"
-                  value={shortcutKey.length === 1 ? shortcutKey.toUpperCase() : ''}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    if (v === '') {
-                      setShortcutKey('');
-                      return;
-                    }
-                    const ch = v.slice(-1);
-                    if (ch) setShortcutKey(ch.toLowerCase());
-                  }}
-                  placeholder={specialSelected?.displayLabel ?? 'C'}
-                  maxLength={2}
-                  autoComplete="off"
+                  value={macroText}
+                  onChange={(e) => setMacroText(e.target.value)}
+                  placeholder={t('mobileKeys.commandPlaceholder', 'e.g. pnpm build')}
+                  autoCapitalize="none"
                   autoCorrect="off"
-                  autoCapitalize="characters"
                   spellCheck={false}
-                  className="w-full h-14 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus:border-[#3276f2] focus:ring-1 focus:ring-[#3276f2] px-3 text-center font-mono text-[22px] font-semibold text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
+                  className="w-full min-h-[48px] px-4 rounded-[16px] bg-[#262626] font-mono text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
                 />
-                <button
-                  type="button"
-                  onClick={() => setStep('special-keys')}
-                  className="w-full py-2 text-center text-[13px] text-[#acacac] underline active:opacity-60 cursor-pointer"
-                >
-                  {t('mobileKeys.moreKeys', 'More keys')}
-                </button>
-              </div>
 
-              {/* Primary Add Button */}
-              <button
-                type="button"
-                disabled={!shortcutBytes}
-                onClick={handleShortcutSave}
-                className={`w-full mt-3 py-3 rounded-[12px] text-[15px] font-semibold transition-opacity active:opacity-75 cursor-pointer ${
-                  shortcutBytes
-                    ? 'bg-[#fafafa] text-[#0a0a0a]'
-                    : 'bg-white/[0.07] text-[#898989] cursor-not-allowed'
-                }`}
-              >
-                {t('common.add', 'Add')}
-              </button>
-            </div>
-          )}
+                <div className="px-4 pt-4 pb-2 text-[12px] font-medium text-[#acacac] uppercase tracking-[0.04em]">
+                  {t('mobileKeys.nameOnKey', 'Name on the key')}
+                </div>
+                <input
+                  type="text"
+                  value={macroLabel}
+                  onChange={(e) => setMacroLabel(e.target.value)}
+                  placeholder={
+                    macroText.trim().slice(0, 12) ||
+                    t('mobileKeys.labelPlaceholder', 'e.g. Build')
+                  }
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  className="w-full min-h-[48px] px-4 rounded-[16px] bg-[#262626] text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
+                />
 
-          {/* Step 3: Special Keys ("Pick a key" — dedicated view, 4/4/6 grids, 40px cells) */}
-          {step === 'special-keys' && (
-            <div className="pt-1 pb-3 space-y-3">
-              {COMBO_PICKER_GROUPS.map((group) => (
-                <div key={group.id} className="space-y-1">
-                  <div className="text-[11px] uppercase tracking-[0.8px] text-[#898989] pl-0.5 mb-1">
-                    {t(group.titleKey, group.defaultTitle)}
-                  </div>
+                <div className="mt-4 rounded-[16px] bg-[#262626] overflow-hidden">
                   <div
-                    className={`grid gap-1 ${
-                      group.cols === 6 ? 'grid-cols-6' : 'grid-cols-4'
-                    }`}
+                    onClick={() => setMacroEnter((v) => !v)}
+                    className="min-h-[48px] px-4 flex items-center justify-between cursor-pointer active:bg-white/[0.04]"
                   >
-                    {group.keys.map((k) => {
-                      const selected = shortcutKey === k.id;
-                      return (
-                        <button
-                          key={k.id}
-                          type="button"
-                          onClick={() => {
-                            setShortcutKey(k.id);
-                            setStep('shortcut-combo');
-                          }}
-                          className={`h-10 rounded-[12px] font-mono text-[13px] font-semibold transition-colors cursor-pointer ${
-                            selected
-                              ? 'bg-[#fafafa] text-[#0a0a0a]'
-                              : 'bg-[#262626] text-[#fafafa] active:bg-white/[0.07]'
-                          }`}
-                        >
-                          {k.label}
-                        </button>
-                      );
-                    })}
+                    <span className="text-[15px] font-normal text-[#fafafa]">
+                      {t('mobileKeys.pressEnter', 'Press Enter')}
+                    </span>
+                    <MobileSwitch
+                      checked={macroEnter}
+                      onChange={setMacroEnter}
+                      ariaLabel={t('mobileKeys.pressEnter', 'Press Enter')}
+                    />
                   </div>
                 </div>
-              ))}
-            </div>
-          )}
-
-          {/* Step 4: Text Macro (single #262626 rounded-[16px] group card) */}
-          {step === 'text-macro' && (
-            <div className="rounded-[16px] bg-[#262626] p-3 space-y-2">
-              <label className="block text-[13px] font-medium text-[#acacac]">
-                {t('mobileKeys.macroLabel', 'Label')}
-              </label>
-              <input
-                type="text"
-                value={macroLabel}
-                onChange={(e) => setMacroLabel(e.target.value)}
-                placeholder={t('mobileKeys.labelPlaceholder', 'e.g. Build')}
-                maxLength={24}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                className="w-full h-11 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus:border-[#3276f2] focus:ring-1 focus:ring-[#3276f2] px-3 text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
-              />
-
-              <label className="block text-[13px] font-medium text-[#acacac] pt-1">
-                {t('mobileKeys.macroCommand', 'Command')}
-              </label>
-              <input
-                type="text"
-                value={macroText}
-                onChange={(e) => setMacroText(e.target.value)}
-                placeholder={t('mobileKeys.commandPlaceholder', 'e.g. pnpm build')}
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="none"
-                spellCheck={false}
-                className="w-full h-11 rounded-[12px] bg-[#1f1f1f] border border-[#737373] focus:border-[#3276f2] focus:ring-1 focus:ring-[#3276f2] px-3 font-mono text-[16px] text-[#fafafa] placeholder:text-[#898989] focus:outline-none"
-              />
-
-              <div className="flex items-center justify-between py-1">
-                <span className="text-[14px] text-[#fafafa]">
-                  {t('mobileKeys.pressEnter', 'Press Enter')}
-                </span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={macroEnter}
-                  aria-label={t('mobileKeys.pressEnter', 'Press Enter')}
-                  onClick={() => setMacroEnter((v) => !v)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer ${
-                    macroEnter ? 'bg-[#3276f2]' : 'bg-[rgba(120,120,128,0.36)]'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-5 w-5 rounded-full bg-white shadow-xs transition-transform ${
-                      macroEnter ? 'translate-x-5.5' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
               </div>
-
-              <button
-                type="button"
-                disabled={!macroText.trim()}
-                onClick={handleMacroSave}
-                className={`w-full mt-2 py-3 rounded-[12px] text-[15px] font-semibold transition-opacity active:opacity-75 cursor-pointer ${
-                  macroText.trim()
-                    ? 'bg-[#fafafa] text-[#0a0a0a]'
-                    : 'bg-white/[0.07] text-[#898989] cursor-not-allowed'
-                }`}
-              >
-                {t('mobileKeys.addShortcut', 'Add Shortcut')}
-              </button>
-            </div>
-          )}
-        </div>
+            )}
+          </div>
+        </>
+      )}
     </AnimatedBottomSheet>
   );
 };
@@ -621,53 +551,41 @@ export const MobileRemoveKeySheet: React.FC<MobileRemoveKeySheetProps> = ({
   if (target) lastTargetRef.current = target;
   const displayTarget = target ?? lastTargetRef.current;
 
-  useEffect(() => {
-    if (!target) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [target, onCancel]);
-
   return (
-    <AnimatedBottomSheet
-      open={Boolean(target)}
-      onClose={onCancel}
-      zIndexClass="z-[125]"
-      maxWidthClass="sm:max-w-[360px]"
-    >
-      <div className="px-4 pt-2 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-3">
-        <div className="space-y-1 text-center">
-          <div className="text-[15px] font-semibold">
-            {t('mobileKeys.removeTitle', 'Remove shortcut?')}
+    <AnimatedBottomSheet open={Boolean(target)} onClose={onCancel} zIndexClass="z-[130]" maxWidthClass="sm:max-w-[380px]">
+      {displayTarget && (
+        <div className="px-4 pb-[calc(env(safe-area-inset-bottom)+16px)] space-y-3">
+          <div className="text-center px-2">
+            <h3 className="text-[17px] font-semibold text-[#fafafa]">
+              {t('mobileKeys.removeKeyTitle', 'Remove custom shortcut?')}
+            </h3>
+            <p className="mt-1 text-[13px] text-[#acacac]">
+              {t(
+                'mobileKeys.removeKeyDesc',
+                'Delete "{{label}}" from your mobile terminal key bar.',
+                { label: displayTarget.label },
+              )}
+            </p>
           </div>
-          <div className="text-[13px] text-[#898989]">
-            {t('mobileKeys.removeDesc', 'Remove "{{label}}" from your mobile terminal bar.', {
-              label: displayTarget?.label ?? '',
-            })}
+          <div className="rounded-[16px] bg-[#262626] overflow-hidden">
+            <button
+              type="button"
+              onClick={() => onConfirm(displayTarget.id)}
+              className="w-full min-h-[48px] px-4 flex items-center justify-center gap-2 text-[15px] font-semibold text-[#ff6568] active:bg-white/[0.06] border-b border-white/[0.07] cursor-pointer"
+            >
+              <Trash2 size={16} />
+              <span>{t('common.delete', 'Delete')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="w-full min-h-[48px] px-4 flex items-center justify-center text-[15px] font-medium text-[#fafafa] active:bg-white/[0.06] cursor-pointer"
+            >
+              {t('common.cancel', 'Cancel')}
+            </button>
           </div>
         </div>
-        <div className="flex flex-col sm:flex-row-reverse gap-2 pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              if (displayTarget) onConfirm(displayTarget.id);
-            }}
-            className="w-full sm:w-auto flex-1 py-3 rounded-[12px] bg-[#ff6568]/15 active:opacity-75 text-[#ff6568] text-[15px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-          >
-            <Trash2 size={15} />
-            <span>{t('common.remove', 'Remove')}</span>
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="w-full sm:w-auto flex-1 py-3 rounded-[12px] bg-[#262626] active:opacity-75 text-[#fafafa] text-[15px] font-medium cursor-pointer"
-          >
-            {t('common.cancel', 'Cancel')}
-          </button>
-        </div>
-      </div>
+      )}
     </AnimatedBottomSheet>
   );
 };
