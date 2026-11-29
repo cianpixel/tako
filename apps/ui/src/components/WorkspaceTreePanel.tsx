@@ -711,24 +711,26 @@ const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }>
     const el = ref.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const pad = 8;
-    if (rect.bottom > window.innerHeight - pad) {
-      const overflow = rect.bottom - (window.innerHeight - pad);
-      const maxUp = Math.max(0, rect.top - pad);
+    const topPad = 12;
+    const bottomPad = 28;
+    const sidePad = 10;
+    if (rect.bottom > window.innerHeight - bottomPad) {
+      const overflow = rect.bottom - (window.innerHeight - bottomPad);
+      const maxUp = Math.max(0, rect.top - topPad);
       setOffsetY(-Math.min(overflow, maxUp));
     } else {
       setOffsetY(0);
     }
-    if (rect.right > window.innerWidth - pad) {
+    if (rect.right > window.innerWidth - sidePad) {
       setFlipLeft(true);
     }
-  }, []);
+  }, [children]);
 
   return (
     <div
       ref={ref}
       style={{ top: offsetY }}
-      className={`absolute ${flipLeft ? 'right-full mr-1' : 'left-full ml-1'} max-h-[calc(100vh-16px)] overflow-y-auto rounded-[12px] tako-menu p-1.5 space-y-0.5 ${className}`}
+      className={`absolute ${flipLeft ? 'right-full mr-1' : 'left-full ml-1'} max-h-[calc(100vh-40px)] overflow-y-auto rounded-[12px] tako-menu p-1.5 space-y-0.5 ${className}`}
     >
       {children}
     </div>
