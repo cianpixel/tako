@@ -28,6 +28,8 @@ func main() {
 	}
 
 	switch os.Args[1] {
+	case "uninstall-hooks", "--uninstall-remove-agent-hooks":
+		_ = daemonrun.RunUninstallHooks()
 	case "hook", "--hook":
 		_ = daemonrun.RunHook()
 	case "notify-click":

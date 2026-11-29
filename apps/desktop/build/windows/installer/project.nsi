@@ -128,6 +128,10 @@ SectionEnd
 Section "uninstall"
     !insertmacro wails.setShellContext
 
+    ; Best-effort: stop running Tako daemon and remove managed Codex & Antigravity hooks before deleting $INSTDIR.
+    IfFileExists "$INSTDIR\${PRODUCT_EXECUTABLE}" 0 +2
+        nsExec::ExecToLog '"$INSTDIR\${PRODUCT_EXECUTABLE}" --uninstall-remove-agent-hooks'
+
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
     RMDir /r $INSTDIR
