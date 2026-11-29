@@ -704,6 +704,7 @@ const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }>
   children,
 }) => {
   const ref = useRef<HTMLDivElement | null>(null);
+  const offsetRef = useRef(0);
   const [offsetY, setOffsetY] = useState(0);
   const [flipLeft, setFlipLeft] = useState(false);
 
@@ -714,12 +715,20 @@ const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }>
     const topPad = 12;
     const bottomPad = 28;
     const sidePad = 10;
-    if (rect.bottom > window.innerHeight - bottomPad) {
-      const overflow = rect.bottom - (window.innerHeight - bottomPad);
-      const maxUp = Math.max(0, rect.top - topPad);
-      setOffsetY(-Math.min(overflow, maxUp));
-    } else {
-      setOffsetY(0);
+    // Measure from the unshifted position so an applied offset never reads as "fits"
+    // and resets itself on the next render.
+    const naturalTop = rect.top - offsetRef.current;
+    const naturalBottom = naturalTop + rect.height;
+    const limit = window.innerHeight - bottomPad;
+    let next = 0;
+    if (naturalBottom > limit) {
+      const overflow = naturalBottom - limit;
+      const maxUp = Math.max(0, naturalTop - topPad);
+      next = -Math.min(overflow, maxUp);
+    }
+    if (next !== offsetRef.current) {
+      offsetRef.current = next;
+      setOffsetY(next);
     }
     if (rect.right > window.innerWidth - sidePad) {
       setFlipLeft(true);
