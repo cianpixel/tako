@@ -20,6 +20,7 @@ import {
   Activity,
   Bell,
   BellOff,
+  Bot,
   Check,
   ChevronDown,
   ChevronRight,
@@ -1826,17 +1827,20 @@ const ProjectWorkspacesGroup: React.FC<{
 
                 <div className="my-1 border-t border-white/[0.07]" />
 
-                {/* Group 3: Hand to bot... (Start Codex Agent in this worktree) */}
+                {/* Group 3: Hand to bot… (not available yet) */}
                 <button
                   onClick={() => {
                     setWtMenu(null);
-                    onQuickStartCodex(project.id, targetWt.path, targetWt.branch);
+                    void showAlert({
+                      title: t('workspace.handToBotTitle', 'Hand to bot'),
+                      description: t('workspace.handToBotComingSoon', 'This feature is under development.'),
+                    });
                   }}
                   onMouseEnter={() => setSubMenu(null)}
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
-                  <OpenAIIcon className="w-3.5 h-3.5 text-[#d4d4d4]" />
-                  <span>Hand to Agent (Codex)…</span>
+                  <Bot className="w-3.5 h-3.5 text-[#a3a3a3]" />
+                  <span>{t('workspace.handToBot', 'Hand to bot…')}</span>
                 </button>
 
                 <div className="my-1 border-t border-white/[0.07]" />

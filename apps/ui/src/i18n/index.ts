@@ -613,6 +613,9 @@ const VI_DICTIONARY: Record<string, string> = {
 
   // Right Inspector Sidebar (Explorer, Agents, Source Control, Checks)
   'inspector.tabExplorer': 'Tệp tin',
+  'workspace.handToBot': 'Giao cho bot…',
+  'workspace.handToBotTitle': 'Giao cho bot',
+  'workspace.handToBotComingSoon': 'Tính năng này đang được phát triển.',
   'inspector.tabAgents': 'Phiên Agent',
   'inspector.tabSourceControl': 'Quản lý mã nguồn (Git)',
   'inspector.tabChecks': 'Kiểm tra & Cổng chạy',
