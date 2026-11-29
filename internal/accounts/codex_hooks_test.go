@@ -103,6 +103,7 @@ func TestRemoveMatchingTrustTablesOnlyRemovesOwnedHashes(t *testing.T) {
 
 func TestRevokeCodexHookTrustRemovesOwnedConfigAndCacheEntries(t *testing.T) {
 	root := t.TempDir()
+	t.Setenv("TAKO_HOME", filepath.Join(root, "data"))
 	home := filepath.Join(root, "codex-home")
 	hookCommand := filepath.ToSlash(filepath.Join(root, "data", "hooks", "codex-hook.cmd"))
 	if err := os.MkdirAll(filepath.Dir(hookCommand), 0o700); err != nil {

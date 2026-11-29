@@ -669,8 +669,11 @@ func codexHomeEnvironment(codexHome string) []string {
 }
 
 func codexHookTrustCachePath(hookCommand string) string {
+	if paths, err := config.DefaultPaths(); err == nil && paths.DataDir != "" {
+		return filepath.Join(paths.DataDir, "codex-hook-trust.json")
+	}
 	hookPath := filepath.FromSlash(strings.Trim(hookCommand, `"`))
-	return filepath.Join(filepath.Dir(hookPath), "codex-hook-trust-cache.json")
+	return filepath.Join(filepath.Dir(hookPath), "codex-hook-trust.json")
 }
 
 func codexHookTrustHomeKey(codexHome string) string {

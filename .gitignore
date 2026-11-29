@@ -23,6 +23,7 @@ apps/desktop/build/windows/installer/wails_tools.nsh
 # Local runtime & secrets (NEVER commit)
 daemon.json
 auth.json
+codex-hook-trust.json
 *.key
 *.pem
 .env
