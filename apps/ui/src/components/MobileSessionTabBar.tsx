@@ -93,6 +93,13 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
   const { t } = useTranslation();
   const [sheetOpen, setSheetOpen] = useState(false);
 
+  // Close the tabs sheet whenever the last tab is removed so creating a new tab later never reopens it.
+  useEffect(() => {
+    if (items.length === 0 && sheetOpen) {
+      setSheetOpen(false);
+    }
+  }, [items.length, sheetOpen]);
+
   // Swipe gesture state on the active tab cell
   const tabCellRef = useRef<HTMLDivElement | null>(null);
   const plusBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -252,7 +259,7 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
 
       {/* All Tabs Bottom Sheet */}
       <MobileSessionTabsSheet
-        open={sheetOpen}
+        open={sheetOpen && items.length > 0}
         items={items}
         activeTabId={active?.id ?? null}
         workspaceName={workspaceName}
