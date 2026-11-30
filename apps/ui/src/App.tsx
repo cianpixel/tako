@@ -18,6 +18,7 @@ import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
 import { MobileRightDrawer } from './components/MobileRightDrawer';
 import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSessionTabBar';
+import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
 
@@ -2703,22 +2704,18 @@ export default function App() {
       })()}
 
       {/* Mobile Tab Action Bottom Sheet (triggered via long-press on a tab) */}
-      {tabSheet && (() => {
+      {(() => {
+        if (!tabSheet) {
+          return <AnimatedBottomSheet open={false} onClose={() => setTabSheet(null)}><></></AnimatedBottomSheet>;
+        }
         const sheetTab = tabSheet;
         const sheetMeta = tabMeta[sheetTab.id];
         const sheetPinned = Boolean(sheetMeta?.pinned);
         const sheetColor = sheetMeta?.color;
         const closeableOthers = workspaceTabs.filter((other) => other.id !== sheetTab.id && !tabMeta[other.id]?.pinned);
         return (
-          <div
-            onClick={() => setTabSheet(null)}
-            className="fixed inset-0 z-[98] flex items-end bg-black/60 backdrop-blur-[2px] md:hidden"
-          >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full rounded-t-2xl bg-[#1c1c1c] border-t border-white/[0.1] px-4 pt-2.5 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-[#e5e5e5] select-none"
-            >
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/20" />
+          <AnimatedBottomSheet open={Boolean(tabSheet)} onClose={() => setTabSheet(null)} zIndexClass="z-[98] md:hidden">
+            <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-[#e5e5e5] select-none">
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.08]">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 font-semibold text-[#f0f0f0]">
@@ -2743,9 +2740,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setTabSheet(null)}
-                  className="p-1.5 rounded-lg text-[#acacac] active:bg-white/[0.08]"
+                  className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.06] text-[#d4d4d4] hover:text-[#f0f0f0] active:bg-white/[0.12] transition-colors cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="size-4" />
                 </button>
               </div>
 
@@ -2847,7 +2844,7 @@ export default function App() {
                 )}
               </div>
             </div>
-          </div>
+          </AnimatedBottomSheet>
         );
       })()}
 
