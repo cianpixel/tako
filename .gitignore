@@ -18,6 +18,8 @@ apps/ui/package.json.md5
 apps/ui/wailsjs/
 apps/desktop/build/bin/
 apps/desktop/build/windows/installer/wails_tools.nsh
+apps/desktop/build/windows/installer/notices/
+__pycache__/
 *.tsbuildinfo
 
 # Local runtime & secrets (NEVER commit)

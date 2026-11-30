@@ -18,6 +18,7 @@ import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 import { RightInspectorSidebar } from './components/RightInspectorSidebar';
 import { MobileRightDrawer } from './components/MobileRightDrawer';
 import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSessionTabBar';
+import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
 
 const ResumeAccountModal = lazy(() =>
@@ -1349,52 +1350,10 @@ export default function App() {
   const openTabIdSet = new Set(openTabs.map((t) => t.id));
   const hasNativePicker = true;
 
-function SidebarToggleIcon({
-  side,
-  size = 16,
-  className,
-}: {
-  side: 'left' | 'right';
-  size?: number;
-  className?: string;
-}) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 16 16"
-      fill="none"
-      aria-hidden="true"
-      className={className}
-    >
-      <rect
-        x="1.5"
-        y="3.5"
-        width="13"
-        height="9"
-        rx="2.2"
-        stroke="currentColor"
-        strokeWidth="1.4"
-      />
-      {side === 'left' ? (
-        <path
-          d="M3.7 3.5H6V12.5H3.7A2.2 2.2 0 0 1 1.5 10.3V5.7A2.2 2.2 0 0 1 3.7 3.5Z"
-          fill="currentColor"
-        />
-      ) : (
-        <path
-          d="M12.3 3.5H10V12.5H12.3A2.2 2.2 0 0 0 14.5 10.3V5.7A2.2 2.2 0 0 0 12.3 3.5Z"
-          fill="currentColor"
-        />
-      )}
-    </svg>
-  );
-}
-
   return (
     <div className="h-full flex flex-col bg-[#0a0a0a] text-[#f0f0f0]">
       {/* Unified Top Chrome Bar: Left Sidebar Header | Center Tab Strip + "+ | ▷ Command" | Right Inspector Toggle */}
-      <header className="h-9 shrink-0 flex items-center bg-[#171717] select-none">
+      <header className="hidden md:flex h-9 shrink-0 items-center bg-[#171717] select-none">
         {/* Left Chrome Zone (matches Left Sidebar width & lifted #2a2a2a surface when open on Desktop) */}
         <div
           style={leftSidebarOpen ? ({ '--left-w': `${leftSidebarWidth}px` } as React.CSSProperties) : undefined}
@@ -1403,17 +1362,6 @@ function SidebarToggleIcon({
           }`}
         >
           <div className="flex items-center">
-            {/* Mobile Left Sidebar Toggle */}
-            <button
-              type="button"
-              onClick={() => setMobileDrawerOpen(true)}
-              title={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar')}
-              aria-label={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar')}
-              className="md:hidden inline-flex items-center justify-center p-1.5 -ml-1 mr-1 rounded-md text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.08] cursor-pointer"
-            >
-              <SidebarToggleIcon side="left" size={16} />
-            </button>
-
             <div className="flex items-center gap-1.5 mr-1.5">
               <TakoLogo className="w-4 h-4 shrink-0" />
               <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs leading-6">tako</span>
@@ -1442,16 +1390,8 @@ function SidebarToggleIcon({
           )}
         </div>
 
-        {/* Center Chrome Zone: Desktop 36px Tab Row | Mobile Clean Workspace Title + Right Controls */}
+        {/* Desktop tab strip and controls. */}
         <div className="flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]">
-          {/* Mobile Header Center: Workspace name (tabs live in dedicated 44px MobileSessionTabBar below) */}
-          <div className="md:hidden flex-1 min-w-0 flex items-center px-2">
-            {activeProject && (
-              <span className="truncate text-[13px] font-medium text-[#acacac]">
-                {activeWorktreeBranch || activeProject.name}
-              </span>
-            )}
-          </div>
           <div className="hidden md:flex items-stretch min-w-0 flex-1 h-full overflow-x-auto no-scrollbar">
             {/* Workspace-Scoped Terminal Tabs */}
             {workspaceTabs.map((tab, tabIdx) => {
@@ -1783,16 +1723,6 @@ function SidebarToggleIcon({
                 </TakoTooltip>
               </>
             )}
-            <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}>
-              <button
-                type="button"
-                onClick={() => setMobileRightDrawerOpen(true)}
-                aria-label={t('app.openRightInspector', 'Open Right Inspector')}
-                className="md:hidden inline-flex items-center justify-center p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.08] cursor-pointer"
-              >
-                <SidebarToggleIcon side="right" size={16} />
-              </button>
-            </TakoTooltip>
           </div>
         </div>
 
@@ -1862,7 +1792,7 @@ function SidebarToggleIcon({
         </Suspense>
       )}
 
-      {/* Mobile Dedicated 44px Tab Bar (Active Tab Cell + Swipe Switch + Tab Count Sheet + "+") */}
+      {/* Mobile session header: title, workspace context, actions and tab switcher. */}
       {(() => {
         const mobileTabItems: MobileTabItem[] = [
           ...workspaceTabs.map((tab): MobileTabItem => {
@@ -1939,7 +1869,10 @@ function SidebarToggleIcon({
           <MobileSessionTabBar
             items={mobileTabItems}
             activeTabId={activeTabId}
-            workspaceName={activeWorktreeBranch || activeProject?.name}
+            workspaceName={activeProject?.name}
+            branchName={effectiveWorktreeBranch}
+            onOpenWorkspaces={() => setMobileDrawerOpen(true)}
+            onOpenInspector={() => setMobileRightDrawerOpen(true)}
             onSelectTab={handleSelectTab}
             onOpenTabActions={(item) => {
               if (item.kind === 'terminal' && item.terminal) {

@@ -8,6 +8,8 @@
     "desktop:dev": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1",
     "ui:dev": "pnpm --filter @tako/ui dev --host 127.0.0.1",
     "build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1",
+    "build:bundled-conpty": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -BundleConPTY",
+    "dev:bundled-conpty": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1 -BundleConPTY",
     "build:all": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -IncludeCLI",
     "build:ui": "pnpm --filter @tako/ui build",
     "ui:build": "pnpm --filter @tako/ui build",

@@ -1,0 +1,18 @@
+[
+  {
+    "name": "Geist",
+    "asset": "Geist-Variable.woff2",
+    "sha256": "206f01ed08e05c98a51daa7472331c3c71bbb8c1f9d55ea8c70074f3c528a706",
+    "license": "Geist-OFL.txt",
+    "license_sha256": "021caa749f89fecd7c2e40a50499de29e84d2bc19251659b47d499c2fbfffc17",
+    "license_source_url": "https://raw.githubusercontent.com/vercel/geist-font/ef2597cfc42f4797676df105517ccc0a1cfa6569/OFL.txt"
+  },
+  {
+    "name": "Symbols Nerd Font Mono",
+    "asset": "SymbolsNerdFontMono-Regular.woff2",
+    "sha256": "8efa6ba89f0a1f3eefde028f36aa64a13e36282e15ea0ca6929c664501037467",
+    "license": "SymbolsNerdFontMono-OFL.txt",
+    "license_sha256": "cf7e117fa08dc292484a0d087caaf6dfc339d912837b18a43af9bc410446390f",
+    "license_source_url": null
+  }
+]

@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && bundled_conpty
 
 package terminal
 

@@ -1,4 +1,6 @@
-﻿$ErrorActionPreference = "Stop"
+﻿param([switch]$BundleConPTY)
+
+$ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
@@ -16,7 +18,9 @@ if ($running) {
 
 Write-Host "[Tako Dev] Building standalone tako.exe (Desktop + Daemon + DevTools)..." -ForegroundColor Cyan
 Set-Location "$root\apps\desktop"
-go build -tags "desktop,production,devtools,native_webview2loader" -ldflags "-w -s -H windowsgui" -o "$root\tako.exe" .
+$desktopTags = "desktop,production,devtools,native_webview2loader"
+if ($BundleConPTY) { $desktopTags += ",bundled_conpty" }
+go build -tags $desktopTags -ldflags "-w -s -H windowsgui" -o "$root\tako.exe" .
 $ec = $LASTEXITCODE
 Set-Location $root
 if ($ec -ne 0) { exit $ec }

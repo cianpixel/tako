@@ -1,0 +1,194 @@
+--- a/pty_windows.go
++++ b/pty_windows.go
+@@ -32,11 +32,21 @@
+ 	handle          windows.Handle
+ 	inPipe, outPipe *os.File
+ 	mtx             sync.RWMutex
++	api             conPTYAPI
++	closed          bool
+ }
+ 
+ var _ Pty = &conPty{}
+ 
+ func newPty() (ConPty, error) {
++	return newPtyWithDLL("")
++}
++
++func newPtyWithDLL(dllPath string) (ConPty, error) {
++	api, err := loadConPTYAPI(dllPath)
++	if err != nil {
++		return nil, err
++	}
+ 	ptyIn, inPipeOurs, err := os.Pipe()
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to create pipes for pseudo console: %w", err)
+@@ -44,24 +54,38 @@
+ 
+ 	outPipeOurs, ptyOut, err := os.Pipe()
+ 	if err != nil {
++		_ = ptyIn.Close()
++		_ = inPipeOurs.Close()
+ 		return nil, fmt.Errorf("failed to create pipes for pseudo console: %w", err)
+ 	}
+ 
+ 	var hpc windows.Handle
+ 	coord := windows.Coord{X: 80, Y: 25}
+-	err = windows.CreatePseudoConsole(coord, windows.Handle(ptyIn.Fd()), windows.Handle(ptyOut.Fd()), 0, &hpc)
+-	if err != nil {
++	err = api.create(coord, windows.Handle(ptyIn.Fd()), windows.Handle(ptyOut.Fd()), 0, &hpc)
++	if err != nil {
++		_ = ptyIn.Close()
++		_ = inPipeOurs.Close()
++		_ = ptyOut.Close()
++		_ = outPipeOurs.Close()
+ 		return nil, fmt.Errorf("failed to create pseudo console: %w", err)
+ 	}
+ 
+ 	if err := ptyOut.Close(); err != nil {
++		api.close(hpc)
++		_ = ptyIn.Close()
++		_ = inPipeOurs.Close()
++		_ = outPipeOurs.Close()
+ 		return nil, fmt.Errorf("failed to close pseudo console handle: %w", err)
+ 	}
+ 	if err := ptyIn.Close(); err != nil {
++		api.close(hpc)
++		_ = inPipeOurs.Close()
++		_ = outPipeOurs.Close()
+ 		return nil, fmt.Errorf("failed to close pseudo console handle: %w", err)
+ 	}
+ 
+ 	return &conPty{
++		api:     api,
+ 		handle:  hpc,
+ 		inPipe:  inPipeOurs,
+ 		outPipe: outPipeOurs,
+@@ -73,8 +97,28 @@
+ 	p.mtx.Lock()
+ 	defer p.mtx.Unlock()
+ 
+-	windows.ClosePseudoConsole(p.handle)
++	if p.closed {
++		return nil
++	}
++	p.closed = true
++	p.closeConsole()
+ 	return errors.Join(p.inPipe.Close(), p.outPipe.Close())
++}
++
++// CloseConsole shuts down the host while leaving the output pipe open to drain.
++// It is used for inbox ConPTY, which has no reference-release export.
++func (p *conPty) CloseConsole() error {
++	p.mtx.Lock()
++	defer p.mtx.Unlock()
++	p.closeConsole()
++	return nil
++}
++
++func (p *conPty) closeConsole() {
++	if p.handle != 0 {
++		p.api.close(p.handle)
++		p.handle = 0
++	}
+ }
+ 
+ // Command implements Pty.
+@@ -114,7 +158,10 @@
+ func (p *conPty) Resize(width int, height int) error {
+ 	p.mtx.RLock()
+ 	defer p.mtx.RUnlock()
+-	if err := windows.ResizePseudoConsole(p.handle, windows.Coord{X: int16(width), Y: int16(height)}); err != nil {
++	if p.handle == 0 {
++		return errClosedConPty
++	}
++	if err := p.api.resize(p.handle, windows.Coord{X: int16(width), Y: int16(height)}); err != nil {
+ 		return fmt.Errorf("failed to resize pseudo console: %w", err)
+ 	}
+ 	return nil
+--- a/cmd_windows.go
++++ b/cmd_windows.go
+@@ -94,6 +94,11 @@
+ 	if err != nil {
+ 		return fmt.Errorf("failed to initialize process thread attribute list: %w", err)
+ 	}
++	defer func() {
++		if c.Process == nil {
++			attrs.Delete()
++		}
++	}()
+ 
+ 	c.sys = &conPtySys{
+ 		attrs: attrs,
+@@ -156,6 +161,7 @@
+ 	// Don't need the thread handle for anything.
+ 	defer func() {
+ 		_ = windows.CloseHandle(pi.Thread)
++		_ = windows.CloseHandle(pi.Process)
+ 	}()
+ 
+ 	// Grab an *os.Process to avoid reinventing the wheel here. The stdlib has great logic around waiting, exit code status/cleanup after a
+--- a/conpty_dll_windows.go
++++ b/conpty_dll_windows.go
+@@ -0,0 +1,62 @@
++//go:build windows
++
++package pty
++
++import (
++	"fmt"
++	"path/filepath"
++	"unsafe"
++
++	"golang.org/x/sys/windows"
++)
++
++// NewWithConPTYDLL uses a caller-supplied Microsoft ConPTY redistributable.
++// The DLL must be an absolute path, with its matching OpenConsole.exe adjacent.
++// New retains upstream's default system ConPTY behavior.
++func NewWithConPTYDLL(dllPath string) (Pty, error) {
++	if dllPath == "" || !filepath.IsAbs(dllPath) {
++		return nil, fmt.Errorf("ConPTY DLL path must be absolute")
++	}
++	return newPtyWithDLL(dllPath)
++}
++
++type conPTYAPI struct {
++	create func(windows.Coord, windows.Handle, windows.Handle, uint32, *windows.Handle) error
++	resize func(windows.Handle, windows.Coord) error
++	close  func(windows.Handle)
++}
++
++func loadConPTYAPI(path string) (conPTYAPI, error) {
++	if path == "" {
++		return conPTYAPI{windows.CreatePseudoConsole, windows.ResizePseudoConsole, windows.ClosePseudoConsole}, nil
++	}
++	dll := windows.NewLazyDLL(path)
++	create := dll.NewProc("ConptyCreatePseudoConsole")
++	resize := dll.NewProc("ConptyResizePseudoConsole")
++	closeConsole := dll.NewProc("ConptyClosePseudoConsole")
++	for _, proc := range []*windows.LazyProc{create, resize, closeConsole} {
++		if err := proc.Find(); err != nil {
++			return conPTYAPI{}, fmt.Errorf("load bundled ConPTY: %w", err)
++		}
++	}
++	pack := func(size windows.Coord) uintptr {
++		return uintptr(uint16(size.X)) | uintptr(uint16(size.Y))<<16
++	}
++	return conPTYAPI{
++		create: func(size windows.Coord, in, out windows.Handle, flags uint32, handle *windows.Handle) error {
++			result, _, _ := create.Call(pack(size), uintptr(in), uintptr(out), uintptr(flags), uintptr(unsafe.Pointer(handle)))
++			if result != 0 {
++				return fmt.Errorf("ConptyCreatePseudoConsole: HRESULT 0x%x", result)
++			}
++			return nil
++		},
++		resize: func(handle windows.Handle, size windows.Coord) error {
++			result, _, _ := resize.Call(uintptr(handle), pack(size))
++			if result != 0 {
++				return fmt.Errorf("ConptyResizePseudoConsole: HRESULT 0x%x", result)
++			}
++			return nil
++		},
++		close: func(handle windows.Handle) { _, _, _ = closeConsole.Call(uintptr(handle)) },
++	}, nil
++}

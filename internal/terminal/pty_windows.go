@@ -3,32 +3,16 @@
 package terminal
 
 import (
-	"context"
 	"fmt"
-	"io"
 	"os/exec"
 	"strings"
-	"sync"
-	"time"
+	"syscall"
 	"unsafe"
 
-	"github.com/tako-dev/tako/internal/conpty"
+	pty "github.com/aymanbagabas/go-pty"
+	"github.com/tako-dev/tako/internal/conptyruntime"
 	"golang.org/x/sys/windows"
 )
-
-type PTYProcess interface {
-	io.ReadWriteCloser
-	Resize(cols, rows int) error
-	Pid() int
-	Wait() (int, error)
-}
-
-type windowsPTY struct {
-	cpty    *conpty.ConPty
-	closeMu sync.Mutex
-	closed  bool
-	job     windows.Handle
-}
 
 func resolveShellCommand(shell string, command string) string {
 	sh := strings.ToLower(strings.TrimSpace(shell))
@@ -77,28 +61,62 @@ func startPlatformPTY(shell, command, cwd string, env []string, cols, rows int) 
 		rows = 36
 	}
 	cmdLine := resolveShellCommand(shell, command)
-	opts := []conpty.ConPtyOption{
-		conpty.ConPtyDimensions(cols, rows),
-	}
-	if cwd != "" {
-		opts = append(opts, conpty.ConPtyWorkDir(cwd))
-	}
-	if len(env) > 0 {
-		opts = append(opts, conpty.ConPtyEnv(env))
-	}
-
-	cpty, err := conpty.Start(cmdLine, opts...)
+	dllPath, err := conptyruntime.DLLPath()
 	if err != nil {
-		return nil, fmt.Errorf("conpty.Start: %w", err)
+		return nil, fmt.Errorf("prepare ConPTY runtime: %w", err)
 	}
-
-	job, err := attachKillOnCloseJob(uint32(cpty.Pid()))
+	var console pty.Pty
+	if dllPath == "" {
+		console, err = pty.New()
+	} else {
+		console, err = pty.NewWithConPTYDLL(dllPath)
+	}
 	if err != nil {
-		// Still keep PTY running if job attach fails under nested job restrictions,
-		// but log/record gracefully.
+		return nil, fmt.Errorf("go-pty.New: %w", err)
+	}
+	if err := console.Resize(cols, rows); err != nil {
+		_ = console.Close()
+		return nil, err
+	}
+	executable, _, _ := strings.Cut(cmdLine, " ")
+	executable, err = exec.LookPath(executable)
+	if err != nil {
+		_ = console.Close()
+		return nil, err
+	}
+	cmd := console.Command(executable)
+	cmd.Dir, cmd.Env = cwd, env
+	cmd.SysProcAttr = &syscall.SysProcAttr{CmdLine: cmdLine, HideWindow: true}
+	if err := cmd.Start(); err != nil {
+		_ = console.Close()
+		return nil, fmt.Errorf("go-pty.Start: %w", err)
+	}
+	job, err := attachKillOnCloseJob(uint32(cmd.Process.Pid))
+	if err != nil {
+		// Preserve startup under nested job restrictions; at least kill the shell.
 		job = 0
 	}
-	return &windowsPTY{cpty: cpty, job: job}, nil
+	if err := conptyruntime.Release(console.Fd()); err != nil {
+		if job != 0 {
+			_ = windows.CloseHandle(job)
+		}
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		_ = console.Close()
+		return nil, err
+	}
+	var afterExit func()
+	if !conptyruntime.Bundled {
+		afterExit = func() {
+			_ = console.(interface{ CloseConsole() error }).CloseConsole()
+		}
+	}
+	return trackPTY(console, cmd, func() error {
+		if job != 0 {
+			return windows.CloseHandle(job)
+		}
+		return cmd.Process.Kill()
+	}, afterExit), nil
 }
 
 func attachKillOnCloseJob(pid uint32) (windows.Handle, error) {
@@ -129,44 +147,4 @@ func attachKillOnCloseJob(pid uint32) (windows.Handle, error) {
 		return 0, err
 	}
 	return job, nil
-}
-
-func (w *windowsPTY) Read(p []byte) (int, error) {
-	return w.cpty.Read(p)
-}
-
-func (w *windowsPTY) Write(p []byte) (int, error) {
-	return w.cpty.Write(p)
-}
-
-func (w *windowsPTY) Resize(cols, rows int) error {
-	return w.cpty.Resize(cols, rows)
-}
-
-func (w *windowsPTY) Pid() int {
-	return w.cpty.Pid()
-}
-
-func (w *windowsPTY) Wait() (int, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	code, err := w.cpty.Wait(ctx)
-	return int(code), err
-}
-
-func (w *windowsPTY) Close() error {
-	w.closeMu.Lock()
-	if w.closed {
-		w.closeMu.Unlock()
-		return nil
-	}
-	w.closed = true
-	job := w.job
-	w.job = 0
-	w.closeMu.Unlock()
-
-	if job != 0 {
-		_ = windows.CloseHandle(job)
-	}
-	return w.cpty.Close()
 }

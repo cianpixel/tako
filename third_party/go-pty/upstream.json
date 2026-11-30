@@ -1,0 +1,24 @@
+{
+  "module": "github.com/aymanbagabas/go-pty",
+  "version": "v0.2.3",
+  "commit": "b1081175e7d78aa5e2fd02f88bcbc0af4e280039",
+  "sha256": "1d561d6f181b4e0f0b7a4c061d289364e4f3ed90b5381ff13c46816a8275fafa",
+  "files": [
+    "LICENSE",
+    "README.md",
+    "cmd.go",
+    "cmd_other.go",
+    "cmd_unix.go",
+    "cmd_windows.go",
+    "go.mod",
+    "go.sum",
+    "pty.go",
+    "pty_other.go",
+    "pty_unix.go",
+    "pty_windows.go",
+    "ssh.go",
+    "ssh_other.go",
+    "ssh_unix.go",
+    "winsize_other.go"
+  ]
+}

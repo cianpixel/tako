@@ -221,7 +221,7 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 		req.Rows = 36
 	}
 	if req.Shell == "" {
-		req.Shell = "powershell"
+		req.Shell = defaultShell()
 	}
 	if req.Title == "" {
 		if req.Command != "" {

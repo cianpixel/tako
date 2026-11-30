@@ -807,6 +807,7 @@ const VI_DICTIONARY: Record<string, string> = {
   'smartKeys.confirm': 'Xác nhận',
   'smartKeys.reject': 'Hủy',
   'mobileTabs.oneTab': '1 tab',
+  'app.newTabTooltip': 'Tab mới',
   'mobileTabs.tabCount': '{{count}} tab',
   'mobileTabs.needsYou': 'Cần bạn xử lý',
   'mobileTabs.working': 'Đang chạy',

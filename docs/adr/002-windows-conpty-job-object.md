@@ -1,6 +1,6 @@
 # ADR 002 — Windows ConPTY (`UserExistsError/conpty`) kết hợp Windows Job Object
 
-**Trạng thái:** Đã chốt · **Ngày:** 23/11/2026
+**Trạng thái:** Phần chọn thư viện được thay thế bởi [ADR 004](004-go-pty-cross-platform.md); quyết định Job Object vẫn áp dụng. **Ngày:** 23/11/2026
 
 ## Bối cảnh
 Trên Windows, thư viện POSIX PTY (`creack/pty`) không chạy được; đồng thời đóng handle ConPTY đơn thuần không đảm bảo kết thúc toàn bộ cây tiến trình con (`powershell.exe` → `node.exe`/`codex.exe`).

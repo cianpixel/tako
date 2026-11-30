@@ -18,6 +18,8 @@ import {
   PowerShellIcon,
 } from './ProviderIcons';
 import { AgentStateDot } from './WorkspaceTreePanel';
+import { TakoLogo } from './TakoLogo';
+import { SidebarToggleIcon } from './SidebarToggleIcon';
 
 const SHEET_CURVE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const SHEET_SHOW_MS = 480;
@@ -42,6 +44,9 @@ interface MobileSessionTabBarProps {
   items: MobileTabItem[];
   activeTabId: string | null;
   workspaceName?: string;
+  branchName?: string;
+  onOpenWorkspaces: () => void;
+  onOpenInspector: () => void;
   onSelectTab: (id: string) => void;
   onOpenTabActions: (item: MobileTabItem) => void;
   onCloseTab: (item: MobileTabItem) => void;
@@ -85,6 +90,9 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
   items,
   activeTabId,
   workspaceName,
+  branchName,
+  onOpenWorkspaces,
+  onOpenInspector,
   onSelectTab,
   onOpenTabActions,
   onCloseTab,
@@ -92,6 +100,7 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
 }) => {
   const { t } = useTranslation();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const plusBtnRef = useRef<HTMLButtonElement | null>(null);
 
   // Close the tabs sheet whenever the last tab is removed so creating a new tab later never reopens it.
   useEffect(() => {
@@ -102,7 +111,6 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
 
   // Swipe gesture state on the active tab cell
   const tabCellRef = useRef<HTMLDivElement | null>(null);
-  const plusBtnRef = useRef<HTMLButtonElement | null>(null);
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number; t: number; locked: 'h' | 'v' | null }>({
@@ -126,7 +134,8 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
       ? t('mobileTabs.oneTab', '1 tab')
       : t('mobileTabs.tabCount', '{{count}} tabs', { count: tabCount });
 
-  if (tabCount === 0) return null;
+  const contextLabel = (active ? [workspaceName, branchName] : [branchName]).filter(Boolean).join(' · ');
+  const title = active?.title || workspaceName || 'Tako';
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (items.length <= 1) return;
@@ -188,24 +197,36 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
 
   return (
     <>
-      <div className="md:hidden h-[44px] shrink-0 flex items-stretch bg-[#171717] border-b border-white/[0.07] select-none">
-        {/* Left Active Tab Cell: raised #262626, bottom 2px #acacac, swipeable */}
+      <header className="md:hidden h-12 shrink-0 flex items-center px-1 bg-[#171717] border-b border-white/[0.07] select-none">
+        <button
+          type="button"
+          onClick={onOpenWorkspaces}
+          aria-label={t('app.toggleLeftSidebar', 'Toggle Workspaces Sidebar')}
+          aria-haspopup="dialog"
+          className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-[#acacac] cursor-pointer"
+        >
+          <SidebarToggleIcon side="left" />
+        </button>
+        {/* Swipe between sessions without adding another row to the header. */}
         <div
           ref={tabCellRef}
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
           onTouchCancel={handleTouchEnd}
-          className="flex-1 min-w-0 bg-[#262626] border-b-2 border-[#acacac] border-r border-white/[0.07] overflow-hidden touch-pan-y"
+          className="flex-1 min-w-0 h-full overflow-hidden touch-pan-y"
         >
           <button
             type="button"
-            disabled={!active}
             onClick={() => {
-              if (!active || Date.now() - dragEndedAtRef.current < 350) return;
-              onOpenTabActions(active);
+              if (Date.now() - dragEndedAtRef.current < 350) return;
+              if (active?.kind === 'terminal') onOpenTabActions(active);
+              else if (active) setSheetOpen(true);
+              else onOpenWorkspaces();
             }}
-            className="w-full h-full flex items-center pl-4 pr-2 active:bg-[rgba(120,120,128,0.36)] text-left cursor-pointer"
+            title={[title, contextLabel].filter(Boolean).join('\n')}
+            aria-label={title}
+            className="w-full h-full flex items-center px-1.5 rounded-[4px] text-left active:bg-white/[0.04] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#acacac] cursor-pointer"
           >
             <div
               style={{
@@ -213,49 +234,45 @@ export const MobileSessionTabBar: React.FC<MobileSessionTabBarProps> = ({
                 opacity: contentOpacity,
                 transition: dragging ? 'none' : `transform ${SWIPE_SETTLE_MS}ms ${SHEET_CURVE}, opacity ${SWIPE_SETTLE_MS}ms ${SHEET_CURVE}`,
               }}
-              className="flex items-center gap-1.5 min-w-0 flex-1"
+              className="flex flex-col items-start gap-0.5 min-w-0 flex-1"
             >
-              {active && active.dotState && active.dotState !== 'idle' && (
-                <AgentStateDot state={active.dotState} size="md" />
-              )}
-              {active && (
-                <span className="inline-flex shrink-0">{renderTabIcon(active, 'w-3.5 h-3.5')}</span>
-              )}
-              <span className="truncate text-[14px] font-semibold text-[#fafafa] min-w-0">
-                {active?.title ?? countLabel}
+              <span className="flex items-center gap-1.5 min-w-0 max-w-full">
+                {active ? renderTabIcon(active, 'w-3.5 h-3.5') : <TakoLogo className="w-3.5 h-3.5 shrink-0" />}
+                <span className="truncate text-[13px] leading-[17px] font-medium text-[#f0f0f0] min-w-0">{title}</span>
+                {active?.isDirty && <span className="w-1.5 h-1.5 rounded-full bg-sky-400 shrink-0" />}
+                {active?.dotState && active.dotState !== 'idle' && <AgentStateDot state={active.dotState} size="md" />}
               </span>
+              {contextLabel && <span className="w-full truncate pl-5 text-[11px] leading-[13px] text-[#898989]">{contextLabel}</span>}
             </div>
           </button>
         </div>
 
-        {/* Middle Cell (46px): Tab Count Box -> Opens MobileSessionTabsSheet */}
         <button
+          ref={plusBtnRef}
           type="button"
-          onClick={() => setSheetOpen(true)}
-          aria-label={countLabel}
-          className="w-[46px] shrink-0 flex items-center justify-center border-r border-white/[0.07] active:bg-[rgba(120,120,128,0.36)] cursor-pointer"
+          onClick={() => tabCount ? setSheetOpen(true) : onNewTab(plusBtnRef.current)}
+          aria-label={tabCount ? countLabel : t('app.newTabTooltip', 'New Tab')}
+          className="w-9 h-10 shrink-0 inline-flex items-center justify-center rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-[#acacac] cursor-pointer"
         >
-          <span className="relative min-w-[19px] h-[19px] px-[3px] rounded-[6px] border-[1.8px] border-[#fafafa] inline-flex items-center justify-center">
-            <span className="text-[11px] font-bold text-[#fafafa] tabular-nums leading-none">
+          {tabCount ? <span className="relative min-w-[18px] h-[18px] px-[3px] rounded-[4px] border border-current inline-flex items-center justify-center">
+            <span className="text-[10px] font-medium tabular-nums leading-none">
               {tabCount}
             </span>
             {othersNeedYou && (
               <span className="absolute -top-[6px] -right-[7px] w-[9px] h-[9px] rounded-full bg-[#ff6568] border-2 border-[#171717]" />
             )}
-          </span>
+          </span> : <Plus size={17} />}
         </button>
-
-        {/* Right Cell (46px): "+" New Tab */}
         <button
-          ref={plusBtnRef}
           type="button"
-          onClick={() => onNewTab(plusBtnRef.current)}
-          aria-label={t('app.newTabTooltip', 'New Tab')}
-          className="w-[46px] shrink-0 flex items-center justify-center active:bg-[rgba(120,120,128,0.36)] cursor-pointer"
+          onClick={onOpenInspector}
+          aria-label={t('app.openRightInspector', 'Open Right Inspector')}
+          aria-haspopup="dialog"
+          className="w-10 h-10 shrink-0 inline-flex items-center justify-center rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] active:bg-white/[0.06] focus-visible:outline-2 focus-visible:outline-[#acacac] cursor-pointer"
         >
-          <Plus size={18} strokeWidth={2.2} className="text-[#fafafa]" />
+          <SidebarToggleIcon side="right" />
         </button>
-      </div>
+      </header>
 
       {/* All Tabs Bottom Sheet */}
       <MobileSessionTabsSheet

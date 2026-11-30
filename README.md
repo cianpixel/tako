@@ -27,6 +27,11 @@ tailscale serve --bg http://127.0.0.1:47821
 
 Xem hướng dẫn chi tiết remote tại [docs/security/remote-tailscale-guide.md](./docs/security/remote-tailscale-guide.md).
 
+Khi build, mặc định Tako dùng ConPTY có sẵn trong Windows và không nhúng runtime
+Microsoft vào `.exe`. Dùng `pnpm build:bundled-conpty` hoặc thêm `-BundleConPTY`
+vào `scripts/build-all.ps1` để đóng gói kèm. Khả năng hiển thị ảnh ở chế độ mặc
+định phụ thuộc phiên bản Windows. Xem [tùy chọn runtime](internal/conptyruntime/README.md).
+
 ---
 
 ## Triết lý cốt lõi
@@ -89,3 +94,5 @@ Xem mục lục đầy đủ tại [docs/README.md](./docs/README.md):
 - **Bắt buộc hoàn thành Phase 0** và ghi bằng chứng thực nghiệm vào `docs/research/` trước khi triển khai adapter.
 - Không hardcode lời hứa với API bên thứ ba chưa kiểm chứng; dùng capability state (`supported` | `unsupported` | `unknown`).
 - Không commit `auth.json`, token, session riêng tư hoặc đường dẫn cá nhân lên repository.
+
+Dependency provenance, update commands, CI and release license packaging: [docs/dependencies.md](docs/dependencies.md).
