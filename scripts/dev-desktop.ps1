@@ -18,7 +18,7 @@ if ($running) {
 
 Write-Host "[Tako Dev] Building standalone tako.exe (Desktop + Daemon + DevTools)..." -ForegroundColor Cyan
 Set-Location "$root\apps\desktop"
-$desktopTags = "desktop,production,devtools,native_webview2loader"
+$desktopTags = "desktop,production,debug,devtools,native_webview2loader"
 if ($BundleConPTY) { $desktopTags += ",bundled_conpty" }
 go build -tags $desktopTags -ldflags "-w -s -H windowsgui" -o "$root\tako.exe" .
 $ec = $LASTEXITCODE
