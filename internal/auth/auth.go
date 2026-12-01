@@ -290,6 +290,20 @@ func (m *Manager) AuthenticateRequest(r *http.Request, allowWSTicket bool) bool 
 	return false
 }
 
+// AuthenticateLocalRequest excludes paired-device sessions from host GUI actions.
+func (m *Manager) AuthenticateLocalRequest(r *http.Request) bool {
+	if authz := r.Header.Get("Authorization"); strings.HasPrefix(authz, "Bearer ") {
+		return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))), []byte(m.localToken)) == 1
+	}
+	if cookie, err := r.Cookie(SessionCookieName); err == nil {
+		m.mu.Lock()
+		entry, ok := m.sessions[cookie.Value]
+		m.mu.Unlock()
+		return ok && entry.deviceID == "" && time.Now().Before(entry.expiresAt)
+	}
+	return false
+}
+
 // GuardMiddleware enforces Host + Origin checks (anti-CSWSH / DNS rebinding) and authentication.
 func (m *Manager) GuardMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -4,11 +4,61 @@ package api
 
 import (
 	"context"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"testing"
 	"time"
+	"unicode/utf16"
+
+	"golang.org/x/sys/windows"
 )
+
+func TestTreeWatcherHandlesShortAndIgnoredPaths(t *testing.T) {
+	for _, name := range []string{"a", "dist/output.js", "src/node_modules/pkg/a.js"} {
+		encoded := utf16.Encode([]rune(name))
+		buf := make([]byte, 12+len(encoded)*2)
+		binary.LittleEndian.PutUint32(buf[4:], windows.FILE_ACTION_ADDED)
+		binary.LittleEndian.PutUint32(buf[8:], uint32(len(encoded)*2))
+		for i, value := range encoded {
+			binary.LittleEndian.PutUint16(buf[12+i*2:], value)
+		}
+		batch := parseNotifyBuffer(buf, false)
+		if len(batch.modifiedFiles) != 1 || batch.modifiedFiles[0] != name || len(batch.treeDirs) != 1 {
+			t.Fatalf("file tree missed %q: %+v", name, batch)
+		}
+	}
+}
+
+func TestTreeWatcherPublishesDuringContinuousWrites(t *testing.T) {
+	bus := NewEventBus()
+	id, _, events := bus.Subscribe(0)
+	defer bus.Unsubscribe(id)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	watcher := &workspaceGitWatcher{cwd: t.TempDir(), events: bus, treeTriggerCh: make(chan struct{}, 1), pendingDirs: map[string]struct{}{}, pendingFiles: map[string]struct{}{}}
+	go watcher.treeDebounceLoop(ctx)
+	go func() {
+		ticker := time.NewTicker(25 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				watcher.recordTreeChange(false, []string{"src"}, []string{"src/stream.log"})
+			}
+		}
+	}()
+	select {
+	case event := <-events:
+		if event.Type != "workspace.tree.changed" {
+			t.Fatalf("unexpected event: %s", event.Type)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("continuous writes starved file tree updates")
+	}
+}
 
 func TestGitWatchPathFilter(t *testing.T) {
 	shouldAllow := []string{
@@ -59,8 +109,19 @@ func TestGitWatchManagerLiveLatency(t *testing.T) {
 	defer mgr.Close()
 
 	mgr.EnsureWatching(dir, nil)
-	// Give the Win32 ReadDirectoryChangesW goroutine a brief moment to register its overlapped handle.
-	time.Sleep(80 * time.Millisecond)
+	// The startup catch-up is published after the kernel watch is armed.
+	ready := time.After(3 * time.Second)
+watchReady:
+	for {
+		select {
+		case event := <-ch:
+			if event.Type == "workspace.tree.changed" {
+				break watchReady
+			}
+		case <-ready:
+			t.Fatal("filesystem watch did not become ready")
+		}
+	}
 
 	nestedDir := filepath.Join(dir, "src", "nested")
 	if err := os.MkdirAll(nestedDir, 0o755); err != nil {

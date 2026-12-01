@@ -169,8 +169,9 @@ func invalidateWorkspaceFileIndexCache(cwd string) {
 // listWorkspaceCandidateFiles uses `git ls-files` when available (respects .gitignore and is
 // orders of magnitude faster on large repos), with a short-lived in-memory cache invalidated
 // instantaneously by the native FS watcher on file add/delete/rename.
-func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfiles bool) []string {
-	cacheKey := strings.ToLower(filepath.Clean(absRoot)) + "|" + strconv.FormatBool(showDotfiles)
+func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfiles bool, includeIgnored ...bool) []string {
+	ignored := len(includeIgnored) > 0 && includeIgnored[0]
+	cacheKey := strings.ToLower(filepath.Clean(absRoot)) + "|" + strconv.FormatBool(showDotfiles) + "|" + strconv.FormatBool(ignored)
 	workspaceFileIndexMu.RLock()
 	cached, ok := workspaceFileIndexCache[cacheKey]
 	workspaceFileIndexMu.RUnlock()
@@ -183,7 +184,11 @@ func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfil
 	if _, err := os.Stat(filepath.Join(absRoot, ".git")); err == nil {
 		cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 		defer cancel()
-		cmd := config.HideWindow(exec.CommandContext(cctx, "git", "--no-optional-locks", "ls-files", "-z", "--cached", "--others", "--exclude-standard"))
+		args := []string{"--no-optional-locks", "ls-files", "-z", "--cached", "--others"}
+		if !ignored {
+			args = append(args, "--exclude-standard")
+		}
+		cmd := config.HideWindow(exec.CommandContext(cctx, "git", args...))
 		cmd.Dir = absRoot
 		out, err := cmd.Output()
 		if err == nil && len(out) > 0 {
@@ -194,6 +199,9 @@ func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfil
 					continue
 				}
 				rel := filepath.ToSlash(string(p))
+				if isExplorerStagingPath(rel) {
+					continue
+				}
 				if !showDotfiles && hasHiddenSegment(rel) {
 					continue
 				}
@@ -215,8 +223,14 @@ func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfil
 				return nil
 			}
 			name := d.Name()
+			if name == ".git" || strings.HasPrefix(name, explorerStagingPrefix) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
 			if d.IsDir() {
-				if _, skip := defaultSkipSearchDirs[name]; skip {
+				if _, skip := defaultSkipSearchDirs[name]; skip && !ignored {
 					return filepath.SkipDir
 				}
 				if !showDotfiles && strings.HasPrefix(name, ".") {
@@ -267,7 +281,7 @@ func (s *Server) handleWorkspaceFindFiles(w http.ResponseWriter, r *http.Request
 	showDotfiles := r.URL.Query().Get("show_dotfiles") != "0"
 	limit := 150
 	if rawLim := strings.TrimSpace(r.URL.Query().Get("limit")); rawLim != "" {
-		if n, err := strconv.Atoi(rawLim); err == nil && n > 0 && n <= 500 {
+		if n, err := strconv.Atoi(rawLim); err == nil && n > 0 && n <= 25000 {
 			limit = n
 		}
 	}
@@ -282,7 +296,7 @@ func (s *Server) handleWorkspaceFindFiles(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	candidates := listWorkspaceCandidateFiles(r.Context(), absRoot, showDotfiles)
+	candidates := listWorkspaceCandidateFiles(r.Context(), absRoot, showDotfiles, r.URL.Query().Get("show_ignored") == "1")
 	qLower := strings.ToLower(strings.ReplaceAll(query, "\\", "/"))
 
 	type scoredFile struct {
@@ -427,11 +441,12 @@ func (s *Server) handleWorkspaceSearch(w http.ResponseWriter, r *http.Request) {
 
 	maxResults := 500
 	if raw := strings.TrimSpace(r.URL.Query().Get("max_results")); raw != "" {
-		if n, convErr := strconv.Atoi(raw); convErr == nil && n > 0 && n <= 2000 {
+		if n, convErr := strconv.Atoi(raw); convErr == nil && n > 0 && n <= 25000 {
 			maxResults = n
 		}
 	}
-	maxPerFile := 100
+	// Probe one beyond the global budget so a single large file also reports truncation.
+	maxPerFile := maxResults + 1
 	if raw := strings.TrimSpace(r.URL.Query().Get("max_per_file")); raw != "" {
 		if n, convErr := strconv.Atoi(raw); convErr == nil && n > 0 && n <= 500 {
 			maxPerFile = n
@@ -482,7 +497,7 @@ func runRipgrepSearch(
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
-	args := []string{"--json", "--max-count", strconv.Itoa(maxPerFile), "--max-filesize", "2M"}
+	args := []string{"--json", "--hidden", "--glob", "!.git/**", "--glob", "!**/.tako-operation-*", "--max-count", strconv.Itoa(maxPerFile), "--max-filesize", "2M"}
 	if caseSensitive {
 		args = append(args, "--case-sensitive")
 	} else {

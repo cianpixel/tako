@@ -224,14 +224,14 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 	out := make([]workspaceTreeEntry, 0, len(entries))
 	for _, e := range entries {
 		name := e.Name()
-		if name == ".git" {
+		if name == ".git" || strings.HasPrefix(name, explorerStagingPrefix) {
 			continue
 		}
 		full := filepath.Join(targetDir, name)
 		relPath, _ := filepath.Rel(absRoot, full)
 		relPath = filepath.ToSlash(relPath)
 		var size int64
-		if !e.IsDir() {
+		if !e.IsDir() && r.URL.Query().Get("metadata") != "0" {
 			if info, statErr := e.Info(); statErr == nil {
 				size = info.Size()
 			}
@@ -259,7 +259,7 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	s.gitWatcher.EnsureWatching(absRoot, nil)
+	s.gitWatcher.EnsureDirectoryWatching(absRoot, normRel)
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].IsDir != out[j].IsDir {
 			return out[i].IsDir

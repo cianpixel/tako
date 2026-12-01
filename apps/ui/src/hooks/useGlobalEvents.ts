@@ -21,12 +21,20 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
 
     // Coalesce bursty WebSocket invalidations to prevent redundant HTTP storms
     const pendingInvalidations = new Map<string, number>();
+    const runningInvalidations = new Set<string>();
+    const dirtyInvalidations = new Set<string>();
     const scheduleInvalidate = (key: string, queryKey: readonly unknown[], delayMs: number) => {
+      if (runningInvalidations.has(key)) { dirtyInvalidations.add(key); return; }
       if (pendingInvalidations.has(key)) return;
       const tid = window.setTimeout(() => {
         pendingInvalidations.delete(key);
         if (!cancelled) {
-          void qc.invalidateQueries({ queryKey });
+          if (qc.getQueryCache().findAll({ queryKey }).some(query => query.state.fetchStatus === 'fetching')) dirtyInvalidations.add(key);
+          runningInvalidations.add(key);
+          void qc.invalidateQueries({ queryKey }, { cancelRefetch: false }).finally(() => {
+            runningInvalidations.delete(key);
+            if (!cancelled && dirtyInvalidations.delete(key)) scheduleInvalidate(key, queryKey, delayMs);
+          });
         }
       }, delayMs);
       pendingInvalidations.set(key, tid);
@@ -65,6 +73,13 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
         ws = new WebSocket(`${proto}//${location.host}/api/v1/events?after_seq=${lastSeq}&ticket=${encodeURIComponent(ticket)}`);
         ws.onopen = () => {
           retryAttempt = 0;
+          void qc.invalidateQueries({ queryKey: ['workspace-tree'] });
+          void qc.invalidateQueries({ queryKey: ['workspace-file'] });
+          void qc.invalidateQueries({ queryKey: ['workspace-git-file-diff'] });
+          void qc.invalidateQueries({ queryKey: ['workspace-git-status'] });
+          scheduleInvalidate('search-reconnect', ['workspace-search'], 350);
+          scheduleInvalidate('find-reconnect', ['workspace-find'], 350);
+          window.dispatchEvent(new CustomEvent('tako:workspace-files-changed'));
         };
         ws.onmessage = (ev) => {
           try {
@@ -117,16 +132,22 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               }
               case 'workspace.tree.changed': {
                 const payload = msg.payload as
-                  | { cwd?: string; full?: boolean; dirs?: string[]; modified_files?: string[] }
+                  | { cwd?: string; full?: boolean; dirs?: string[]; modified_files?: string[]; history?: Awaited<ReturnType<typeof api.workspaceHistory>>; changes?: { from: string; to?: string; deleted?: boolean }[] }
                   | undefined;
                 if (isFreshLiveEvent && payload?.cwd) {
                   const watchedCwd = payload.cwd;
+                  window.dispatchEvent(new CustomEvent('tako:workspace-files-changed', { detail: payload }));
+                  for (const query of [...qc.getQueryCache().findAll({ queryKey: ['workspace-find'] }), ...qc.getQueryCache().findAll({ queryKey: ['workspace-search'] })]) {
+                    if (typeof query.queryKey[1] === 'string' && pathsMatch(query.queryKey[1], watchedCwd)) scheduleInvalidate(`search:${JSON.stringify(query.queryKey)}`, query.queryKey, 350);
+                  }
+                  if (payload.history) qc.setQueriesData({ queryKey: ['workspace-file-history', watchedCwd] }, payload.history);
                   const treeQueries = qc.getQueryCache().findAll({ queryKey: ['workspace-tree'] });
                   if (payload.full) {
                     for (const q of treeQueries) {
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       if (qCwd && pathsMatch(qCwd, watchedCwd)) {
-                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true, refetchType: 'none' });
+                        scheduleInvalidate(`tree:${JSON.stringify(q.queryKey)}`, q.queryKey, 80);
                       }
                     }
                   } else if (Array.isArray(payload.dirs) && payload.dirs.length > 0) {
@@ -135,13 +156,14 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       const qRel = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';
                       if (qCwd && pathsMatch(qCwd, watchedCwd) && dirSet.has(qRel)) {
-                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true, refetchType: 'none' });
+                        scheduleInvalidate(`tree:${JSON.stringify(q.queryKey)}`, q.queryKey, 80);
                       }
                     }
                   }
                   // Refresh open File / Diff views if their file was modified on disk.
-                  if (Array.isArray(payload.modified_files) && payload.modified_files.length > 0) {
-                    const fileSet = new Set(payload.modified_files.map((f) => f.replace(/\\/g, '/').toLowerCase()));
+                  if (payload.full || payload.changes?.length || (Array.isArray(payload.modified_files) && payload.modified_files.length > 0)) {
+                    const fileSet = new Set((payload.modified_files ?? []).map((f) => f.replace(/\\/g, '/').toLowerCase()));
                     const fileQueries = [
                       ...qc.getQueryCache().findAll({ queryKey: ['workspace-file'] }),
                       ...qc.getQueryCache().findAll({ queryKey: ['workspace-git-file-diff'] }),
@@ -149,7 +171,8 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                     for (const q of fileQueries) {
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       const qPath = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';
-                      if (qCwd && pathsMatch(qCwd, watchedCwd) && fileSet.has(qPath)) {
+                      const pathChanged = payload.changes?.some(change => [change.from, change.to].some(path => path && (qPath === path.toLowerCase() || qPath.startsWith(path.toLowerCase() + '/'))));
+                      if (qCwd && pathsMatch(qCwd, watchedCwd) && (payload.full || fileSet.has(qPath) || pathChanged)) {
                         void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
                       }
                     }

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, TerminalInfo } from './api/client';
+import { api, TerminalInfo, type WorkspacePathChange } from './api/client';
 import { TerminalView } from './components/TerminalView';
 import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
@@ -50,7 +50,7 @@ const CombinedDiffPane = lazy(() =>
   import('./components/editor/CombinedDiffPane').then((m) => ({ default: m.CombinedDiffPane })),
 );
 import {
-  makeEditorTabId,
+  resolveEditorTabId,
   type DiffSourceKind,
   type WorkspaceEditorTab,
 } from './components/editor/types';
@@ -164,6 +164,8 @@ export default function App() {
   const [createWTProjectId, setCreateWTProjectId] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<TerminalInfo[]>([]);
   const [openEditorTabs, setOpenEditorTabs] = useState<WorkspaceEditorTab[]>([]);
+  const openEditorTabsRef = React.useRef(openEditorTabs);
+  openEditorTabsRef.current = openEditorTabs;
   const [tabCtxMenu, setTabCtxMenu] = useState<{ tab: TerminalInfo; x: number; y: number } | null>(null);
   const [tabCtxSub, setTabCtxSub] = useState<null | 'move-split' | 'split-term'>(null);
   const [tabSheet, setTabSheet] = useState<TerminalInfo | null>(null);
@@ -605,7 +607,7 @@ export default function App() {
       filePath: string,
       opts?: { line?: number; preview?: boolean; splitRight?: boolean },
     ) => {
-      const id = makeEditorTabId(cwd, 'edit', filePath);
+      const id = resolveEditorTabId(openEditorTabsRef.current, cwd, 'edit', filePath);
       const wantPreview = opts?.preview !== false && opts?.line === undefined;
       setOpenEditorTabs((prev) => {
         const existingIdx = prev.findIndex((t) => t.id === id);
@@ -662,7 +664,7 @@ export default function App() {
               ? 'all'
               : 'unstaged';
       const mode = isCombined ? 'combined-diff' : 'diff';
-      const id = makeEditorTabId(cwd, mode, target.path, diffSource);
+      const id = resolveEditorTabId(openEditorTabsRef.current, cwd, mode, target.path, diffSource);
       const wantPreview = !isCombined && opts?.preview !== false;
 
       setOpenEditorTabs((prev) => {
@@ -717,6 +719,52 @@ export default function App() {
       prev.map((t) => (t.id === tabId && t.isPreview ? { ...t, isPreview: false } : t)),
     );
   }, []);
+
+  const applyWorkspacePathChanges = useCallback((cwd: string, changes: WorkspacePathChange[]) => {
+    const matches = (tab: WorkspaceEditorTab, path: string) => pathsMatch(tab.cwd, cwd) &&
+      (tab.filePath === path || tab.filePath.startsWith(`${path}/`));
+    for (const change of changes) {
+      if (change.to) {
+        const target = change.to;
+        setOpenEditorTabs(tabs => tabs.map(tab => matches(tab, change.from)
+          ? { ...tab, filePath: target + tab.filePath.slice(change.from.length) } : tab));
+      }
+    }
+    const deleted = changes.filter(change => change.deleted);
+    if (deleted.length) {
+      const removed = new Set(openEditorTabsRef.current.filter(tab => deleted.some(change => matches(tab, change.from)) && !tab.isDirty).map(tab => tab.id));
+      setOpenEditorTabs(tabs => tabs.filter(tab => !removed.has(tab.id) || tab.isDirty));
+      setWorkspaceLayouts(layouts => Object.fromEntries(Object.entries(layouts).map(([key, layout]) => {
+        const splitPaneIds = layout.splitPaneIds.filter(id => !removed.has(id));
+        return [key, { ...layout, splitPaneIds, activeTabId: layout.activeTabId && removed.has(layout.activeTabId) ? splitPaneIds[0] ?? null : layout.activeTabId }];
+      })));
+    }
+  }, []);
+
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ cwd?: string; changes?: WorkspacePathChange[] }>).detail;
+      if (detail?.cwd && detail.changes?.length) applyWorkspacePathChanges(detail.cwd, detail.changes);
+    };
+    window.addEventListener('tako:workspace-files-changed', changed);
+    return () => window.removeEventListener('tako:workspace-files-changed', changed);
+  }, [applyWorkspacePathChanges]);
+
+  const handleWorkspaceFileOperation = useCallback(async (operation: Parameters<typeof api.workspaceFileOperation>[0]) => {
+    let removes = operation.action === 'delete' ? operation.paths ?? [operation.path] : [];
+    if (operation.action === 'undo' || operation.action === 'redo') {
+      const history = await api.workspaceHistory(operation.cwd);
+      removes = history[operation.action]?.removes ?? [];
+    }
+    const matches = (tab: WorkspaceEditorTab, path: string) => pathsMatch(tab.cwd, operation.cwd) &&
+      (tab.filePath === path || tab.filePath.startsWith(`${path}/`));
+    if (openEditorTabsRef.current.some(tab => tab.isDirty && removes.some(path => matches(tab, path)))) {
+      throw new Error(t('explorer.unsavedDelete', 'Save or close files with unsaved changes before deleting this item.'));
+    }
+    const result = await api.workspaceFileOperation(operation);
+    applyWorkspacePathChanges(operation.cwd, result.changes ?? []);
+    return result;
+  }, [t, applyWorkspacePathChanges]);
 
   const handleEditorDirtyChange = useCallback((tabId: string, dirty: boolean) => {
     setOpenEditorTabs((prev) =>
@@ -2082,6 +2130,10 @@ export default function App() {
             />
             <RightInspectorSidebar
               activeProjectId={activeProjectId}
+              onOpenTerminal={(cwd) => { void handleNewTerminal(undefined, undefined, false, cwd); }}
+              onAddProject={handleAddProject}
+              onFileOperation={handleWorkspaceFileOperation}
+              activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
               activeWorktreePath={effectiveWorktreePath}
               workspaceTabs={workspaceTabs}
               focusExplorerSearchNonce={focusExplorerSearchNonce}
@@ -2115,8 +2167,12 @@ export default function App() {
             handleSelectTab(id);
             setMobileRightDrawerOpen(false);
           }}
-          onOpenFile={(cwd, relPath) => {
-            handleOpenFileTab(cwd, relPath);
+          onOpenTerminal={(cwd) => { setMobileRightDrawerOpen(false); void handleNewTerminal(undefined, undefined, false, cwd); }}
+          onAddProject={handleAddProject}
+          onFileOperation={handleWorkspaceFileOperation}
+          activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
+          onOpenFile={(cwd, relPath, opts) => {
+            handleOpenFileTab(cwd, relPath, opts);
             setMobileRightDrawerOpen(false);
           }}
           onOpenDiff={(cwd, relPath, mode) => {

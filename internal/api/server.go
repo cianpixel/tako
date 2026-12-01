@@ -1,4 +1,4 @@
-﻿package api
+package api
 
 import (
 	"bytes"
@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tako-dev/tako/internal/accounts"
@@ -47,6 +48,8 @@ type Server struct {
 	codexProbe  providers.ProviderProbe
 	agyProbe    providers.ProviderProbe
 	gitWatcher  *gitWatchManager
+	fileOpsInit sync.Once
+	fileOps     *workspaceFileOperationManager
 	listenAddr  string
 	lanApplyFn  func(enabled bool) bool
 	lanStatusFn func() bool
@@ -62,6 +65,9 @@ func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func
 }
 
 func (s *Server) Close() {
+	if s.fileOps != nil {
+		s.fileOps.Close()
+	}
 	if s.gitWatcher != nil {
 		s.gitWatcher.Close()
 	}
@@ -166,6 +172,13 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("PUT /api/v1/workspace/file", s.handleWorkspaceWriteFile)
 	apiMux.HandleFunc("GET /api/v1/workspace/file/raw", s.handleWorkspaceFileRaw)
 	apiMux.HandleFunc("POST /api/v1/workspace/reveal", s.handleWorkspaceReveal)
+	apiMux.HandleFunc("POST /api/v1/workspace/file-operation", s.handleWorkspaceFileOperation)
+	apiMux.HandleFunc("GET /api/v1/workspace/file-history", s.handleWorkspaceHistory)
+	apiMux.HandleFunc("GET /api/v1/workspace/archive", s.handleWorkspaceArchive)
+	apiMux.HandleFunc("POST /api/v1/workspace/import", s.handleWorkspaceImport)
+	apiMux.HandleFunc("POST /api/v1/workspace/desktop-action", s.handleWorkspaceDesktopAction)
+	apiMux.HandleFunc("POST /api/v1/workspace/paste", s.handleWorkspacePaste)
+	apiMux.HandleFunc("GET /api/v1/workspace/watch", s.handleWorkspaceWatch)
 	apiMux.HandleFunc("GET /api/v1/workspace/files", s.handleWorkspaceFindFiles)
 	apiMux.HandleFunc("GET /api/v1/workspace/search", s.handleWorkspaceSearch)
 	apiMux.HandleFunc("GET /api/v1/workspace/git/status", s.handleWorkspaceGitStatus)
@@ -654,4 +667,3 @@ func detectLANURLs(port string) []string {
 	}
 	return out
 }
-

@@ -1,64 +1,47 @@
-import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  api,
-  GitFileChange,
-  TerminalInfo,
-  WorkspaceFileMatch,
-  WorkspaceSearchFileResult,
-  WorkspaceSearchMatch,
-  WorkspaceSearchResponse,
-  WorkspaceTreeEntry,
-} from '../api/client';
-import { HistoryPanel } from './HistoryPanel';
-import { PullRequestPanel } from './inspector/PullRequestPanel';
-import { TakoTooltip } from './TakoTooltip';
-import { showConfirm } from './AppDialog';
-import { useTranslation } from '../i18n';
-import { loadSettings, TakoSettings } from '../utils/settings';
-import {
-  AlertCircle,
   ArrowDownUp,
   ArrowUp,
-  CaseSensitive,
   Check,
-  CheckCircle2,
   ChevronDown,
-  ChevronRight,
-  CircleSlash,
   CloudUpload,
   Copy,
   Ellipsis,
   ExternalLink,
-  File as FileIcon,
   FileCode2,
   FileDiff,
-  FileText,
+  File as FileIcon,
   Files,
+  FileText,
   Folder,
   FolderOpen,
-  GitCommitHorizontal,
   GitGraph,
-  GitMerge,
   List,
   ListChecks,
-  ListCollapse,
-  ListFilter,
   ListTree,
-  Loader2,
   Minus,
   Plus,
   RefreshCw,
-  Regex,
   Search,
   Sparkles,
   Square,
   Trash2,
   Undo2,
-  WholeWord,
-  X,
-  XCircle,
+  X
 } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  api,
+  GitFileChange,
+  TerminalInfo
+} from '../api/client';
+import { useTranslation } from '../i18n';
+import { loadSettings, TakoSettings } from '../utils/settings';
+import { showConfirm } from './AppDialog';
+import { HistoryPanel } from './HistoryPanel';
+import { ExplorerPanel, type ExplorerPanelProps } from './inspector/ExplorerPanel';
+import { PullRequestPanel } from './inspector/PullRequestPanel';
+import { TakoTooltip } from './TakoTooltip';
 
 export type RightInspectorTabId = 'explorer' | 'sessions' | 'source-control' | 'checks';
 
@@ -358,940 +341,13 @@ function gitExplorerStatusColor(st: string): string {
   }
 }
 
-const ExplorerDirectoryNode: React.FC<{
-  cwd: string;
-  entry: WorkspaceTreeEntry;
-  depth: number;
-  filter: string;
-  showDotfiles: boolean;
-  showIgnored: boolean;
-  collapseRev: number;
-  selectedPath: string | null;
-  gitStatusMap: Map<string, string>;
-  onSelectPath: (path: string) => void;
-  onOpenFile: (path: string) => void;
-}> = React.memo(({
-  cwd,
-  entry,
-  depth,
-  filter,
-  showDotfiles,
-  showIgnored,
-  collapseRev,
-  selectedPath,
-  gitStatusMap,
-  onSelectPath,
-  onOpenFile,
-}) => {
-  const [expanded, setExpanded] = useState(false);
-
-  React.useEffect(() => {
-    if (collapseRev > 0) setExpanded(false);
-  }, [collapseRev]);
-
-  const childrenQ = useQuery({
-    queryKey: ['workspace-tree', cwd, entry.path],
-    queryFn: () => api.workspaceTree(cwd, entry.path),
-    enabled: (showDotfiles || !entry.hidden) && entry.is_dir && expanded,
-    staleTime: 15000,
-  });
-
-  if (!showDotfiles && entry.hidden) return null;
-  if (!showIgnored && entry.ignored) return null;
-
-  const isSelected = selectedPath === entry.path;
-  const nodeStatus = gitStatusMap.get(entry.path) ?? null;
-  const statusColor = nodeStatus ? gitExplorerStatusColor(nodeStatus) : null;
-  const isIgnored = Boolean(entry.ignored);
-
-  if (!entry.is_dir) {
-    if (filter && !entry.name.toLowerCase().includes(filter) && !entry.path.toLowerCase().includes(filter)) {
-      return null;
-    }
-    return (
-      <button
-        type="button"
-        onClick={() => {
-          onSelectPath(entry.path);
-          onOpenFile(entry.path);
-        }}
-        style={{ paddingLeft: 8 + depth * 16 }}
-        className={`w-full flex items-center gap-1 pr-2 py-1 rounded-sm text-xs text-left transition-colors cursor-pointer ${
-          isSelected ? 'bg-[#404040]/70 text-[#f0f0f0]' : 'text-[#f0f0f0] hover:bg-[#404040]/50 hover:text-white'
-        }`}
-      >
-        <span className="size-3 shrink-0" />
-        <FileTypeGlyph filePath={entry.path} className="size-3 text-[#acacac] shrink-0" />
-        <span
-          className={`truncate ${isIgnored && !nodeStatus ? 'italic pr-0.5 text-[#737373]' : ''}`}
-          style={statusColor ? { color: statusColor } : undefined}
-        >
-          {entry.name}
-        </span>
-        {nodeStatus ? (
-          <span
-            className="ml-auto shrink-0 text-[10px] font-semibold tracking-wide mr-1"
-            style={{ color: statusColor ?? undefined }}
-          >
-            {nodeStatus}
-          </span>
-        ) : isIgnored ? (
-          <CircleSlash
-            aria-label="Ignored by .gitignore"
-            className="ml-auto size-3 shrink-0 mr-1 text-[#737373]"
-          />
-        ) : null}
-      </button>
-    );
-  }
-
-  return (
-    <div>
-      <button
-        type="button"
-        onClick={() => {
-          onSelectPath(entry.path);
-          setExpanded((v) => !v);
-        }}
-        style={{ paddingLeft: 8 + depth * 16 }}
-        className={`w-full flex items-center gap-1 pr-2 py-1 rounded-sm text-xs text-left transition-colors cursor-pointer ${
-          isSelected ? 'bg-[#404040]/70 text-[#f0f0f0]' : 'text-[#f0f0f0] hover:bg-[#404040]/50 hover:text-white'
-        }`}
-      >
-        <ChevronRight
-          className={`size-3 text-[#737373] shrink-0 transition-transform ${expanded ? 'rotate-90' : ''}`}
-        />
-        {expanded ? (
-          <FolderOpen className="size-3 text-[#acacac] shrink-0" />
-        ) : (
-          <Folder className="size-3 text-[#acacac] shrink-0" />
-        )}
-        <span
-          className={`truncate ${isIgnored && !nodeStatus ? 'italic pr-0.5 text-[#737373]' : ''}`}
-          style={statusColor ? { color: statusColor } : undefined}
-        >
-          {entry.name}
-        </span>
-        {nodeStatus ? (
-          <span
-            className="ml-auto shrink-0 text-[10px] font-semibold tracking-wide mr-1"
-            style={{ color: statusColor ?? undefined }}
-          >
-            {nodeStatus}
-          </span>
-        ) : isIgnored ? (
-          <CircleSlash
-            aria-label="Ignored by .gitignore"
-            className="ml-auto size-3 shrink-0 mr-1 text-[#737373]"
-          />
-        ) : null}
-      </button>
-      {expanded && (
-        <div>
-          {childrenQ.isLoading && (
-            <div style={{ paddingLeft: 24 + depth * 16 }} className="py-1 text-[11px] text-[#737373]">
-              ...
-            </div>
-          )}
-          {(childrenQ.data?.items ?? []).map((child) => (
-            <ExplorerDirectoryNode
-              key={child.path}
-              cwd={cwd}
-              entry={child}
-              depth={depth + 1}
-              filter={filter}
-              showDotfiles={showDotfiles}
-              showIgnored={showIgnored}
-              collapseRev={collapseRev}
-              selectedPath={selectedPath}
-              gitStatusMap={gitStatusMap}
-              onSelectPath={onSelectPath}
-              onOpenFile={onOpenFile}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
-});
-
-const INITIAL_MATCHES_PER_FILE = 50;
-
-const SearchMatchRow: React.FC<{
-  match: WorkspaceSearchMatch;
-  onClick: () => void;
-}> = React.memo(({ match, onClick }) => {
-  const parts = useMemo(() => {
-    const content = match.line_content;
-    const chars = Array.from(content);
-    const col = match.column - 1;
-    const len = match.length;
-    if (col >= 0 && len > 0 && col + len <= chars.length) {
-      const BEFORE_MAX = 26;
-      const rawBefore = chars.slice(0, col).join('').trimStart();
-      const before =
-        rawBefore.length > BEFORE_MAX
-          ? `…${rawBefore.slice(rawBefore.length - BEFORE_MAX)}`
-          : rawBefore;
-      return {
-        before,
-        hit: chars.slice(col, col + len).join(''),
-        after: chars.slice(col + len).join(''),
-      };
-    }
-    return { before: content.trimStart(), hit: '', after: '' };
-  }, [match.line_content, match.column, match.length]);
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="min-h-[18px] h-auto w-full flex items-center justify-start gap-1 rounded-none py-px pr-2 pl-7 text-left font-medium hover:bg-white/[0.06] transition-colors cursor-pointer"
-    >
-      <span className="text-[10px] text-[#acacac] shrink-0 tabular-nums mt-px">
-        {match.line}
-      </span>
-      <span className="text-xs flex min-w-0 flex-1 items-baseline overflow-hidden whitespace-pre">
-        <span className="text-[#acacac] min-w-0 truncate">{parts.before}</span>
-        {parts.hit && (
-          <span className="bg-amber-400/30 text-[#f0f0f0] rounded-sm max-w-full shrink-0 truncate">
-            {parts.hit}
-          </span>
-        )}
-        <span className="text-[#acacac] min-w-0 truncate">{parts.after}</span>
-      </span>
-    </button>
-  );
-});
-
-const SearchFileGroup: React.FC<{
-  file: WorkspaceSearchFileResult;
-  collapsed: boolean;
-  onToggle: () => void;
-  onOpenMatch: (path: string, line: number) => void;
-}> = React.memo(({ file, collapsed, onToggle, onOpenMatch }) => {
-  const [showAll, setShowAll] = useState(false);
-  const { fileName, dirPath } = splitFilePath(file.path);
-  const visibleMatches = showAll ? file.matches : file.matches.slice(0, INITIAL_MATCHES_PER_FILE);
-  const hiddenCount = file.matches.length - visibleMatches.length;
-
-  return (
-    <div className="pt-1.5">
-      <button
-        type="button"
-        onClick={onToggle}
-        title={file.path}
-        aria-expanded={!collapsed}
-        className="w-full flex items-center gap-1 px-2 py-0.5 text-left font-medium hover:bg-white/[0.06] transition-colors cursor-pointer"
-      >
-        <ChevronRight
-          className={`size-3 shrink-0 text-[#acacac] transition-transform ${!collapsed ? 'rotate-90' : ''}`}
-        />
-        <FileTypeGlyph filePath={file.path} className="size-3.5 shrink-0 text-[#acacac]" />
-        <div className="min-w-0 flex-1 text-xs">
-          <span className="min-w-0 block truncate">
-            <span className="text-[#f0f0f0]">{fileName}</span>
-            {dirPath && <span className="ml-1.5 text-[11px] text-[#acacac]">{dirPath}</span>}
-          </span>
-        </div>
-        <span className="text-[10px] text-[#acacac] shrink-0 bg-white/[0.08] rounded-full px-1.5 tabular-nums">
-          {file.matches.length}
-        </span>
-      </button>
-      {!collapsed && (
-        <div>
-          {visibleMatches.map((m, idx) => (
-            <SearchMatchRow
-              key={`${m.line}:${m.column}:${idx}`}
-              match={m}
-              onClick={() => onOpenMatch(file.path, m.line)}
-            />
-          ))}
-          {hiddenCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setShowAll(true)}
-              className="w-full pl-14 pr-2 py-1 text-left text-[11px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.04] cursor-pointer"
-            >
-              Show {hiddenCount} more matches…
-            </button>
-          )}
-        </div>
-      )}
-    </div>
-  );
-});
-
-const FileExplorerPanel: React.FC<{
-  cwd?: string;
-  focusContentsNonce?: number;
-  onContentsFocused?: () => void;
-  onOpenFile?: (
-    cwd: string,
-    filePath: string,
-    opts?: { line?: number; preview?: boolean; splitRight?: boolean },
-  ) => void;
-}> = ({
-  cwd,
-  focusContentsNonce = 0,
-  onContentsFocused,
-  onOpenFile,
-}) => {
-  const { t } = useTranslation();
-  const qc = useQueryClient();
-  const [viewMode, setViewMode] = useState<'names' | 'contents'>('names');
-  const [filter, setFilter] = useState('');
-  const [showDotfiles, setShowDotfiles] = useState(true);
-  const [showIgnored, setShowIgnored] = useState(true);
-  const [collapseRev, setCollapseRev] = useState(0);
-  const [selectedPath, setSelectedPath] = useState<string | null>(null);
-  const [moreOpen, setMoreOpen] = useState(false);
-  const [previewTarget, setPreviewTarget] = useState<{ path: string; line?: number } | null>(null);
-  const moreMenuRef = React.useRef<HTMLDivElement>(null);
-  const nameInputRef = React.useRef<HTMLInputElement>(null);
-  const contentInputRef = React.useRef<HTMLInputElement>(null);
-  const [pendingFocusContents, setPendingFocusContents] = useState(false);
-
-  // Reset file selection & preview when switching workspace/worktree
-  React.useEffect(() => {
-    setSelectedPath(null);
-    setPreviewTarget(null);
-  }, [cwd]);
-
-  // Ctrl+Shift+F: switch to Contents mode and queue focus+select once the input is mounted
-  React.useEffect(() => {
-    if (!focusContentsNonce) return;
-    setViewMode('contents');
-    setPendingFocusContents(true);
-  }, [focusContentsNonce]);
-
-  React.useEffect(() => {
-    if (!pendingFocusContents || viewMode !== 'contents') return;
-    const raf = window.requestAnimationFrame(() => {
-      const input = contentInputRef.current;
-      if (input) {
-        input.focus({ preventScroll: true });
-        input.select();
-      }
-      setPendingFocusContents(false);
-      onContentsFocused?.();
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [pendingFocusContents, viewMode, onContentsFocused]);
-
-  // Names recursive search state (debounced + abortable)
-  const [nameMatches, setNameMatches] = useState<WorkspaceFileMatch[]>([]);
-  const [nameSearching, setNameSearching] = useState(false);
-
-  // Contents search state (debounced + abortable)
-  const [contentQuery, setContentQuery] = useState('');
-  const [caseSensitive, setCaseSensitive] = useState(false);
-  const [wholeWord, setWholeWord] = useState(false);
-  const [useRegex, setUseRegex] = useState(false);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [includePattern, setIncludePattern] = useState('');
-  const [excludePattern, setExcludePattern] = useState('');
-  const [searchResult, setSearchResult] = useState<WorkspaceSearchResponse | null>(null);
-  const [searchLoading, setSearchLoading] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [collapsedSearchFiles, setCollapsedSearchFiles] = useState<Record<string, boolean>>({});
-  const [searchRefreshRev, setSearchRefreshRev] = useState(0);
-
-  React.useEffect(() => {
-    if (!moreOpen) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (moreMenuRef.current && !moreMenuRef.current.contains(e.target as Node)) {
-        setMoreOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMoreOpen(false);
-    };
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [moreOpen]);
-
-  const rootQ = useQuery({
-    queryKey: ['workspace-tree', cwd, ''],
-    queryFn: () => api.workspaceTree(cwd!, ''),
-    enabled: !!cwd,
-    staleTime: 15000,
-  });
-
-  const gitStatusQ = useQuery({
-    queryKey: ['workspace-git-status', cwd],
-    queryFn: () => api.workspaceGitStatus(cwd!),
-    enabled: !!cwd,
-    staleTime: 10000,
-  });
-
-  // Build exact file + parent-folder Git status decoration map (priority: M > D > A > U)
-  const gitStatusMap = useMemo(() => {
-    const map = new Map<string, string>();
-    const gs = gitStatusQ.data;
-    if (!gs || !gs.is_git) return map;
-    const priority: Record<string, number> = { M: 4, D: 3, A: 2, R: 2, U: 1 };
-    const setStatus = (relPath: string, st: string) => {
-      const norm = relPath.replace(/\\/g, '/').replace(/^\/+/, '');
-      if (!norm) return;
-      const cur = map.get(norm);
-      if (!cur || (priority[st] ?? 0) > (priority[cur] ?? 0)) {
-        map.set(norm, st);
-      }
-      // Roll up to all ancestor directories (e.g. internal/api/server.go -> internal/api, internal)
-      let idx = norm.lastIndexOf('/');
-      while (idx > 0) {
-        const dir = norm.slice(0, idx);
-        const curDir = map.get(dir);
-        if (!curDir || (priority[st] ?? 0) > (priority[curDir] ?? 0)) {
-          map.set(dir, st);
-        }
-        idx = dir.lastIndexOf('/');
-      }
-    };
-    for (const f of gs.staged ?? []) setStatus(f.path, f.status === '?' ? 'U' : f.status);
-    for (const f of gs.unstaged ?? []) setStatus(f.path, f.status === '?' ? 'U' : f.status);
-    for (const f of gs.untracked ?? []) setStatus(f.path, 'U');
-    return map;
-  }, [gitStatusQ.data]);
-
-  // Fast debounced recursive file-name search when user types in Names mode
-  React.useEffect(() => {
-    const q = filter.trim();
-    if (!cwd || viewMode !== 'names' || !q) {
-      setNameMatches([]);
-      setNameSearching(false);
-      return;
-    }
-    const controller = new AbortController();
-    setNameSearching(true);
-    const timer = window.setTimeout(() => {
-      api
-        .workspaceFindFiles(cwd, q, { showDotfiles, limit: 150, signal: controller.signal })
-        .then((res) => {
-          if (!controller.signal.aborted) {
-            setNameMatches(res.items ?? []);
-            setNameSearching(false);
-          }
-        })
-        .catch(() => {
-          if (!controller.signal.aborted) {
-            setNameSearching(false);
-          }
-        });
-    }, 110);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [cwd, viewMode, filter, showDotfiles]);
-
-  // Fast debounced content search when user types in Contents mode
-  React.useEffect(() => {
-    const q = contentQuery;
-    if (!cwd || viewMode !== 'contents' || !q.trim()) {
-      setSearchResult(null);
-      setSearchError(null);
-      setSearchLoading(false);
-      return;
-    }
-    const controller = new AbortController();
-    setSearchLoading(true);
-    setSearchError(null);
-    const timer = window.setTimeout(() => {
-      api
-        .workspaceSearch(cwd, q, {
-          caseSensitive,
-          wholeWord,
-          regex: useRegex,
-          include: includePattern,
-          exclude: excludePattern,
-          maxResults: 500,
-          signal: controller.signal,
-        })
-        .then((res) => {
-          if (!controller.signal.aborted) {
-            setSearchResult(res);
-            setCollapsedSearchFiles({});
-            setSearchLoading(false);
-          }
-        })
-        .catch((err: any) => {
-          if (!controller.signal.aborted) {
-            setSearchLoading(false);
-            setSearchError(err?.message || 'Search failed');
-          }
-        });
-    }, 160);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
-  }, [cwd, viewMode, contentQuery, caseSensitive, wholeWord, useRegex, includePattern, excludePattern, searchRefreshRev]);
-
-  const normalizedFilter = filter.trim().toLowerCase();
-  const repoLabel = cwd ? cwd.split(/[\\/]/).filter(Boolean).pop() : t('inspector.noWorkspace', 'No workspace');
-  const activeFilterCount = Number(Boolean(includePattern.trim())) + Number(Boolean(excludePattern.trim()));
-
-  const handleCollapseAll = () => {
-    if (viewMode === 'contents' && searchResult?.files) {
-      const allCollapsed: Record<string, boolean> = {};
-      for (const f of searchResult.files) allCollapsed[f.path] = true;
-      setCollapsedSearchFiles(allCollapsed);
-    } else {
-      setCollapseRev((n) => n + 1);
-    }
-  };
-
-  const handleOpenFile = React.useCallback(
-    (path: string, opts?: { line?: number; preview?: boolean; splitRight?: boolean }) => {
-      if (onOpenFile && cwd) {
-        onOpenFile(cwd, path, opts);
-      } else {
-        setPreviewTarget({ path, line: opts?.line });
-      }
-    },
-    [onOpenFile, cwd],
-  );
-
-  const handleRefresh = () => {
-    if (viewMode === 'contents') {
-      setSearchRefreshRev((n) => n + 1);
-    } else {
-      qc.invalidateQueries({ queryKey: ['workspace-tree', cwd] });
-    }
-  };
-
-  return (
-    <div className="flex flex-col h-full bg-[#171717] select-none">
-      {/* Exact h-8 FileExplorerToolbar: repoName + Collapse All + Refresh + More (...) */}
-      <div className="flex h-8 min-h-8 items-center gap-1 border-b border-white/[0.07] px-2 shrink-0">
-        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[#f0f0f0]" title={cwd}>
-          {repoLabel}
-        </span>
-        <TakoTooltip content={t('inspector.collapseAll', 'Collapse All')}>
-          <button
-            type="button"
-            disabled={
-              !cwd ||
-              (viewMode === 'names' && Boolean(normalizedFilter)) ||
-              (viewMode === 'contents' && !(searchResult?.files?.length))
-            }
-            onClick={handleCollapseAll}
-            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <ListCollapse className="size-3" />
-          </button>
-        </TakoTooltip>
-        <TakoTooltip content={t('inspector.refreshExplorer', 'Refresh Explorer')}>
-          <button
-            type="button"
-            disabled={!cwd}
-            onClick={handleRefresh}
-            className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            <RefreshCw
-              className={`size-3 ${
-                (viewMode === 'names' && rootQ.isFetching) || (viewMode === 'contents' && searchLoading)
-                  ? 'animate-spin text-[#f0f0f0]'
-                  : ''
-              }`}
-            />
-          </button>
-        </TakoTooltip>
-        <div ref={moreMenuRef} className="relative">
-          <TakoTooltip content={t('inspector.moreExplorerActions', 'More Explorer Actions')}>
-            <button
-              type="button"
-              onClick={() => setMoreOpen((v) => !v)}
-              className={`flex size-6 items-center justify-center rounded-md transition-colors cursor-pointer ${
-                moreOpen
-                  ? 'bg-white/[0.12] text-[#f0f0f0]'
-                  : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-              }`}
-            >
-              <Ellipsis className="size-3" />
-            </button>
-          </TakoTooltip>
-          {moreOpen && (
-            <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowDotfiles((v) => !v);
-                  setMoreOpen(false);
-                }}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
-              >
-                <span>{t('inspector.showDotfiles', 'Show Dotfiles')}</span>
-                {showDotfiles && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowIgnored((v) => !v);
-                  setMoreOpen(false);
-                }}
-                className="w-full flex items-center justify-between px-2 py-1.5 rounded-md hover:bg-white/[0.08] text-left cursor-pointer"
-              >
-                <span>{t('inspector.showIgnored', 'Show Git-Ignored Files')}</span>
-                {showIgnored && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Segmented Switch (Names | Contents) + Active Query Strip */}
-      <div className="px-2 pt-2 pb-1.5 border-b border-white/[0.06] space-y-1.5 shrink-0">
-        <div className="rounded-md bg-[#262626] p-0.5">
-          <div className="flex h-6 w-full items-center gap-1" role="tablist" aria-label="Explorer search mode">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'names'}
-              onClick={() => {
-                setViewMode('names');
-                setTimeout(() => nameInputRef.current?.focus(), 0);
-              }}
-              className={`min-w-0 flex-1 h-6 rounded-[5px] text-xs font-medium transition-colors cursor-pointer ${
-                viewMode === 'names'
-                  ? 'bg-[#404040] text-[#f0f0f0]'
-                  : 'text-[#acacac] hover:text-[#f0f0f0]'
-              }`}
-            >
-              {t('inspector.modeNames', 'Names')}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={viewMode === 'contents'}
-              onClick={() => {
-                setViewMode('contents');
-                setTimeout(() => contentInputRef.current?.focus(), 0);
-              }}
-              className={`min-w-0 flex-1 h-6 rounded-[5px] text-xs font-medium transition-colors cursor-pointer ${
-                viewMode === 'contents'
-                  ? 'bg-[#404040] text-[#f0f0f0]'
-                  : 'text-[#acacac] hover:text-[#f0f0f0]'
-              }`}
-            >
-              {t('inspector.modeContents', 'Contents')}
-            </button>
-          </div>
-        </div>
-
-        {viewMode === 'names' ? (
-          <div className="flex h-8 items-center gap-1.5 rounded-md border border-white/[0.1] bg-[#262626]/65 px-2 focus-within:border-white/35 focus-within:ring-1 focus-within:ring-white/20">
-            <ListFilter className="size-3.5 text-[#acacac] shrink-0" />
-            <input
-              ref={nameInputRef}
-              value={filter}
-              onChange={(e) => setFilter(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.preventDefault();
-                  if (filter) setFilter('');
-                  else e.currentTarget.blur();
-                }
-              }}
-              placeholder={t('inspector.findFilesPlaceholder', 'Find files')}
-              spellCheck={false}
-              className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none"
-            />
-            {nameSearching && <Loader2 className="size-3 shrink-0 animate-spin text-[#acacac]" />}
-            {filter && (
-              <button
-                type="button"
-                onClick={() => setFilter('')}
-                aria-label={t('inspector.clearFilter', 'Clear filter')}
-                className="p-0.5 rounded-sm text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
-              >
-                <X className="size-3" />
-              </button>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-1">
-            <div className="flex h-8 items-center gap-1 rounded-md border border-white/[0.1] bg-[#262626]/65 px-2 focus-within:border-white/35 focus-within:ring-1 focus-within:ring-white/20">
-              <Search className="size-3.5 text-[#acacac] shrink-0" />
-              <input
-                ref={contentInputRef}
-                value={contentQuery}
-                onChange={(e) => setContentQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') {
-                    e.preventDefault();
-                    if (contentQuery) setContentQuery('');
-                    else e.currentTarget.blur();
-                  } else if (e.key === 'Enter' && contentQuery.trim()) {
-                    e.preventDefault();
-                    setSearchRefreshRev((n) => n + 1);
-                  }
-                }}
-                placeholder={t('inspector.searchContentsPlaceholder', 'Search')}
-                spellCheck={false}
-                className="flex-1 min-w-0 bg-transparent py-1 text-xs text-[#f0f0f0] placeholder:text-[#acacac]/75 focus:outline-none"
-              />
-              {searchLoading && <Loader2 className="size-3 shrink-0 animate-spin text-[#acacac]" />}
-              {contentQuery && (
-                <button
-                  type="button"
-                  onClick={() => setContentQuery('')}
-                  aria-label="Clear search"
-                  className="p-0.5 rounded-sm text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
-                >
-                  <X className="size-3" />
-                </button>
-              )}
-              <TakoTooltip content={t('inspector.matchCase', 'Match Case')}>
-                <button
-                  type="button"
-                  aria-pressed={caseSensitive}
-                  onClick={() => setCaseSensitive((v) => !v)}
-                  className={`p-0.5 rounded-sm transition-colors shrink-0 cursor-pointer ${
-                    caseSensitive
-                      ? 'bg-white/[0.18] text-[#f0f0f0]'
-                      : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <CaseSensitive className="size-3.5" />
-                </button>
-              </TakoTooltip>
-              <TakoTooltip content={t('inspector.matchWholeWord', 'Match Whole Word')}>
-                <button
-                  type="button"
-                  aria-pressed={wholeWord}
-                  onClick={() => setWholeWord((v) => !v)}
-                  className={`p-0.5 rounded-sm transition-colors shrink-0 cursor-pointer ${
-                    wholeWord
-                      ? 'bg-white/[0.18] text-[#f0f0f0]'
-                      : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <WholeWord className="size-3.5" />
-                </button>
-              </TakoTooltip>
-              <TakoTooltip content={t('inspector.useRegex', 'Use Regular Expression')}>
-                <button
-                  type="button"
-                  aria-pressed={useRegex}
-                  onClick={() => setUseRegex((v) => !v)}
-                  className={`p-0.5 rounded-sm transition-colors shrink-0 cursor-pointer ${
-                    useRegex
-                      ? 'bg-white/[0.18] text-[#f0f0f0]'
-                      : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <Regex className="size-3.5" />
-                </button>
-              </TakoTooltip>
-            </div>
-
-            {/* Collapsible Search Filters (... toggle) */}
-            <div className="flex items-center justify-end gap-1 min-h-5">
-              {activeFilterCount > 0 && (
-                <span className="text-[10px] tabular-nums text-[#acacac]">
-                  {activeFilterCount} active
-                </span>
-              )}
-              <TakoTooltip content={t('inspector.toggleSearchDetails', 'Toggle search details')}>
-                <button
-                  type="button"
-                  aria-expanded={filtersOpen}
-                  onClick={() => setFiltersOpen((v) => !v)}
-                  className={`flex size-5 items-center justify-center rounded-md transition-colors cursor-pointer ${
-                    filtersOpen || activeFilterCount > 0
-                      ? 'bg-white/[0.1] text-[#f0f0f0]'
-                      : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08]'
-                  }`}
-                >
-                  <Ellipsis className="size-3.5" />
-                </button>
-              </TakoTooltip>
-            </div>
-
-            {filtersOpen && (
-              <div className="space-y-1.5 pb-1">
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10.5px] text-[#acacac]">
-                    {t('inspector.filesToInclude', 'files to include')}
-                  </span>
-                  <input
-                    value={includePattern}
-                    onChange={(e) => setIncludePattern(e.target.value)}
-                    placeholder="e.g. *.ts, src/**"
-                    spellCheck={false}
-                    className="h-7 rounded-md border border-white/[0.09] bg-white/[0.03] px-2 text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/30"
-                  />
-                </label>
-                <label className="flex flex-col gap-0.5">
-                  <span className="text-[10.5px] text-[#acacac]">
-                    {t('inspector.filesToExclude', 'files to exclude')}
-                  </span>
-                  <input
-                    value={excludePattern}
-                    onChange={(e) => setExcludePattern(e.target.value)}
-                    placeholder="e.g. *.min.js, dist/**"
-                    spellCheck={false}
-                    className="h-7 rounded-md border border-white/[0.09] bg-white/[0.03] px-2 text-xs text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none focus:border-white/30"
-                  />
-                </label>
-              </div>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Results Body */}
-      {viewMode === 'names' ? (
-        <div className="flex-1 min-h-0 overflow-y-auto py-1">
-          {!cwd && (
-            <div className="text-xs text-[#737373] text-center py-8 px-3">
-              {t('inspector.selectWorkspaceHint', 'Select a project or workspace to browse files.')}
-            </div>
-          )}
-          {cwd && normalizedFilter ? (
-            nameMatches.length === 0 && !nameSearching ? (
-              <div className="text-xs text-[#737373] text-center py-8 px-3">
-                {t('inspector.noMatchingFiles', 'No matching files.')}
-              </div>
-            ) : (
-              <div>
-                {nameMatches.map((m) => {
-                  const st = gitStatusMap.get(m.path) ?? null;
-                  const stColor = st ? gitExplorerStatusColor(st) : null;
-                  const isSel = selectedPath === m.path;
-                  return (
-                    <button
-                      key={m.path}
-                      type="button"
-                      title={m.path}
-                      onClick={() => {
-                        setSelectedPath(m.path);
-                        handleOpenFile(m.path, { preview: true });
-                      }}
-                      className={`w-full flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs text-left transition-colors cursor-pointer ${
-                        isSel
-                          ? 'bg-[#404040]/70 text-[#f0f0f0]'
-                          : 'text-[#f0f0f0] hover:bg-[#404040]/50 hover:text-white'
-                      }`}
-                    >
-                      <FileTypeGlyph filePath={m.path} className="size-3 text-[#acacac] shrink-0" />
-                      <span className="min-w-0 flex-1 truncate">
-                        <span style={stColor ? { color: stColor } : undefined}>{m.name}</span>
-                        {m.dir && <span className="ml-1.5 text-[11px] text-[#737373]">{m.dir}</span>}
-                      </span>
-                      {st && (
-                        <span
-                          className="ml-auto shrink-0 text-[10px] font-semibold tracking-wide"
-                          style={{ color: stColor ?? undefined }}
-                        >
-                          {st}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            )
-          ) : (
-            <>
-              {cwd && rootQ.isLoading && (
-                <div className="text-xs text-[#737373] text-center py-6">
-                  {t('inspector.loadingFiles', 'Loading workspace files...')}
-                </div>
-              )}
-              {cwd &&
-                (rootQ.data?.items ?? []).map((entry) => (
-                  <ExplorerDirectoryNode
-                    key={entry.path}
-                    cwd={cwd}
-                    entry={entry}
-                    depth={0}
-                    filter=""
-                    showDotfiles={showDotfiles}
-                    showIgnored={showIgnored}
-                    collapseRev={collapseRev}
-                    selectedPath={selectedPath}
-                    gitStatusMap={gitStatusMap}
-                    onSelectPath={setSelectedPath}
-                    onOpenFile={handleOpenFile}
-                  />
-                ))}
-            </>
-          )}
-        </div>
-      ) : (
-        <div className="flex-1 min-h-0 flex flex-col">
-          {!searchError &&
-            searchResult &&
-            contentQuery.trim() &&
-            (searchResult.total_matches > 0 || searchResult.truncated) && (
-              <div className="px-2.5 py-1 text-[11px] text-[#acacac] border-b border-white/[0.06] shrink-0 tabular-nums">
-                {searchResult.total_matches}{' '}
-                {searchResult.total_matches === 1 ? 'result' : 'results'} in {searchResult.total_files}{' '}
-                {searchResult.total_files === 1 ? 'file' : 'files'}
-                {searchResult.truncated ? ' (results truncated)' : ''}
-              </div>
-            )}
-          <div className="flex-1 min-h-0 overflow-y-auto pb-2">
-            {!cwd && (
-              <div className="flex h-32 items-center justify-center text-xs text-[#acacac]/75 px-3 text-center">
-                {t('inspector.selectWorkspaceHint', 'Select a workspace to search')}
-              </div>
-            )}
-            {cwd && !contentQuery.trim() && (
-              <div className="flex h-32 items-center justify-center text-xs text-[#acacac]/75 px-3 text-center">
-                {t('inspector.typeToSearchContents', 'Type to search in files')}
-              </div>
-            )}
-            {cwd && searchError && (
-              <div
-                role="alert"
-                className="mx-2 mt-2 rounded-md border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-[11px] text-rose-300 whitespace-pre-wrap break-words"
-              >
-                {searchError}
-              </div>
-            )}
-            {cwd && contentQuery.trim() && !searchLoading && !searchError && searchResult && searchResult.files.length === 0 && (
-              <div className="px-3 py-6 text-xs text-[#acacac]">
-                {t('inspector.noResultsFound', 'No results. Try another search or adjust your filters.')}
-              </div>
-            )}
-            {cwd &&
-              searchResult?.files.map((file) => (
-                <SearchFileGroup
-                  key={file.path}
-                  file={file}
-                  collapsed={Boolean(collapsedSearchFiles[file.path])}
-                  onToggle={() =>
-                    setCollapsedSearchFiles((prev) => ({
-                      ...prev,
-                      [file.path]: !prev[file.path],
-                    }))
-                  }
-                  onOpenMatch={(path, line) => handleOpenFile(path, { line, preview: false })}
-                />
-              ))}
-          </div>
-        </div>
-      )}
-
-      {cwd && previewTarget && (
-        <FilePreviewModal
-          cwd={cwd}
-          filePath={previewTarget.path}
-          highlightLine={previewTarget.line}
-          onClose={() => setPreviewTarget(null)}
-        />
-      )}
-    </div>
-  );
+export const FileExplorerPanel: React.FC<ExplorerPanelProps> = props => {
+  const [preview, setPreview] = useState<{ path: string; line?: number } | null>(null);
+  React.useEffect(() => setPreview(null), [props.cwd]);
+  return <>
+    <ExplorerPanel {...props} onOpenFile={props.onOpenFile ?? ((_cwd, path, options) => setPreview({ path, line: options?.line }))} />
+    {props.cwd && preview && <FilePreviewModal cwd={props.cwd} filePath={preview.path} highlightLine={preview.line} onClose={() => setPreview(null)} />}
+  </>;
 };
 
 /* ============================================================================
@@ -3033,6 +2089,10 @@ const SourceControlPanel: React.FC<{
 
 interface RightInspectorSidebarProps {
   activeProjectId?: string;
+  onOpenTerminal?: (cwd: string) => void;
+  onAddProject?: (path: string) => void;
+  onFileOperation?: ExplorerPanelProps['onFileOperation'];
+  activeFilePath?: string;
   activeWorktreePath?: string;
   workspaceTabs: TerminalInfo[];
   focusExplorerSearchNonce?: number;
@@ -3054,6 +2114,10 @@ interface RightInspectorSidebarProps {
 
 export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   activeProjectId,
+  onOpenTerminal,
+  onAddProject,
+  onFileOperation,
+  activeFilePath,
   activeWorktreePath,
   workspaceTabs,
   focusExplorerSearchNonce = 0,
@@ -3122,7 +2186,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
         {tabOrder.map((id) => {
           const meta = tabMeta[id];
           const isActive = activeTab === id;
-  return (
+          return (
             <TakoTooltip key={id} content={meta.label}>
               <button
                 type="button"
@@ -3138,11 +2202,10 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
                   setDraggingTab(null);
                 }}
                 onClick={() => selectTab(id)}
-                className={`relative flex h-[36px] w-9 shrink-0 items-center justify-center transition-colors cursor-pointer ${
-                  isActive
+                className={`relative flex h-[36px] w-9 shrink-0 items-center justify-center transition-colors cursor-pointer ${isActive
                     ? 'text-[#f0f0f0]'
                     : 'text-[#acacac]/75 hover:text-[#f0f0f0]'
-                } ${draggingTab === id ? 'opacity-40' : ''}`}
+                  } ${draggingTab === id ? 'opacity-40' : ''}`}
               >
                 {meta.icon}
                 {meta.badge !== undefined && (
@@ -3164,6 +2227,10 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
         {activeTab === 'explorer' && (
           <FileExplorerPanel
             cwd={activeWorktreePath}
+            onOpenTerminal={onOpenTerminal}
+            onAddProject={onAddProject}
+            onFileOperation={onFileOperation}
+            activeFilePath={activeFilePath}
             focusContentsNonce={focusExplorerSearchNonce}
             onContentsFocused={onExplorerSearchFocused}
             onOpenFile={onOpenFile}

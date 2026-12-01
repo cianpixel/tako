@@ -142,6 +142,9 @@ export const AppDialogHost: React.FC = () => {
       }}
     >
       <div
+        role={isConfirm ? 'alertdialog' : 'dialog'}
+        aria-modal="true"
+        aria-label={req.opts.title}
         className={`w-full ${isConfirm ? 'max-w-[420px] rounded-[12px] p-6' : 'max-w-[400px] rounded-[12px] overflow-hidden'} tako-dialog text-xs`}
         onClick={(e) => e.stopPropagation()}
       >

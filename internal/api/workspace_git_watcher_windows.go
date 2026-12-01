@@ -17,11 +17,11 @@ import (
 )
 
 const (
-	gitWatchMaxWorkspaces  = 8
-	gitWatchIdleTTL        = 5 * time.Minute
-	gitWatchDebounce       = 120 * time.Millisecond
-	gitWatchMaxBurstDelay  = 400 * time.Millisecond
-	gitWatchNotifyMask     = windows.FILE_NOTIFY_CHANGE_FILE_NAME |
+	gitWatchMaxWorkspaces = 8
+	gitWatchIdleTTL       = 5 * time.Minute
+	gitWatchDebounce      = 120 * time.Millisecond
+	gitWatchMaxBurstDelay = 400 * time.Millisecond
+	gitWatchNotifyMask    = windows.FILE_NOTIFY_CHANGE_FILE_NAME |
 		windows.FILE_NOTIFY_CHANGE_DIR_NAME |
 		windows.FILE_NOTIFY_CHANGE_LAST_WRITE |
 		windows.FILE_NOTIFY_CHANGE_SIZE
@@ -48,10 +48,10 @@ type workspaceGitWatcher struct {
 	lastJSON   string
 	gen        uint64
 
-	treeMu        sync.Mutex
-	pendingFull   bool
-	pendingDirs   map[string]struct{}
-	pendingFiles  map[string]struct{}
+	treeMu       sync.Mutex
+	pendingFull  bool
+	pendingDirs  map[string]struct{}
+	pendingFiles map[string]struct{}
 }
 
 func newGitWatchManager(events *EventBus) *gitWatchManager {
@@ -106,6 +106,9 @@ func (m *gitWatchManager) reapLoop() {
 func normalizeWatchKey(cwd string) string {
 	return strings.ToLower(filepath.Clean(cwd))
 }
+
+// ReadDirectoryChangesW already covers the complete subtree.
+func (m *gitWatchManager) EnsureDirectoryWatching(cwd, rel string) { m.EnsureWatching(cwd, nil) }
 
 func (m *gitWatchManager) EnsureWatching(cwd string, initialStatus *gitStatusResponse) {
 	if m == nil || m.events == nil {
@@ -239,6 +242,8 @@ func (w *workspaceGitWatcher) recordTreeChange(full bool, dirs []string, modifie
 	for _, f := range modifiedFiles {
 		if len(w.pendingFiles) < 64 {
 			w.pendingFiles[f] = struct{}{}
+		} else {
+			w.pendingFull = true
 		}
 	}
 	w.treeMu.Unlock()
@@ -252,10 +257,12 @@ func (w *workspaceGitWatcher) recordTreeChange(full bool, dirs []string, modifie
 func (w *workspaceGitWatcher) treeDebounceLoop(ctx context.Context) {
 	var timer *time.Timer
 	var timerCh <-chan time.Time
+	var firstEventAt time.Time
 
 	flush := func() {
 		timer = nil
 		timerCh = nil
+		firstEventAt = time.Time{}
 
 		w.treeMu.Lock()
 		full := w.pendingFull
@@ -305,6 +312,16 @@ func (w *workspaceGitWatcher) treeDebounceLoop(ctx context.Context) {
 			}
 			return
 		case <-w.treeTriggerCh:
+			if firstEventAt.IsZero() {
+				firstEventAt = time.Now()
+			}
+			if time.Since(firstEventAt) >= gitWatchMaxBurstDelay {
+				if timer != nil {
+					timer.Stop()
+				}
+				flush()
+				continue
+			}
 			if timer != nil {
 				timer.Stop()
 			}
@@ -429,6 +446,7 @@ func (w *workspaceGitWatcher) watchDirectoryTree(ctx context.Context, dir string
 	}()
 
 	buf := make([]byte, 64*1024)
+	initialized := false
 	for {
 		if ctx.Err() != nil {
 			return
@@ -449,6 +467,10 @@ func (w *workspaceGitWatcher) watchDirectoryTree(ctx context.Context, dir string
 		)
 		if err != nil {
 			return
+		}
+		if !initialized && !isExternalGitDir {
+			initialized = true
+			w.recordTreeChange(true, nil, nil)
 		}
 
 		// Wait with GetOverlappedResult(..., wait=true) so the kernel is guaranteed to have
@@ -504,7 +526,7 @@ func parentRelDir(relPath string) string {
 func parseNotifyBuffer(buf []byte, isExternalGitDir bool) fsNotifyBatch {
 	var batch fsNotifyBatch
 	offset := uint32(0)
-	for int(offset)+int(unsafe.Sizeof(windows.FileNotifyInformation{})) <= len(buf) {
+	for int(offset)+int(unsafe.Offsetof(windows.FileNotifyInformation{}.FileName)) <= len(buf) {
 		info := (*windows.FileNotifyInformation)(unsafe.Pointer(&buf[offset]))
 		nameBytes := info.FileNameLength
 		nameStart := offset + uint32(unsafe.Offsetof(info.FileName))
@@ -512,6 +534,13 @@ func parseNotifyBuffer(buf []byte, isExternalGitDir bool) fsNotifyBatch {
 			u16 := unsafe.Slice((*uint16)(unsafe.Pointer(&buf[nameStart])), nameBytes/2)
 			relPath := strings.TrimPrefix(filepath.ToSlash(windows.UTF16ToString(u16)), "/")
 			lower := strings.ToLower(relPath)
+			if isExplorerStagingPath(relPath) {
+				if info.NextEntryOffset == 0 {
+					break
+				}
+				offset += info.NextEntryOffset
+				continue
+			}
 
 			if isExternalGitDir {
 				if isRelevantGitInternalPath(relPath) {
@@ -520,14 +549,16 @@ func parseNotifyBuffer(buf []byte, isExternalGitDir bool) fsNotifyBatch {
 						batch.treeFull = true
 					}
 				}
-			} else if !shouldIgnoreGitWatchPath(relPath) {
-				batch.gitRelevant = true
+			} else {
+				if !shouldIgnoreGitWatchPath(relPath) {
+					batch.gitRelevant = true
+				}
 				if strings.HasPrefix(lower, ".git/") {
 					sub := strings.TrimPrefix(lower, ".git/")
 					if sub == "head" || sub == "info/exclude" {
 						batch.treeFull = true
 					}
-				} else {
+				} else if lower != ".git" && !strings.Contains("/"+lower+"/", "/.git/") {
 					base := lower
 					if idx := strings.LastIndexByte(lower, '/'); idx >= 0 {
 						base = lower[idx+1:]

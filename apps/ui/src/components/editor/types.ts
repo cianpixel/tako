@@ -35,3 +35,20 @@ export function makeEditorTabId(
 export function isEditorTabId(id: string | null | undefined): boolean {
   return Boolean(id && id.startsWith('editor::'));
 }
+
+export function resolveEditorTabId(
+  tabs: readonly WorkspaceEditorTab[],
+  cwd: string,
+  mode: EditorTabMode,
+  filePath: string,
+  diffSource?: DiffSourceKind,
+): string {
+  const base = makeEditorTabId(cwd, mode, filePath, diffSource);
+  const existing = tabs.find(tab => makeEditorTabId(tab.cwd, tab.mode, tab.filePath, tab.diffSource) === base);
+  if (existing) return existing.id;
+  // Renamed tabs retain their identity and may still own this path-derived ID.
+  const used = new Set(tabs.map(tab => tab.id));
+  let id = base;
+  for (let suffix = 1; used.has(id); suffix++) id = `${base}::${suffix}`;
+  return id;
+}

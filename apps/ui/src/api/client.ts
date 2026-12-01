@@ -289,6 +289,10 @@ export interface WorkspaceTreeEntry {
   ignored?: boolean;
 }
 
+export type WorkspacePathChange = { from: string; to?: string; deleted?: boolean };
+export type WorkspaceHistory = { undo: { label: string; paths: string[]; removes: string[]; changes: WorkspacePathChange[] } | null; redo: { label: string; paths: string[]; removes: string[]; changes: WorkspacePathChange[] } | null };
+export type WorkspaceMutationResult = { ok: boolean; path?: string; target?: string; changes: WorkspacePathChange[]; dirs: string[]; history: WorkspaceHistory };
+
 export interface WorkspaceFileContent {
   path: string;
   content: string;
@@ -656,7 +660,7 @@ export const api = {
   revokeRemoteDevice: (id: string) => request<{ revoked: string }>(`/api/v1/remote/devices/${id}`, { method: 'DELETE' }),
 
   workspaceTree: (cwd: string, rel = '') => {
-    const sp = new URLSearchParams({ cwd });
+    const sp = new URLSearchParams({ cwd, metadata: '0' });
     if (rel) sp.set('rel', rel);
     return request<{ root: string; rel: string; items: WorkspaceTreeEntry[] }>(`/api/v1/workspace/tree?${sp.toString()}`);
   },
@@ -669,6 +673,30 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ cwd, path: filePath, content }),
     }),
+  workspaceFileOperation: (body: {
+    cwd: string;
+    action: 'create_file' | 'create_folder' | 'rename' | 'duplicate' | 'delete' | 'copy' | 'move' | 'undo' | 'redo';
+    path: string;
+    target?: string;
+    paths?: string[];
+    source_cwd?: string;
+    permanent?: boolean;
+  }) => request<WorkspaceMutationResult>('/api/v1/workspace/file-operation', {
+    method: 'POST', body: JSON.stringify(body),
+  }),
+  workspaceHistory: (cwd: string) => request<WorkspaceHistory>(`/api/v1/workspace/file-history?${new URLSearchParams({ cwd })}`),
+  workspaceWatch: (cwd: string) => request(`/api/v1/workspace/watch?${new URLSearchParams({ cwd })}`),
+  workspaceDesktopAction: (cwd: string, paths: string[], action: 'copy' | 'cut' | 'open' | 'open-with') => request('/api/v1/workspace/desktop-action', { method: 'POST', body: JSON.stringify({ cwd, paths, action }) }),
+  workspacePaste: (cwd: string, path: string) => request<WorkspaceMutationResult>('/api/v1/workspace/paste', { method: 'POST', body: JSON.stringify({ cwd, path }) }),
+  workspaceImport: async (cwd: string, path: string, files: { file: File; path: string }[], directories: string[] = []) => {
+    const data = new FormData();
+    data.append('manifest', JSON.stringify({ cwd, path, files: files.map(file => file.path), directories }));
+    for (const file of files) data.append('file', file.file, file.file.name);
+    const token = localStorage.getItem(DEVICE_TOKEN_KEY);
+    const response = await fetch('/api/v1/workspace/import', { method: 'POST', body: data, credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error?.error?.message || `Import failed (HTTP ${response.status})`); }
+    return response.json() as Promise<WorkspaceMutationResult>;
+  },
   workspaceFileRawUrl: (cwd: string, filePath: string, ref?: string) => {
     const sp = new URLSearchParams({ cwd, path: filePath });
     if (ref) sp.set('ref', ref);
@@ -679,9 +707,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ cwd, path: filePath }),
     }),
-  workspaceFindFiles: (cwd: string, q: string, opts?: { showDotfiles?: boolean; limit?: number; signal?: AbortSignal }) => {
+  workspaceFindFiles: (cwd: string, q: string, opts?: { showDotfiles?: boolean; showIgnored?: boolean; limit?: number; signal?: AbortSignal }) => {
     const sp = new URLSearchParams({ cwd, q });
     if (opts?.showDotfiles === false) sp.set('show_dotfiles', '0');
+    if (opts?.showIgnored === true) sp.set('show_ignored', '1');
     if (opts?.limit) sp.set('limit', String(opts.limit));
     return request<{ items: WorkspaceFileMatch[]; total: number }>(`/api/v1/workspace/files?${sp.toString()}`, {
       signal: opts?.signal,
