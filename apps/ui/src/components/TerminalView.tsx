@@ -808,7 +808,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     termRef.current = term;
     fitRef.current = fitAddon;
 
-    const viewportEl = el.querySelector('.xterm-viewport') as HTMLElement | null;
     const cancelScrollLock = () => {
       scrollLockRef.current.until = 0;
     };
@@ -852,15 +851,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         setShowScrollBottom((prev) => (prev ? false : prev));
         return;
       }
-      const awayByBuf = buf.baseY - buf.viewportY > 2;
-      const awayByDom = viewportEl
-        ? viewportEl.scrollHeight - viewportEl.scrollTop - viewportEl.clientHeight > 28
-        : awayByBuf;
-      const away = awayByBuf && awayByDom;
+      // xterm's scrollback lives in its buffer/custom scrollbar. The legacy
+      // .xterm-viewport element no longer exposes the actual scroll position.
+      const away = buf.baseY - buf.viewportY > 2;
       setShowScrollBottom((prev) => (prev === away ? prev : away));
     };
     const scrollDisp = term.onScroll(syncScrollBadge);
-    viewportEl?.addEventListener('scroll', syncScrollBadge, { passive: true });
+    const bufferDisp = term.buffer.onBufferChange(syncScrollBadge);
     const rafWriter = createRafWriter(
       term,
       () => {
@@ -1234,11 +1231,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (resizeTimer) clearTimeout(resizeTimer);
       resizeTimer = window.setTimeout(() => {
         if (cancelled || !termRef.current) return;
-        const vp = el.querySelector('.xterm-viewport') as HTMLElement | null;
         const buf = termRef.current.buffer.active;
-        const wasAtBottom = vp
-          ? vp.scrollHeight - vp.scrollTop - vp.clientHeight <= 32
-          : buf.viewportY >= buf.baseY - 2;
+        const wasAtBottom = buf.viewportY >= buf.baseY - 2;
         const distanceFromBottom = buf.type === 'normal' ? buf.baseY - buf.viewportY : 0;
         syncResizeIfController();
         if (wasAtBottom) {
@@ -1365,7 +1359,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       frameFreezer.dispose();
       cursorDisp.dispose();
       scrollDisp.dispose();
-      viewportEl?.removeEventListener('scroll', syncScrollBadge);
+      bufferDisp.dispose();
       ro.disconnect();
       dataDisp.dispose();
       wsRef.current?.close();
@@ -2008,7 +2002,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
               setShowScrollBottom(false);
             }}
             title={t('terminal.scrollToBottomTooltip', 'Scroll to bottom')}
-            className="absolute right-3 bottom-3 z-20 p-2 rounded-full bg-zinc-900/90 hover:bg-emerald-600 text-zinc-200 hover:text-white border border-zinc-700 shadow-lg backdrop-blur-xs cursor-pointer"
+            aria-label={t('terminal.scrollToBottomTooltip', 'Scroll to bottom')}
+            className="absolute right-3 bottom-3 z-20 p-2 rounded-full bg-zinc-900/90 hover:bg-[#333] text-zinc-200 hover:text-white border border-zinc-700 shadow-lg backdrop-blur-xs cursor-pointer"
           >
             <ArrowDown className="w-4 h-4" />
           </button>

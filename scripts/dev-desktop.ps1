@@ -9,7 +9,9 @@ $env:CGO_ENABLED = "0"
 $env:WAILS_DEV_ALLOWED_HOSTS = "wails.localhost,wails.localhost:34115,localhost,localhost:34115,127.0.0.1,127.0.0.1:5173"
 
 # Stop previous Tako instances cleanly before rebuilding
-$running = Get-Process | Where-Object { $_.ProcessName -match "^(tako|tako-desktop|wails)$" }
+$devExecutables = @((Join-Path $root "tako.exe"), (Join-Path $root "tako-desktop.exe"))
+$running = Get-Process -Name tako,tako-desktop -ErrorAction SilentlyContinue |
+  Where-Object { $_.Path -and $devExecutables -contains $_.Path }
 if ($running) {
   Write-Host "[Tako Dev] Stopping previous Tako instances..." -ForegroundColor Yellow
   $running | Stop-Process -Force -ErrorAction SilentlyContinue
@@ -17,13 +19,7 @@ if ($running) {
 }
 
 Write-Host "[Tako Dev] Building standalone tako.exe (Desktop + Daemon + DevTools)..." -ForegroundColor Cyan
-Set-Location "$root\apps\desktop"
-$desktopTags = "desktop,production,debug,devtools,native_webview2loader"
-if ($BundleConPTY) { $desktopTags += ",bundled_conpty" }
-go build -tags $desktopTags -ldflags "-w -s -H windowsgui" -o "$root\tako.exe" .
-$ec = $LASTEXITCODE
-Set-Location $root
-if ($ec -ne 0) { exit $ec }
+& (Join-Path $PSScriptRoot "build-desktop-dev.ps1") -BundleConPTY:$BundleConPTY -OutputPath (Join-Path $root "tako.exe")
 
 Write-Host "[Tako Dev] Starting embedded Go ConPTY Daemon on 127.0.0.1:47821..." -ForegroundColor Cyan
 Start-Process -FilePath "$root\tako.exe" -ArgumentList '--daemon' -WorkingDirectory $root -WindowStyle Hidden
@@ -49,7 +45,22 @@ if (-not $daemonReady) {
   Write-Warning "[Tako Dev] Daemon did not report healthy within 5s — continuing anyway."
 }
 
-Write-Host "[Tako Dev] Starting Vite HMR Server (http://127.0.0.1:5173) & opening tako.exe..." -ForegroundColor Green
-Start-Process -FilePath "$root\tako.exe" -WorkingDirectory $root
+$desktopProcess = $null
+try {
+  Write-Host "[Tako Dev] Starting Vite HMR Server (http://127.0.0.1:5173) & opening tako.exe..." -ForegroundColor Green
+  $desktopProcess = Start-Process -FilePath "$root\tako.exe" -WorkingDirectory $root -PassThru
 
-pnpm --filter @tako/ui dev --host 127.0.0.1
+  # Run Vite directly so Ctrl+C reaches Node without another pnpm.cmd batch prompt.
+  Push-Location (Join-Path $root "apps\ui")
+  try {
+    & node (Join-Path $root "apps\ui\node_modules\vite\bin\vite.js") --host 127.0.0.1
+  } finally {
+    Pop-Location
+  }
+} finally {
+  # Close only the desktop window started by this dev session. The daemon owns
+  # existing PTYs independently and continues running when the dev window closes.
+  if ($desktopProcess -and -not $desktopProcess.HasExited) {
+    Stop-Process -InputObject $desktopProcess -Force -ErrorAction SilentlyContinue
+  }
+}
