@@ -400,8 +400,10 @@ export function clampTerminalFontSize(size: number): number {
 }
 
 /**
- * Attaches mobile 1-finger momentum scrolling (bridged cleanly via synthetic WheelEvent
- * into xterm.js's native wheel pipeline) and 2-finger pinch-to-zoom. The pinch only reports
+ * Attaches mobile 1-finger momentum scrolling and 2-finger pinch-to-zoom.
+ * Touch deltas use the pinned xterm 6 gesture pipeline, preserving pixel distances and
+ * native routing to scrollback, application mouse reports, or alternate-screen keys.
+ * The pinch only reports
  * sizes; the caller owns the visual preview and the commit.
  */
 export function attachTerminalTouchGestures(
@@ -429,6 +431,8 @@ export function attachTerminalTouchGestures(
   let velocityPxPerMs = 0;
   let momentumRafId: number | null = null;
   let pendingDy = 0;
+  let pendingX = 0;
+  let pendingY = 0;
   let flushRafId: number | null = null;
 
   let pinchStartDist: number | null = null;
@@ -449,38 +453,45 @@ export function attachTerminalTouchGestures(
     pendingDy = 0;
   };
 
-  let wheelTarget: HTMLElement | null = null;
-  const dispatchWheel = (dy: number, clientX: number, clientY: number) => {
+  const dispatchGesture = (type: 'start' | 'change', dy: number, clientX: number, clientY: number) => {
     const term = opts.getTerminal();
-    if (!term?.element || dy === 0) return;
-    if (!wheelTarget || !wheelTarget.isConnected) {
-      wheelTarget = (term.element.querySelector('.xterm-screen') as HTMLElement | null) ?? term.element;
-    }
-    wheelTarget.dispatchEvent(
-      new WheelEvent('wheel', {
-        deltaY: -dy * 1.25,
-        deltaMode: WheelEvent.DOM_DELTA_PIXEL,
-        clientX,
-        clientY,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    const screen = term?.element?.querySelector<HTMLElement>('.xterm-screen');
+    if (!screen) return;
+    // Match MouseService's gesture contract rather than wheel normalization, which
+    // applies platform-specific direction, rounding and mouse sensitivity to touch.
+    const event = new Event(`-xterm-gesture${type}`, { bubbles: true, cancelable: true });
+    const screenHeight = screen.getBoundingClientRect().height;
+    const scale = screenHeight > 0 ? screen.offsetHeight / screenHeight : 1;
+    Object.assign(event, {
+      translationX: 0, translationY: dy * scale,
+      pageX: clientX + window.scrollX, pageY: clientY + window.scrollY,
+      clientX, clientY,
+    });
+    screen.dispatchEvent(event);
+  };
+
+  const flushDelta = () => {
+    const dy = pendingDy;
+    pendingDy = 0;
+    if (dy !== 0) dispatchGesture('change', dy, pendingX, pendingY);
   };
 
   const queueDelta = (dy: number, clientX: number, clientY: number) => {
     pendingDy += dy;
+    pendingX = clientX;
+    pendingY = clientY;
     if (flushRafId === null) {
       flushRafId = requestAnimationFrame(() => {
         flushRafId = null;
-        const d = pendingDy;
-        pendingDy = 0;
-        if (d !== 0) dispatchWheel(d, clientX, clientY);
+        flushDelta();
       });
     }
   };
 
   const onTouchStart = (e: TouchEvent) => {
+    // Own the whole touch sequence so xterm's document-level recognizer cannot
+    // start a second momentum animation after ours ends.
+    e.stopPropagation();
     stopMotion();
     if (e.touches.length === 2) {
       pinchStartDist = touchDist(e.touches[0], e.touches[1]);
@@ -502,10 +513,12 @@ export function attachTerminalTouchGestures(
       isDragging = false;
       isHorizontalPan = false;
       velocityPxPerMs = 0;
+      dispatchGesture('start', 0, startTouchX, startTouchY);
     }
   };
 
   const onTouchMove = (e: TouchEvent) => {
+    e.stopPropagation();
     if (e.touches.length === 2 && pinchStartDist !== null) {
       if (e.cancelable) e.preventDefault();
       e.stopPropagation();
@@ -521,7 +534,7 @@ export function attachTerminalTouchGestures(
     const curX = e.touches[0].clientX;
     const curY = e.touches[0].clientY;
     const dx = curX - lastTouchX;
-    const dy = curY - lastTouchY;
+    let dy = curY - lastTouchY;
     const dt = Math.max(now - lastTouchTime, 1);
     lastTouchX = curX;
     lastTouchY = curY;
@@ -543,6 +556,7 @@ export function attachTerminalTouchGestures(
       }
       if (dyTotal > 6) {
         isDragging = true;
+        dy = curY - startTouchY;
         opts.onUserScroll?.();
       }
     }
@@ -551,18 +565,26 @@ export function attachTerminalTouchGestures(
     if (e.cancelable) e.preventDefault();
     e.stopPropagation();
 
-    const consumed = opts.onVerticalPan ? opts.onVerticalPan(dy) : 0;
-    const remDy = dy - consumed;
-    const instV = remDy / dt;
-    velocityPxPerMs = Math.sign(instV) !== Math.sign(velocityPxPerMs) ? instV : velocityPxPerMs * 0.5 + instV * 0.5;
-    if (Math.abs(remDy) > 0.1) {
-      queueDelta(remDy, curX, curY);
+    const instV = dy / dt;
+    const weight = 1 - Math.exp(-dt / 40);
+    velocityPxPerMs = Math.sign(instV) !== Math.sign(velocityPxPerMs) ? instV : velocityPxPerMs * (1 - weight) + instV * weight;
+    const consumed = opts.onVerticalPan?.(dy) ?? 0;
+    if (dy !== consumed) {
+      queueDelta(dy - consumed, curX, curY);
     }
   };
 
   let lastDragEndTime = 0;
 
   const onTouchEnd = (e: TouchEvent) => {
+    e.stopPropagation();
+    // Finish the last drag frame before scheduling inertia; never drop it or
+    // apply it alongside the first momentum frame.
+    if (flushRafId !== null) {
+      cancelAnimationFrame(flushRafId);
+      flushRafId = null;
+      flushDelta();
+    }
     const endX = lastTouchX;
     const endY = lastTouchY ?? startTouchY;
     if (pinchStartDist !== null && e.touches.length < 2) {
@@ -574,30 +596,59 @@ export function attachTerminalTouchGestures(
       opts.onPinchEnd(committed !== startSize ? committed : null);
       return;
     }
-    if (isDragging) {
+    const wasDragging = isDragging;
+    if (isDragging || isHorizontalPan) {
       lastDragEndTime = performance.now();
     }
+    isDragging = false;
     lastTouchY = null;
-    if (!isDragging || Math.abs(velocityPxPerMs) < 0.08) {
+    isHorizontalPan = false;
+    if (performance.now() - lastTouchTime > 80) velocityPxPerMs = 0;
+    const term = opts.getTerminal();
+    const screen = term?.element?.querySelector<HTMLElement>('.xterm-screen');
+    const displayedRowHeight = screen && term && term.rows > 0
+      ? screen.getBoundingClientRect().height / term.rows
+      : 16;
+    // xterm paints whole rows. Below one row per 80ms, a long exponential tail
+    // becomes isolated line jumps instead of visible continuous motion. Stop
+    // before that tail, using displayed pixels to also cover scaled terminals.
+    const stopVelocity = Math.max(0.08, displayedRowHeight / 80);
+    if (!wasDragging || Math.abs(velocityPxPerMs) <= stopVelocity) {
       velocityPxPerMs = 0;
       return;
     }
     let prevTime = performance.now();
+    // Keep the useful glide longer; the row-aware cutoff removes the slow tail.
+    const decayRate = 0.0018;
     const tick = (now: number) => {
-      const dt = Math.min(now - prevTime, 32);
-      prevTime = now;
-      velocityPxPerMs *= Math.pow(0.92, dt / 16);
-      if (Math.abs(velocityPxPerMs) < 0.03) {
+      const elapsed = now - prevTime;
+      // A backgrounded tab must not resume an old flick when it becomes visible.
+      if (elapsed > 100) {
         momentumRafId = null;
+        velocityPxPerMs = 0;
         return;
       }
-      dispatchWheel(velocityPxPerMs * dt, endX, endY);
+      const dt = Math.max(0, elapsed);
+      prevTime = now;
+      const remainingTime = Math.log(Math.abs(velocityPxPerMs) / stopVelocity) / decayRate;
+      const stepTime = Math.min(dt, remainingTime);
+      const decay = Math.exp(-decayRate * stepTime);
+      const dy = velocityPxPerMs * (1 - decay) / decayRate;
+      velocityPxPerMs *= decay;
+      const consumed = opts.onVerticalPan?.(dy) ?? 0;
+      if (dy !== consumed) dispatchGesture('change', dy - consumed, endX, endY);
+      if (dt >= remainingTime) {
+        momentumRafId = null;
+        velocityPxPerMs = 0;
+        return;
+      }
       momentumRafId = requestAnimationFrame(tick);
     };
     momentumRafId = requestAnimationFrame(tick);
   };
 
-  const onTouchCancel = () => {
+  const onTouchCancel = (e: TouchEvent) => {
+    e.stopPropagation();
     stopMotion();
     if (pinchStartDist !== null) opts.onPinchEnd(null);
     pinchStartDist = null;

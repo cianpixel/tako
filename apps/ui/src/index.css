@@ -263,10 +263,20 @@ html, body, #root {
 }
 
 .xterm {
-  padding: 4px;
+  --terminal-scrollbar-width: 5px;
+  --terminal-scroll-gap: 1px;
+  padding: 4px 1px;
   height: 100%;
   width: 100%;
   box-sizing: border-box;
+}
+
+.xterm .xterm-scrollable-element {
+  /* Keep the rail next to the grid and 1px from the pane edge. */
+  box-sizing: content-box;
+  width: max-content;
+  margin-left: auto;
+  padding-right: calc(var(--terminal-scrollbar-width) + var(--terminal-scroll-gap));
 }
 
 .xterm:not(.allow-transparency) .xterm-viewport {
@@ -279,7 +289,7 @@ html, body, #root {
 }
 
 .xterm .xterm-viewport::-webkit-scrollbar {
-  width: 14px;
+  width: 5px;
 }
 
 .xterm .xterm-viewport::-webkit-scrollbar-track {
@@ -288,20 +298,20 @@ html, body, #root {
 
 .xterm .xterm-viewport::-webkit-scrollbar-thumb {
   background: rgba(121, 121, 121, 0.4);
-  border: 3px solid transparent;
-  border-radius: 7px;
+  border: 1px solid transparent;
+  border-radius: 3px;
   background-clip: padding-box;
 }
 
 .xterm .xterm-viewport::-webkit-scrollbar-thumb:hover {
   background: rgba(121, 121, 121, 0.7);
-  border: 3px solid transparent;
+  border: 1px solid transparent;
   background-clip: padding-box;
 }
 
 @media (max-width: 767px) {
   .xterm .xterm-viewport::-webkit-scrollbar {
-    width: 6px;
+    width: 3px;
   }
   .xterm .xterm-viewport::-webkit-scrollbar-thumb {
     border: 1px solid transparent;

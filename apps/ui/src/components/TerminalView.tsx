@@ -48,19 +48,19 @@ function zoomPreference(terminalId: string, settings: TakoSettings) {
   return { size: clampTerminalFontSize(size), base, localKey, sharedKey, hasOverride: override != null } as const;
 }
 
-/**
- * Proposes { cols, rows } for the terminal container.
- * On mobile viewports (< 768px), computes columns directly from the full container width
- * minus .xterm padding without subtracting xterm.js's hardcoded 15px fallback scrollbar gutter
- * (`viewport.offsetWidth - scrollArea.offsetWidth || 15`), so the grid fills edge-to-edge.
- */
+function terminalHorizontalInsets(style: CSSStyleDeclaration): number {
+  const padding = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+  const rail = parseFloat(style.getPropertyValue('--terminal-scrollbar-width')) || 0;
+  const gap = parseFloat(style.getPropertyValue('--terminal-scroll-gap')) || 0;
+  // Reserve only the rail and text gap on the right of the character grid.
+  return padding + rail + gap;
+}
+
+/** Fit the grid inside the same content/scrollbar spacing on desktop and mobile. */
 function proposeTerminalDims(
   term: Terminal,
   fitAddon: FitAddon,
 ): { cols: number; rows: number } | undefined {
-  if (window.innerWidth >= 768) {
-    return fitAddon.proposeDimensions();
-  }
   const el = term.element;
   const parent = el?.parentElement;
   if (!el || !parent) return undefined;
@@ -73,14 +73,11 @@ function proposeTerminalDims(
   })._core;
   const cellW = core?._renderService?.dimensions?.css?.cell?.width ?? 0;
   const cellH = core?._renderService?.dimensions?.css?.cell?.height ?? 0;
-  if (cellW <= 0 || cellH <= 0) return undefined;
+  if (cellW <= 0 || cellH <= 0) return fitAddon.proposeDimensions();
 
   const elStyle = window.getComputedStyle(el);
-  const padX = (parseFloat(elStyle.paddingLeft) || 0) + (parseFloat(elStyle.paddingRight) || 0);
   const padY = (parseFloat(elStyle.paddingTop) || 0) + (parseFloat(elStyle.paddingBottom) || 0);
-  const vp = el.querySelector('.xterm-viewport') as HTMLElement | null;
-  const actualScrollbarW = vp ? Math.max(0, vp.offsetWidth - vp.clientWidth) : 0;
-  const availW = Math.max(0, parent.clientWidth - padX - actualScrollbarW);
+  const availW = Math.max(0, parent.clientWidth - terminalHorizontalInsets(elStyle));
   const availH = Math.max(0, parent.clientHeight - padY);
   if (availW <= 0 || availH <= 0) return undefined;
 
@@ -91,10 +88,6 @@ function proposeTerminalDims(
 }
 
 function fitTerminalToContainer(term: Terminal, fitAddon: FitAddon): void {
-  if (window.innerWidth >= 768) {
-    fitAddon.fit();
-    return;
-  }
   const dims = proposeTerminalDims(term, fitAddon);
   if (!dims || isNaN(dims.cols) || isNaN(dims.rows)) return;
   if (term.cols === dims.cols && term.rows === dims.rows) return;
@@ -283,14 +276,17 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       const cellW = core?._renderService?.dimensions?.css?.cell?.width || fontSizeRef.current * 0.6;
       const cellH = core?._renderService?.dimensions?.css?.cell?.height || fontSizeRef.current * 1.35;
       const availH = Math.max(100, window.innerWidth < 768 ? mobileHeightRef.current || wrapper.clientHeight : wrapper.clientHeight);
-      const neededW = Math.max(wrapper.clientWidth, Math.ceil(targetCols * cellW + 12));
+      const surfaceStyle = window.getComputedStyle(surface);
+      const horizontalInsets = terminalHorizontalInsets(surfaceStyle);
+      const verticalInsets = (parseFloat(surfaceStyle.paddingTop) || 0) + (parseFloat(surfaceStyle.paddingBottom) || 0);
+      const neededW = Math.max(wrapper.clientWidth, Math.ceil(targetCols * cellW + horizontalInsets));
       const targetRows = term.rows;
       // Keep the host grid intact. Fit it to the phone at entry, then let explicit font zoom magnify it.
       // Use renderer geometry after resize. CSS zoom changes the character measurement
       // itself in Chromium; a transform on the drawing surface keeps its cells stable.
       const screen = surface.querySelector<HTMLElement>('.xterm-screen');
-      const width = Math.ceil((screen?.offsetWidth || targetCols * cellW) + 8);
-      const height = Math.ceil((screen?.offsetHeight || targetRows * cellH) + 8);
+      const width = Math.ceil((screen?.offsetWidth || targetCols * cellW) + horizontalInsets);
+      const height = Math.ceil((screen?.offsetHeight || targetRows * cellH) + verticalInsets);
       const renderZoom = desktopRenderZoomRef.current;
       const scale = fitDesktop
         ? Math.min(1, wrapper.clientWidth / (width / renderZoom)) * desktopZoomRef.current / renderZoom
@@ -750,12 +746,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       fontWeightBold: '700',
       drawBoldTextInBrightColors: true,
       scrollSensitivity: 1.15,
+      scrollbar: { width: isMobile ? 3 : 5 },
       fastScrollSensitivity: 5,
       scrollOnUserInput: true,
       allowTransparency: false,
       minimumContrastRatio: 3,
       theme: {
         background: '#282c34',
+        // Setting scrollbar.width also enables xterm's overview ruler border.
+        overviewRulerBorder: 'transparent',
         foreground: '#e6e8ec',
         cursor: '#e6e8ec',
         cursorAccent: '#282c34',
@@ -783,6 +782,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(el);
+    term.element?.style.setProperty('--terminal-scrollbar-width', `${term.options.scrollbar?.width ?? 5}px`);
 
     let webglAddon: WebglAddon | null = null;
     try {
