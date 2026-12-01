@@ -81,8 +81,9 @@ for CLI-only builds. Direct `go build` does not package notices; distribute the
 whole generated directory alongside the executable. For direct `wails build
 -nsis`, first copy generated notices into `apps/desktop/build/windows/installer/notices`.
 
-GitHub Actions verifies dependency pins and runs native tests on Windows, Linux
-and macOS. All CLI artifacts include licenses; Windows also builds desktop and
-tests both runtime modes. Bundled ConPTY has no effect on Unix, so those jobs run
-once. CI needs a push or PR to run; cross-compilation alone does not verify native
-behavior on another operating system.
+GitHub Actions verifies dependency pins, tests the frontend and Go packages,
+and builds Windows releases for both `system` and `bundled` ConPTY modes in a
+single `windows-latest` job. Each artifact bundles the Wails desktop binary
+(with Windows icon, metadata, and DPI manifest), NSIS installer
+(`Tako-<version>-<arch>-<mode>-setup.exe`), headless CLI (`tako-cli.exe`), and
+generated third-party notices. CI needs a push or PR to run.

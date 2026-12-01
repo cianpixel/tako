@@ -79,7 +79,7 @@ if (-not $SkipDesktop) {
   Set-Location "$root\apps\desktop"
   try {
     if ($wailsCmd) {
-      $wailsArgs = @("build", "-s", "-nosyncgomod", "-trimpath", "-ldflags", "-s -w")
+      $wailsArgs = @("build", "-s", "-skipbindings", "-nosyncgomod", "-m", "-clean", "-trimpath", "-ldflags", "-s -w")
       if ($BundleConPTY) { $wailsArgs += @("-tags", "bundled_conpty") }
       if ($Installer) {
         Write-Host "[$step/$totalSteps] Building tako.exe + Windows NSIS Installer..." -ForegroundColor Cyan

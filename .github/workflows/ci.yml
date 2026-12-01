@@ -5,66 +5,224 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 permissions:
   contents: read
 
 jobs:
-  dependencies:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        with:
-          go-version-file: go.mod
-      - run: go run ./tools/deps verify
-      - run: go test ./tools/deps
-
   build:
-    strategy:
-      fail-fast: false
-      matrix:
-        runtime: [system, bundled]
+    name: Windows Verify & Build
     runs-on: windows-latest
     env:
       CGO_ENABLED: '0'
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+
+      - name: Setup Go
+        id: go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
         with:
           go-version-file: go.mod
           cache-dependency-path: |
             go.sum
             apps/desktop/go.sum
+
+      - name: Verify dependency pins
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go run ./tools/deps verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./tools/deps
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Resolve Wails CLI version
+        id: wails
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $gopath = (& go env GOPATH).Trim()
+          $gobin = Join-Path $gopath "bin"
+          $match = Select-String -Path "apps\desktop\go.mod" -Pattern '^\s*github\.com/wailsapp/wails/v2\s+(v[^\s]+)' | Select-Object -First 1
+          if (-not $match) { throw "Failed to resolve Wails version from apps/desktop/go.mod" }
+          $ver = $match.Matches[0].Groups[1].Value
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "bin=$gobin" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          $gobin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          Write-Host "Resolved Wails CLI $ver ($gobin)"
+
+      - name: Cache Wails CLI
+        id: wails-cache
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.wails.outputs.bin }}/wails.exe
+          key: ${{ runner.os }}-${{ runner.arch }}-wails-${{ steps.wails.outputs.version }}-${{ steps.go.outputs.go-version }}
+
+      - name: Install Wails CLI
+        if: steps.wails-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go install "github.com/wailsapp/wails/v2/cmd/wails@${{ steps.wails.outputs.version }}"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Ensure NSIS is available
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $nsisDirs = @("C:\Program Files (x86)\NSIS", "C:\Program Files\NSIS")
+          foreach ($dir in $nsisDirs) {
+            if (Test-Path (Join-Path $dir "makensis.exe")) {
+              $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+              $env:PATH = "$dir;$env:PATH"
+              break
+            }
+          }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            foreach ($dir in $nsisDirs) {
+              if (Test-Path (Join-Path $dir "makensis.exe")) {
+                $dir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+                $env:PATH = "$dir;$env:PATH"
+                break
+              }
+            }
+          }
+          wails version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          makensis -VERSION
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
         with:
           version: 10
+
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '22'
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @tako/ui build
-      - name: Test and assemble release
-        shell: bash
-        env:
-          RUNTIME_MODE: ${{ matrix.runtime }}
+
+      - name: Install, test, and build frontend
+        shell: pwsh
         run: |
-          set -euo pipefail
-          tags=""
-          notice_flags=(--desktop)
-          if [[ "$RUNTIME_MODE" == bundled ]]; then
-            tags="bundled_conpty"
-            notice_flags+=(--bundled)
-          fi
-          go test -tags "$tags" ./...
-          go vet -tags "$tags" ./...
-          go run ./tools/deps notices --output dist/release "${notice_flags[@]}"
-          go build -trimpath -tags "$tags" -ldflags '-s -w' -o dist/release/tako-cli.exe ./cmd/tako
-          desktop_tags="desktop,production,native_webview2loader"
-          if [[ -n "$tags" ]]; then desktop_tags+=",$tags"; fi
-          (cd apps/desktop && go build -trimpath -tags "$desktop_tags" -ldflags '-s -w -H windowsgui' -o ../../dist/release/tako.exe .)
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+          $ErrorActionPreference = "Stop"
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $uiTests = Get-ChildItem "apps\ui\tests" -Filter "*.test.mjs" | ForEach-Object { $_.FullName }
+          if ($uiTests) {
+            node --test @uiTests
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          pnpm --filter @tako/ui build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Go test and vet (system & bundled)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          go test ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -tags bundled_conpty ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go vet ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go vet -tags bundled_conpty ./...
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Push-Location "apps\desktop"
+          try {
+            go vet -tags "desktop,wv2runtime.download,production" ./...
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            go vet -tags "desktop,wv2runtime.download,production,bundled_conpty" ./...
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Build and package Windows releases (system & bundled)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
+          $arch = (& go env GOARCH).Trim()
+          $installerNotices = Join-Path (Resolve-Path "apps\desktop\build\windows\installer").Path "notices"
+
+          $summary = @(
+            "### Windows Release Artifacts (v$ver / $arch)",
+            "",
+            "| Runtime | File | Size (MB) | SHA-256 |",
+            "|---|---|---:|---|"
+          )
+
+          foreach ($mode in @("system", "bundled")) {
+            Write-Host "::group::Package $mode release"
+            $outDir = "dist\release\$mode"
+            if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
+
+            $noticeArgs = @("run", "./tools/deps", "notices", "--output", $outDir, "--desktop")
+            if ($mode -eq "bundled") { $noticeArgs += "--bundled" }
+            & go @noticeArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            if (Test-Path $installerNotices) { Remove-Item $installerNotices -Recurse -Force }
+            Copy-Item $outDir $installerNotices -Recurse
+
+            $wailsArgs = @("build", "-s", "-skipbindings", "-nosyncgomod", "-m", "-clean", "-trimpath", "-ldflags", "-s -w", "-nsis")
+            if ($mode -eq "bundled") { $wailsArgs += @("-tags", "bundled_conpty") }
+            Push-Location "apps\desktop"
+            try {
+              & wails @wailsArgs
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            } finally {
+              Pop-Location
+            }
+
+            $desktopBin = "apps\desktop\build\bin\tako.exe"
+            if (-not (Test-Path $desktopBin)) { throw "Missing desktop binary: $desktopBin" }
+            Copy-Item $desktopBin (Join-Path $outDir "tako.exe") -Force
+
+            $nsisSrc = Get-ChildItem "apps\desktop\build\bin" -Filter "*-installer.exe" | Select-Object -First 1
+            if (-not $nsisSrc) { throw "Missing NSIS installer in apps\desktop\build\bin" }
+            $setupName = "Tako-$ver-$arch-$mode-setup.exe"
+            Move-Item $nsisSrc.FullName (Join-Path $outDir $setupName) -Force
+
+            $cliArgs = @("build", "-trimpath", "-ldflags", "-s -w", "-o", (Join-Path $outDir "tako-cli.exe"))
+            if ($mode -eq "bundled") { $cliArgs += @("-tags", "bundled_conpty") }
+            $cliArgs += "./cmd/tako"
+            & go @cliArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            foreach ($name in @($setupName, "tako.exe", "tako-cli.exe")) {
+              $filePath = Join-Path $outDir $name
+              $item = Get-Item $filePath
+              $mb = [math]::Round($item.Length / 1MB, 2)
+              $hash = (Get-FileHash $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
+              $summary += "| ``$mode`` | ``$name`` | $mb | ``$hash`` |"
+            }
+            Write-Host "::endgroup::"
+          }
+
+          if ($env:GITHUB_STEP_SUMMARY) {
+            $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
+          }
+
+      - name: Upload system artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: tako-${{ runner.os }}-${{ runner.arch }}-${{ matrix.runtime }}
-          path: dist/release/
+          name: tako-${{ runner.os }}-${{ runner.arch }}-system
+          path: dist/release/system/
           if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload bundled artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: tako-${{ runner.os }}-${{ runner.arch }}-bundled
+          path: dist/release/bundled/
+          if-no-files-found: error
+          retention-days: 14
