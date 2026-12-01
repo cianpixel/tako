@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, TerminalInfo, type WorkspacePathChange } from './api/client';
+import { api, TerminalInfo, type WorkspacePathChange, type WorkspaceDiffTarget } from './api/client';
 import { TerminalView } from './components/TerminalView';
 import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
@@ -531,7 +531,7 @@ export default function App() {
 
   const workspaceEditorTabs = useMemo(() => {
     if (!effectiveWorktreePath) return openEditorTabs;
-    return openEditorTabs.filter((t) => pathsMatch(t.cwd, effectiveWorktreePath));
+    return openEditorTabs.filter((t) => pathsMatch(t.workspaceCwd || t.cwd, effectiveWorktreePath));
   }, [openEditorTabs, effectiveWorktreePath]);
 
   const totalWorkspaceTabCount = workspaceTabs.length + workspaceEditorTabs.length;
@@ -607,6 +607,12 @@ export default function App() {
       filePath: string,
       opts?: { line?: number; preview?: boolean; splitRight?: boolean },
     ) => {
+      const owner = normalizePathKey(effectiveWorktreePath);
+      const source = normalizePathKey(cwd);
+      if (owner && source.startsWith(owner + '/') && effectiveWorktreePath) {
+        filePath = cwd.replace(/\\/g, '/').replace(/\/+$/, '').slice(effectiveWorktreePath.replace(/\\/g, '/').replace(/\/+$/, '').length + 1) + '/' + filePath;
+        cwd = effectiveWorktreePath;
+      }
       const id = resolveEditorTabId(openEditorTabsRef.current, cwd, 'edit', filePath);
       const wantPreview = opts?.preview !== false && opts?.line === undefined;
       setOpenEditorTabs((prev) => {
@@ -644,17 +650,17 @@ export default function App() {
       });
       focusOrSplitTab(id, opts?.splitRight);
     },
-    [focusOrSplitTab],
+    [focusOrSplitTab, effectiveWorktreePath],
   );
 
   const handleOpenDiffTab = useCallback(
     (
       cwd: string,
-      target: { path: string; staged: boolean; untracked: boolean; committed?: boolean },
+      target: WorkspaceDiffTarget,
       opts?: { preview?: boolean; splitRight?: boolean },
     ) => {
       const isCombined = !target.path;
-      const diffSource: DiffSourceKind = target.committed
+      const diffSource: DiffSourceKind = target.scope ?? (target.committed
         ? 'committed'
         : target.staged
           ? 'staged'
@@ -662,9 +668,9 @@ export default function App() {
             ? 'untracked'
             : isCombined
               ? 'all'
-              : 'unstaged';
+              : 'unstaged');
       const mode = isCombined ? 'combined-diff' : 'diff';
-      const id = resolveEditorTabId(openEditorTabsRef.current, cwd, mode, target.path, diffSource);
+      const id = resolveEditorTabId(openEditorTabsRef.current, cwd, mode, target.path, diffSource, target.commit ? `commit:${target.commit}` : target.baseRef ? `base:${target.baseRef}` : undefined);
       const wantPreview = !isCombined && opts?.preview !== false;
 
       setOpenEditorTabs((prev) => {
@@ -681,8 +687,12 @@ export default function App() {
           id,
           cwd,
           mode,
+          workspaceCwd: effectiveWorktreePath && normalizePathKey(cwd).startsWith(normalizePathKey(effectiveWorktreePath) + '/') ? effectiveWorktreePath : cwd,
           filePath: target.path,
           diffSource,
+          originalPath: target.originalPath,
+          baseRef: target.baseRef,
+          commit: target.commit,
           isPreview: wantPreview,
         };
         if (wantPreview) {
@@ -699,7 +709,7 @@ export default function App() {
       });
       focusOrSplitTab(id, opts?.splitRight);
     },
-    [focusOrSplitTab],
+    [focusOrSplitTab, effectiveWorktreePath],
   );
 
   const handleCloseEditorTab = useCallback(
@@ -721,7 +731,7 @@ export default function App() {
   }, []);
 
   const applyWorkspacePathChanges = useCallback((cwd: string, changes: WorkspacePathChange[]) => {
-    const matches = (tab: WorkspaceEditorTab, path: string) => pathsMatch(tab.cwd, cwd) &&
+    const matches = (tab: WorkspaceEditorTab, path: string) => tab.diffSource !== 'committed' && pathsMatch(tab.cwd, cwd) &&
       (tab.filePath === path || tab.filePath.startsWith(`${path}/`));
     for (const change of changes) {
       if (change.to) {
@@ -765,6 +775,16 @@ export default function App() {
     applyWorkspacePathChanges(operation.cwd, result.changes ?? []);
     return result;
   }, [t, applyWorkspacePathChanges]);
+
+  const handleBeforeGitWorkingTreeChange = useCallback((cwd: string, paths: string[]) => {
+    if (openEditorTabsRef.current.some(tab => {
+      if (!tab.isDirty) return false;
+      const absolute = normalizePathKey(tab.cwd + '/' + tab.filePath);
+      return paths.length ? paths.some(path => { const target = normalizePathKey(cwd + '/' + path); return absolute === target || absolute.startsWith(target + '/'); }) : absolute.startsWith(normalizePathKey(cwd) + '/');
+    })) {
+      throw new Error(t('sc.unsavedChanges', 'Save or close files with unsaved editor changes before changing the working tree.'));
+    }
+  }, [t]);
 
   const handleEditorDirtyChange = useCallback((tabId: string, dirty: boolean) => {
     setOpenEditorTabs((prev) =>
@@ -1603,7 +1623,7 @@ export default function App() {
             {workspaceEditorTabs.map((etab, eIdx) => {
               const isFocused = etab.id === activeTabId;
               const inSplit = visiblePanes.includes(etab.id);
-              const label =
+              const baseLabel =
                 etab.mode === 'combined-diff'
                   ? etab.diffSource === 'staged'
                     ? 'Staged Changes'
@@ -1613,6 +1633,7 @@ export default function App() {
                         ? 'Committed Changes'
                         : 'All Changes'
                   : splitPathDisplay(etab.filePath).fileName || etab.filePath;
+              const label = [baseLabel, etab.commit?.slice(0, 7) || etab.baseRef].filter(Boolean).join(' · ');
               const tabTooltip =
                 etab.mode === 'combined-diff'
                   ? label
@@ -1892,7 +1913,7 @@ export default function App() {
             };
           }),
           ...workspaceEditorTabs.map((etab): MobileTabItem => {
-            const label =
+            const baseLabel =
               etab.mode === 'combined-diff'
                 ? etab.diffSource === 'staged'
                   ? 'Staged Changes'
@@ -1902,6 +1923,7 @@ export default function App() {
                       ? 'Committed Changes'
                       : 'All Changes'
                 : splitPathDisplay(etab.filePath).fileName || etab.filePath;
+            const label = [baseLabel, etab.commit?.slice(0, 7) || etab.baseRef].filter(Boolean).join(' · ');
             return {
               id: etab.id,
               kind: 'editor',
@@ -2059,7 +2081,7 @@ export default function App() {
               })}
 
               {openEditorTabs.map((etab) => {
-                const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(etab.cwd, effectiveWorktreePath);
+                const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(etab.workspaceCwd || etab.cwd, effectiveWorktreePath);
                 const isVisible = inCurrentWorkspace && visiblePanes.includes(etab.id);
                 const isFocused = inCurrentWorkspace && etab.id === activeTabId;
                 return (
@@ -2095,6 +2117,9 @@ export default function App() {
                           cwd={etab.cwd}
                           filePath={etab.filePath}
                           diffSource={etab.diffSource || 'unstaged'}
+                          originalPath={etab.originalPath}
+                          baseRef={etab.baseRef}
+                          commit={etab.commit}
                           active={isVisible && isFocused}
                           onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
                         />
@@ -2102,6 +2127,8 @@ export default function App() {
                         <CombinedDiffPane
                           cwd={etab.cwd}
                           initialScope={etab.diffSource || 'all'}
+                          baseRef={etab.baseRef}
+                          commit={etab.commit}
                           onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
                           onOpenDiff={(c, target) => handleOpenDiffTab(c, target, { preview: false })}
                         />
@@ -2133,6 +2160,7 @@ export default function App() {
               onOpenTerminal={(cwd) => { void handleNewTerminal(undefined, undefined, false, cwd); }}
               onAddProject={handleAddProject}
               onFileOperation={handleWorkspaceFileOperation}
+              onBeforeDiscard={handleBeforeGitWorkingTreeChange}
               activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
               activeWorktreePath={effectiveWorktreePath}
               workspaceTabs={workspaceTabs}
@@ -2170,6 +2198,7 @@ export default function App() {
           onOpenTerminal={(cwd) => { setMobileRightDrawerOpen(false); void handleNewTerminal(undefined, undefined, false, cwd); }}
           onAddProject={handleAddProject}
           onFileOperation={handleWorkspaceFileOperation}
+          onBeforeDiscard={handleBeforeGitWorkingTreeChange}
           activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
           onOpenFile={(cwd, relPath, opts) => {
             handleOpenFileTab(cwd, relPath, opts);

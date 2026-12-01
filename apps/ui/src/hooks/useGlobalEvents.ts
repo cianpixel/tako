@@ -112,6 +112,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                   // Directly hydrate matching React Query caches (zero extra HTTP round-trip!).
                   const queries = qc.getQueryCache().findAll({ queryKey: ['workspace-git-status'] });
                   let branchChanged = false;
+                  let historyChanged = false;
                   for (const q of queries) {
                     const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                     if (qCwd && pathsMatch(qCwd, watchedCwd)) {
@@ -119,10 +120,18 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       if (prev && prev.branch !== nextStatus.branch) {
                         branchChanged = true;
                       }
+                      if (!prev || prev.head_oid !== nextStatus.head_oid || prev.ahead !== nextStatus.ahead || prev.behind !== nextStatus.behind) historyChanged = true;
                       qc.setQueryData(q.queryKey, nextStatus);
                     }
                   }
-                  scheduleInvalidate(`git-file-diff:${watchedCwd.toLowerCase()}`, ['workspace-git-file-diff'], 220);
+                  for (const query of qc.getQueryCache().findAll({ queryKey: ['workspace-git-file-diff'] })) {
+                    if (typeof query.queryKey[1] === 'string' && pathsMatch(query.queryKey[1], watchedCwd)) scheduleInvalidate(`git-file-diff:${JSON.stringify(query.queryKey)}`, query.queryKey, 220);
+                  }
+                  if (historyChanged || branchChanged) {
+                    for (const type of ['workspace-git-history', 'workspace-git-compare']) for (const query of qc.getQueryCache().findAll({ queryKey: [type] })) {
+                      if (typeof query.queryKey[1] === 'string' && pathsMatch(query.queryKey[1], watchedCwd)) scheduleInvalidate(`${type}:${JSON.stringify(query.queryKey)}`, query.queryKey, 220);
+                    }
+                  }
                   if (branchChanged) {
                     scheduleInvalidate('git-branches', ['workspace-git-branches'], 150);
                     scheduleInvalidate('worktrees', ['worktrees'], 200);
@@ -140,7 +149,9 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                   for (const query of [...qc.getQueryCache().findAll({ queryKey: ['workspace-find'] }), ...qc.getQueryCache().findAll({ queryKey: ['workspace-search'] })]) {
                     if (typeof query.queryKey[1] === 'string' && pathsMatch(query.queryKey[1], watchedCwd)) scheduleInvalidate(`search:${JSON.stringify(query.queryKey)}`, query.queryKey, 350);
                   }
-                  if (payload.history) qc.setQueriesData({ queryKey: ['workspace-file-history', watchedCwd] }, payload.history);
+                  if (payload.history) for (const query of qc.getQueryCache().findAll({ queryKey: ['workspace-file-history'] })) {
+                    if (typeof query.queryKey[1] === 'string' && pathsMatch(query.queryKey[1], watchedCwd)) qc.setQueryData(query.queryKey, payload.history);
+                  }
                   const treeQueries = qc.getQueryCache().findAll({ queryKey: ['workspace-tree'] });
                   if (payload.full) {
                     for (const q of treeQueries) {
@@ -172,7 +183,9 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       const qPath = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';
                       const pathChanged = payload.changes?.some(change => [change.from, change.to].some(path => path && (qPath === path.toLowerCase() || qPath.startsWith(path.toLowerCase() + '/'))));
-                      if (qCwd && pathsMatch(qCwd, watchedCwd) && (payload.full || fileSet.has(qPath) || pathChanged)) {
+                      let path = qPath; let modified = fileSet.has(path);
+                      while (!modified && path.includes('/')) { path = path.slice(0, path.lastIndexOf('/')); modified = fileSet.has(path); }
+                      if (qCwd && pathsMatch(qCwd, watchedCwd) && (payload.full || modified || pathChanged)) {
                         void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
                       }
                     }

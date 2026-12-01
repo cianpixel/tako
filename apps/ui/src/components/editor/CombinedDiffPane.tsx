@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Check,
   ChevronDown,
@@ -13,7 +14,7 @@ import {
   Space,
   WrapText,
 } from 'lucide-react';
-import { api, type GitFileChange } from '../../api/client';
+import { api, type GitFileChange, type WorkspaceDiffTarget } from '../../api/client';
 import { EmbeddedDiffBody, getSavedDiffSideBySide, saveDiffSideBySide } from './DiffViewerPane';
 import { splitPathDisplay } from './syntax';
 import type { DiffSourceKind } from './types';
@@ -27,6 +28,9 @@ interface CombinedFileItem {
   committed: boolean;
   additions: number;
   deletions: number;
+  originalPath?: string;
+  baseRef?: string;
+  commit?: string;
 }
 
 interface LazyDiffSectionProps {
@@ -90,12 +94,17 @@ const LazyDiffSection: React.FC<LazyDiffSectionProps> = ({
       item.staged,
       item.untracked,
       item.committed,
+      item.baseRef,
+      item.commit,
     ],
     queryFn: () =>
       api.workspaceGitFileDiff(cwd, item.path, {
         staged: item.staged,
         untracked: item.untracked,
         committed: item.committed,
+        originalPath: item.originalPath,
+        baseRef: item.baseRef,
+        commit: item.commit,
       }),
     staleTime: 15_000,
     enabled: hasBeenNearViewport && !collapsed,
@@ -217,8 +226,10 @@ export interface CombinedDiffPaneProps {
   onOpenFile?: (cwd: string, filePath: string) => void;
   onOpenDiff?: (
     cwd: string,
-    target: { path: string; staged: boolean; untracked: boolean; committed?: boolean },
+    target: WorkspaceDiffTarget,
   ) => void;
+  baseRef?: string;
+  commit?: string;
 }
 
 export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
@@ -226,6 +237,8 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
   initialScope,
   onOpenFile,
   onOpenDiff,
+  baseRef,
+  commit,
 }) => {
   const [scope, setScope] = useState<DiffSourceKind>(initialScope);
   const [showTree, setShowTree] = useState(true);
@@ -235,6 +248,8 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
   const [showWhitespace, setShowWhitespace] = useState(false);
   const [collapsedMap, setCollapsedMap] = useState<Record<string, boolean>>({});
   const sectionRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const listScroll = useRef<HTMLDivElement>(null);
+  const bodyScroll = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setScope(initialScope);
@@ -246,6 +261,7 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
     staleTime: 8_000,
     enabled: Boolean(cwd),
   });
+  const compareQ = useQuery({ queryKey: ['workspace-git-compare', cwd, commit || baseRef || '', !!commit], queryFn: () => api.workspaceGitCompare(cwd, { base: baseRef, commit }), enabled: !!cwd && scope === 'committed', staleTime: 15_000 });
 
   const allItems = useMemo<CombinedFileItem[]>(() => {
     const st = statusQ.data;
@@ -266,6 +282,9 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
           committed: flags.committed,
           additions: f.additions || 0,
           deletions: f.deletions || 0,
+          originalPath: f.orig_path,
+          baseRef: flags.committed ? baseRef : undefined,
+          commit: flags.committed ? commit : undefined,
         });
       }
     };
@@ -276,20 +295,22 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
       pushList(st.unstaged, { staged: false, untracked: false, committed: false });
       pushList(st.untracked, { staged: false, untracked: true, committed: false });
     } else if (scope === 'committed') {
-      pushList(st.committed, { staged: false, untracked: false, committed: true });
+      pushList(compareQ.data?.files, { staged: false, untracked: false, committed: true });
     } else {
       pushList(st.staged, { staged: true, untracked: false, committed: false });
       pushList(st.unstaged, { staged: false, untracked: false, committed: false });
       pushList(st.untracked, { staged: false, untracked: true, committed: false });
     }
     return list;
-  }, [statusQ.data, scope]);
+  }, [statusQ.data, scope, compareQ.data, baseRef, commit]);
 
   const filteredItems = useMemo(() => {
     const q = treeFilter.trim().toLowerCase();
     if (!q) return allItems;
     return allItems.filter((it) => it.path.toLowerCase().includes(q));
   }, [allItems, treeFilter]);
+  const fileVirtual = useVirtualizer({ count: filteredItems.length, getScrollElement: () => listScroll.current, estimateSize: () => 44, overscan: 10, getItemKey: index => filteredItems[index].key });
+  const bodyVirtual = useVirtualizer({ count: filteredItems.length, getScrollElement: () => bodyScroll.current, estimateSize: index => collapsedMap[filteredItems[index].key] ? 36 : 360, overscan: 2, getItemKey: index => filteredItems[index].key, useAnimationFrameWithResizeObserver: true });
 
   const totals = useMemo(() => {
     let add = 0;
@@ -314,7 +335,8 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
   const scrollToSection = (key: string) => {
     setCollapsedMap((prev) => ({ ...prev, [key]: false }));
     requestAnimationFrame(() => {
-      sectionRefs.current[key]?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const index = filteredItems.findIndex(item => item.key === key);
+      if (index >= 0) bodyVirtual.scrollToIndex(index, { align: 'start' });
     });
   };
 
@@ -360,6 +382,7 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
               <button
                 key={k}
                 type="button"
+                disabled={!!commit && k !== 'committed'}
                 onClick={() => setScope(k)}
                 className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
                   scope === k
@@ -439,8 +462,9 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
                 />
               </div>
             </div>
-            <div className="flex-1 overflow-y-auto py-1">
-              {filteredItems.map((it) => {
+            <div ref={listScroll} className="flex-1 overflow-y-auto py-1">
+              <div style={{ height: fileVirtual.getTotalSize(), position: 'relative' }}>{fileVirtual.getVirtualItems().map(item => {
+                const it = filteredItems[item.index];
                 const { fileName, prefix } = splitPathDisplay(it.path);
                 const statusColor =
                   it.status === 'A' || it.status === 'U' || it.untracked
@@ -451,6 +475,7 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
                 return (
                   <button
                     key={it.key}
+                    style={{ position: 'absolute', top: 0, left: 0, height: item.size, transform: `translateY(${item.start}px)` }}
                     type="button"
                     onClick={() => scrollToSection(it.key)}
                     title={it.path}
@@ -475,13 +500,13 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
                     )}
                   </button>
                 );
-              })}
+              })}</div>
             </div>
           </aside>
         )}
 
-        <div className="flex-1 min-w-0 overflow-y-auto">
-          {statusQ.isLoading ? (
+        <div ref={bodyScroll} className="flex-1 min-w-0 overflow-y-auto">
+          {statusQ.isError || compareQ.isError ? <div role="alert" className="p-4 text-xs text-rose-400">{statusQ.error?.message || compareQ.error?.message}</div> : statusQ.isLoading || (scope === 'committed' && compareQ.isLoading) ? (
             <div className="flex items-center justify-center h-full text-xs text-[#737373]">
               Loading changes...
             </div>
@@ -490,7 +515,7 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
               No changed files in this scope.
             </div>
           ) : (
-            filteredItems.map((it) => (
+            <div style={{ height: bodyVirtual.getTotalSize(), position: 'relative' }}>{bodyVirtual.getVirtualItems().map(item => { const it = filteredItems[item.index]; return <div key={item.key} data-index={item.index} ref={bodyVirtual.measureElement} style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${item.start}px)` }}>
               <LazyDiffSection
                 key={it.key}
                 cwd={cwd}
@@ -511,6 +536,9 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
                           staged: item.staged,
                           untracked: item.untracked,
                           committed: item.committed,
+                          originalPath: item.originalPath,
+                          baseRef: item.baseRef,
+                          commit: item.commit,
                         })
                     : undefined
                 }
@@ -518,7 +546,7 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
                   sectionRefs.current[it.key] = el;
                 }}
               />
-            ))
+            </div>; })}</div>
           )}
         </div>
       </div>

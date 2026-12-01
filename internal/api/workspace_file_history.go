@@ -32,12 +32,13 @@ type workspaceHistorySummary struct {
 }
 
 type workspaceMutationResult struct {
-	OK          bool                    `json:"ok"`
-	Path        string                  `json:"path,omitempty"`
-	Target      string                  `json:"target,omitempty"`
-	Changes     []workspacePathChange   `json:"changes"`
-	Directories []string                `json:"dirs"`
-	History     workspaceHistorySummary `json:"history"`
+	OK            bool                    `json:"ok"`
+	Path          string                  `json:"path,omitempty"`
+	Target        string                  `json:"target,omitempty"`
+	Changes       []workspacePathChange   `json:"changes"`
+	Directories   []string                `json:"dirs"`
+	History       workspaceHistorySummary `json:"history"`
+	ModifiedFiles []string                `json:"modified_files,omitempty"`
 }
 
 type workspaceHistoryRecord struct {
@@ -207,6 +208,8 @@ func mutationDirectories(changes []workspacePathChange, touched map[string]works
 }
 
 func (m *workspaceFileOperationManager) apply(ctx context.Context, root *os.Root, operation workspaceFileOperation) (workspaceMutationResult, error) {
+	unlock := lockWorkspaceGit(root.Name())
+	defer unlock()
 	state, err := m.state(root.Name())
 	if err != nil {
 		return workspaceMutationResult{}, err
@@ -469,7 +472,11 @@ func (state *workspaceFileOperationState) replay(ctx context.Context, root *os.R
 	for _, name := range entry.Removes {
 		changes = append(changes, workspacePathChange{From: name, Deleted: true})
 	}
-	return workspaceMutationResult{OK: true, Changes: changes, Directories: mutationDirectories(changes, desired), History: state.summary()}, nil
+	modified := []string{}
+	for name := range desired {
+		modified = append(modified, filepath.ToSlash(name))
+	}
+	return workspaceMutationResult{OK: true, Changes: changes, Directories: mutationDirectories(changes, desired), History: state.summary(), ModifiedFiles: modified}, nil
 }
 
 func (s *Server) publishWorkspaceMutation(cwd string, result workspaceMutationResult) {
@@ -478,7 +485,7 @@ func (s *Server) publishWorkspaceMutation(cwd string, result workspaceMutationRe
 		invalidateWorkspaceIgnoreDir(cwd, directory)
 	}
 	if s.Events != nil {
-		s.Events.Publish("workspace.tree.changed", map[string]any{"cwd": cwd, "dirs": result.Directories, "history": result.History, "changes": result.Changes})
+		s.Events.Publish("workspace.tree.changed", map[string]any{"cwd": cwd, "dirs": result.Directories, "history": result.History, "changes": result.Changes, "modified_files": result.ModifiedFiles})
 	}
 }
 

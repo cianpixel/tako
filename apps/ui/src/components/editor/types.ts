@@ -5,6 +5,7 @@ export type DiffSourceKind = 'unstaged' | 'staged' | 'untracked' | 'committed' |
 export interface WorkspaceEditorTab {
   id: string;
   cwd: string;
+  workspaceCwd?: string;
   mode: EditorTabMode;
   filePath: string;
   diffSource?: DiffSourceKind;
@@ -13,6 +14,9 @@ export interface WorkspaceEditorTab {
   revealLine?: number;
   revealNonce?: number;
   title?: string;
+  originalPath?: string;
+  baseRef?: string;
+  commit?: string;
 }
 
 export function makeEditorTabId(
@@ -20,14 +24,15 @@ export function makeEditorTabId(
   mode: EditorTabMode,
   filePath: string,
   diffSource?: DiffSourceKind,
+  diffRef?: string,
 ): string {
   const normCwd = cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
   if (mode === 'combined-diff') {
-    return `editor::combined::${normCwd}::${diffSource || 'all'}`;
+    return `editor::combined::${normCwd}::${diffSource || 'all'}${diffRef ? `::${diffRef}` : ''}`;
   }
   if (mode === 'diff') {
-    return `editor::diff::${normCwd}::${diffSource || 'unstaged'}::${normFile}`;
+    return `editor::diff::${normCwd}::${diffSource || 'unstaged'}::${normFile}${diffRef ? `::${diffRef}` : ''}`;
   }
   return `editor::file::${normCwd}::${normFile}`;
 }
@@ -42,9 +47,10 @@ export function resolveEditorTabId(
   mode: EditorTabMode,
   filePath: string,
   diffSource?: DiffSourceKind,
+  diffRef?: string,
 ): string {
-  const base = makeEditorTabId(cwd, mode, filePath, diffSource);
-  const existing = tabs.find(tab => makeEditorTabId(tab.cwd, tab.mode, tab.filePath, tab.diffSource) === base);
+  const base = makeEditorTabId(cwd, mode, filePath, diffSource, diffRef);
+  const existing = tabs.find(tab => makeEditorTabId(tab.cwd, tab.mode, tab.filePath, tab.diffSource, tab.commit ? `commit:${tab.commit}` : tab.baseRef ? `base:${tab.baseRef}` : undefined) === base);
   if (existing) return existing.id;
   // Renamed tabs retain their identity and may still own this path-derived ID.
   const used = new Set(tabs.map(tab => tab.id));

@@ -120,7 +120,7 @@ export const EmbeddedDiffBody: React.FC<EmbeddedDiffBodyProps> = ({
 
   if (diffData.is_image && diffData.is_binary) {
     const origUrl = diffData.original_ref
-      ? api.workspaceFileRawUrl(cwd, filePath, diffData.original_ref)
+      ? api.workspaceFileRawUrl(cwd, diffData.original_path || filePath, diffData.original_ref)
       : undefined;
     const modUrl =
       diffData.modified_ref !== undefined
@@ -364,6 +364,9 @@ export interface DiffViewerPaneProps {
   diffSource: DiffSourceKind;
   active: boolean;
   onOpenFile?: (cwd: string, filePath: string) => void;
+  originalPath?: string;
+  baseRef?: string;
+  commit?: string;
 }
 
 export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
@@ -372,6 +375,9 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
   diffSource,
   active,
   onOpenFile,
+  originalPath,
+  baseRef,
+  commit,
 }) => {
   const [sideBySide, setSideBySide] = useState<boolean>(getSavedDiffSideBySide);
   const [wordWrap, setWordWrap] = useState(false);
@@ -386,8 +392,8 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
   const committed = diffSource === 'committed';
 
   const diffQ = useQuery({
-    queryKey: ['workspace-git-file-diff', cwd, filePath, staged, untracked, committed],
-    queryFn: () => api.workspaceGitFileDiff(cwd, filePath, { staged, untracked, committed }),
+    queryKey: ['workspace-git-file-diff', cwd, filePath, staged, untracked, committed, baseRef, commit],
+    queryFn: () => api.workspaceGitFileDiff(cwd, filePath, { staged, untracked, committed, originalPath, baseRef, commit }),
     staleTime: 10_000,
     enabled: Boolean(cwd && filePath),
   });

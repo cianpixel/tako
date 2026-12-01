@@ -310,6 +310,7 @@ export interface GitFileDiffResponse {
   too_large: boolean;
   original_ref?: string;
   modified_ref?: string;
+  original_path?: string;
   additions: number;
   deletions: number;
   unified_diff: string;
@@ -321,6 +322,8 @@ export interface GitFileChange {
   orig_path?: string;
   additions?: number;
   deletions?: number;
+  conflict_kind?: string;
+  submodule?: boolean;
 }
 
 export interface GitStatusResponse {
@@ -334,7 +337,17 @@ export interface GitStatusResponse {
   unstaged: GitFileChange[];
   untracked: GitFileChange[];
   committed?: GitFileChange[];
+  conflicts?: GitFileChange[];
+  operation?: 'merge' | 'rebase' | 'cherry-pick' | 'revert';
+  detached?: boolean;
+  error?: string;
+  head_oid?: string;
 }
+
+export type WorkspaceDiffTarget = { path: string; staged: boolean; untracked: boolean; committed?: boolean; originalPath?: string; baseRef?: string; commit?: string; scope?: 'all' | 'staged' | 'unstaged' | 'untracked' | 'committed' };
+export type GitActionResponse = { ok: boolean; output?: string; warning?: string; status: GitStatusResponse; history?: WorkspaceHistory };
+export type GitHistoryCommit = { hash: string; parents: string[]; author: string; timestamp: number; subject: string; refs: string };
+export type GitCompareResponse = { files: GitFileChange[]; base_ref: string; base_oid: string; head_oid: string; commit?: string };
 
 export interface GitCommitSummary {
   hash: string;
@@ -760,12 +773,15 @@ export const api = {
   workspaceGitFileDiff: (
     cwd: string,
     filePath: string,
-    opts?: { staged?: boolean; untracked?: boolean; committed?: boolean },
+    opts?: { staged?: boolean; untracked?: boolean; committed?: boolean; originalPath?: string; baseRef?: string; commit?: string },
   ) => {
     const sp = new URLSearchParams({ cwd, path: filePath });
     if (opts?.staged) sp.set('staged', 'true');
     if (opts?.untracked) sp.set('untracked', 'true');
     if (opts?.committed) sp.set('committed', 'true');
+    if (opts?.originalPath) sp.set('original_path', opts.originalPath);
+    if (opts?.baseRef) sp.set('base_ref', opts.baseRef);
+    if (opts?.commit) sp.set('commit', opts.commit);
     return request<GitFileDiffResponse>(`/api/v1/workspace/git/file-diff?${sp.toString()}`);
   },
   workspaceGitStage: (cwd: string, paths?: string[], all?: boolean) =>
@@ -779,28 +795,33 @@ export const api = {
       body: JSON.stringify({ cwd, paths, all }),
     }),
   workspaceGitDiscard: (cwd: string, filePath: string, untracked: boolean) =>
-    request<GitStatusResponse>('/api/v1/workspace/git/discard', {
+    request<GitActionResponse>('/api/v1/workspace/git/discard', {
       method: 'POST',
       body: JSON.stringify({ cwd, path: filePath, untracked }),
     }),
-  workspaceGitCommit: (cwd: string, message: string) =>
-    request<{ ok: boolean; output: string; status: GitStatusResponse }>('/api/v1/workspace/git/commit', {
+  workspaceGitDiscardMany: (cwd: string, entries: { path: string; untracked: boolean }[]) => request<GitActionResponse>('/api/v1/workspace/git/discard', { method: 'POST', body: JSON.stringify({ cwd, entries }) }),
+  workspaceGitResolve: (cwd: string, path: string, resolution: 'ours' | 'theirs' | 'delete' | 'resolved') => request<GitStatusResponse>('/api/v1/workspace/git/resolve', { method: 'POST', body: JSON.stringify({ cwd, path, resolution }) }),
+  workspaceGitOperation: (cwd: string, action: 'continue' | 'abort', operation?: GitStatusResponse['operation']) => request<GitActionResponse>('/api/v1/workspace/git/operation', { method: 'POST', body: JSON.stringify({ cwd, action, operation }) }),
+  workspaceGitHistory: (cwd: string, offset = 0) => request<{ items: GitHistoryCommit[]; has_more: boolean }>(`/api/v1/workspace/git/history?${new URLSearchParams({ cwd, offset: String(offset) })}`),
+  workspaceGitCompare: (cwd: string, opts?: { base?: string; commit?: string }) => request<GitCompareResponse>(`/api/v1/workspace/git/compare?${new URLSearchParams({ cwd, ...(opts?.base ? { base: opts.base } : {}), ...(opts?.commit ? { commit: opts.commit } : {}) })}`),
+  workspaceGitCommit: (cwd: string, message: string, opts?: { after?: 'push' | 'sync'; stageAll?: boolean }) =>
+    request<GitActionResponse>('/api/v1/workspace/git/commit', {
       method: 'POST',
-      body: JSON.stringify({ cwd, message }),
+      body: JSON.stringify({ cwd, message, after: opts?.after, stage_all: opts?.stageAll }),
     }),
-  workspaceGitSync: (cwd: string, action: 'fetch' | 'pull' | 'push' | 'force_push' | 'publish' | 'sync') =>
+  workspaceGitSync: (cwd: string, action: 'fetch' | 'pull' | 'pull_rebase' | 'push' | 'force_push' | 'publish' | 'sync') =>
     request<{ ok: boolean; output: string; status: GitStatusResponse }>('/api/v1/workspace/git/sync', {
       method: 'POST',
       body: JSON.stringify({ cwd, action }),
     }),
   workspaceGitBranches: (cwd: string) =>
-    request<{ current: string; branches: { name: string; current: boolean; upstream?: string }[] }>(
+    request<{ current: string; branches: { name: string; current: boolean; upstream?: string; remote?: boolean }[] }>(
       `/api/v1/workspace/git/branches?${new URLSearchParams({ cwd }).toString()}`,
     ),
-  workspaceGitCheckout: (cwd: string, branch: string, create = false) =>
+  workspaceGitCheckout: (cwd: string, branch: string, create = false, remote = false) =>
     request<{ ok: boolean; branch: string; status: GitStatusResponse }>('/api/v1/workspace/git/checkout', {
       method: 'POST',
-      body: JSON.stringify({ cwd, branch, create }),
+      body: JSON.stringify({ cwd, branch, create, remote }),
     }),
   workspaceGitGenerateCommitMessage: (
     payload: {

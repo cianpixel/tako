@@ -8,6 +8,24 @@ const { outputText } = ts.transpileModule(readFileSync(new URL('../src/component
 });
 const { makeEditorTabId, resolveEditorTabId } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
+test('historical snapshots and branch comparisons have independent tab identities', () => {
+  const cwd = 'C:/workspace';
+  const hash = 'abc1234';
+  for (const mode of ['diff', 'combined-diff']) {
+    const filePath = mode === 'diff' ? 'src/main.ts' : '';
+    const snapshot = makeEditorTabId(cwd, mode, filePath, 'committed', `commit:${hash}`);
+    const comparison = makeEditorTabId(cwd, mode, filePath, 'committed', `base:${hash}`);
+    assert.notEqual(snapshot, comparison);
+    const tabs = [
+      { id: snapshot, cwd, mode, filePath, diffSource: 'committed', commit: hash },
+      { id: comparison, cwd, mode, filePath, diffSource: 'committed', baseRef: hash },
+    ];
+    assert.equal(resolveEditorTabId(tabs, cwd, mode, filePath, 'committed', `commit:${hash}`), snapshot);
+    assert.equal(resolveEditorTabId(tabs, cwd, mode, filePath, 'committed', `base:${hash}`), comparison);
+    assert.notEqual(resolveEditorTabId(tabs, cwd, mode, filePath, 'committed', 'commit:def5678'), snapshot);
+  }
+});
+
 test('renaming preserves tab identity without colliding with a recreated original path', () => {
   for (const mode of ['edit', 'diff']) {
     const cwd = 'C:/workspace';

@@ -28,17 +28,18 @@ const (
 )
 
 type gitFileDiffResponse struct {
-	Path        string `json:"path"`
-	Original    string `json:"original"`
-	Modified    string `json:"modified"`
-	IsBinary    bool   `json:"is_binary"`
-	IsImage     bool   `json:"is_image"`
-	TooLarge    bool   `json:"too_large"`
-	OriginalRef string `json:"original_ref,omitempty"`
-	ModifiedRef string `json:"modified_ref,omitempty"`
-	Additions   int    `json:"additions"`
-	Deletions   int    `json:"deletions"`
-	UnifiedDiff string `json:"unified_diff"`
+	Path         string `json:"path"`
+	Original     string `json:"original"`
+	Modified     string `json:"modified"`
+	IsBinary     bool   `json:"is_binary"`
+	IsImage      bool   `json:"is_image"`
+	TooLarge     bool   `json:"too_large"`
+	OriginalRef  string `json:"original_ref,omitempty"`
+	ModifiedRef  string `json:"modified_ref,omitempty"`
+	OriginalPath string `json:"original_path,omitempty"`
+	Additions    int    `json:"additions"`
+	Deletions    int    `json:"deletions"`
+	UnifiedDiff  string `json:"unified_diff"`
 }
 
 func isImageExt(p string) bool {
@@ -234,6 +235,47 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	slashRel := filepath.ToSlash(rel)
+	originalRel := r.URL.Query().Get("original_path")
+	if originalRel != "" {
+		if _, err := workspaceMutationPath(originalRel); err != nil {
+			writeErr(w, 400, "INVALID_PATH", err.Error())
+			return
+		}
+		originalRel = filepath.ToSlash(originalRel)
+	}
+	baseRef, commitRef := r.URL.Query().Get("base_ref"), r.URL.Query().Get("commit")
+	var comparison *workspaceGitCompare
+	if committed && (baseRef != "" || commitRef != "") {
+		result, err := readWorkspaceGitCompare(r.Context(), absRoot, baseRef, commitRef)
+		if err != nil {
+			writeErr(w, 400, "GIT_COMPARE_FAILED", err.Error())
+			return
+		}
+		comparison = &result
+		for _, entry := range result.Files {
+			if entry.Path == slashRel && entry.OrigPath != "" {
+				originalRel = entry.OrigPath
+				break
+			}
+		}
+	}
+	if originalRel == "" && !untracked {
+		args := []string{"diff", "--name-status", "-z"}
+		if staged {
+			args = append(args, "--cached")
+		}
+		if out, _, err := runGitReadOnlyCommand(r.Context(), absRoot, args...); err == nil {
+			for _, entry := range parseWorkspaceNameStatus(out) {
+				if entry.Path == slashRel && entry.OrigPath != "" {
+					originalRel = entry.OrigPath
+					break
+				}
+			}
+		}
+	}
+	if originalRel == "" {
+		originalRel = slashRel
+	}
 	isImg := isImageExt(slashRel)
 
 	var (
@@ -270,25 +312,34 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		modBytes, modTooLarge = readDiskBounded(target)
 	} else if committed {
 		baseRef := "HEAD~1"
-		if mbOut, _, mbErr := runGitReadOnlyCommand(r.Context(), absRoot, "merge-base", "HEAD", "@{u}"); mbErr == nil {
+		modRef = "HEAD"
+		if comparison != nil {
+			baseRef = comparison.BaseOID
+			modRef = comparison.HeadOID
+		} else if mbOut, _, mbErr := runGitReadOnlyCommand(r.Context(), absRoot, "merge-base", "HEAD", "@{u}"); mbErr == nil {
 			if mb := strings.TrimSpace(mbOut); mb != "" {
 				baseRef = mb
 			}
 		}
 		origRef = baseRef
-		modRef = "HEAD"
 		wg.Add(3)
 		go func() {
 			defer wg.Done()
-			origBytes, origTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", baseRef+":"+slashRel)
+			if baseRef != "" {
+				origBytes, origTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", baseRef+":"+originalRel)
+			}
 		}()
 		go func() {
 			defer wg.Done()
-			modBytes, modTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", "HEAD:"+slashRel)
+			modBytes, modTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", modRef+":"+slashRel)
 		}()
 		go func() {
 			defer wg.Done()
-			out, _, _ := runGitReadOnlyCommand(r.Context(), absRoot, "diff", "--no-color", "-U3", baseRef, "HEAD", "--", slashRel)
+			args := []string{"diff", "--no-color", "-U3", baseRef, modRef, "--", originalRel, slashRel}
+			if baseRef == "" {
+				args = []string{"show", "--format=", "--no-color", "-U3", modRef, "--", slashRel}
+			}
+			out, _, _ := runGitReadOnlyCommand(r.Context(), absRoot, args...)
 			unifiedDiff = out
 		}()
 		wg.Wait()
@@ -298,7 +349,7 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		wg.Add(3)
 		go func() {
 			defer wg.Done()
-			origBytes, origTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", "HEAD:"+slashRel)
+			origBytes, origTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", "HEAD:"+originalRel)
 		}()
 		go func() {
 			defer wg.Done()
@@ -306,7 +357,7 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		}()
 		go func() {
 			defer wg.Done()
-			out, _, _ := runGitReadOnlyCommand(r.Context(), absRoot, "diff", "--cached", "--no-color", "-U3", "--", slashRel)
+			out, _, _ := runGitReadOnlyCommand(r.Context(), absRoot, "diff", "--cached", "--no-color", "-U3", "--", originalRel, slashRel)
 			unifiedDiff = out
 		}()
 		wg.Wait()
@@ -318,10 +369,10 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		go func() {
 			defer wg.Done()
 			var gErr error
-			origBytes, origTooLarge, gErr = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", ":0:"+slashRel)
+			origBytes, origTooLarge, gErr = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", ":0:"+originalRel)
 			if gErr != nil {
 				origRef = "HEAD"
-				origBytes, origTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", "HEAD:"+slashRel)
+				origBytes, origTooLarge, _ = runGitRawOutput(r.Context(), absRoot, maxDiffSideBytes, "show", "HEAD:"+originalRel)
 			}
 		}()
 		go func() {
@@ -336,6 +387,19 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		wg.Wait()
 	}
 
+	if strings.Contains(unifiedDiff, "Subproject commit ") {
+		var original, modified strings.Builder
+		for _, line := range strings.Split(unifiedDiff, "\n") {
+			if strings.HasPrefix(line, "-Subproject commit ") {
+				original.WriteString(line[1:] + "\n")
+			}
+			if strings.HasPrefix(line, "+Subproject commit ") {
+				modified.WriteString(line[1:] + "\n")
+			}
+		}
+		origBytes = []byte(original.String())
+		modBytes = []byte(modified.String())
+	}
 	isBin := isBinaryBytes(origBytes) || isBinaryBytes(modBytes)
 	tooLarge := origTooLarge || modTooLarge
 
@@ -361,14 +425,15 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 	}
 
 	resp := gitFileDiffResponse{
-		Path:        slashRel,
-		IsBinary:    isBin,
-		IsImage:     isImg,
-		TooLarge:    tooLarge,
-		OriginalRef: origRef,
-		ModifiedRef: modRef,
-		Additions:   additions,
-		Deletions:   deletions,
+		Path:         slashRel,
+		IsBinary:     isBin,
+		IsImage:      isImg,
+		TooLarge:     tooLarge,
+		OriginalRef:  origRef,
+		ModifiedRef:  modRef,
+		OriginalPath: originalRel,
+		Additions:    additions,
+		Deletions:    deletions,
 	}
 	if !isBin && !tooLarge {
 		resp.Original = string(origBytes)

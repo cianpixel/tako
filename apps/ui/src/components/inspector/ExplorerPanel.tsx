@@ -12,6 +12,7 @@ import { useExplorerState, useExplorerTree, type ExplorerRow } from './useExplor
 type Operation = Parameters<typeof api.workspaceFileOperation>[0];
 export type ExplorerPanelProps = {
   cwd?: string; activeFilePath?: string;
+  revealRequest?: { path: string; nonce: number };
   onOpenTerminal?: (cwd: string) => void; onAddProject?: (cwd: string) => void;
   onFileOperation?: (operation: Operation) => Promise<WorkspaceMutationResult | void>;
   focusContentsNonce?: number; onContentsFocused?: () => void;
@@ -67,7 +68,7 @@ function useDebounced<T>(value: T, delay: number) {
 export function ExplorerPanel(props: ExplorerPanelProps) {
   return props.cwd ? <WorkspaceExplorer key={props.cwd} {...props} cwd={props.cwd} /> : <div className="p-4 text-xs text-[#888]">Select a workspace</div>;
 }
-function WorkspaceExplorer({ cwd, activeFilePath, onOpenFile, onOpenTerminal, onAddProject, onFileOperation, focusContentsNonce, onContentsFocused }: ExplorerPanelProps & { cwd: string }) {
+function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onOpenTerminal, onAddProject, onFileOperation, focusContentsNonce, onContentsFocused }: ExplorerPanelProps & { cwd: string }) {
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [state, update] = useExplorerState(cwd);
@@ -176,6 +177,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, onOpenFile, onOpenTerminal, on
     update(prev => ({ rootOpen: true, expanded: [...new Set([...prev.expanded, ...parents])] })); setFocused(path); setFocusKey(path); setSelected(new Set([path]));
   };
   useEffect(() => { if (activeFilePath && state.autoReveal) reveal(activeFilePath); }, [activeFilePath, state.autoReveal]);
+  useEffect(() => { if (revealRequest) { update({ mode: 'names', query: '' }); reveal(revealRequest.path); } }, [revealRequest?.nonce]);
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
   const rows = useMemo<Row[]>(() => {
