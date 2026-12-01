@@ -503,6 +503,7 @@ const VI_DICTIONARY: Record<string, string> = {
   // Workspace Tree Panel (Left Sidebar)
   'sidebar.searchPlaceholder': 'Tìm kiếm',
   'sidebar.projectsHeader': 'Projects',
+  'sidebar.reorderProject': 'Kéo để đổi vị trí project',
   'sidebar.activityHeader': 'Hoạt động',
   'sidebar.expandProjects': 'Mở rộng danh sách Projects',
   'sidebar.collapseProjects': 'Thu gọn danh sách Projects',

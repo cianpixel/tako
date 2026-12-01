@@ -279,6 +279,11 @@ html, body, #root {
   padding-right: calc(var(--terminal-scrollbar-width) + var(--terminal-scroll-gap));
 }
 
+[data-terminal-align="left"] .xterm .xterm-scrollable-element {
+  /* A remote phone grid can be much narrower than the desktop pane. */
+  margin-left: 0;
+}
+
 .xterm:not(.allow-transparency) .xterm-viewport {
   background-color: transparent;
 }

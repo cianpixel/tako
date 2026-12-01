@@ -618,7 +618,7 @@ func runNativeGoSearch(
 	jobs := make(chan string, 128)
 	var (
 		mu           sync.Mutex
-		results      []workspaceSearchFileResult
+		results      = make([]workspaceSearchFileResult, 0)
 		totalMatches atomic.Int64
 		truncated    atomic.Bool
 	)

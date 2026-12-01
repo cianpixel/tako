@@ -709,7 +709,11 @@ export const api = {
     if (opts?.maxResults) sp.set('max_results', String(opts.maxResults));
     return request<WorkspaceSearchResponse>(`/api/v1/workspace/search?${sp.toString()}`, {
       signal: opts?.signal,
-    });
+    }).then((res) => ({
+      ...res,
+      // Older daemons serialize an empty native search result as null.
+      files: res.files ?? [],
+    }));
   },
   workspaceGitStatus: (cwd: string) =>
     request<GitStatusResponse>(`/api/v1/workspace/git/status?${new URLSearchParams({ cwd }).toString()}`),

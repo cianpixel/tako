@@ -2,12 +2,47 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
 	"testing"
 	"time"
 )
+
+func TestRunNativeGoSearch_NoMatchesReturnsEmptyArray(t *testing.T) {
+	for _, name := range []string{"empty workspace", "no matching content", "excluded files"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if name != "empty workspace" {
+				if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("hello world\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			query := "missing"
+			var excludes []string
+			if name == "excluded files" {
+				query = "hello"
+				excludes = []string{"*.txt"}
+			}
+			res := runNativeGoSearch(context.Background(), dir, query, nil, false, nil, excludes, 100, 50, time.Now())
+			if res.TotalFiles != 0 || res.TotalMatches != 0 || res.Truncated {
+				t.Fatalf("expected no results, got %+v", res)
+			}
+			payload, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded map[string]json.RawMessage
+			if err := json.Unmarshal(payload, &decoded); err != nil {
+				t.Fatal(err)
+			}
+			if string(decoded["files"]) != "[]" {
+				t.Fatalf("expected files: [], got %s", payload)
+			}
+		})
+	}
+}
 
 func TestRunNativeGoSearch_FindsMatchesWithFilters(t *testing.T) {
 	dir := t.TempDir()

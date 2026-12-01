@@ -1847,14 +1847,18 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     (controllerDevice === 'mobile' || heldAtPhoneFit);
 
   return (
-    <div className="relative flex flex-col h-full w-full bg-[#282c34]" style={{ display: active ? 'flex' : 'none' }}>
+    <div
+      className="relative flex flex-col h-full w-full bg-[#282c34]"
+      data-terminal-align={clientDeviceRef.current === 'desktop' && (role === 'viewer' || controllerDevice === 'mobile' || heldAtPhoneFit) ? 'left' : undefined}
+      style={{ display: active ? 'flex' : 'none' }}
+    >
       {role === 'viewer' && !showMobileDriverOverlay && connState !== 'exited' && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-white/[0.07] bg-[#171717] px-2 text-xs">
           <div className="flex min-h-8 items-center gap-1.5 pl-1 text-[#d4d4d4]">
             <Eye aria-hidden="true" className="size-3.5 text-[#a3a3a3]" />
             <span>{t('terminal.viewOnlyLabel', 'View only')}</span>
             <span className="ml-0.5 font-mono text-[11px] tabular-nums text-[#a3a3a3]">
-              {dims.cols}Ã—{dims.rows}
+              {dims.cols}&times;{dims.rows}
             </span>
           </div>
           <div className="ml-auto flex items-center gap-1">

@@ -1038,7 +1038,20 @@ const ProjectWorkspacesGroup: React.FC<{
         className="group flex items-center justify-between gap-1.5 pl-[10px] pr-1.5 py-1 rounded-md cursor-grab active:cursor-grabbing text-[#f0f0f0] hover:bg-white/[0.05] transition-colors"
       >
         <div className="flex items-center gap-1.5 min-w-0">
-          {renderProjectIcon(meta.icon, isActiveProject, project.name)}
+          <button
+            type="button"
+            data-project-drag-handle="true"
+            aria-label={t('sidebar.reorderProject', 'Drag to reorder project')}
+            title={t('sidebar.reorderProject', 'Drag to reorder project')}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+            className="flex shrink-0 touch-none select-none items-center justify-center rounded-sm active:bg-white/[0.08] md:hidden"
+          >
+            {renderProjectIcon(meta.icon, isActiveProject, project.name)}
+          </button>
+          <span className="hidden shrink-0 md:inline-flex">
+            {renderProjectIcon(meta.icon, isActiveProject, project.name)}
+          </span>
           <span className="font-semibold tracking-tight truncate text-[13px] text-[#f0f0f0]">
             {project.name}
           </span>
@@ -2356,6 +2369,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     groupName?: string;
   } | null>(null);
   const dragSwallowClickRef = useRef(false);
+  const projectDragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => projectDragCleanupRef.current?.(), []);
   const [agentDisplayMode, setAgentDisplayMode] = useState<'compact' | 'expanded' | 'hidden'>('compact');
   const [showAgentModels, setShowAgentModels] = useState(true);
   const [hideSleepingWorkspaces, setHideSleepingWorkspaces] = useState(false);
@@ -2852,13 +2867,25 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   };
 
   const startProjectPointerDrag = (e: React.PointerEvent, projectId: string) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     const target = e.target as HTMLElement | null;
     if (!target?.closest('[data-project-header="true"]')) return;
-    if (target.closest('button, input, textarea')) return;
+    const fromHandle = Boolean(target.closest('[data-project-drag-handle="true"]'));
+    if (!fromHandle && (e.pointerType === 'touch' || target.closest('button, input, textarea'))) return;
+    projectDragCleanupRef.current?.();
+    const pointerId = e.pointerId;
+    const captureTarget = e.currentTarget;
+    if (fromHandle) {
+      e.preventDefault();
+      captureTarget.setPointerCapture(pointerId);
+    }
 
     const startX = e.clientX;
     const startY = e.clientY;
+    let pointerY = startY;
+    let scrollFrame: number | null = null;
+    let previousFrame = performance.now();
+    const previousUserSelect = document.body.style.userSelect;
     let active = false;
     let latestTarget: { projectId: string; position: 'before' | 'after'; groupName?: string } | null =
       null;
@@ -2886,7 +2913,31 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       return null;
     };
 
+    const autoScroll = (now: number) => {
+      const container = listViewportRef.current;
+      const dt = Math.min(now - previousFrame, 32);
+      previousFrame = now;
+      if (container) {
+        const rect = container.getBoundingClientRect();
+        const edge = Math.min(40, rect.height / 4);
+        const speed = pointerY < rect.top + edge
+          ? -Math.min(1, (rect.top + edge - pointerY) / edge)
+          : pointerY > rect.bottom - edge
+            ? Math.min(1, (pointerY - rect.bottom + edge) / edge)
+            : 0;
+        const before = container.scrollTop;
+        container.scrollTop += speed * dt * 0.5;
+        if (container.scrollTop !== before) {
+          latestTarget = resolveDropTarget(Math.max(rect.top + 1, Math.min(rect.bottom - 1, pointerY)));
+          setDropTarget(latestTarget);
+        }
+      }
+      scrollFrame = requestAnimationFrame(autoScroll);
+    };
+
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      pointerY = ev.clientY;
       const dx = ev.clientX - startX;
       const dy = ev.clientY - startY;
       if (!active) {
@@ -2895,6 +2946,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         setDraggingProjectId(projectId);
         document.body.classList.add('tako-dragging-grabbing');
         document.body.style.userSelect = 'none';
+        previousFrame = performance.now();
+        scrollFrame = requestAnimationFrame(autoScroll);
       }
       setDragPointerPos({ x: ev.clientX, y: ev.clientY });
       const next = resolveDropTarget(ev.clientY);
@@ -2906,16 +2959,21 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', cleanup);
+      if (scrollFrame !== null) cancelAnimationFrame(scrollFrame);
+      if (captureTarget.hasPointerCapture(pointerId)) captureTarget.releasePointerCapture(pointerId);
+      projectDragCleanupRef.current = null;
       if (active) {
         document.body.classList.remove('tako-dragging-grabbing');
-        document.body.style.userSelect = '';
+        document.body.style.userSelect = previousUserSelect;
         setDraggingProjectId(null);
         setDragPointerPos(null);
         setDropTarget(null);
       }
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       if (active) {
         dragSwallowClickRef.current = true;
         setTimeout(() => {
@@ -2928,13 +2986,16 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       cleanup();
     };
 
-    const onCancel = () => {
+    const onCancel = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       cleanup();
     };
 
+    projectDragCleanupRef.current = cleanup;
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', cleanup);
   };
 
   // Auto-mark background workspaces as unread when an agent finishes or requests approval
