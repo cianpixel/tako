@@ -48,6 +48,11 @@ func TestPTYExitDrainsOutputAndPreservesContext(t *testing.T) {
 	if err := os.Mkdir(cwd, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	testPTYExitDrainsOutputAndPreservesContext(t, cwd)
+}
+
+func testPTYExitDrainsOutputAndPreservesContext(t *testing.T, cwd string) {
+	t.Helper()
 	shell, command := testPTYCommand(
 		`[Console]::Write('VALUE:' + $env:TAKO_TEST_VALUE + '|CWD:' + (Get-Location).Path + '|FINAL:Tiếng Việt'); exit 7`,
 		`printf 'VALUE:%s|CWD:%s|FINAL:Tiếng Việt' "$TAKO_TEST_VALUE" "$PWD"; exit 7`,
@@ -59,10 +64,28 @@ func TestPTYExitDrainsOutputAndPreservesContext(t *testing.T) {
 	}
 	defer process.Close()
 	output := readPTYToEOF(t, process)
-	for _, expected := range []string{"VALUE:custom value", "CWD:" + cwd, "FINAL:Tiếng Việt"} {
+	for _, expected := range []string{"VALUE:custom value", "FINAL:Tiếng Việt"} {
 		if !bytes.Contains(output, []byte(expected)) {
 			t.Fatalf("missing %q in %q", expected, output)
 		}
+	}
+	_, cwdAndFinal, hasCWD := bytes.Cut(output, []byte("|CWD:"))
+	reportedCWD, _, hasFinal := bytes.Cut(cwdAndFinal, []byte("|FINAL:"))
+	if !hasCWD || !hasFinal {
+		t.Fatalf("missing working directory in %q", output)
+	}
+	expectedDir, err := os.Stat(cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actualDir, err := os.Stat(string(reportedCWD))
+	if err != nil {
+		t.Fatalf("stat reported working directory %q: %v", reportedCWD, err)
+	}
+	// Windows shells may expand 8.3 aliases (RUNNER~1 -> runneradmin).
+	// Compare directory identity so spelling changes pass, but a wrong cwd fails.
+	if !os.SameFile(expectedDir, actualDir) {
+		t.Fatalf("working directory = %q; want the same directory as %q", reportedCWD, cwd)
 	}
 	for i := 0; i < 2; i++ {
 		if code, err := process.Wait(); err != nil || code != 7 {
