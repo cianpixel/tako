@@ -79,7 +79,7 @@ func identifyCodexHookTurn(payload []byte) []byte {
 		}
 		v := row.Payload
 		switch v.Type {
-		case "task_started":
+		case "task_started", "turn_started":
 			turn, prompt, final, ended = v.Turn, "", "", false
 		case "user_message":
 			prompt = v.Message
@@ -87,7 +87,7 @@ func identifyCodexHookTurn(payload []byte) []byte {
 			if v.Phase == "final_answer" {
 				final = v.Message
 			}
-		case "task_complete":
+		case "task_complete", "turn_complete":
 			if v.Turn == turn {
 				ended = true
 				if v.Reply != "" {

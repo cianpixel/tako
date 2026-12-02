@@ -477,25 +477,33 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		TurnID               string `json:"turn_id"`
-		TurnIDAlt            string `json:"turnId"`
-		AgentID              string `json:"agent_id"`
-		FullyIdle            *bool  `json:"fullyIdle"`
-		FullyIdleAlt         *bool  `json:"fully_idle"`
-		Reason               string `json:"terminationReason"`
-		ReasonAlt            string `json:"termination_reason"`
-		RolloutPrompt        string `json:"tako_rollout_prompt"`
-		LastUserInput        string `json:"lastUserInput"`
-		HookEventName        string `json:"hook_event_name"`
-		Event                string `json:"event"`
-		HookEventAlt         string `json:"hookEventName"`
-		Type                 string `json:"type"`
-		ToolName             string `json:"tool_name"`
-		ToolNameAlt          string `json:"toolName"`
-		Prompt               string `json:"prompt"`
-		UserPrompt           string `json:"user_prompt"`
-		LastAssistantMessage string `json:"last_assistant_message"`
-		AssistantMessage     string `json:"assistant_message"`
+		TurnID               string          `json:"turn_id"`
+		TurnIDAlt            string          `json:"turnId"`
+		AgentID              string          `json:"agent_id"`
+		AgentIDAlt           string          `json:"agentId"`
+		FullyIdle            *bool           `json:"fullyIdle"`
+		FullyIdleAlt         *bool           `json:"fully_idle"`
+		Reason               string          `json:"terminationReason"`
+		ReasonAlt            string          `json:"termination_reason"`
+		RolloutPrompt        string          `json:"tako_rollout_prompt"`
+		LastUserInput        string          `json:"lastUserInput"`
+		LastUserInputAlt     string          `json:"last_user_input"`
+		HookEventName        string          `json:"hook_event_name"`
+		Event                string          `json:"event"`
+		HookEventAlt         string          `json:"hookEventName"`
+		Type                 string          `json:"type"`
+		ToolName             string          `json:"tool_name"`
+		ToolNameAlt          string          `json:"toolName"`
+		ToolInput            json.RawMessage `json:"tool_input"`
+		ToolInputAlt         json.RawMessage `json:"toolInput"`
+		StepIdx              *int            `json:"stepIdx"`
+		StepIdxAlt           *int            `json:"step_idx"`
+		Prompt               string          `json:"prompt"`
+		UserPrompt           string          `json:"user_prompt"`
+		LastAssistantMessage string          `json:"last_assistant_message"`
+		AssistantMessage     string          `json:"assistant_message"`
+		TranscriptPath       string          `json:"transcript_path"`
+		TranscriptPathAlt    string          `json:"transcriptPath"`
 
 		SessionID         string `json:"session_id"`
 		SessionIDAlt      string `json:"sessionId"`
@@ -505,10 +513,11 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	}
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	raw = bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf})
-	if json.Unmarshal(raw, &body) != nil || body.AgentID != "" {
+	if json.Unmarshal(raw, &body) != nil {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
 		return
 	}
+	agyHeaderEvent := strings.TrimSpace(r.Header.Get("X-Tako-Hook-Event"))
 	evName := body.HookEventName
 	if evName == "" {
 		evName = body.HookEventAlt
@@ -520,11 +529,23 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		evName = body.Type
 	}
 	if evName == "" {
-		evName = strings.TrimSpace(r.Header.Get("X-Tako-Hook-Event"))
+		evName = agyHeaderEvent
 	}
 	toolName := body.ToolName
 	if toolName == "" {
 		toolName = body.ToolNameAlt
+	}
+	agentID := body.AgentID
+	if agentID == "" {
+		agentID = body.AgentIDAlt
+	}
+	transcriptPath := body.TranscriptPath
+	if transcriptPath == "" {
+		transcriptPath = body.TranscriptPathAlt
+	}
+	lastUserInput := body.LastUserInput
+	if lastUserInput == "" {
+		lastUserInput = body.LastUserInputAlt
 	}
 	prompt := body.Prompt
 	if prompt == "" {
@@ -535,7 +556,7 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		lastPreview = body.AssistantMessage
 	}
 	if prompt == "" {
-		prompt = body.LastUserInput
+		prompt = lastUserInput
 	}
 	if body.TurnID == "" {
 		body.TurnID = body.TurnIDAlt
@@ -546,14 +567,31 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	if body.Reason == "" {
 		body.Reason = body.ReasonAlt
 	}
-	if strings.EqualFold(evName, "stop") {
-		if body.FullyIdle != nil && !*body.FullyIdle {
-			writeJSON(w, http.StatusOK, map[string]string{"status": "ignored"})
-			return
+	if body.StepIdx == nil {
+		body.StepIdx = body.StepIdxAlt
+	}
+	rawToolInput := body.ToolInput
+	if len(rawToolInput) == 0 {
+		rawToolInput = body.ToolInputAlt
+	}
+	var toolInputIsDaemon bool
+	if len(rawToolInput) > 0 {
+		var ti struct {
+			IsDaemon    bool `json:"IsDaemon"`
+			IsDaemonAlt bool `json:"is_daemon"`
 		}
-		if strings.EqualFold(body.Reason, "error") {
-			evName = "turnfailed"
+		if json.Unmarshal(rawToolInput, &ti) == nil {
+			toolInputIsDaemon = ti.IsDaemon || ti.IsDaemonAlt
 		}
+	}
+	stopStillBusy := strings.EqualFold(evName, "stop") && body.FullyIdle != nil && !*body.FullyIdle
+	if strings.EqualFold(evName, "stop") && !stopStillBusy && strings.EqualFold(body.Reason, "error") {
+		evName = "turnfailed"
+	}
+	provider := "codex"
+	if agyHeaderEvent != "" || body.ConversationID != "" || body.ConversationIDAlt != "" ||
+		strings.EqualFold(evName, "preinvocation") || strings.EqualFold(evName, "postinvocation") {
+		provider = "antigravity"
 	}
 	nativeSessionID := body.SessionID
 	if nativeSessionID == "" {
@@ -570,9 +608,21 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 	}
 	if evName != "" {
 		s.Terminals.ApplyHookEvent(termID, terminal.AgentHook{
-			Event: evName, Tool: toolName, Prompt: prompt, Reply: lastPreview,
-			RolloutPrompt: body.RolloutPrompt, SessionID: nativeSessionID, TurnID: body.TurnID,
-			ProviderIdle: body.FullyIdle != nil && *body.FullyIdle,
+			Event:             evName,
+			Tool:              toolName,
+			Prompt:            prompt,
+			Reply:             lastPreview,
+			RolloutPrompt:     body.RolloutPrompt,
+			SessionID:         nativeSessionID,
+			TurnID:            body.TurnID,
+			AgentID:           agentID,
+			TranscriptPath:    transcriptPath,
+			Provider:          provider,
+			ProviderIdle:      body.FullyIdle != nil && *body.FullyIdle,
+			StopStillBusy:     stopStillBusy,
+			HasLastUserInput:  strings.TrimSpace(lastUserInput) != "",
+			StepIdx:           body.StepIdx,
+			ToolInputIsDaemon: toolInputIsDaemon,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})

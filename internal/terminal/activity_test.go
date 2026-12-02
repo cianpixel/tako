@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -207,42 +209,203 @@ func TestActivityTrackerInterruptedSurvivesStopHook(t *testing.T) {
 	}
 }
 
-func TestQuotaAndCapacityAbortTransitionsToFailed(t *testing.T) {
+func TestHookAuthoritativeNeverScrapesRawPTYTextForFailed(t *testing.T) {
 	now := time.Now()
 	tr := newActivityTracker("codex", "codex")
 
-	// Hook puts tracker into hookAuthoritative + working
-	st, changed, _ := tr.OnHookEvent("UserPromptSubmit", "", "fix the bug")
+	// 1. Hook puts tracker into hookAuthoritative + working
+	st, changed, _ := tr.OnHookEvent("UserPromptSubmit", "", "Tiếp tục")
 	if !changed || st != "working" {
 		t.Fatalf("expected working, got state=%q changed=%v", st, changed)
 	}
 
-	// Reconnecting retry notice must NOT falsely mark failed
-	st, changed, _, _ = tr.OnOutput([]byte("Reconnecting... 2/5 (rate limit exceeded)\r\n"), now.Add(time.Second))
-	if changed || st != "working" {
-		t.Fatalf("expected working during retry, got state=%q changed=%v", st, changed)
+	// 2. Printing Playwright error-context.md, OTP rate-limit docs, quota strings, and
+	// "Waiting for background terminal" in PTY stdout must NEVER flip working -> failed!
+	noisyChunks := [][]byte{
+		[]byte("Get-Content test-results/publication-Premium/error-context.md\r\nError: rate limit exceeded (429 Too Many Requests)\r\n"),
+		[]byte("\x1b[31m■ You've hit your usage limit. Try again at 5:00 PM.\x1b[0m\r\n"),
+		[]byte("⚠ quota exceeded / insufficient_quota / out of credits in docs/research/bo-sung-invio.md\r\n"),
+		[]byte("• Waiting for background terminal (17m 24s • esc to interrupt) · 3 background terminals running\r\n  └ npx playwright test\r\n"),
+	}
+	for i, chunk := range noisyChunks {
+		st, changed, _, _ = tr.OnOutput(chunk, now.Add(time.Duration(i+1)*time.Second))
+		if changed || st != "working" {
+			t.Fatalf("chunk %d falsely mutated state to %q (changed=%v)", i, st, changed)
+		}
 	}
 
-	// Codex native usage limit notice must transition working -> failed even when hookAuthoritative is true
-	st, changed, _, _ = tr.OnOutput([]byte("\x1b[31m■ You've hit your usage limit. Try again at 5:00 PM.\x1b[0m\r\n"), now.Add(2*time.Second))
-	if !changed || st != "failed" {
-		t.Fatalf("expected failed on usage limit notice, got state=%q changed=%v", st, changed)
-	}
-
-	// Trailing Stop must preserve failed
+	// 3. Normal Stop hook cleanly transitions to done (never poisoned by earlier PTY output)
 	st, changed, _ = tr.OnHookEvent("Stop", "", "")
-	if changed || st != "failed" {
-		t.Fatalf("expected failed preserved on Stop, got state=%q changed=%v", st, changed)
+	if !changed || st != "done" {
+		t.Fatalf("expected done on Stop after background terminal wait, got state=%q changed=%v", st, changed)
+	}
+}
+
+func TestCodexRolloutJsonlDrivesFailedInterruptedAndMissingStop(t *testing.T) {
+	dir := t.TempDir()
+	rolloutPath := filepath.Join(dir, "rollout-2026-12-02-sess1.jsonl")
+	if err := os.WriteFile(rolloutPath, []byte{}, 0o600); err != nil {
+		t.Fatal(err)
 	}
 
-	// Next prompt resumes working, and model capacity notice transitions to failed
-	st, changed, _ = tr.OnHookEvent("UserPromptSubmit", "", "try again")
-	if !changed || st != "working" {
-		t.Fatalf("expected working on next prompt, got state=%q changed=%v", st, changed)
+	var completed []Info
+	m := NewManager(nil, func(event string, payload any) {
+		if event == "terminal.turn_completed" {
+			completed = append(completed, payload.(Info))
+		}
+	})
+	mt := &ManagedTerminal{
+		info:     Info{ID: "c1", Status: "running", Title: "codex"},
+		activity: newActivityTracker("codex", "codex"),
 	}
-	st, changed, _, _ = tr.OnOutput([]byte("■ Selected model is at capacity. Please try a different model.\r\n"), now.Add(3*time.Second))
-	if !changed || st != "failed" {
-		t.Fatalf("expected failed on capacity notice, got state=%q changed=%v", st, changed)
+	m.sessions["c1"] = mt
+	defer func() {
+		mt.mu.Lock()
+		mt.info.Status = "exited"
+		if mt.rolloutPollWake != nil {
+			select {
+			case mt.rolloutPollWake <- struct{}{}:
+			default:
+			}
+		}
+		mt.mu.Unlock()
+	}()
+
+	// 1. Turn T1 aborts with error in rollout .jsonl WITHOUT firing a Stop hook -> transitions to "failed"
+	appendRollout := func(line string) {
+		t.Helper()
+		f, err := os.OpenFile(rolloutPath, os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = f.WriteString(line + "\n")
+		_ = f.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	appendRollout(`{"type":"event_msg","payload":{"type":"task_started","turn_id":"T1"}}`)
+	m.ApplyHookEvent("c1", AgentHook{
+		Event: "UserPromptSubmit", SessionID: "sess1", TurnID: "T1",
+		Prompt: "run tests", TranscriptPath: rolloutPath,
+	})
+	if mt.info.ActivityState != "working" {
+		t.Fatalf("expected working, got %q", mt.info.ActivityState)
+	}
+
+	appendRollout(`{"type":"event_msg","payload":{"type":"task_complete","turn_id":"T1","error":{"message":"You've hit your usage limit"}}}`)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mt.mu.Lock()
+		st := mt.info.ActivityState
+		mt.mu.Unlock()
+		if st == "failed" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	mt.mu.Lock()
+	if mt.info.ActivityState != "failed" {
+		t.Fatalf("expected rollout error to transition state to failed, got %q", mt.info.ActivityState)
+	}
+	mt.mu.Unlock()
+
+	// 2. Turn T2 is interrupted in rollout .jsonl (turn_aborted: interrupted) -> transitions to "interrupted"
+	appendRollout(`{"type":"event_msg","payload":{"type":"task_started","turn_id":"T2"}}`)
+	m.ApplyHookEvent("c1", AgentHook{
+		Event: "UserPromptSubmit", SessionID: "sess1", TurnID: "T2",
+		Prompt: "refactor", TranscriptPath: rolloutPath,
+	})
+	appendRollout(`{"type":"event_msg","payload":{"type":"turn_aborted","turn_id":"T2","reason":"interrupted"}}`)
+	deadline = time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		mt.mu.Lock()
+		st := mt.info.ActivityState
+		mt.mu.Unlock()
+		if st == "interrupted" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	mt.mu.Lock()
+	if mt.info.ActivityState != "interrupted" {
+		t.Fatalf("expected rollout turn_aborted to transition state to interrupted, got %q", mt.info.ActivityState)
+	}
+	mt.mu.Unlock()
+	if len(completed) != 0 {
+		t.Fatalf("failed/interrupted turns must not emit turn_completed, got %d", len(completed))
+	}
+}
+
+func TestSubagentAndAntigravityMonitoringHold(t *testing.T) {
+	m := NewManager(nil, nil)
+
+	// 1. Codex subagent holds parent open as "working" until SubagentStop
+	codexTerm := &ManagedTerminal{
+		info:     Info{ID: "cx", Status: "running", Title: "codex"},
+		activity: newActivityTracker("codex", "codex"),
+	}
+	m.sessions["cx"] = codexTerm
+	m.ApplyHookEvent("cx", AgentHook{Event: "UserPromptSubmit", SessionID: "s1", TurnID: "t1", Prompt: "delegate"})
+	m.ApplyHookEvent("cx", AgentHook{Event: "SubagentStart", SessionID: "s1", AgentID: "sub-1"})
+	// Create dummy child rollout path check won't expire within 60s grace
+	m.ApplyHookEvent("cx", AgentHook{Event: "Stop", SessionID: "s1", TurnID: "t1"})
+	// Note: without a parent rollout tracking children, Orca clears hook-only subagents on root Stop
+	// unless tracked in rollout; verify SubagentStart before Stop during active child:
+	codexTerm.activity.codexRollout.children["sub-2"] = &codexTrackedChild{startedAt: time.Now()}
+	m.ApplyHookEvent("cx", AgentHook{Event: "UserPromptSubmit", SessionID: "s1", TurnID: "t2", Prompt: "delegate 2"})
+	m.ApplyHookEvent("cx", AgentHook{Event: "SubagentStart", SessionID: "s1", AgentID: "sub-2"})
+	m.ApplyHookEvent("cx", AgentHook{Event: "Stop", SessionID: "s1", TurnID: "t2"})
+	if codexTerm.info.ActivityState != "working" {
+		t.Fatalf("expected live transcript subagent to hold state at working, got %q", codexTerm.info.ActivityState)
+	}
+	m.ApplyHookEvent("cx", AgentHook{Event: "SubagentStop", SessionID: "s1", AgentID: "sub-2"})
+	if codexTerm.info.ActivityState != "done" {
+		t.Fatalf("expected done after SubagentStop, got %q", codexTerm.info.ActivityState)
+	}
+
+	// 2. Antigravity busy Stop (fullyIdle=false) with active non-daemon run_command -> "monitoring"
+	agyTerm := &ManagedTerminal{
+		info:     Info{ID: "ag", Status: "running", Title: "agy"},
+		activity: newActivityTracker("agy", "agy"),
+	}
+	m.sessions["ag"] = agyTerm
+	step := 4
+	m.ApplyHookEvent("ag", AgentHook{Event: "PreInvocation", Provider: "antigravity", SessionID: "conv-a", Prompt: "test"})
+	m.ApplyHookEvent("ag", AgentHook{Event: "PreToolUse", Provider: "antigravity", SessionID: "conv-a", Tool: "run_command", StepIdx: &step})
+	m.ApplyHookEvent("ag", AgentHook{Event: "Stop", Provider: "antigravity", SessionID: "conv-a", StopStillBusy: true})
+	if agyTerm.info.ActivityState != "monitoring" {
+		t.Fatalf("expected monitoring while background run_command holds busy Stop, got %q", agyTerm.info.ActivityState)
+	}
+	m.ApplyHookEvent("ag", AgentHook{Event: "PostToolUse", Provider: "antigravity", SessionID: "conv-a", Tool: "run_command", StepIdx: &step})
+	m.ApplyHookEvent("ag", AgentHook{Event: "Stop", Provider: "antigravity", SessionID: "conv-a", Prompt: "test", ProviderIdle: true, TranscriptPath: "/tmp/t.jsonl"})
+	if agyTerm.info.ActivityState != "done" {
+		t.Fatalf("expected done after final idle Stop, got %q", agyTerm.info.ActivityState)
+	}
+	// Trailing bookkeeping PostToolUse on completed transcript must be ignored
+	m.ApplyHookEvent("ag", AgentHook{Event: "PostToolUse", Provider: "antigravity", SessionID: "conv-a", TranscriptPath: "/tmp/t.jsonl"})
+	if agyTerm.info.ActivityState != "done" {
+		t.Fatalf("expected trailing PostToolUse on completed transcript ignored, got %q", agyTerm.info.ActivityState)
+	}
+}
+
+func TestOSC7501YieldsToActiveHooksUntilSilenceFallback(t *testing.T) {
+	tr := newActivityTracker("codex", "codex")
+	t0 := time.Now()
+	tr.OnHookEvent("UserPromptSubmit", "", "hello")
+	tr.lastHookAt = t0
+
+	// Active hook (< 2m old) overrides OSC 7501 done/error reports
+	st, changed, _, _ := tr.OnOutput([]byte("\x1b]7501;state=error\x07"), t0.Add(30*time.Second))
+	if changed || st != "working" {
+		t.Fatalf("expected OSC 7501 to yield to fresh hook, got state=%q changed=%v", st, changed)
+	}
+
+	// After 2m of hook silence, OSC 7501 fallback is accepted
+	st, changed, _, _ = tr.OnOutput([]byte("\x1b]7501;state=done\x1b\\"), t0.Add(3*time.Minute))
+	if !changed || st != "done" {
+		t.Fatalf("expected OSC 7501 done accepted after 2m hook silence, got state=%q changed=%v", st, changed)
 	}
 }
 

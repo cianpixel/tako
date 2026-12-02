@@ -17,6 +17,8 @@ var codexManagedHookEvents = []string{
 	"PreToolUse",
 	"PermissionRequest",
 	"PostToolUse",
+	"SubagentStart",
+	"SubagentStop",
 	"Stop",
 	"Interrupt",
 }

@@ -37,10 +37,11 @@ type Info struct {
 	Rows               int     `json:"rows"`
 	PID                int     `json:"pid"`
 	Status             string  `json:"status"`                   // running | exited
-	ActivityState      string  `json:"activity_state,omitempty"` // working | permission | done | idle | exited
+	ActivityState      string  `json:"activity_state,omitempty"` // working | monitoring | permission | failed | interrupted | done | idle | exited
 	ActivityRevision   uint64  `json:"activity_revision"`
 	ActivityTurnID     string  `json:"activity_turn_id"`
-	LastPreview        string  `json:"last_preview"` // latest assistant reply snippet from agent hook
+	ActivityUpdatedAt  string  `json:"activity_updated_at,omitempty"` // RFC3339 timestamp of last authoritative status/hook observation
+	LastPreview        string  `json:"last_preview"`                  // latest assistant reply snippet from agent hook
 	LastActiveAt       string  `json:"last_active_at,omitempty"`
 	ExitCode           *int    `json:"exit_code,omitempty"`
 	ControllerClientID string  `json:"controller_client_id,omitempty"`
@@ -108,19 +109,22 @@ func (r *ringBuffer) Snapshot(afterSeq int64) ([]byte, int64) {
 }
 
 type ManagedTerminal struct {
-	nativeNotifiedTurn string
-	mu                 sync.Mutex
-	info               Info
-	pty                PTYProcess
-	ring               *ringBuffer
-	subs               map[string]*Subscriber
-	activity           *activityTracker
-	resizedByMobile    bool
-	desktopReclaimed   bool
-	lastDesktopClient  string
-	lastDesktopCols    int
-	lastDesktopRows    int
-	restoreTimer       *time.Timer
+	nativeNotifiedTurn      string
+	mu                      sync.Mutex
+	info                    Info
+	pty                     PTYProcess
+	ring                    *ringBuffer
+	subs                    map[string]*Subscriber
+	activity                *activityTracker
+	rolloutWatcherStarted   bool
+	rolloutPollWake         chan struct{}
+	lastEvidenceBroadcastAt time.Time
+	resizedByMobile         bool
+	desktopReclaimed        bool
+	lastDesktopClient       string
+	lastDesktopCols         int
+	lastDesktopRows         int
+	restoreTimer            *time.Timer
 }
 
 type Manager struct {
@@ -445,6 +449,12 @@ exited:
 		mt.restoreTimer = nil
 	}
 	mt.info.Status = "exited"
+	if mt.rolloutPollWake != nil {
+		select {
+		case mt.rolloutPollWake <- struct{}{}:
+		default:
+		}
+	}
 	mt.info.ActivityRevision++
 	mt.info.ActivityState = "exited"
 	mt.info.LastActiveAt = now
@@ -807,6 +817,122 @@ func (m *Manager) syncNativeSessionTitle(nativeSessionID, title string) {
 	}
 }
 
+func (m *Manager) startCodexRolloutWatcherLocked(id string, mt *ManagedTerminal) {
+	if mt.rolloutWatcherStarted || mt.info.Status != "running" {
+		return
+	}
+	mt.rolloutWatcherStarted = true
+	if mt.rolloutPollWake == nil {
+		mt.rolloutPollWake = make(chan struct{}, 1)
+	}
+	go m.watchCodexRollout(id, mt)
+}
+
+func (m *Manager) signalCodexRolloutPollLocked(mt *ManagedTerminal) {
+	if mt.rolloutPollWake != nil {
+		select {
+		case mt.rolloutPollWake <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (m *Manager) watchCodexRollout(id string, mt *ManagedTerminal) {
+	ticker := time.NewTicker(750 * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+		case <-mt.rolloutPollWake:
+		}
+
+		var snap codexPollSnapshot
+		var startedAtByID map[string]time.Time
+		var needPoll bool
+		now := time.Now()
+
+		mt.mu.Lock()
+		if mt.info.Status != "running" || mt.activity == nil {
+			mt.mu.Unlock()
+			return
+		}
+		tr := mt.activity
+		rt := tr.codexRollout
+		hasActiveWork := tr.leadState == "working" || tr.leadState == "permission" ||
+			tr.pendingRolloutCompleteTurn != "" ||
+			len(tr.codexSubagents) > 0 || (rt != nil && len(rt.children) > 0)
+		if hasActiveWork && rt != nil && rt.parent.filePath != "" {
+			if tr.codexSubagents == nil {
+				tr.codexSubagents = make(map[string]string)
+			}
+			snap, needPoll = rt.snapshotForPoll(tr.codexSubagents, now)
+			if needPoll && len(rt.children) > 0 {
+				startedAtByID = make(map[string]time.Time, len(rt.children))
+				for cid, ch := range rt.children {
+					startedAtByID[cid] = ch.startedAt
+				}
+			}
+		}
+		mt.mu.Unlock()
+
+		if !needPoll {
+			continue
+		}
+
+		// Perform rollout file I/O completely outside mt.mu
+		snap = readCodexPollIO(snap, startedAtByID)
+
+		var stateChanged, completed bool
+		var infoCopy Info
+		now = time.Now()
+		nowStr := now.UTC().Format(time.RFC3339)
+
+		mt.mu.Lock()
+		if mt.info.Status != "running" || mt.activity == nil {
+			mt.mu.Unlock()
+			return
+		}
+		tr = mt.activity
+		if tr.codexSubagents == nil {
+			tr.codexSubagents = make(map[string]string)
+		}
+		rolloutChanged := tr.codexRollout.applyPollSnapshot(snap, tr.codexSubagents, now)
+		if rolloutChanged || tr.pendingRolloutCompleteTurn != "" {
+			nextState, changed, comp, reply := tr.reconcileCodexRollout(&mt.info, now)
+			if changed {
+				mt.info.ActivityRevision++
+				mt.info.ActivityState = nextState
+				mt.info.ActivityUpdatedAt = nowStr
+				mt.info.LastActiveAt = nowStr
+				mt.lastEvidenceBroadcastAt = now
+				stateChanged = true
+			}
+			if comp {
+				completed = true
+				if trimmed := strings.TrimSpace(reply); trimmed != "" {
+					runes := []rune(trimmed)
+					if len(runes) > 320 {
+						trimmed = string(runes[:320]) + "…"
+					}
+					mt.info.LastPreview = trimmed
+				}
+			}
+			if stateChanged || completed {
+				infoCopy = mt.info
+			}
+		}
+		mt.mu.Unlock()
+
+		if stateChanged && m.onEvent != nil {
+			m.onEvent("terminal.activity", infoCopy)
+		}
+		if completed && m.onEvent != nil {
+			m.onEvent("terminal.turn_completed", infoCopy)
+		}
+	}
+}
+
 func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 	m.mu.RLock()
 	mt, ok := m.sessions[id]
@@ -815,52 +941,295 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 		return Info{}, false
 	}
 
+	evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(strings.TrimSpace(h.Event)))
+	if evNorm == "" {
+		return Info{}, false
+	}
+	isAgy := h.Provider == "antigravity" || evNorm == "preinvocation" || evNorm == "postinvocation"
+
+	// Prefetch any newly appended Codex parent rollout records outside mt.mu before evaluating the hook,
+	// matching Orca's CodexHookRolloutPrefetcher.
+	if !isAgy && h.AgentID == "" && strings.TrimSpace(h.TranscriptPath) != "" && evNorm != "sessionstart" {
+		var curCopy jsonlCursor
+		var hasCur bool
+		mt.mu.Lock()
+		if mt.info.Status == "running" && mt.activity != nil && mt.activity.codexRollout != nil {
+			if mt.activity.codexRollout.setTranscriptPath(h.TranscriptPath) {
+				curCopy = mt.activity.codexRollout.parent
+				hasCur = true
+			}
+		}
+		mt.mu.Unlock()
+		if hasCur {
+			chunk := readJsonlCursorChunk(curCopy)
+			mt.mu.Lock()
+			if mt.info.Status == "running" && mt.activity != nil && mt.activity.codexRollout != nil {
+				if mt.activity.codexSubagents == nil {
+					mt.activity.codexSubagents = make(map[string]string)
+				}
+				if recs, ok := applyJsonlCursorChunk(&mt.activity.codexRollout.parent, chunk); ok && len(recs) > 0 {
+					mt.activity.codexRollout.applyParentRecords(recs, mt.activity.codexSubagents, time.Now())
+				}
+			}
+			mt.mu.Unlock()
+		}
+	}
+
 	var stateChanged bool
+	var evidenceBroadcast bool
 	var titleChanged bool
 	var turnChanged, completed bool
 	var sessionIDChanged bool
 	var infoCopy Info
 	now := time.Now()
+	nowStr := now.UTC().Format(time.RFC3339)
+
 	mt.mu.Lock()
 	if mt.info.Status == "running" && mt.activity != nil {
 		tr := mt.activity
-		ev := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(h.Event))
+		ev := evNorm
+		sid := strings.TrimSpace(h.SessionID)
+		tid := strings.TrimSpace(h.TurnID)
+		agentID := strings.TrimSpace(h.AgentID)
+
+		tr.isAgent = true
+		tr.hookAuthoritative = true
+		tr.lastHookAt = now
+		mt.info.ActivityUpdatedAt = nowStr
+
+		if !isAgy && agentID == "" && strings.TrimSpace(h.TranscriptPath) != "" && tr.codexRollout != nil {
+			if tr.codexRollout.setTranscriptPath(h.TranscriptPath) {
+				m.startCodexRolloutWatcherLocked(id, mt)
+			}
+		}
+
+		// 1. Antigravity subagent conversations & background command tracking (Orca antigravity-events.ts)
+		if isAgy {
+			if tr.agySubagentParent != "" && sid != "" && sid != tr.agySubagentParent {
+				if !h.HasLastUserInput {
+					if tr.agyOpenSubagents == nil {
+						tr.agyOpenSubagents = make(map[string]bool)
+					}
+					if (ev == "stop" || ev == "turnfailed") && !h.StopStillBusy {
+						delete(tr.agyOpenSubagents, sid)
+					} else {
+						tr.agyOpenSubagents[sid] = true
+					}
+					if nextState, ch := tr.recomputeState(); ch {
+						mt.info.ActivityRevision++
+						mt.info.ActivityState = nextState
+						mt.info.LastActiveAt = nowStr
+						mt.lastEvidenceBroadcastAt = now
+						stateChanged = true
+						infoCopy = mt.info
+					}
+					mt.mu.Unlock()
+					if stateChanged && m.onEvent != nil {
+						m.onEvent("terminal.activity", infoCopy)
+					}
+					return infoCopy, stateChanged
+				}
+				tr.agySubagentParent = ""
+				clear(tr.agyOpenSubagents)
+			}
+
+			if ev == "preinvocation" {
+				tr.agyCompletedTranscript = ""
+			} else if strings.TrimSpace(h.TranscriptPath) != "" &&
+				ev != "stop" && ev != "turnfailed" &&
+				tr.agyCompletedTranscript == strings.TrimSpace(h.TranscriptPath) {
+				mt.mu.Unlock()
+				return Info{}, false
+			}
+
+			tl := strings.ToLower(strings.TrimSpace(h.Tool))
+			if sid != "" && (ev == "pretooluse" || ev == "posttooluse") {
+				if tl == "invoke_subagent" || tl == "send_message" {
+					tr.agySubagentParent = sid
+				}
+				if tl == "run_command" && h.StepIdx != nil {
+					if tr.agyOpenCommands == nil {
+						tr.agyOpenCommands = make(map[string]bool)
+					}
+					cmdKey := fmt.Sprintf("%s:%d", sid, *h.StepIdx)
+					if ev == "posttooluse" {
+						delete(tr.agyOpenCommands, cmdKey)
+					} else if !h.ToolInputIsDaemon {
+						tr.agyOpenCommands[cmdKey] = true
+					}
+				}
+			}
+
+			// Antigravity busy Stop (fullyIdle=false): hold open as "working" (helpers) or "monitoring" (background commands)
+			if ev == "stop" && h.StopStillBusy {
+				if sid != "" && mt.info.NativeSessionID != "" && sid != mt.info.NativeSessionID {
+					mt.mu.Unlock()
+					return Info{}, false
+				}
+				if sid != "" && sid != mt.info.NativeSessionID {
+					mt.info.NativeSessionID = sid
+					sessionIDChanged = true
+				}
+				if len(tr.agyOpenSubagents) > 0 || len(tr.agyOpenCommands) > 0 {
+					tr.leadState = "done"
+					tr.leadOutcome = ""
+				} else {
+					tr.leadState = "working"
+					tr.leadOutcome = ""
+				}
+				if nextState, ch := tr.recomputeState(); ch {
+					mt.info.ActivityRevision++
+					mt.info.ActivityState = nextState
+					mt.info.LastActiveAt = nowStr
+					mt.lastEvidenceBroadcastAt = now
+					stateChanged = true
+				}
+				infoCopy = mt.info
+				mt.mu.Unlock()
+				if sessionIDChanged {
+					m.syncNativeSessionTitle(infoCopy.NativeSessionID, infoCopy.Title)
+					if m.onEvent != nil {
+						m.onEvent("terminal.updated", infoCopy)
+					}
+				}
+				if stateChanged && m.onEvent != nil {
+					m.onEvent("terminal.activity", infoCopy)
+				}
+				return infoCopy, true
+			}
+		}
+
+		// 2. Codex subagent lifecycle hooks (Orca codex-events.ts)
+		if !isAgy && (ev == "subagentstart" || ev == "subagentstop" || agentID != "") {
+			if agentID == "" {
+				mt.mu.Unlock()
+				return Info{}, false
+			}
+			if tr.codexSubagents == nil {
+				tr.codexSubagents = make(map[string]string)
+			}
+			if tr.leadState == "idle" {
+				tr.leadState = "working"
+			}
+			switch ev {
+			case "subagentstop", "stop", "turnfailed", "interrupt":
+				delete(tr.codexSubagents, agentID)
+				if tr.codexRollout != nil {
+					delete(tr.codexRollout.children, agentID)
+				}
+			case "permissionrequest":
+				tr.codexSubagents[agentID] = "permission"
+			case "pretooluse":
+				if isInteractiveQuestionTool(h.Tool) {
+					tr.codexSubagents[agentID] = "permission"
+				} else {
+					tr.codexSubagents[agentID] = "working"
+				}
+			default:
+				tr.codexSubagents[agentID] = "working"
+				if tr.codexRollout != nil && tr.codexRollout.parent.filePath != "" {
+					if _, ok := tr.codexRollout.children[agentID]; !ok {
+						tr.codexRollout.children[agentID] = &codexTrackedChild{startedAt: now}
+					}
+					m.startCodexRolloutWatcherLocked(id, mt)
+					m.signalCodexRolloutPollLocked(mt)
+				}
+			}
+			if nextState, ch := tr.recomputeState(); ch {
+				mt.info.ActivityRevision++
+				mt.info.ActivityState = nextState
+				mt.info.LastActiveAt = nowStr
+				mt.lastEvidenceBroadcastAt = now
+				stateChanged = true
+			}
+			infoCopy = mt.info
+			mt.mu.Unlock()
+			if stateChanged && m.onEvent != nil {
+				m.onEvent("terminal.activity", infoCopy)
+			}
+			return infoCopy, true
+		}
+
+		// 3. Codex rollout ended-turn promotion (Orca codex-ended-turn-event.ts + codex-events.ts)
+		if !isAgy && tid != "" && tr.codexRollout != nil {
+			endVerdict := tr.codexRollout.turnEnd(tid)
+			if ev != "stop" && ev != "turnfailed" && ev != "interrupt" && endVerdict != "" {
+				if mt.info.ActivityTurnID != "" && !strings.HasPrefix(mt.info.ActivityTurnID, "local/") &&
+					sid != "" && mt.info.ActivityTurnID != sid+"/"+tid {
+					mt.mu.Unlock()
+					return Info{}, false
+				}
+				if endVerdict == "failed" {
+					ev = "turnfailed"
+				} else {
+					ev = "stop"
+				}
+			} else if ev == "stop" && endVerdict == "failed" {
+				ev = "turnfailed"
+			}
+			if (ev == "stop" || ev == "turnfailed") && strings.TrimSpace(h.Reply) == "" {
+				if r := tr.codexRollout.turnReplies[tid]; r != "" {
+					h.Reply = r
+				}
+			}
+		}
+
+		// 4. Root turn admission & state transition
 		var accepted bool
 		turnChanged, accepted = tr.acceptTurn(&mt.info, h, ev)
 		verifiedCompletion := accepted
 		if !accepted {
-			// An uncorroborated same-session Stop/TurnFailed (e.g. repeated prompt without a native
-			// TurnID on Antigravity) must still clear the live "working" spinner to "done"/"failed"
-			// even though it must not emit a verified completion notification toast.
-			sid := strings.TrimSpace(h.SessionID)
-			tid := strings.TrimSpace(h.TurnID)
 			sameSession := sid == "" || mt.info.NativeSessionID == "" || sid == mt.info.NativeSessionID
 			if (ev == "stop" || ev == "agentturncomplete" || ev == "turnfailed") &&
 				tid == "" && strings.HasPrefix(mt.info.ActivityTurnID, "local/") &&
-				sameSession && !tr.turnClosed && mt.info.ActivityState == "working" {
+				sameSession && !tr.turnClosed && (mt.info.ActivityState == "working" || mt.info.ActivityState == "monitoring") {
 				accepted = true
 			} else {
 				mt.mu.Unlock()
 				return Info{}, false
 			}
 		}
-		sid := strings.TrimSpace(h.SessionID)
+
 		stop := ev == "stop" || ev == "agentturncomplete"
 		if sid != "" && sid != mt.info.NativeSessionID {
+			if ev == "sessionstart" && mt.info.NativeSessionID != "" {
+				clear(tr.codexSubagents)
+			}
 			mt.info.NativeSessionID = sid
 			sessionIDChanged = true
 		}
+
+		if isAgy && (stop || ev == "turnfailed") && !h.StopStillBusy {
+			clear(tr.agyOpenSubagents)
+			clear(tr.agyOpenCommands)
+			if tp := strings.TrimSpace(h.TranscriptPath); tp != "" {
+				tr.agyCompletedTranscript = tp
+			}
+		}
+		if !isAgy && (stop || ev == "turnfailed") && (tr.codexRollout == nil || len(tr.codexRollout.children) == 0) {
+			clear(tr.codexSubagents)
+		}
+
 		nextState, changed, newTitle := tr.OnHookEvent(ev, h.Tool, h.Prompt)
 		if stop || ev == "interrupt" || ev == "turnfailed" {
 			tr.turnClosed = true
 			completed = verifiedCompletion && stop && changed && nextState == "done"
+		} else if !isAgy && tr.codexRollout != nil && tr.codexRollout.parent.filePath != "" {
+			m.signalCodexRolloutPollLocked(mt)
 		}
 
 		if changed || turnChanged {
 			mt.info.ActivityRevision++
 			mt.info.ActivityState = nextState
-			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
+			mt.info.LastActiveAt = nowStr
+			mt.lastEvidenceBroadcastAt = now
 			stateChanged = true
+		} else if (nextState == "working" || nextState == "monitoring" || nextState == "permission") &&
+			now.Sub(mt.lastEvidenceBroadcastAt) >= time.Minute {
+			mt.info.ActivityRevision++
+			mt.info.LastActiveAt = nowStr
+			mt.lastEvidenceBroadcastAt = now
+			evidenceBroadcast = true
 		}
 		if newTitle != "" && (mt.info.Title == "codex" || mt.info.Title == "agy" || mt.info.Title == "Antigravity") {
 			mt.info.Title = newTitle
@@ -886,7 +1255,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 			m.onEvent("terminal.updated", infoCopy)
 		}
 	}
-	if stateChanged && m.onEvent != nil {
+	if (stateChanged || evidenceBroadcast) && m.onEvent != nil {
 		m.onEvent("terminal.activity", infoCopy)
 	}
 	if completed && m.onEvent != nil {

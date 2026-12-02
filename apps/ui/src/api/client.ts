@@ -138,9 +138,19 @@ export interface TerminalInfo {
   rows: number;
   pid: number;
   status: 'running' | 'exited';
-  activity_state?: 'working' | 'permission' | 'failed' | 'done' | 'interrupted' | 'idle' | 'exited';
+  activity_state?:
+    | 'working'
+    | 'monitoring'
+    | 'permission'
+    | 'failed'
+    | 'done'
+    | 'interrupted'
+    | 'unconfirmed'
+    | 'idle'
+    | 'exited';
   activity_turn_id?: string;
   activity_revision?: number;
+  activity_updated_at?: string;
   last_preview?: string;
   last_active_at?: string;
   exit_code?: number | null;
@@ -148,6 +158,43 @@ export interface TerminalInfo {
   controller_device?: 'desktop' | 'mobile' | '';
   held_at_phone_fit?: boolean;
   created_at: string;
+}
+
+/** Matches Orca's AGENT_STATUS_STALE_AFTER_MS (30 minutes of hook silence decays live working/permission to unconfirmed). */
+export const AGENT_STATUS_STALE_AFTER_MS = 30 * 60 * 1000;
+
+export type EffectiveAgentState =
+  | 'working'
+  | 'monitoring'
+  | 'permission'
+  | 'failed'
+  | 'interrupted'
+  | 'unconfirmed'
+  | 'done'
+  | 'idle';
+
+export function resolveEffectiveAgentState(
+  term: Pick<TerminalInfo, 'status' | 'activity_state' | 'activity_updated_at' | 'last_active_at'>,
+  nowMs: number = Date.now(),
+): EffectiveAgentState {
+  if (term.status !== 'running') {
+    return 'idle';
+  }
+  const st = term.activity_state;
+  if (st === 'working' || st === 'monitoring' || st === 'permission') {
+    const evidenceIso = term.activity_updated_at || term.last_active_at;
+    if (evidenceIso) {
+      const observedMs = Date.parse(evidenceIso);
+      if (Number.isFinite(observedMs) && nowMs - observedMs > AGENT_STATUS_STALE_AFTER_MS) {
+        return 'unconfirmed';
+      }
+    }
+    return st;
+  }
+  if (st === 'failed' || st === 'done' || st === 'interrupted' || st === 'unconfirmed') {
+    return st;
+  }
+  return 'idle';
 }
 
 export interface LogEntry {

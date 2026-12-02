@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Account, api, Project, TerminalInfo, Worktree } from '../api/client';
+import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { notificationStore } from '../utils/notifications';
 import { pushSyncedPref } from '../utils/syncedPrefs';
@@ -1325,17 +1325,7 @@ const ProjectWorkspacesGroup: React.FC<{
               }
 
               const dotState: AgentDotState =
-                term.activity_state === 'permission'
-                  ? 'permission'
-                  : term.activity_state === 'failed'
-                    ? 'failed'
-                    : term.activity_state === 'working'
-                      ? 'working'
-                      : term.activity_state === 'done'
-                        ? 'done'
-                        : term.activity_state === 'interrupted'
-                          ? 'interrupted'
-                          : 'idle';
+                provider !== 'shell' ? resolveEffectiveAgentState(term) : 'idle';
 
               agentRows.push({
                 id: term.id,
@@ -1371,30 +1361,36 @@ const ProjectWorkspacesGroup: React.FC<{
             }
 
             // Compute rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
-            // ONLY live/running terminals drive the workspace dot — historical indexed sessions never turn
-            // an inactive workspace green (matching standard priority: permission > failed > working > interrupted > done/active > inactive).
-            const hasPermission = runningTerms.some((t) => t.activity_state === 'permission');
-            const hasFailed = wtTerminals.some(
-              (t) =>
-                (t.status === 'running' && t.activity_state === 'failed') ||
-                (t.status === 'exited' && typeof t.exit_code === 'number' && t.exit_code !== 0),
-            );
-            const hasWorking = runningTerms.some((t) => t.activity_state === 'working');
-            const hasInterrupted = runningTerms.some((t) => t.activity_state === 'interrupted');
-            const hasLiveDone = runningTerms.some((t) => t.activity_state === 'done');
+            // Matches Orca's rankWorktreeStatus (worktree-status-rollup.ts) 1:1:
+            // ONLY live agent status verdicts drive the workspace dot — shell exit codes and historical sessions
+            // never turn a workspace red or green.
+            const liveAgentStates = agentRows
+              .filter((r) => Boolean(r.terminal) && r.provider !== 'shell')
+              .map((r) => r.state);
+            const hasPermission = liveAgentStates.includes('permission');
+            const hasFailed = liveAgentStates.includes('failed');
+            const hasWorking = liveAgentStates.includes('working');
+            const hasMonitoring = liveAgentStates.includes('monitoring');
+            const hasUnconfirmed = liveAgentStates.includes('unconfirmed');
+            const hasInterrupted = liveAgentStates.includes('interrupted');
+            const hasLiveDone = liveAgentStates.includes('done');
             const worktreeActivityStatus: WorktreeActivityStatus = hasPermission
               ? 'permission'
               : hasFailed
                 ? 'failed'
                 : hasWorking
                   ? 'working'
-                  : hasInterrupted
-                    ? 'interrupted'
-                    : hasLiveDone
-                      ? 'done'
-                      : runningTerms.length > 0
-                        ? 'active'
-                        : 'inactive';
+                  : hasMonitoring
+                    ? 'monitoring'
+                    : hasUnconfirmed
+                      ? 'unconfirmed'
+                      : hasInterrupted
+                        ? 'interrupted'
+                        : hasLiveDone
+                          ? 'done'
+                          : runningTerms.length > 0
+                            ? 'active'
+                            : 'inactive';
 
             const statusDef = WORKSPACE_STATUS_OPTIONS.find((s) => s.key === (wm.status || ''));
             const cardTitle =
@@ -1406,11 +1402,13 @@ const ProjectWorkspacesGroup: React.FC<{
             const isPinned = wt.is_main || wm.pinned;
             const summaryExpanded = Boolean(expandedAgentSummaryWTs[wtKey]);
 
-            // Group agentRows by state for Tako's CompactAgentSummaryButton pill when agentRows.length > 1
+            // Group agentRows by state for CompactAgentSummaryButton pill (Orca attention rank order)
             const stateOrder: AgentDotState[] = [
-              'working',
               'permission',
               'failed',
+              'unconfirmed',
+              'working',
+              'monitoring',
               'interrupted',
               'idle',
               'done',
@@ -3058,11 +3056,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   });
 
   // Compute SidebarActivityBadge counts (attention -> working -> unread priority)
-  const attentionAgentCount = liveBadgeAgentTerminals.filter(
-    (t) => t.activity_state === 'permission',
+  const liveBadgeEffectiveStates = liveBadgeAgentTerminals.map((t) => resolveEffectiveAgentState(t));
+  const attentionAgentCount = liveBadgeEffectiveStates.filter(
+    (st) => st === 'permission',
   ).length;
-  const workingAgentCount = liveBadgeAgentTerminals.filter(
-    (t) => t.activity_state === 'working',
+  const workingAgentCount = liveBadgeEffectiveStates.filter(
+    (st) => st === 'working' || st === 'monitoring',
   ).length;
   const unreadWorkspaceCount = Object.entries(wtMetaMap).filter(
     ([normPath, m]) => Boolean(m?.unread) && belongsToRegisteredProject(undefined, normPath),
@@ -3648,7 +3647,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       {/* Project -> Worktree Workspace List OR Activity View */}
       <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
         {agentsViewActive ? (() => {
-          type ActivityGroupKey = 'permission' | 'working' | 'failed' | 'done' | 'interrupted';
+          type ActivityGroupKey =
+            | 'permission'
+            | 'failed'
+            | 'unconfirmed'
+            | 'working'
+            | 'monitoring'
+            | 'interrupted'
+            | 'done';
           interface ActivityThreadItem {
             key: string;
             status: ActivityGroupKey;
@@ -3668,21 +3674,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           const coveredSessionIds = new Set<string>();
           const coveredCwds = new Set<string>();
 
-          // 1. Live agent terminals (plus failed exited terminals), sorted running-first & newest-first
+          // 1. Live running agent terminals, sorted newest-first (matches Orca: shell exit codes never create fake failed agent rows)
           const candidateTerminals = [...terminals]
-            .filter((term) => {
-              const isFailed =
-                term.status === 'exited' &&
-                typeof term.exit_code === 'number' &&
-                term.exit_code !== 0;
-              // Skip cleanly exited terminals — their completed session is shown from allSessions
-              if (term.status === 'exited' && !isFailed) return false;
-              // Skip plain non-agent shells unless they failed
-              if (!isAgentTerminal(term) && !isFailed) return false;
-              return true;
-            })
+            .filter((term) => term.status === 'running' && isAgentTerminal(term))
             .sort((a, b) => {
-              if (a.status !== b.status) return a.status === 'running' ? -1 : 1;
               const ta = Date.parse(a.last_active_at || a.created_at) || 0;
               const tb = Date.parse(b.last_active_at || b.created_at) || 0;
               if (tb !== ta) return tb - ta;
@@ -3712,7 +3707,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               if (!isDup) return trimmed;
             }
             if (status === 'working') return 'Working';
+            if (status === 'monitoring') return 'Monitoring background tasks';
             if (status === 'permission') return 'Waiting for approval';
+            if (status === 'unconfirmed') return 'No recent update';
             if (status === 'interrupted') return 'Interrupted';
             return '';
           };
@@ -3721,19 +3718,21 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             if (term.resumed_session_id && coveredSessionIds.has(term.resumed_session_id)) {
               continue;
             }
-            const isFailed =
-              (term.status === 'running' && term.activity_state === 'failed') ||
-              (term.status === 'exited' && typeof term.exit_code === 'number' && term.exit_code !== 0);
+            const eff = resolveEffectiveAgentState(term);
             const st: ActivityGroupKey =
-              term.activity_state === 'permission'
+              eff === 'permission'
                 ? 'permission'
-                : term.activity_state === 'working'
+                : eff === 'working'
                   ? 'working'
-                  : isFailed
-                    ? 'failed'
-                    : term.activity_state === 'interrupted'
-                      ? 'interrupted'
-                      : 'done';
+                  : eff === 'monitoring'
+                    ? 'monitoring'
+                    : eff === 'failed'
+                      ? 'failed'
+                      : eff === 'unconfirmed'
+                        ? 'unconfirmed'
+                        : eff === 'interrupted'
+                          ? 'interrupted'
+                          : 'done';
             const normCwd = normalizePathKey(term.cwd);
             const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
             const termProvider: 'codex' | 'antigravity' = isAgy ? 'antigravity' : 'codex';
@@ -3765,14 +3764,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             const provider: 'codex' | 'antigravity' =
               matchedSess?.provider === 'antigravity' || isAgy ? 'antigravity' : 'codex';
             const titleText = resolveTerminalDisplayTitle(term.title, matchedSess?.title);
-            const preview = isFailed
-              ? `Failed (exit ${term.exit_code})`
-              : cleanActivityPreview(
-                  term.last_preview || matchedSess?.latest_preview || matchedSess?.latest_user_prompt || '',
-                  titleText,
-                  wsName,
-                  st,
-                );
+            const preview = cleanActivityPreview(
+              term.last_preview || matchedSess?.latest_preview || matchedSess?.latest_user_prompt || '',
+              titleText,
+              wsName,
+              st,
+            );
 
             items.push({
               key: `term:${term.id}`,
@@ -3851,10 +3848,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
           const GROUP_META: { key: ActivityGroupKey; label: string; dot: AgentDotState }[] = [
             { key: 'permission', label: 'WAITING', dot: 'permission' },
-            { key: 'working', label: 'WORKING', dot: 'working' },
             { key: 'failed', label: 'FAILED', dot: 'failed' },
-            { key: 'done', label: 'DONE', dot: 'done' },
+            { key: 'unconfirmed', label: 'UNCONFIRMED', dot: 'unconfirmed' },
+            { key: 'working', label: 'WORKING', dot: 'working' },
+            { key: 'monitoring', label: 'MONITORING', dot: 'monitoring' },
             { key: 'interrupted', label: 'INTERRUPTED', dot: 'interrupted' },
+            { key: 'done', label: 'DONE', dot: 'done' },
           ];
 
           const groups = GROUP_META.map((g) => ({

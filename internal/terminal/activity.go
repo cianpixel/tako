@@ -9,36 +9,58 @@ import (
 )
 
 const (
-	startupGraceWindow = 1600 * time.Millisecond
-	resizeGraceWindow  = 450 * time.Millisecond
-	keyEchoGraceWindow = 350 * time.Millisecond
-	normalIdleTimeout  = 3200 * time.Millisecond
-	activeIdleTimeout  = 8500 * time.Millisecond
+	startupGraceWindow                     = 1600 * time.Millisecond
+	resizeGraceWindow                      = 450 * time.Millisecond
+	keyEchoGraceWindow                     = 350 * time.Millisecond
+	normalIdleTimeout                      = 3200 * time.Millisecond
+	activeIdleTimeout                      = 8500 * time.Millisecond
+	hookSilenceBeforeProgramStatusFallback = 2 * time.Minute
+	rolloutCompleteHookGrace               = 600 * time.Millisecond
 )
 
-// activityTracker implements a multi-signal state machine for AI coding agents
-// (Codex, Antigravity) running inside ConPTY. It filters out startup banners,
-// terminal resize repaints, and keystroke echo while recognizing active spinners,
-// thinking cues, permission/approval prompts, instant turn completion, and first prompt title.
+// activityTracker implements an Orca-aligned structured state machine for AI coding agents
+// (Codex, Antigravity) running inside ConPTY:
+// - Authoritative lifecycle hooks + Codex rollout .jsonl events own root turn state, verdicts
+//   ("done", "failed", "interrupted"), subagent holds, and Antigravity background command monitoring.
+// - Raw visible PTY stdout text is NEVER scraped for errors/failures (preventing false red dots
+//   when agents read error logs, quota docs, or Playwright test results).
+// - In-band structured OSC 7501 (Program Status Protocol) yields to hooks unless hooks go silent
+//   for 2 minutes, matching Orca's hook-precedence.ts.
 type activityTracker struct {
 	isAgent           bool
 	hookAuthoritative bool
+	lastHookAt        time.Time
 	retiredTurns      map[string]bool
 	turnClosed        bool
 	promptIdentity    string
 	seenPrompts       map[[sha256.Size]byte]bool
 	uniquePrompt      bool
-	startedAt         time.Time
-	lastResizeAt      time.Time
-	lastKeyAt         time.Time
-	lastSubmitAt      time.Time
-	lastActiveCueAt   time.Time
-	promptSubmitted   bool
-	state             string
-	inputBuf          []byte
-	capturedTitle     string
-	oscTitle          string
-	manualTitle       bool
+
+	leadState   string // "idle" | "working" | "permission" | "done"
+	leadOutcome string // "" | "success" | "failure" | "cancellation" (only meaningful when leadState == "done")
+
+	codexSubagents             map[string]string // agent_id -> "working" | "permission"
+	codexRollout               *codexRolloutTracker
+	pendingRolloutCompleteTurn string
+	pendingRolloutCompleteAt   time.Time
+
+	agySubagentParent      string
+	agyOpenSubagents       map[string]bool
+	agyOpenCommands        map[string]bool
+	agyCompletedTranscript string
+
+	startedAt       time.Time
+	lastResizeAt    time.Time
+	lastKeyAt       time.Time
+	lastSubmitAt    time.Time
+	lastActiveCueAt time.Time
+	promptSubmitted bool
+	state           string
+	inputBuf        []byte
+	osc7501Carry    string
+	capturedTitle   string
+	oscTitle        string
+	manualTitle     bool
 }
 
 func newActivityTracker(command, title string) *activityTracker {
@@ -50,10 +72,75 @@ func newActivityTracker(command, title string) *activityTracker {
 		strings.Contains(titleLower, "agy") ||
 		strings.Contains(titleLower, "antigravity")
 	return &activityTracker{
-		isAgent:   isAgent,
-		startedAt: time.Now(),
-		state:     "idle",
+		isAgent:      isAgent,
+		startedAt:    time.Now(),
+		leadState:    "idle",
+		state:        "idle",
+		codexRollout: newCodexRolloutTracker(),
 	}
+}
+
+func isInteractiveQuestionTool(toolName string) bool {
+	tl := strings.ToLower(strings.TrimSpace(toolName))
+	return strings.Contains(tl, "request_user_input") ||
+		strings.Contains(tl, "askuserquestion") ||
+		strings.Contains(tl, "ask_user_question") ||
+		tl == "ask_question" ||
+		tl == "ask_permission"
+}
+
+// recomputeState folds leadState + leadOutcome + live child work into the combined ActivityState,
+// matching Orca's foldAgentLeadStatus + agentVerdictDisplayMark + rankWorktreeStatus rules.
+func (a *activityTracker) recomputeState() (nextState string, changed bool) {
+	hasChildWaiting := false
+	hasChildWorking := len(a.agyOpenSubagents) > 0
+	for _, st := range a.codexSubagents {
+		if st == "permission" {
+			hasChildWaiting = true
+		} else if st == "working" {
+			hasChildWorking = true
+		}
+	}
+
+	var target string
+	switch {
+	case a.leadState == "permission":
+		target = "permission"
+	case hasChildWaiting:
+		target = "permission"
+	case a.leadState == "done" && a.leadOutcome == "failure":
+		// Mirrors Orca: main-agent failure outranks surviving child work; only a human wait comes first.
+		target = "failed"
+	case a.leadState == "working":
+		target = "working"
+	case a.leadState == "done":
+		if hasChildWorking {
+			target = "working"
+		} else if len(a.agyOpenCommands) > 0 {
+			target = "monitoring"
+		} else {
+			switch a.leadOutcome {
+			case "cancellation":
+				target = "interrupted"
+			case "success":
+				target = "done"
+			default:
+				target = "idle"
+			}
+		}
+	default:
+		if hasChildWorking {
+			target = "working"
+		} else {
+			target = "idle"
+		}
+	}
+
+	if target != a.state {
+		a.state = target
+		return a.state, true
+	}
+	return a.state, false
 }
 
 // OnResize suppresses false "working" transitions caused by ConPTY redrawing on resize.
@@ -79,9 +166,14 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	if hasCtrlCOrEsc {
 		a.promptSubmitted = false
 		a.inputBuf = a.inputBuf[:0]
-		if a.state == "working" || a.state == "permission" {
-			a.state = "interrupted"
-			return a.state, true, ""
+		if a.state == "working" || a.state == "permission" || a.state == "monitoring" {
+			// Do not close turnClosed here: if Esc only interrupted a background command or closed
+			// a TUI popup while the agent turn continues, the next PreToolUse/PostToolUse hook
+			// seamlessly restores "working"; if the turn actually ended, trailing Stop preserves "interrupted".
+			a.leadState = "done"
+			a.leadOutcome = "cancellation"
+			next, ch := a.recomputeState()
+			return next, ch, ""
 		}
 		return a.state, false, ""
 	}
@@ -96,7 +188,6 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 					// Handled below
 				case 0x7f, 0x08: // Backspace
 					if len(a.inputBuf) > 0 {
-						// Trim last UTF-8 rune
 						_, size := utf8.DecodeLastRune(a.inputBuf)
 						if size > 0 && size <= len(a.inputBuf) {
 							a.inputBuf = a.inputBuf[:len(a.inputBuf)-size]
@@ -122,7 +213,6 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 		if a.isAgent && !a.manualTitle && a.capturedTitle == "" {
 			candidate := strings.TrimSpace(string(a.inputBuf))
 			a.inputBuf = a.inputBuf[:0]
-			// Skip slash commands like /permissions or /status as session titles
 			if candidate != "" && !strings.HasPrefix(candidate, "/") {
 				runes := []rune(candidate)
 				if len(runes) > 64 {
@@ -132,13 +222,25 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 				newTitle = candidate
 			}
 		}
-		if a.state == "done" {
-			a.state = "idle"
-			return a.state, true, newTitle
+		if a.state == "done" && !a.hookAuthoritative {
+			a.leadState = "idle"
+			a.leadOutcome = ""
+			next, ch := a.recomputeState()
+			return next, ch, newTitle
+		}
+		if a.state == "done" && a.hookAuthoritative {
+			// Keep hook-authoritative enter aligned with existing behavior: clear settled green check to idle
+			// while waiting for the next turn's UserPromptSubmit hook.
+			a.leadState = "idle"
+			a.leadOutcome = ""
+			next, ch := a.recomputeState()
+			return next, ch, newTitle
 		}
 		if a.state == "permission" {
-			a.state = "working"
-			return a.state, true, newTitle
+			a.leadState = "working"
+			a.leadOutcome = ""
+			next, ch := a.recomputeState()
+			return next, ch, newTitle
 		}
 		return a.state, false, newTitle
 	}
@@ -147,23 +249,25 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	if a.state == "permission" {
 		b := data[0]
 		if b == 'y' || b == 'Y' || b == 'a' || b == 'A' || b == '1' || b == '2' {
-			a.state = "working"
+			a.leadState = "working"
+			a.leadOutcome = ""
 			a.promptSubmitted = true
 			a.lastSubmitAt = now
-			return a.state, true, ""
+			next, ch := a.recomputeState()
+			return next, ch, ""
 		}
 		if b == 'n' || b == 'N' || b == '3' {
-			a.state = "interrupted"
+			a.leadState = "done"
+			a.leadOutcome = "cancellation"
 			a.promptSubmitted = false
-			return a.state, true, ""
+			next, ch := a.recomputeState()
+			return next, ch, ""
 		}
 	}
 	return a.state, false, ""
 }
 
-// OnHookEvent applies an authoritative lifecycle event reported directly by Codex hooks.json.
-// Once a hook event is received, PTY byte heuristics are suppressed for this terminal so
-// status transitions happen instantaneously (0ms) with zero false positives.
+// OnHookEvent applies an authoritative root lifecycle event reported by Codex or Antigravity hooks.
 func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextState string, changed bool, newTitle string) {
 	ev := strings.TrimSpace(eventName)
 	if ev == "" {
@@ -171,15 +275,20 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 	}
 	a.isAgent = true
 	a.hookAuthoritative = true
+	a.lastHookAt = time.Now()
+	a.pendingRolloutCompleteTurn = ""
 
-	var target string
 	evNorm := strings.NewReplacer("_", "", "-", "", " ", "").Replace(strings.ToLower(ev))
 	switch evNorm {
 	case "sessionstart":
 		return a.state, false, ""
 	case "userpromptsubmit", "preinvocation":
-		target = "working"
+		a.leadState = "working"
+		a.leadOutcome = ""
 		a.promptSubmitted = true
+		if a.codexRollout != nil {
+			a.codexRollout.rootInterrupted = false
+		}
 		if p := strings.TrimSpace(prompt); p != "" && !strings.HasPrefix(p, "/") && !a.manualTitle && a.capturedTitle == "" {
 			if idx := strings.IndexAny(p, "\r\n"); idx >= 0 {
 				p = strings.TrimSpace(p[:idx])
@@ -194,52 +303,122 @@ func (a *activityTracker) OnHookEvent(eventName, toolName, prompt string) (nextS
 			}
 		}
 	case "pretooluse":
-		tl := strings.ToLower(strings.TrimSpace(toolName))
-		if strings.Contains(tl, "request_user_input") || strings.Contains(tl, "askuserquestion") || strings.Contains(tl, "ask_user_question") {
-			target = "permission"
+		if isInteractiveQuestionTool(toolName) {
+			a.leadState = "permission"
 		} else {
-			target = "working"
+			a.leadState = "working"
 		}
+		a.leadOutcome = ""
 	case "permissionrequest":
-		target = "permission"
+		a.leadState = "permission"
+		a.leadOutcome = ""
 	case "posttooluse", "postinvocation":
-		target = "working"
+		a.leadState = "working"
+		a.leadOutcome = ""
 	case "turnfailed":
-		target = "failed"
+		a.leadState = "done"
+		a.leadOutcome = "failure"
 		a.promptSubmitted = false
 	case "interrupt":
-		target = "interrupted"
+		a.leadState = "done"
+		a.leadOutcome = "cancellation"
 		a.promptSubmitted = false
 	case "stop", "agentturncomplete":
 		a.promptSubmitted = false
-		if a.state == "interrupted" || a.state == "failed" {
-			target = a.state
+		if a.leadState == "done" && (a.leadOutcome == "cancellation" || a.leadOutcome == "failure") {
+			// Late Stop on an already cancelled/failed turn restates its verdict.
 		} else {
-			target = "done"
+			a.leadState = "done"
+			a.leadOutcome = "success"
 		}
 	default:
 		return a.state, false, ""
 	}
 
-	if target != "" && target != a.state {
-		a.state = target
-		return a.state, true, newTitle
-	}
-	return a.state, false, newTitle
+	next, ch := a.recomputeState()
+	return next, ch, newTitle
 }
 
-// OnOutput analyzes a coalesced PTY output frame and returns:
-// - nextState: updated activity state
-// - changed: whether state transitioned
-// - resetIdleAfter: >0 to arm/reset the silence timer, 0 to leave unchanged, <0 to stop the timer
-// - newTitle: sanitized OSC title emitted by the running agent/CLI (empty if unchanged or ignored)
+// reconcileCodexRollout applies turn-end and subagent changes read from Codex's .jsonl rollout.
+func (a *activityTracker) reconcileCodexRollout(info *Info, now time.Time) (nextState string, changed bool, completed bool, reply string) {
+	if a.codexRollout == nil {
+		return a.state, false, false, ""
+	}
+	tid := currentTurnIDFromActivityKey(info.ActivityTurnID)
+	if tid == "" && strings.HasPrefix(info.ActivityTurnID, "local/") {
+		tid = a.codexRollout.rootTurnID
+	}
+
+	if (a.leadState == "working" || a.leadState == "permission") && !a.turnClosed {
+		endVerdict := a.codexRollout.turnEnd(tid)
+		switch {
+		case endVerdict == "failed":
+			// Codex emits no Stop hook when a turn aborts on quota/capacity/API error;
+			// rollout JSONL task_complete/turn_complete (error != null) is authoritative.
+			if strings.HasPrefix(info.ActivityTurnID, "local/") && info.NativeSessionID != "" && tid != "" {
+				info.ActivityTurnID = info.NativeSessionID + "/" + tid
+			}
+			a.leadState = "done"
+			a.leadOutcome = "failure"
+			a.turnClosed = true
+			a.promptSubmitted = false
+			a.pendingRolloutCompleteTurn = ""
+			a.lastHookAt = now
+			if len(a.codexRollout.children) == 0 {
+				clear(a.codexSubagents)
+			}
+
+		case endVerdict == "completed" && tid != "":
+			// Give an in-flight HTTP Stop hook a brief grace window to arrive first;
+			// if Codex skipped Stop (e.g. /review), complete cleanly from the rollout.
+			if a.pendingRolloutCompleteTurn != tid {
+				a.pendingRolloutCompleteTurn = tid
+				a.pendingRolloutCompleteAt = now
+			} else if now.Sub(a.pendingRolloutCompleteAt) >= rolloutCompleteHookGrace {
+				if strings.HasPrefix(info.ActivityTurnID, "local/") && info.NativeSessionID != "" {
+					info.ActivityTurnID = info.NativeSessionID + "/" + tid
+				}
+				a.leadState = "done"
+				a.leadOutcome = "success"
+				a.turnClosed = true
+				a.promptSubmitted = false
+				a.pendingRolloutCompleteTurn = ""
+				a.lastHookAt = now
+				reply = a.codexRollout.turnReplies[tid]
+				if len(a.codexRollout.children) == 0 {
+					clear(a.codexSubagents)
+				}
+				completed = true
+			}
+
+		case a.codexRollout.rootInterrupted:
+			a.leadState = "done"
+			a.leadOutcome = "cancellation"
+			a.turnClosed = true
+			a.promptSubmitted = false
+			a.pendingRolloutCompleteTurn = ""
+			a.lastHookAt = now
+		}
+	}
+
+	prev := a.state
+	nextState, changed = a.recomputeState()
+	if !completed && changed && prev != "done" && nextState == "done" && a.turnClosed && a.leadOutcome == "success" {
+		completed = true
+	}
+	return nextState, changed, completed, reply
+}
+
+// OnOutput analyzes a coalesced PTY output frame:
+// - Extracts OSC 0/2 window titles and structured OSC 7501 Program Status reports.
+// - Never scrapes raw visible terminal text when hookAuthoritative is true (nor guesses "failed"
+//   from terminal text in hookless mode), matching Orca's structured-only PTY architecture.
 func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string, changed bool, resetIdleAfter time.Duration, newTitle string) {
 	if len(raw) == 0 {
 		return a.state, false, 0, ""
 	}
 
-	// Capture agent/CLI OSC window titles (ESC ] 0;... BEL/ST or ESC ] 2;... BEL/ST)
-	// even when hookAuthoritative is true, unless the user manually renamed the tab.
+	// 1. Capture agent/CLI OSC window titles (ESC ] 0;... BEL/ST or ESC ] 2;... BEL/ST)
 	if !a.manualTitle {
 		if osc := extractOSCTitle(raw); osc != "" && osc != a.oscTitle {
 			a.oscTitle = osc
@@ -248,37 +427,17 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		}
 	}
 
-	// Non-agent plain shells stay "idle".
-	if !a.isAgent {
+	// 2. Structured OSC 7501 Program Status Protocol (yields to active hooks until 2m hook silence)
+	if oscChanged := a.consumeOSC7501(raw, now); oscChanged {
+		return a.state, true, -1, newTitle
+	}
+
+	// Non-agent plain shells stay "idle"; hook-authoritative agents never scrape raw PTY stdout.
+	if !a.isAgent || a.hookAuthoritative {
 		return a.state, false, 0, newTitle
 	}
 
-	plain := stripANSI(raw)
-	plainLower := strings.ToLower(plain)
-
-	// Even when hooks are authoritative, agent CLIs (Codex/Antigravity) often abort a turn on
-	// quota/rate-limit/capacity/reconnect errors by painting a native notice without firing Stop.
-	if a.state == "working" {
-		if hasFatalTurnAbortCue(plain, plainLower) {
-			a.state = "failed"
-			a.promptSubmitted = false
-			return a.state, true, -1, newTitle
-		}
-		if hasNativeInterruptCue(plain, plainLower) {
-			a.state = "interrupted"
-			a.promptSubmitted = false
-			return a.state, true, -1, newTitle
-		}
-	}
-
-	// Hook-authoritative agents ignore noisy general PTY heuristics beyond fatal abort notices above.
-	if a.hookAuthoritative {
-		return a.state, false, 0, newTitle
-	}
-
-	// Ignore startup banners, resumed session transcript replays, resize redraws, and typing echo.
-	// Before any prompt is submitted in this session, replayed historical output must never trigger
-	// false "working", "permission" (?), or "failed" (red dot) badges.
+	// Hookless fallback (working / permission / idle only — never guesses "failed" from text):
 	if a.lastSubmitAt.IsZero() && !a.promptSubmitted {
 		return a.state, false, 0, newTitle
 	}
@@ -289,41 +448,137 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 		return a.state, false, 0, newTitle
 	}
 
-	// 1. Detect permission / approval prompts (highest priority, only after prompt submission)
+	plain := stripANSI(raw)
+	plainLower := strings.ToLower(plain)
+
 	if a.promptSubmitted && hasPermissionPrompt(plainLower) {
-		if a.state != "permission" {
-			a.state = "permission"
-			return a.state, true, -1, newTitle
-		}
-		return a.state, false, -1, newTitle
+		a.leadState = "permission"
+		a.leadOutcome = ""
+		next, ch := a.recomputeState()
+		return next, ch, -1, newTitle
 	}
 
-	activeCue := hasActiveWorkCue(plain, plainLower)
-	// 2. Detect explicit active work cues (spinners, "esc to interrupt", "thinking", etc.)
-	if activeCue {
+	if hasActiveWorkCue(plain, plainLower) {
 		a.lastActiveCueAt = now
 		a.promptSubmitted = true
-		if a.state != "working" {
-			a.state = "working"
-			return a.state, true, activeIdleTimeout, newTitle
-		}
-		return a.state, false, activeIdleTimeout, newTitle
+		a.leadState = "working"
+		a.leadOutcome = ""
+		next, ch := a.recomputeState()
+		return next, ch, activeIdleTimeout, newTitle
 	}
 
-	// 3. Substantial output after a prompt was submitted indicates active generation
 	if a.promptSubmitted && len(strings.TrimSpace(plain)) >= 20 {
 		timeout := normalIdleTimeout
 		if !a.lastActiveCueAt.IsZero() && now.Sub(a.lastActiveCueAt) < 15*time.Second {
 			timeout = activeIdleTimeout
 		}
-		if a.state != "working" {
-			a.state = "working"
-			return a.state, true, timeout, newTitle
-		}
-		return a.state, false, timeout, newTitle
+		a.leadState = "working"
+		a.leadOutcome = ""
+		next, ch := a.recomputeState()
+		return next, ch, timeout, newTitle
 	}
 
 	return a.state, false, 0, newTitle
+}
+
+// consumeOSC7501 parses in-band ESC ] 7501 ; ... BEL/ST Program Status Protocol reports,
+// applying root state updates only when hooks are absent or silent past Orca's 2m fallback window.
+func (a *activityTracker) consumeOSC7501(raw []byte, now time.Time) bool {
+	const prefix = "\x1b]7501;"
+	if a.osc7501Carry == "" && !bytes.Contains(raw, []byte("\x1b]7501")) && raw[len(raw)-1] != 0x1b {
+		return false
+	}
+	combined := a.osc7501Carry + string(raw)
+	a.osc7501Carry = ""
+
+	canApply := !a.hookAuthoritative || a.lastHookAt.IsZero() || now.Sub(a.lastHookAt) >= hookSilenceBeforeProgramStatusFallback
+	var stateChanged bool
+	cursor := 0
+	for cursor < len(combined) {
+		idx := strings.Index(combined[cursor:], prefix)
+		if idx < 0 {
+			// Preserve split prefix at chunk tail
+			tail := combined[cursor:]
+			maxCarry := len(prefix) - 1
+			if len(tail) < maxCarry {
+				maxCarry = len(tail)
+			}
+			for l := maxCarry; l > 0; l-- {
+				suf := tail[len(tail)-l:]
+				if strings.HasPrefix(prefix, suf) {
+					a.osc7501Carry = suf
+					break
+				}
+			}
+			break
+		}
+		bodyStart := cursor + idx + len(prefix)
+		belIdx := strings.IndexByte(combined[bodyStart:], 0x07)
+		stIdx := strings.Index(combined[bodyStart:], "\x1b\\")
+		termIdx := -1
+		termLen := 0
+		if belIdx >= 0 && (stIdx < 0 || belIdx < stIdx) {
+			termIdx = bodyStart + belIdx
+			termLen = 1
+		} else if stIdx >= 0 {
+			termIdx = bodyStart + stIdx
+			termLen = 2
+		}
+		if termIdx < 0 {
+			rem := combined[cursor+idx:]
+			if len(rem) <= 4096 {
+				a.osc7501Carry = rem
+			}
+			break
+		}
+		body := combined[bodyStart:termIdx]
+		cursor = termIdx + termLen
+		if !canApply || strings.TrimSpace(body) == "?" || len(body) > 4087 {
+			continue
+		}
+		var repID, repState string
+		for _, pair := range strings.Split(body, ":") {
+			eq := strings.IndexByte(pair, '=')
+			if eq <= 0 {
+				continue
+			}
+			k := strings.TrimSpace(pair[:eq])
+			v := strings.TrimSpace(pair[eq+1:])
+			switch k {
+			case "id":
+				repID = v
+			case "state":
+				repState = v
+			}
+		}
+		if repID != "" || repState == "" {
+			continue
+		}
+		a.isAgent = true
+		switch repState {
+		case "working":
+			a.leadState = "working"
+			a.leadOutcome = ""
+		case "blocked":
+			a.leadState = "permission"
+			a.leadOutcome = ""
+		case "done":
+			a.leadState = "done"
+			a.leadOutcome = "success"
+		case "error":
+			a.leadState = "done"
+			a.leadOutcome = "failure"
+		case "idle", "clear":
+			a.leadState = "idle"
+			a.leadOutcome = ""
+		default:
+			continue
+		}
+		if _, ch := a.recomputeState(); ch {
+			stateChanged = true
+		}
+	}
+	return stateChanged
 }
 
 // OnIdleTimeout is called when no qualifying output arrived within the active idle window.
@@ -331,72 +586,13 @@ func (a *activityTracker) OnIdleTimeout() (nextState string, changed bool) {
 	if !a.isAgent || a.hookAuthoritative || a.state != "working" {
 		return a.state, false
 	}
-	// Clear promptSubmitted so subsequent passive redraws (e.g. phone resize/footer repaint)
-	// do not re-trigger fake "working"; explicit spinners still resume via lastSubmitAt.
 	a.promptSubmitted = false
-	a.state = "idle"
-	return a.state, true
-}
-
-// hasFatalTurnAbortCue detects terminal turn-abort notices (usage/quota limits, model capacity,
-// exhausted retries, reconnect failure) where agent CLIs stop working without emitting a Stop hook.
-func hasFatalTurnAbortCue(plain, plainLower string) bool {
-	// Never trip while the CLI is still actively retrying/reconnecting.
-	if strings.Contains(plainLower, "retrying") || strings.Contains(plainLower, "reconnecting...") {
-		return false
-	}
-
-	// Unmistakable fatal notices (Codex / Antigravity / OpenAI / Gemini APIs)
-	strongCues := []string{
-		"you've hit your usage limit",
-		"hit your usage limit",
-		"usage limit reached",
-		"usage limit exceeded",
-		"selected model is at capacity",
-		"automatic reconnect could not restore this session",
-		"exceeded retry limit",
-		"stream disconnected before completion",
-		"insufficient_quota",
-		"model quota reached",
-		"exhausted your capacity",
-		"out of credits",
-	}
-	for _, cue := range strongCues {
-		if strings.Contains(plainLower, cue) {
-			return true
-		}
-	}
-
-	// Broader rate-limit / quota cues require a native error/warning glyph (■ or ⚠) or error prefix
-	// so ordinary code/chat text discussing rate limits never causes a false positive.
-	hasNoticeGlyph := strings.ContainsRune(plain, '■') || strings.ContainsRune(plain, '⚠') ||
-		strings.Contains(plainLower, "error:") || strings.Contains(plainLower, "api error")
-	if !hasNoticeGlyph {
-		return false
-	}
-	guardedCues := []string{
-		"usage limit",
-		"rate limit exceeded",
-		"rate limit reached",
-		"quota exceeded",
-		"resource_exhausted",
-		"too many requests",
-		"credit limit",
-	}
-	for _, cue := range guardedCues {
-		if strings.Contains(plainLower, cue) {
-			return true
-		}
-	}
-	return false
-}
-
-func hasNativeInterruptCue(plain, plainLower string) bool {
-	return strings.ContainsRune(plain, '■') && strings.Contains(plainLower, "conversation interrupted")
+	a.leadState = "idle"
+	a.leadOutcome = ""
+	return a.recomputeState()
 }
 
 func hasActiveWorkCue(plain, plainLower string) bool {
-	// Standard CLI Braille spinner glyphs (U+2800..U+28FF) used by Codex, AGY, Ora, Ink
 	for _, r := range plain {
 		if r >= 0x2801 && r <= 0x28ff {
 			return true
@@ -525,7 +721,6 @@ func extractOSCTitle(b []byte) string {
 				terminated = true
 				break
 			}
-			// Guard against unterminated or absurdly long OSC payloads
 			if end-start > 256 {
 				break
 			}
@@ -546,7 +741,6 @@ func sanitizeOSCTitle(raw string) string {
 	if s == "" {
 		return ""
 	}
-	// Strip leading spinner glyphs, bullets, sparkles, and whitespace
 	for len(s) > 0 {
 		r, size := utf8.DecodeRuneInString(s)
 		if r == utf8.RuneError && size == 1 {
@@ -567,7 +761,6 @@ func sanitizeOSCTitle(raw string) string {
 	if s == "" {
 		return ""
 	}
-	// Strip blinking status bracket prefixes like "[!] ", "[.] ", "[ ] ", "[*] "
 	for strings.HasPrefix(s, "[") {
 		closeIdx := strings.IndexByte(s, ']')
 		if closeIdx > 0 && closeIdx <= 4 {
@@ -576,7 +769,6 @@ func sanitizeOSCTitle(raw string) string {
 		}
 		break
 	}
-	// Strip leading status alert prefixes like "Action Required | ", "Needs Approval: "
 	alertPrefixes := []string{
 		"action required",
 		"approval required",
@@ -600,14 +792,12 @@ func sanitizeOSCTitle(raw string) string {
 	if s == "" {
 		return ""
 	}
-	// Strip trailing " | <project/folder>" suffix emitted by Codex CLI OSC titles
 	if idx := strings.LastIndex(s, " | "); idx > 0 {
 		if left := strings.TrimSpace(s[:idx]); left != "" {
 			s = left
 		}
 	}
 	lower := strings.ToLower(s)
-	// Ignore noisy Windows executable paths and generic shell/app titles
 	if strings.HasSuffix(lower, ".exe") ||
 		strings.Contains(lower, `\windows\system32\`) ||
 		strings.Contains(lower, `/windows/system32/`) ||

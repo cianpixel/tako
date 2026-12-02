@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { api, LogEntry, SessionSummary, TerminalInfo } from '../api/client';
+import { api, LogEntry, resolveEffectiveAgentState, SessionSummary, TerminalInfo } from '../api/client';
 import { ProviderIcon } from './ProviderIcons';
 import { AgentStateDot } from './WorkspaceTreePanel';
 import { TakoSelect } from './TakoSelect';
@@ -1039,24 +1039,9 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             <ProviderIcon provider={sess.provider} className="size-3.5" />
           </span>
           {(() => {
-            if (!matchedTab) return null;
-            if (
-              matchedTab.status === 'exited' &&
-              typeof matchedTab.exit_code === 'number' &&
-              matchedTab.exit_code !== 0
-            ) {
-              return <AgentStateDot state="failed" size="sm" />;
-            }
-            if (matchedTab.status !== 'running') return null;
-            if (matchedTab.activity_state === 'done') return null;
-            const liveState =
-              matchedTab.activity_state === 'working'
-                ? 'working'
-                : matchedTab.activity_state === 'permission'
-                  ? 'permission'
-                  : matchedTab.activity_state === 'interrupted'
-                    ? 'interrupted'
-                    : 'idle';
+            if (!matchedTab || matchedTab.status !== 'running') return null;
+            const liveState = resolveEffectiveAgentState(matchedTab);
+            if (liveState === 'done') return null;
             return <AgentStateDot state={liveState} size="sm" />;
           })()}
           <span className="shrink-0">{providerLabel}</span>

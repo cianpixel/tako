@@ -1,6 +1,12 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, TerminalInfo, type WorkspacePathChange, type WorkspaceDiffTarget } from './api/client';
+import {
+  api,
+  resolveEffectiveAgentState,
+  TerminalInfo,
+  type WorkspacePathChange,
+  type WorkspaceDiffTarget,
+} from './api/client';
 import { TerminalView } from './components/TerminalView';
 import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
@@ -1596,18 +1602,12 @@ export default function App() {
                   )}
                   <span className="mr-1 inline-flex shrink-0 items-center gap-1">
                     {isPinned && <Pin className="w-2.5 h-2.5 text-[#acacac] shrink-0" />}
-                    {tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'permission' ? (
-                      <AgentStateDot state="permission" size="md" />
-                    ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'working' ? (
-                      <AgentStateDot state="working" size="md" />
-                    ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'done' ? (
-                      <AgentStateDot state="done" size="md" />
-                    ) : (tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'failed') ||
-                      (tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0) ? (
-                      <AgentStateDot state="failed" size="md" />
-                    ) : tab.status === 'running' && (isCodex || isAgy) && tab.activity_state === 'interrupted' ? (
-                      <AgentStateDot state="interrupted" size="md" />
-                    ) : null}
+                    {(() => {
+                      if (tab.status !== 'running' || (!isCodex && !isAgy)) return null;
+                      const effState = resolveEffectiveAgentState(tab);
+                      if (effState === 'idle') return null;
+                      return <AgentStateDot state={effState} size="md" />;
+                    })()}
                     <span className={`inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
                       {isCodex ? (
                         <OpenAIIcon className="w-3 h-3 text-[#e5e5e5]" />
@@ -1909,29 +1909,21 @@ export default function App() {
               titleLower.includes('antigravity');
             let dotState: MobileTabItem['dotState'] = 'idle';
             let stateWord: string | undefined;
-            if (tab.status === 'exited' && typeof tab.exit_code === 'number' && tab.exit_code !== 0) {
-              dotState = 'failed';
-              stateWord = t('mobileTabs.stateFailed', 'Failed');
-            } else if (tab.status === 'running' && isAgent) {
-              if (tab.activity_state === 'permission') {
-                dotState = 'permission';
+            if (tab.status === 'running' && isAgent) {
+              const effState = resolveEffectiveAgentState(tab);
+              dotState = effState;
+              if (effState === 'permission') {
                 stateWord = t('mobileTabs.stateNeedsApproval', 'Needs approval');
-              } else if (tab.activity_state === 'working') {
-                dotState = 'working';
+              } else if (effState === 'working' || effState === 'monitoring') {
                 stateWord = t('mobileTabs.stateWorking', 'Working');
-              } else if (tab.activity_state === 'failed') {
-                dotState = 'failed';
+              } else if (effState === 'failed') {
                 stateWord = t('mobileTabs.stateFailed', 'Failed');
-              } else if (tab.activity_state === 'done') {
-                dotState = 'done';
-              } else if (tab.activity_state === 'interrupted') {
-                dotState = 'interrupted';
               }
             }
             const group: MobileTabItem['group'] =
               dotState === 'permission' || dotState === 'failed'
                 ? 'needs-you'
-                : dotState === 'working'
+                : dotState === 'working' || dotState === 'monitoring'
                   ? 'working'
                   : 'other';
             return {

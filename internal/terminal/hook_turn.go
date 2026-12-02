@@ -9,7 +9,10 @@ import (
 
 type AgentHook struct {
 	Event, Tool, Prompt, Reply, RolloutPrompt, SessionID, TurnID string
-	ProviderIdle                                                 bool
+	AgentID, TranscriptPath, Provider                            string
+	ProviderIdle, StopStillBusy, HasLastUserInput                bool
+	StepIdx                                                      *int
+	ToolInputIsDaemon                                            bool
 }
 
 // acceptTurn serializes provider lifecycle events against the current root turn
@@ -17,6 +20,7 @@ type AgentHook struct {
 func (tr *activityTracker) acceptTurn(info *Info, h AgentHook, ev string) (bool, bool) {
 	start := ev == "userpromptsubmit" || ev == "preinvocation"
 	stop := ev == "stop" || ev == "agentturncomplete"
+	activeWork := ev == "pretooluse" || ev == "posttooluse" || ev == "permissionrequest" || ev == "postinvocation"
 	sid, tid := strings.TrimSpace(h.SessionID), strings.TrimSpace(h.TurnID)
 	// Provider session IDs scope native turn IDs. A retired turn cannot be
 	// reopened by a duplicate submit or a delayed tool/Stop hook.
@@ -25,8 +29,8 @@ func (tr *activityTracker) acceptTurn(info *Info, h AgentHook, ev string) (bool,
 		key = sid + "/" + tid
 	}
 	if (ev == "preinvocation" && sid != "" && info.NativeSessionID != "" && sid != info.NativeSessionID && h.Prompt == "") ||
-		tr.retiredTurns[key] ||
-		(!start && sid != "" && info.NativeSessionID != "" && sid != info.NativeSessionID) {
+		(key != "" && tr.retiredTurns[key]) ||
+		(!start && ev != "sessionstart" && sid != "" && info.NativeSessionID != "" && sid != info.NativeSessionID) {
 		return false, false
 	}
 	if start {
@@ -52,6 +56,21 @@ func (tr *activityTracker) acceptTurn(info *Info, h AgentHook, ev string) (bool,
 		tr.uniquePrompt = tr.promptIdentity != "" && !tr.seenPrompts[digest]
 		tr.seenPrompts[digest] = true
 		tr.turnClosed = false
+	} else if activeWork && key != "" && key != info.ActivityTurnID {
+		// Mirrors Orca's opensTurn: an autonomous continuation (/goal, /review) or missed
+		// UserPromptSubmit can open a brand-new, non-retired native turn on its first tool hook.
+		if info.ActivityTurnID != "" && !strings.HasPrefix(info.ActivityTurnID, "local/") {
+			if tr.retiredTurns == nil {
+				tr.retiredTurns = make(map[string]bool)
+			}
+			tr.retiredTurns[info.ActivityTurnID] = true
+		}
+		info.ActivityTurnID = key
+		info.LastPreview = ""
+		tr.promptIdentity = ""
+		tr.uniquePrompt = false
+		tr.turnClosed = false
+		start = true
 	} else if stop && key != "" && !tr.turnClosed && strings.HasPrefix(info.ActivityTurnID, "local/") &&
 		tr.uniquePrompt && strings.TrimSpace(h.RolloutPrompt) == tr.promptIdentity && sid == info.NativeSessionID {
 		// The submit arrived before its rollout row. The final transcript
@@ -73,6 +92,16 @@ func (tr *activityTracker) acceptTurn(info *Info, h AgentHook, ev string) (bool,
 	}
 
 	return start, true
+}
+
+func currentTurnIDFromActivityKey(activityTurnID string) string {
+	if activityTurnID == "" || strings.HasPrefix(activityTurnID, "local/") {
+		return ""
+	}
+	if idx := strings.IndexByte(activityTurnID, '/'); idx >= 0 {
+		return activityTurnID[idx+1:]
+	}
+	return activityTurnID
 }
 
 // ClaimCompletionToast arbitrates Windows delivery when multiple clients observe the same turn.

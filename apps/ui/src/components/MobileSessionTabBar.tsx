@@ -17,7 +17,7 @@ import {
   OpenAIIcon,
   PowerShellIcon,
 } from './ProviderIcons';
-import { AgentStateDot } from './WorkspaceTreePanel';
+import { AgentStateDot, type AgentDotState } from './WorkspaceTreePanel';
 import { TakoLogo } from './TakoLogo';
 import { SidebarToggleIcon } from './SidebarToggleIcon';
 
@@ -35,7 +35,7 @@ export interface MobileTabItem {
   terminal?: TerminalInfo;
   editorMode?: 'edit' | 'diff' | 'combined-diff' | 'git-graph';
   isDirty?: boolean;
-  dotState?: 'working' | 'permission' | 'done' | 'failed' | 'interrupted' | 'idle';
+  dotState?: AgentDotState;
   group: 'needs-you' | 'working' | 'other';
   stateWord?: string;
 }

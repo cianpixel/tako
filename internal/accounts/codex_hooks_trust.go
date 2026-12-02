@@ -353,7 +353,7 @@ func legacyCodexHookTrustKeys(home, command string) ([]string, error) {
 		path = strings.ToLower(filepath.ToSlash(path))
 	}
 	locations := make(map[string]struct{})
-	labels := map[string]string{"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit", "PreToolUse": "pre_tool_use", "PermissionRequest": "permission_request", "PostToolUse": "post_tool_use", "Stop": "stop", "Interrupt": "interrupt"}
+	labels := map[string]string{"SessionStart": "session_start", "UserPromptSubmit": "user_prompt_submit", "PreToolUse": "pre_tool_use", "PermissionRequest": "permission_request", "PostToolUse": "post_tool_use", "SubagentStart": "subagent_start", "SubagentStop": "subagent_stop", "Stop": "stop", "Interrupt": "interrupt"}
 	for event, groups := range root.Hooks {
 		label, ok := labels[event]
 		if !ok {

@@ -538,30 +538,22 @@ class NotificationStore {
       return;
     }
 
-    // 3. Process / agent exited with non-zero error code
-    const becameExited =
-      (next.status === 'exited' || nextState === 'exited') &&
-      prev.status !== 'exited' &&
-      prevState !== 'exited';
-    if (
-      becameExited &&
-      typeof next.exit_code === 'number' &&
-      next.exit_code !== 0 &&
-      cfg.agentFailed
-    ) {
+    // 2. Authoritative agent turn failure (Orca rollout / hook verdict)
+    if (nextState === 'failed' && prevState !== 'failed' && cfg.agentFailed) {
       this.notify(
         {
           kind: 'failed',
           title: `${wsName} - ${agentLabel} failed`,
-          body: shortPreview || `${tabLabel} stopped with exit code ${next.exit_code}.`,
+          body: shortPreview || `${tabLabel} encountered an error and stopped the turn.`,
           workspaceName: wsName,
           cwd: next.cwd,
           projectId,
           terminalId: next.id,
-          dedupeKey: `${next.id}:failed`,
+          dedupeKey: `${next.id}:turn-failed:${next.activity_turn_id || next.activity_revision || ''}`,
         },
         { isViewingTarget },
       );
+      return;
     }
   }
 }
