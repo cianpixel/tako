@@ -22,6 +22,7 @@ import {
 } from '../utils/mobileTerminalKeys';
 import { useTranslation } from '../i18n';
 import { ArrowDown, Check, ClipboardPaste, Copy, Eye, Maximize2, RefreshCw, Trash2 } from 'lucide-react';
+import { formatShellQuotedPath } from './inspector/sourceControlLogic';
 
 interface TerminalViewProps {
   terminalId: string;
@@ -1886,7 +1887,50 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         </div>
       )}
 
-      <div className="flex-1 min-h-0 w-full relative overflow-hidden">
+      <div
+        className="flex-1 min-h-0 w-full relative overflow-hidden"
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('application/x-tako-files') || e.dataTransfer.types.includes('text/plain')) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={(e) => {
+          const term = termRef.current;
+          if (!term) return;
+          const rawInternal = e.dataTransfer.getData('application/x-tako-files');
+          if (rawInternal) {
+            e.preventDefault();
+            e.stopPropagation();
+            try {
+              const parsed = JSON.parse(rawInternal) as { cwd?: string; paths?: string[] };
+              if (Array.isArray(parsed.paths) && parsed.paths.length > 0) {
+                const base = (parsed.cwd || '').replace(/[\\/]+$/, '');
+                const formatted = parsed.paths
+                  .map((p) => {
+                    const full = base ? `${base}/${p}` : p;
+                    return formatShellQuotedPath(full);
+                  })
+                  .join(' ');
+                if (formatted) {
+                  term.focus();
+                  term.paste(`${formatted} `);
+                }
+              }
+            } catch {
+              // ignore malformed internal payload
+            }
+            return;
+          }
+          const plain = e.dataTransfer.getData('text/plain');
+          if (plain && !e.dataTransfer.files?.length) {
+            e.preventDefault();
+            e.stopPropagation();
+            term.focus();
+            term.paste(plain);
+          }
+        }}
+      >
         <div ref={wrapperRef} className="absolute inset-0 overflow-hidden">
           <div ref={containerRef} className="absolute top-0 left-0 right-0 h-full overflow-hidden" style={{ touchAction: 'none' }} />
         </div>

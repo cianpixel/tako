@@ -84,7 +84,7 @@ export function ExplorerContextMenu({ target, items, onClose }: {
       ref={ref}
       role="menu"
       aria-label={target.entry?.name ?? 'Files'}
-      className="tako-menu fixed z-[100] max-h-[calc(100dvh-16px)] w-60 max-w-[calc(100vw-16px)] overflow-y-auto rounded-[10px] p-1 text-xs text-[#e5e5e5]"
+      className="tako-menu-enter fixed z-[100] max-h-[calc(100dvh-16px)] w-52 max-w-[calc(100vw-16px)] overflow-x-hidden overflow-y-auto rounded-[12px] border border-white/[0.09] bg-[#171717] p-[6px] text-[13px] leading-4 text-[#f0f0f0] shadow-[0_12px_32px_rgba(0,0,0,0.45)]"
       style={{ left: point.x, top: point.y }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
@@ -103,16 +103,16 @@ export function ExplorerContextMenu({ target, items, onClose }: {
     >
       {items.map(item => (
         <React.Fragment key={item.id}>
-          {item.separator && <div role="separator" className="mx-1 my-1 h-px bg-white/[0.08]" />}
+          {item.separator && <div role="separator" className="-mx-[6px] my-[6px] h-px bg-white/10" />}
           <button
             type="button"
             role="menuitem"
             onClick={() => { target.anchor.focus({ preventScroll: true }); onClose(); item.run(); }}
-            className={`flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-white/[0.08] focus:bg-white/[0.08] focus:outline-none ${item.danger ? 'text-rose-400' : ''}`}
+            className={`flex w-full cursor-default items-center gap-2 rounded-md px-2.5 py-[5px] text-left text-[13px] leading-4 font-normal select-none hover:bg-white/[0.14] focus:bg-white/[0.14] focus:outline-none ${item.danger ? 'text-[#ff6568] hover:bg-[#ff6568]/20 focus:bg-[#ff6568]/20 [&_svg]:text-current' : 'text-[#f0f0f0] [&_svg]:text-[#acacac]'}`}
           >
-            <span aria-hidden="true" className="flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">{item.icon}</span>
-            <span className="flex-1">{item.label}</span>
-            {item.shortcut && <span className="ml-3 text-[10px] text-[#737373]">{item.shortcut}</span>}
+            <span aria-hidden="true" className="flex shrink-0 items-center justify-center [&>svg]:size-[15px] [&>svg]:stroke-[1.5]">{item.icon}</span>
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.shortcut && <span className="ml-auto shrink-0 pl-4 text-xs text-[#acacac]">{item.shortcut}</span>}
           </button>
         </React.Fragment>
       ))}

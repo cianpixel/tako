@@ -33,7 +33,7 @@ export interface MobileTabItem {
   title: string;
   detail?: string;
   terminal?: TerminalInfo;
-  editorMode?: 'edit' | 'diff' | 'combined-diff';
+  editorMode?: 'edit' | 'diff' | 'combined-diff' | 'git-graph';
   isDirty?: boolean;
   dotState?: 'working' | 'permission' | 'done' | 'failed' | 'interrupted' | 'idle';
   group: 'needs-you' | 'working' | 'other';

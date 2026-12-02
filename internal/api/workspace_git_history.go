@@ -3,15 +3,30 @@ package api
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
 
 type gitBranchItem struct {
-	Name     string `json:"name"`
-	Current  bool   `json:"current"`
-	Upstream string `json:"upstream,omitempty"`
-	Remote   bool   `json:"remote"`
+	Name         string `json:"name"`
+	Current      bool   `json:"current"`
+	Upstream     string `json:"upstream,omitempty"`
+	Remote       bool   `json:"remote"`
+	CommittedAt  int64  `json:"committed_at,omitempty"`
+	WorktreePath string `json:"worktree_path,omitempty"`
+}
+
+func sameWorkspaceDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ca := filepath.Clean(filepath.FromSlash(a))
+	cb := filepath.Clean(filepath.FromSlash(b))
+	if filepath.Separator == '\\' {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
 }
 
 func (s *Server) handleWorkspaceGitBranches(w http.ResponseWriter, r *http.Request) {
@@ -20,7 +35,7 @@ func (s *Server) handleWorkspaceGitBranches(w http.ResponseWriter, r *http.Reque
 		writeErr(w, 400, "INVALID_PATH", err.Error())
 		return
 	}
-	out, stderr, err := runGitReadOnlyCommand(r.Context(), cwd, "for-each-ref", "--sort=-committerdate", "--format=%(HEAD)%00%(refname)%00%(upstream:short)", "refs/heads", "refs/remotes")
+	out, stderr, err := runGitReadOnlyCommand(r.Context(), cwd, "for-each-ref", "--sort=-committerdate", "--format=%(HEAD)%00%(refname)%00%(upstream:short)%00%(committerdate:unix)%00%(worktreepath)", "refs/heads", "refs/remotes")
 	if err != nil {
 		writeErr(w, 400, "GIT_BRANCHES_FAILED", strings.TrimSpace(stderr))
 		return
@@ -29,12 +44,30 @@ func (s *Server) handleWorkspaceGitBranches(w http.ResponseWriter, r *http.Reque
 	current := ""
 	for _, line := range strings.Split(out, "\n") {
 		fields := strings.Split(strings.TrimSuffix(line, "\r"), "\x00")
-		if len(fields) != 3 || strings.HasSuffix(fields[1], "/HEAD") {
+		if len(fields) < 3 || strings.HasSuffix(fields[1], "/HEAD") {
 			continue
 		}
 		remote := strings.HasPrefix(fields[1], "refs/remotes/")
 		name := strings.TrimPrefix(strings.TrimPrefix(fields[1], "refs/heads/"), "refs/remotes/")
-		entry := gitBranchItem{Name: name, Current: strings.TrimSpace(fields[0]) == "*", Upstream: fields[2], Remote: remote}
+		var committedAt int64
+		if len(fields) >= 4 {
+			committedAt, _ = strconv.ParseInt(strings.TrimSpace(fields[3]), 10, 64)
+		}
+		wtPath := ""
+		if len(fields) >= 5 {
+			candidate := strings.TrimSpace(fields[4])
+			if candidate != "" && !sameWorkspaceDir(candidate, cwd) {
+				wtPath = filepath.ToSlash(candidate)
+			}
+		}
+		entry := gitBranchItem{
+			Name:         name,
+			Current:      strings.TrimSpace(fields[0]) == "*",
+			Upstream:     fields[2],
+			Remote:       remote,
+			CommittedAt:  committedAt,
+			WorktreePath: wtPath,
+		}
 		if entry.Current {
 			current = name
 		}
@@ -120,10 +153,39 @@ func (s *Server) handleWorkspaceGitHistory(w http.ResponseWriter, r *http.Reques
 	}
 	items := []workspaceGitHistoryCommit{}
 	if _, err := verifyWorkspaceGitRef(r.Context(), cwd, "HEAD"); err != nil {
-		writeJSON(w, 200, map[string]any{"items": items, "has_more": false})
+		writeJSON(w, 200, map[string]any{"items": items, "has_more": false, "branch_only": false})
 		return
 	}
-	out, stderr, err := runGitReadOnlyCommand(r.Context(), cwd, "log", "--all", "--topo-order", "-z", "--format=%H%x00%P%x00%an%x00%at%x00%s%x00%D", "--max-count="+strconv.Itoa(limit+1), "--skip="+strconv.Itoa(offset))
+	scope := strings.TrimSpace(r.URL.Query().Get("scope"))
+	base := strings.TrimSpace(r.URL.Query().Get("base"))
+	args := []string{"log"}
+	branchOnly := false
+	if scope == "branch" {
+		if base == "" {
+			head, _ := verifyWorkspaceGitRef(r.Context(), cwd, "HEAD")
+			for _, candidate := range []string{"origin/main", "main", "origin/master", "master", "@{upstream}"} {
+				if oid, err := verifyWorkspaceGitRef(r.Context(), cwd, candidate); err == nil && oid != head {
+					base = candidate
+					break
+				}
+			}
+		}
+		if base != "" {
+			if baseOID, err := verifyWorkspaceGitRef(r.Context(), cwd, base); err == nil {
+				if headOID, err := verifyWorkspaceGitRef(r.Context(), cwd, "HEAD"); err == nil && baseOID != headOID {
+					args = append(args, baseOID+"..HEAD")
+					branchOnly = true
+				}
+			}
+		}
+		if !branchOnly {
+			args = append(args, "HEAD")
+		}
+	} else {
+		args = append(args, "--all", "--topo-order")
+	}
+	args = append(args, "-z", "--format=%H%x00%P%x00%an%x00%at%x00%s%x00%D", "--max-count="+strconv.Itoa(limit+1), "--skip="+strconv.Itoa(offset))
+	out, stderr, err := runGitReadOnlyCommand(r.Context(), cwd, args...)
 	if err != nil {
 		writeErr(w, 400, "GIT_HISTORY_FAILED", strings.TrimSpace(stderr))
 		return
@@ -137,15 +199,19 @@ func (s *Server) handleWorkspaceGitHistory(w http.ResponseWriter, r *http.Reques
 	if more {
 		items = items[:limit]
 	}
-	writeJSON(w, 200, map[string]any{"items": items, "has_more": more})
+	writeJSON(w, 200, map[string]any{"items": items, "has_more": more, "branch_only": branchOnly})
 }
 
 type workspaceGitCompare struct {
-	Files   []gitFileChange `json:"files"`
-	BaseRef string          `json:"base_ref"`
-	BaseOID string          `json:"base_oid"`
-	HeadOID string          `json:"head_oid"`
-	Commit  string          `json:"commit,omitempty"`
+	Files          []gitFileChange `json:"files"`
+	BaseRef        string          `json:"base_ref"`
+	BaseOID        string          `json:"base_oid"`
+	HeadOID        string          `json:"head_oid"`
+	Commit         string          `json:"commit,omitempty"`
+	CommitsAhead   int             `json:"commits_ahead,omitempty"`
+	CommitsBehind  int             `json:"commits_behind,omitempty"`
+	TotalAdditions int             `json:"total_additions,omitempty"`
+	TotalDeletions int             `json:"total_deletions,omitempty"`
 }
 
 func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (workspaceGitCompare, error) {
@@ -165,6 +231,10 @@ func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (wor
 		result.BaseRef = result.BaseOID
 		if result.BaseOID != "" {
 			result.Files = readWorkspaceBranchChanges(ctx, cwd, result.BaseOID+".."+oid)
+			for _, f := range result.Files {
+				result.TotalAdditions += f.Additions
+				result.TotalDeletions += f.Deletions
+			}
 			return result, nil
 		}
 		out, _, err := runGitReadOnlyCommand(ctx, cwd, "diff-tree", "--root", "--no-commit-id", "--first-parent", "-r", "-M", "--name-status", "-z", oid)
@@ -173,6 +243,10 @@ func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (wor
 		}
 		result.Files = parseWorkspaceNameStatus(out)
 		decorateWorkspaceChanges(result.Files, readWorkspaceNumstat(ctx, cwd, "diff-tree", "--root", "--no-commit-id", "--first-parent", "-r", "-M", "--numstat", "-z", oid))
+		for _, f := range result.Files {
+			result.TotalAdditions += f.Additions
+			result.TotalDeletions += f.Deletions
+		}
 		return result, nil
 	}
 	head, err := verifyWorkspaceGitRef(ctx, cwd, "HEAD")
@@ -205,6 +279,18 @@ func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (wor
 	}
 	result.BaseOID = strings.TrimSpace(merge)
 	result.Files = readWorkspaceBranchChanges(ctx, cwd, result.BaseOID+".."+head)
+	if countsOut, _, countErr := runGitReadOnlyCommand(ctx, cwd, "rev-list", "--left-right", "--count", baseOID+"..."+head); countErr == nil {
+		parts := strings.Fields(strings.TrimSpace(countsOut))
+		if len(parts) == 2 {
+			result.CommitsBehind, _ = strconv.Atoi(parts[0])
+			result.CommitsAhead, _ = strconv.Atoi(parts[1])
+		}
+	}
+	// Deduplicated total line counts from merge-base to working tree (committed + staged + unstaged).
+	for _, stat := range readWorkspaceNumstat(ctx, cwd, "diff", "--numstat", "-z", result.BaseOID) {
+		result.TotalAdditions += stat[0]
+		result.TotalDeletions += stat[1]
+	}
 	return result, nil
 }
 func errorsFromGit(stderr string, err error) error {

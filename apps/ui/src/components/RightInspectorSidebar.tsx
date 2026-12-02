@@ -17,7 +17,7 @@ import { useTranslation } from '../i18n';
 import { HistoryPanel } from './HistoryPanel';
 import { ExplorerPanel,type ExplorerPanelProps } from './inspector/ExplorerPanel';
 import { PullRequestPanel } from './inspector/PullRequestPanel';
-import { SourceControl,type SourceControlPanelProps } from './inspector/SourceControl';
+import { SourceControl, type ActiveOpenDiffInfo, type SourceControlPanelProps } from './inspector/SourceControl';
 import { TakoTooltip } from './TakoTooltip';
 
 export type RightInspectorTabId = 'explorer' | 'sessions' | 'source-control' | 'checks';
@@ -311,6 +311,8 @@ interface RightInspectorSidebarProps {
   onAddProject?: (path: string) => void;
   onFileOperation?: ExplorerPanelProps['onFileOperation'];
   onBeforeDiscard?: SourceControlPanelProps['onBeforeDiscard'];
+  activeOpenFile?: ActiveOpenDiffInfo | null;
+  onOpenGitGraph?: (cwd: string) => void;
   activeFilePath?: string;
   activeWorktreePath?: string;
   workspaceTabs: TerminalInfo[];
@@ -337,6 +339,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   onAddProject,
   onFileOperation,
   onBeforeDiscard,
+  activeOpenFile,
+  onOpenGitGraph,
   activeFilePath,
   activeWorktreePath,
   workspaceTabs,
@@ -472,6 +476,9 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
           <SourceControlPanel
             cwd={activeWorktreePath}
             onOpenFile={onOpenFile}
+            activeOpenFile={activeOpenFile}
+            onOpenGitGraph={onOpenGitGraph}
+            onJumpToWorktree={wtPath => onJumpToWorkspace?.(activeProjectId, wtPath)}
             onBeforeDiscard={onBeforeDiscard}
             onOpenPullRequests={() => selectTab('checks')}
             onRevealInExplorer={path => { setExplorerReveal({ path, nonce: Date.now() }); selectTab('explorer'); }}

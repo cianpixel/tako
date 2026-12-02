@@ -51,6 +51,15 @@
   --destructive: #ff6568;
   --dialog-surface: rgba(23, 23, 23, 0.96);
   --floating-surface: #171717;
+
+  /* Exact Orca dark git decoration tokens */
+  --git-decoration-added: #81b88b;
+  --git-decoration-modified: #e2c08d;
+  --git-decoration-deleted: #c74e39;
+  --git-decoration-renamed: #73c991;
+  --git-decoration-untracked: #73c991;
+  --git-decoration-copied: #73c991;
+  --git-decoration-ignored: #808080;
 }
 
 /* Exact Tako modal scrim, dialog surface, and floating menu/popover elevation + animations */

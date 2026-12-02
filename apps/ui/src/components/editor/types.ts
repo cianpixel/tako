@@ -1,4 +1,4 @@
-export type EditorTabMode = 'edit' | 'diff' | 'combined-diff';
+export type EditorTabMode = 'edit' | 'diff' | 'combined-diff' | 'git-graph';
 
 export type DiffSourceKind = 'unstaged' | 'staged' | 'untracked' | 'committed' | 'all';
 
@@ -28,6 +28,9 @@ export function makeEditorTabId(
 ): string {
   const normCwd = cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (mode === 'git-graph') {
+    return `editor::graph::${normCwd}`;
+  }
   if (mode === 'combined-diff') {
     return `editor::combined::${normCwd}::${diffSource || 'all'}${diffRef ? `::${diffRef}` : ''}`;
   }

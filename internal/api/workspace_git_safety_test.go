@@ -381,3 +381,72 @@ func TestSourceControlSubmoduleDiscardDoesNotRemoveNestedData(t *testing.T) {
 		t.Fatalf("submodule pointer diff missing: %+v", diff)
 	}
 }
+
+func TestSourceControlCompareStatsAndBranchHistory(t *testing.T) {
+	cwd := sourceTestRepo(t)
+	sourceTestWrite(t, cwd, "base.txt", "line1\nline2\n")
+	sourceTestGit(t, cwd, "add", ".")
+	sourceTestGit(t, cwd, "commit", "-qm", "base commit")
+	baseBranch := sourceTestGit(t, cwd, "rev-parse", "--abbrev-ref", "HEAD")
+
+	sourceTestGit(t, cwd, "checkout", "-qb", "feature/sc-stats")
+	sourceTestWrite(t, cwd, "base.txt", "line1\nline2-edited\nline3\n")
+	sourceTestGit(t, cwd, "add", ".")
+	sourceTestGit(t, cwd, "commit", "-qm", "feature commit 1")
+	sourceTestWrite(t, cwd, "extra.txt", "a\nb\n")
+	sourceTestGit(t, cwd, "add", ".")
+	sourceTestGit(t, cwd, "commit", "-qm", "feature commit 2")
+
+	server := &Server{}
+	defer server.Close()
+
+	// Compare against base branch should report commits ahead + total additions/deletions.
+	rec := httptest.NewRecorder()
+	server.handleWorkspaceGitCompare(rec, httptest.NewRequest("GET", "/?"+url.Values{"cwd": {cwd}, "base": {baseBranch}}.Encode(), nil))
+	sourceTestOK(t, rec)
+	var compare workspaceGitCompare
+	if err := json.Unmarshal(rec.Body.Bytes(), &compare); err != nil {
+		t.Fatal(err)
+	}
+	if compare.CommitsAhead != 2 || compare.CommitsBehind != 0 {
+		t.Fatalf("expected 2 ahead / 0 behind, got %d / %d", compare.CommitsAhead, compare.CommitsBehind)
+	}
+	if compare.TotalAdditions < 4 || compare.TotalDeletions != 1 {
+		t.Fatalf("unexpected total diff stats: +%d -%d", compare.TotalAdditions, compare.TotalDeletions)
+	}
+
+	// History with scope=branch should return only the 2 commits on this branch.
+	histRec := httptest.NewRecorder()
+	server.handleWorkspaceGitHistory(histRec, httptest.NewRequest("GET", "/?"+url.Values{"cwd": {cwd}, "scope": {"branch"}, "base": {baseBranch}}.Encode(), nil))
+	sourceTestOK(t, histRec)
+	var hist struct {
+		Items      []workspaceGitHistoryCommit `json:"items"`
+		BranchOnly bool                        `json:"branch_only"`
+	}
+	if err := json.Unmarshal(histRec.Body.Bytes(), &hist); err != nil {
+		t.Fatal(err)
+	}
+	if !hist.BranchOnly || len(hist.Items) != 2 {
+		t.Fatalf("expected branch_only=true with 2 commits, got branch_only=%v len=%d", hist.BranchOnly, len(hist.Items))
+	}
+
+	// Branches endpoint should include committed_at timestamp.
+	brRec := httptest.NewRecorder()
+	server.handleWorkspaceGitBranches(brRec, httptest.NewRequest("GET", "/?"+url.Values{"cwd": {cwd}}.Encode(), nil))
+	sourceTestOK(t, brRec)
+	var br struct {
+		Branches []gitBranchItem `json:"branches"`
+	}
+	if err := json.Unmarshal(brRec.Body.Bytes(), &br); err != nil {
+		t.Fatal(err)
+	}
+	foundCurrent := false
+	for _, item := range br.Branches {
+		if item.Current && item.Name == "feature/sc-stats" && item.CommittedAt > 0 {
+			foundCurrent = true
+		}
+	}
+	if !foundCurrent {
+		t.Fatalf("expected current branch with committed_at > 0, got %+v", br.Branches)
+	}
+}

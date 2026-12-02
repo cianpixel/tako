@@ -347,7 +347,25 @@ export interface GitStatusResponse {
 export type WorkspaceDiffTarget = { path: string; staged: boolean; untracked: boolean; committed?: boolean; originalPath?: string; baseRef?: string; commit?: string; scope?: 'all' | 'staged' | 'unstaged' | 'untracked' | 'committed' };
 export type GitActionResponse = { ok: boolean; output?: string; warning?: string; status: GitStatusResponse; history?: WorkspaceHistory };
 export type GitHistoryCommit = { hash: string; parents: string[]; author: string; timestamp: number; subject: string; refs: string };
-export type GitCompareResponse = { files: GitFileChange[]; base_ref: string; base_oid: string; head_oid: string; commit?: string };
+export type GitCompareResponse = {
+  files: GitFileChange[];
+  base_ref: string;
+  base_oid: string;
+  head_oid: string;
+  commit?: string;
+  commits_ahead?: number;
+  commits_behind?: number;
+  total_additions?: number;
+  total_deletions?: number;
+};
+export type GitBranchEntry = {
+  name: string;
+  current: boolean;
+  upstream?: string;
+  remote?: boolean;
+  committed_at?: number;
+  worktree_path?: string;
+};
 
 export interface GitCommitSummary {
   hash: string;
@@ -802,7 +820,13 @@ export const api = {
   workspaceGitDiscardMany: (cwd: string, entries: { path: string; untracked: boolean }[]) => request<GitActionResponse>('/api/v1/workspace/git/discard', { method: 'POST', body: JSON.stringify({ cwd, entries }) }),
   workspaceGitResolve: (cwd: string, path: string, resolution: 'ours' | 'theirs' | 'delete' | 'resolved') => request<GitStatusResponse>('/api/v1/workspace/git/resolve', { method: 'POST', body: JSON.stringify({ cwd, path, resolution }) }),
   workspaceGitOperation: (cwd: string, action: 'continue' | 'abort', operation?: GitStatusResponse['operation']) => request<GitActionResponse>('/api/v1/workspace/git/operation', { method: 'POST', body: JSON.stringify({ cwd, action, operation }) }),
-  workspaceGitHistory: (cwd: string, offset = 0) => request<{ items: GitHistoryCommit[]; has_more: boolean }>(`/api/v1/workspace/git/history?${new URLSearchParams({ cwd, offset: String(offset) })}`),
+  workspaceGitHistory: (cwd: string, offset = 0, opts?: { scope?: 'all' | 'branch'; base?: string; limit?: number }) => {
+    const sp = new URLSearchParams({ cwd, offset: String(offset) });
+    if (opts?.scope) sp.set('scope', opts.scope);
+    if (opts?.base) sp.set('base', opts.base);
+    if (opts?.limit) sp.set('limit', String(opts.limit));
+    return request<{ items: GitHistoryCommit[]; has_more: boolean; branch_only?: boolean }>(`/api/v1/workspace/git/history?${sp.toString()}`);
+  },
   workspaceGitCompare: (cwd: string, opts?: { base?: string; commit?: string }) => request<GitCompareResponse>(`/api/v1/workspace/git/compare?${new URLSearchParams({ cwd, ...(opts?.base ? { base: opts.base } : {}), ...(opts?.commit ? { commit: opts.commit } : {}) })}`),
   workspaceGitCommit: (cwd: string, message: string, opts?: { after?: 'push' | 'sync'; stageAll?: boolean }) =>
     request<GitActionResponse>('/api/v1/workspace/git/commit', {
@@ -815,7 +839,7 @@ export const api = {
       body: JSON.stringify({ cwd, action }),
     }),
   workspaceGitBranches: (cwd: string) =>
-    request<{ current: string; branches: { name: string; current: boolean; upstream?: string; remote?: boolean }[] }>(
+    request<{ current: string; branches: GitBranchEntry[] }>(
       `/api/v1/workspace/git/branches?${new URLSearchParams({ cwd }).toString()}`,
     ),
   workspaceGitCheckout: (cwd: string, branch: string, create = false, remote = false) =>

@@ -49,6 +49,9 @@ const DiffViewerPane = lazy(() =>
 const CombinedDiffPane = lazy(() =>
   import('./components/editor/CombinedDiffPane').then((m) => ({ default: m.CombinedDiffPane })),
 );
+const GitGraphPane = lazy(() =>
+  import('./components/editor/GitGraphPane').then((m) => ({ default: m.GitGraphPane })),
+);
 import {
   resolveEditorTabId,
   type DiffSourceKind,
@@ -73,6 +76,7 @@ import {
   FileText,
   GitBranch,
   GitCompareArrows,
+  GitGraph,
   Pencil,
   Pin,
   Play,
@@ -708,6 +712,31 @@ export default function App() {
         return [...prev, newTab];
       });
       focusOrSplitTab(id, opts?.splitRight);
+    },
+    [focusOrSplitTab, effectiveWorktreePath],
+  );
+
+  const handleOpenGitGraphTab = useCallback(
+    (cwd: string) => {
+      const id = resolveEditorTabId(openEditorTabsRef.current, cwd, 'git-graph', '');
+      setOpenEditorTabs((prev) => {
+        if (prev.some((t) => t.id === id)) return prev;
+        return [
+          ...prev,
+          {
+            id,
+            cwd,
+            workspaceCwd:
+              effectiveWorktreePath && normalizePathKey(cwd).startsWith(normalizePathKey(effectiveWorktreePath) + '/')
+                ? effectiveWorktreePath
+                : cwd,
+            mode: 'git-graph',
+            filePath: '',
+            isPreview: false,
+          },
+        ];
+      });
+      focusOrSplitTab(id, false);
     },
     [focusOrSplitTab, effectiveWorktreePath],
   );
@@ -1624,18 +1653,20 @@ export default function App() {
               const isFocused = etab.id === activeTabId;
               const inSplit = visiblePanes.includes(etab.id);
               const baseLabel =
-                etab.mode === 'combined-diff'
-                  ? etab.diffSource === 'staged'
-                    ? 'Staged Changes'
-                    : etab.diffSource === 'unstaged'
-                      ? 'Unstaged Changes'
-                      : etab.diffSource === 'committed'
-                        ? 'Committed Changes'
-                        : 'All Changes'
-                  : splitPathDisplay(etab.filePath).fileName || etab.filePath;
+                etab.mode === 'git-graph'
+                  ? 'Git Graph'
+                  : etab.mode === 'combined-diff'
+                    ? etab.diffSource === 'staged'
+                      ? 'Staged Changes'
+                      : etab.diffSource === 'unstaged'
+                        ? 'Unstaged Changes'
+                        : etab.diffSource === 'committed'
+                          ? 'Committed Changes'
+                          : 'All Changes'
+                    : splitPathDisplay(etab.filePath).fileName || etab.filePath;
               const label = [baseLabel, etab.commit?.slice(0, 7) || etab.baseRef].filter(Boolean).join(' · ');
               const tabTooltip =
-                etab.mode === 'combined-diff'
+                etab.mode === 'git-graph' || etab.mode === 'combined-diff'
                   ? label
                   : `${etab.filePath}${etab.mode === 'diff' ? ' (Diff)' : ''}`;
 
@@ -1667,6 +1698,8 @@ export default function App() {
                   <span className={`mr-1.5 inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
                     {etab.mode === 'edit' ? (
                       <FileText className="w-3 h-3 text-sky-400" />
+                    ) : etab.mode === 'git-graph' ? (
+                      <GitGraph className="w-3 h-3 text-emerald-400" />
                     ) : (
                       <GitCompareArrows className="w-3 h-3 text-amber-400" />
                     )}
@@ -1914,15 +1947,17 @@ export default function App() {
           }),
           ...workspaceEditorTabs.map((etab): MobileTabItem => {
             const baseLabel =
-              etab.mode === 'combined-diff'
-                ? etab.diffSource === 'staged'
-                  ? 'Staged Changes'
-                  : etab.diffSource === 'unstaged'
-                    ? 'Unstaged Changes'
-                    : etab.diffSource === 'committed'
-                      ? 'Committed Changes'
-                      : 'All Changes'
-                : splitPathDisplay(etab.filePath).fileName || etab.filePath;
+              etab.mode === 'git-graph'
+                ? 'Git Graph'
+                : etab.mode === 'combined-diff'
+                  ? etab.diffSource === 'staged'
+                    ? 'Staged Changes'
+                    : etab.diffSource === 'unstaged'
+                      ? 'Unstaged Changes'
+                      : etab.diffSource === 'committed'
+                        ? 'Committed Changes'
+                        : 'All Changes'
+                  : splitPathDisplay(etab.filePath).fileName || etab.filePath;
             const label = [baseLabel, etab.commit?.slice(0, 7) || etab.baseRef].filter(Boolean).join(' · ');
             return {
               id: etab.id,
@@ -2123,6 +2158,11 @@ export default function App() {
                           active={isVisible && isFocused}
                           onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
                         />
+                      ) : etab.mode === 'git-graph' ? (
+                        <GitGraphPane
+                          cwd={etab.cwd}
+                          onOpenDiff={(c, target, opts) => handleOpenDiffTab(c, target, opts)}
+                        />
                       ) : (
                         <CombinedDiffPane
                           cwd={etab.cwd}
@@ -2162,6 +2202,10 @@ export default function App() {
               onFileOperation={handleWorkspaceFileOperation}
               onBeforeDiscard={handleBeforeGitWorkingTreeChange}
               activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
+              activeOpenFile={(() => {
+                const active = openEditorTabs.find(tab => tab.id === activeTabId);
+                return active ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
+              })()}
               activeWorktreePath={effectiveWorktreePath}
               workspaceTabs={workspaceTabs}
               focusExplorerSearchNonce={focusExplorerSearchNonce}
@@ -2169,6 +2213,7 @@ export default function App() {
               onSelectTab={handleSelectTab}
               onOpenFile={handleOpenFileTab}
               onOpenDiff={handleOpenDiffTab}
+              onOpenGitGraph={handleOpenGitGraphTab}
               onJumpToWorkspace={(projectId, cwd) => {
                 if (projectId) setActiveProjectId(projectId);
                 if (cwd) setActiveWorktreePath(cwd);
@@ -2200,12 +2245,20 @@ export default function App() {
           onFileOperation={handleWorkspaceFileOperation}
           onBeforeDiscard={handleBeforeGitWorkingTreeChange}
           activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
+          activeOpenFile={(() => {
+            const active = openEditorTabs.find(tab => tab.id === activeTabId);
+            return active ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
+          })()}
           onOpenFile={(cwd, relPath, opts) => {
             handleOpenFileTab(cwd, relPath, opts);
             setMobileRightDrawerOpen(false);
           }}
           onOpenDiff={(cwd, relPath, mode) => {
             handleOpenDiffTab(cwd, relPath, mode);
+            setMobileRightDrawerOpen(false);
+          }}
+          onOpenGitGraph={(cwd) => {
+            handleOpenGitGraphTab(cwd);
             setMobileRightDrawerOpen(false);
           }}
           onJumpToWorkspace={(projectId, cwd) => {
