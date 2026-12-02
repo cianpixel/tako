@@ -111,8 +111,12 @@ func runWorkspaceGitPaths(ctx context.Context, cwd string, paths []string, args 
 	return strings.TrimSpace(string(output)), nil
 }
 func (s *Server) publishGitMutation(ctx context.Context, cwd string) gitStatusResponse {
+	invalidateSettledDiffCache()
+	defaultCatFilePool.InvalidateRepo(cwd)
 	status := probeWorkspaceGitStatus(context.WithoutCancel(ctx), cwd)
-	s.gitWatcher.NotifyLocalMutation(cwd, status)
+	if s.gitWatcher != nil {
+		s.gitWatcher.NotifyLocalMutation(cwd, status)
+	}
 	return status
 }
 

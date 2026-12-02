@@ -74,6 +74,7 @@ func (s *Server) Close() {
 	if s.gitWatcher != nil {
 		s.gitWatcher.Close()
 	}
+	defaultCatFilePool.CloseAll()
 }
 
 func NewServer(
@@ -248,6 +249,14 @@ func assetContentType(p string) string {
 		return "image/svg+xml"
 	case ".html":
 		return "text/html; charset=utf-8"
+	case ".ttf":
+		return "font/ttf"
+	case ".woff":
+		return "font/woff"
+	case ".woff2":
+		return "font/woff2"
+	case ".wasm":
+		return "application/wasm"
 	default:
 		if ct := mime.TypeByExtension(filepath.Ext(p)); ct != "" {
 			return ct

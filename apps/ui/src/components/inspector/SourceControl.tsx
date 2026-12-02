@@ -675,6 +675,8 @@ function WorkspaceSourceControl({
       ...entry,
       baseRef: scope === 'commit' ? undefined : compareQ.data?.base_ref,
       commit: scope === 'commit' ? pickedCommit : undefined,
+      baseOID: compareQ.data?.base_oid,
+      headOID: compareQ.data?.head_oid,
     }));
     return [
       { area: 'conflicts' as const, entries: conflicts },
@@ -890,6 +892,61 @@ function WorkspaceSourceControl({
     );
   };
 
+  const hoverPrefetchTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (hoverPrefetchTimerRef.current !== null) {
+        window.clearTimeout(hoverPrefetchTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleHoverPrefetch = (entry: SourceEntry | undefined) => {
+    if (!entry || entry.submodule || entry.area === 'conflicts') return;
+    if (hoverPrefetchTimerRef.current !== null) {
+      window.clearTimeout(hoverPrefetchTimerRef.current);
+    }
+    hoverPrefetchTimerRef.current = window.setTimeout(() => {
+      hoverPrefetchTimerRef.current = null;
+      const staged = entry.area === 'staged';
+      const untracked = Boolean(entry.untracked);
+      const committed = entry.area === 'branch';
+      void client.prefetchQuery({
+        queryKey: [
+          'workspace-git-file-diff',
+          entry.cwd,
+          entry.path,
+          staged,
+          untracked,
+          committed,
+          entry.baseRef || '',
+          entry.commit || '',
+          'omitPatch',
+        ],
+        queryFn: () =>
+          api.workspaceGitFileDiff(entry.cwd, entry.path, {
+            staged,
+            untracked,
+            committed,
+            originalPath: entry.orig_path,
+            baseRef: entry.baseRef,
+            commit: entry.commit,
+            baseOID: entry.baseOID,
+            headOID: entry.headOID,
+            omitPatch: true,
+          }),
+        staleTime: committed && entry.commit ? Infinity : 20_000,
+      });
+    }, 45);
+  };
+
+  const cancelHoverPrefetch = () => {
+    if (hoverPrefetchTimerRef.current !== null) {
+      window.clearTimeout(hoverPrefetchTimerRef.current);
+      hoverPrefetchTimerRef.current = null;
+    };
+  };
+
   const open = (entry: SourceEntry, permanent = false, split = false) => {
     const target: WorkspaceDiffTarget = {
       path: entry.path,
@@ -899,6 +956,8 @@ function WorkspaceSourceControl({
       originalPath: entry.orig_path,
       baseRef: entry.baseRef,
       commit: entry.commit,
+      baseOID: entry.baseOID,
+      headOID: entry.headOID,
     };
     if (onOpenDiff) onOpenDiff(entry.cwd, target, { preview: !permanent, splitRight: split });
     else setFallback(target);
@@ -913,6 +972,8 @@ function WorkspaceSourceControl({
       committed: row.area === 'branch',
       baseRef: row.area === 'branch' ? compareQ.data?.base_ref : undefined,
       commit: row.area === 'branch' && scope === 'commit' ? pickedCommit : undefined,
+      baseOID: row.area === 'branch' ? compareQ.data?.base_oid : undefined,
+      headOID: row.area === 'branch' ? compareQ.data?.head_oid : undefined,
       scope: row.area === 'changes' ? 'unstaged' : row.area === 'staged' ? 'staged' : 'committed',
     };
     onOpenDiff?.(row.entries[0]?.cwd ?? cwd, target, { preview: false });
@@ -1486,6 +1547,8 @@ function WorkspaceSourceControl({
               return (
                 <div
                   key={item.key}
+                  onMouseEnter={() => scheduleHoverPrefetch(row.entry)}
+                  onMouseLeave={cancelHoverPrefetch}
                   style={{
                     position: 'absolute',
                     top: 0,

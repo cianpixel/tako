@@ -31,6 +31,8 @@ interface CombinedFileItem {
   originalPath?: string;
   baseRef?: string;
   commit?: string;
+  baseOID?: string;
+  headOID?: string;
 }
 
 interface LazyDiffSectionProps {
@@ -105,6 +107,8 @@ const LazyDiffSection: React.FC<LazyDiffSectionProps> = ({
         originalPath: item.originalPath,
         baseRef: item.baseRef,
         commit: item.commit,
+        baseOID: item.baseOID,
+        headOID: item.headOID,
       }),
     staleTime: 15_000,
     enabled: hasBeenNearViewport && !collapsed,
@@ -230,6 +234,8 @@ export interface CombinedDiffPaneProps {
   ) => void;
   baseRef?: string;
   commit?: string;
+  baseOID?: string;
+  headOID?: string;
 }
 
 export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
@@ -239,6 +245,8 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
   onOpenDiff,
   baseRef,
   commit,
+  baseOID,
+  headOID,
 }) => {
   const [scope, setScope] = useState<DiffSourceKind>(initialScope);
   const [showTree, setShowTree] = useState(true);
@@ -285,6 +293,8 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
           originalPath: f.orig_path,
           baseRef: flags.committed ? baseRef : undefined,
           commit: flags.committed ? commit : undefined,
+          baseOID: flags.committed ? (compareQ.data?.base_oid || baseOID) : undefined,
+          headOID: flags.committed ? (compareQ.data?.head_oid || headOID) : undefined,
         });
       }
     };
@@ -539,6 +549,8 @@ export const CombinedDiffPane: React.FC<CombinedDiffPaneProps> = ({
                           originalPath: item.originalPath,
                           baseRef: item.baseRef,
                           commit: item.commit,
+                          baseOID: item.baseOID,
+                          headOID: item.headOID,
                         })
                     : undefined
                 }

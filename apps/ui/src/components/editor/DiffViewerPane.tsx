@@ -1,12 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   AlertTriangle,
   ArrowDown,
   ArrowUp,
   ChevronsUpDown,
+  Code,
   Columns2,
+  Eye,
   FileCode2,
   FileText,
   Rows2,
@@ -16,8 +18,21 @@ import { api, type GitFileDiffResponse } from '../../api/client';
 import { buildDiffModel, type SplitDiffRow, type UnifiedDiffRow } from './diffEngine';
 import { EditorHeaderBar } from './EditorHeaderBar';
 import { ImageDiffSurface } from './ImagePreviewSurface';
-import { detectLanguage, renderSyntaxLine } from './syntax';
+import { MarkdownPreviewSurface } from './MarkdownPreviewSurface';
+import { MediaPreviewSurface } from './MediaPreviewSurface';
+import type { MonacoDiffHandle } from './MonacoCodeSurface';
+import { PdfPreviewSurface } from './PdfPreviewSurface';
+import {
+  detectLanguage,
+  isMarkdownFile,
+  isMediaFile,
+  isPdfFile,
+  isSvgFile,
+  renderSyntaxLine,
+} from './syntax';
 import type { DiffSourceKind } from './types';
+
+const LazyMonacoSurface = React.lazy(() => import('./MonacoCodeSurface'));
 
 const DIFF_VIEW_MODE_KEY = 'tako_diff_side_by_side_v1';
 const DIFF_ROW_HEIGHT = 20;
@@ -127,6 +142,16 @@ export const EmbeddedDiffBody: React.FC<EmbeddedDiffBodyProps> = ({
         ? api.workspaceFileRawUrl(cwd, filePath, diffData.modified_ref || undefined)
         : undefined;
     return <ImageDiffSurface originalSrc={origUrl} modifiedSrc={modUrl} sideBySide={sideBySide} />;
+  }
+
+  if (diffData.is_binary && isMediaFile(filePath)) {
+    const modUrl = api.workspaceFileRawUrl(cwd, filePath, diffData.modified_ref || undefined);
+    return <MediaPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
+  }
+
+  if (diffData.is_binary && isPdfFile(filePath)) {
+    const modUrl = api.workspaceFileRawUrl(cwd, filePath, diffData.modified_ref || undefined);
+    return <PdfPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
   }
 
   if (diffData.is_binary) {
@@ -321,14 +346,14 @@ export const EmbeddedDiffBody: React.FC<EmbeddedDiffBodyProps> = ({
           : (visible as UnifiedDiffRow[]).map((r, i) => renderUnifiedRow(r, i))}
         {truncated && (
           <div className="px-4 py-2 text-[11px] text-[#a3a3a3] bg-[#1a1a1a] border-t border-white/[0.06]">
-            Showing first {cap} of {rows.length} diff rows. Click the file header to open full virtualized diff.
+            Showing first {cap} of {rows.length} diff rows. Click the file header to open full diff.
           </div>
         )}
       </div>
     );
   }
 
-  // Standalone full-height virtualized mode
+  // Standalone full-height virtualized fallback
   const virtualItems = virtualizer.getVirtualItems();
   return (
     <div ref={scrollParentRef} className="flex-1 min-h-0 overflow-auto bg-[#141414]">
@@ -367,6 +392,8 @@ export interface DiffViewerPaneProps {
   originalPath?: string;
   baseRef?: string;
   commit?: string;
+  baseOID?: string;
+  headOID?: string;
 }
 
 export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
@@ -378,23 +405,58 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
   originalPath,
   baseRef,
   commit,
+  baseOID,
+  headOID,
 }) => {
+  const isSvg = useMemo(() => isSvgFile(filePath), [filePath]);
+  const isMarkdown = useMemo(() => isMarkdownFile(filePath), [filePath]);
+  const isMedia = useMemo(() => isMediaFile(filePath), [filePath]);
+  const isPdf = useMemo(() => isPdfFile(filePath), [filePath]);
+
   const [sideBySide, setSideBySide] = useState<boolean>(getSavedDiffSideBySide);
   const [wordWrap, setWordWrap] = useState(false);
   const [showWhitespace, setShowWhitespace] = useState(false);
   const [collapseUnchanged, setCollapseUnchanged] = useState(true);
-  const [activeChangeIdx, setActiveChangeIdx] = useState(0);
   const [totalChanges, setTotalChanges] = useState(0);
-  const [navTrigger, setNavTrigger] = useState(0);
+  const [previewMode, setPreviewMode] = useState<boolean>(() => isSvg);
+
+  const monacoDiffRef = useRef<MonacoDiffHandle | null>(null);
+
+  useEffect(() => {
+    setPreviewMode(isSvgFile(filePath));
+    setTotalChanges(0);
+  }, [cwd, filePath]);
 
   const staged = diffSource === 'staged';
   const untracked = diffSource === 'untracked';
   const committed = diffSource === 'committed';
 
   const diffQ = useQuery({
-    queryKey: ['workspace-git-file-diff', cwd, filePath, staged, untracked, committed, baseRef, commit],
-    queryFn: () => api.workspaceGitFileDiff(cwd, filePath, { staged, untracked, committed, originalPath, baseRef, commit }),
-    staleTime: 10_000,
+    queryKey: [
+      'workspace-git-file-diff',
+      cwd,
+      filePath,
+      staged,
+      untracked,
+      committed,
+      baseRef || '',
+      commit || '',
+      'omitPatch',
+    ],
+    queryFn: () =>
+      api.workspaceGitFileDiff(cwd, filePath, {
+        staged,
+        untracked,
+        committed,
+        originalPath,
+        baseRef,
+        commit,
+        baseOID,
+        headOID,
+        omitPatch: true,
+      }),
+    staleTime: committed && commit ? Infinity : 20_000,
+    placeholderData: keepPreviousData,
     enabled: Boolean(cwd && filePath),
   });
 
@@ -406,14 +468,13 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
     });
   }, []);
 
-  const jumpChange = useCallback(
-    (delta: number) => {
-      if (totalChanges <= 0) return;
-      setActiveChangeIdx((prev) => (prev + delta + totalChanges) % totalChanges);
-      setNavTrigger((n) => n + 1);
-    },
-    [totalChanges],
-  );
+  const jumpChange = useCallback((delta: number) => {
+    if (delta > 0) {
+      monacoDiffRef.current?.goToNextChange();
+    } else {
+      monacoDiffRef.current?.goToPrevChange();
+    }
+  }, []);
 
   // Keyboard shortcuts: F7 / Shift+F7 (Next/Prev change), Alt+Z (Word Wrap)
   useEffect(() => {
@@ -440,6 +501,101 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
           ? 'Committed'
           : 'Unstaged';
 
+  const canToggleVisualPreview = (isSvg || isMarkdown) && Boolean(diffQ.data && !diffQ.data.is_binary);
+
+  const renderDiffSurface = (diffData: GitFileDiffResponse) => {
+    const origUrl = diffData.original_ref
+      ? api.workspaceFileRawUrl(cwd, diffData.original_path || filePath, diffData.original_ref)
+      : undefined;
+    const modUrl =
+      diffData.modified_ref !== undefined
+        ? api.workspaceFileRawUrl(cwd, filePath, diffData.modified_ref || undefined)
+        : undefined;
+
+    if ((diffData.is_image && diffData.is_binary) || (isSvg && previewMode)) {
+      return <ImageDiffSurface originalSrc={origUrl} modifiedSrc={modUrl} sideBySide={sideBySide} />;
+    }
+
+    if (isMarkdown && previewMode && !diffData.is_binary) {
+      return (
+        <MarkdownPreviewSurface
+          content={diffData.modified || ''}
+          cwd={cwd}
+          filePath={filePath}
+          onOpenWorkspaceFile={onOpenFile ? (rel) => onOpenFile(cwd, rel) : undefined}
+        />
+      );
+    }
+
+    if (isMedia) {
+      return <MediaPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
+    }
+
+    if (isPdf) {
+      return <PdfPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
+    }
+
+    if (diffData.is_binary) {
+      return (
+        <div className="flex flex-col items-center justify-center flex-1 py-12 px-4 text-center text-[#737373] gap-2">
+          <FileCode2 className="w-7 h-7 opacity-40" />
+          <div className="text-xs font-medium text-[#a3a3a3]">Binary file changed</div>
+          <div className="text-[11px]">Text diff is unavailable for this file.</div>
+        </div>
+      );
+    }
+
+    if (diffData.too_large) {
+      return (
+        <div className="flex flex-col items-center justify-center flex-1 py-12 px-4 text-center text-[#a3a3a3] gap-2">
+          <AlertTriangle className="w-6 h-6 text-amber-400" />
+          <div className="text-xs font-medium text-[#e5e5e5]">Diff too large to render inline</div>
+          <div className="text-[11px] text-[#737373]">
+            +{diffData.additions} / -{diffData.deletions} lines changed. Open the file directly or inspect via git CLI.
+          </div>
+        </div>
+      );
+    }
+
+    if (
+      diffData.original === diffData.modified &&
+      !diffData.unified_diff &&
+      diffData.additions === 0 &&
+      diffData.deletions === 0
+    ) {
+      return (
+        <div className="flex-1 flex items-center justify-center text-xs text-[#737373]">
+          No changes to display.
+        </div>
+      );
+    }
+
+    return (
+      <Suspense
+        fallback={
+          <div className="flex-1 flex items-center justify-center text-xs text-[#737373] bg-[#141414]">
+            Loading diff editor…
+          </div>
+        }
+      >
+        <LazyMonacoSurface
+          ref={monacoDiffRef}
+          kind="diff"
+          cwd={cwd}
+          filePath={filePath}
+          originalPath={diffData.original_path}
+          original={diffData.original || ''}
+          modified={diffData.modified || ''}
+          sideBySide={sideBySide}
+          wordWrap={wordWrap}
+          showWhitespace={showWhitespace}
+          collapseUnchanged={collapseUnchanged}
+          onHunkStatsChange={(count) => setTotalChanges(count)}
+        />
+      </Suspense>
+    );
+  };
+
   return (
     <div className="flex flex-col h-full w-full min-h-0 bg-[#141414] text-[#e5e5e5]">
       <EditorHeaderBar
@@ -454,7 +610,7 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
             <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-medium text-[#a3a3a3]">
               {sourceLabel}
             </span>
-            {diffQ.data && (
+            {diffQ.data && !diffQ.isPlaceholderData && (
               <span className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
                 {diffQ.data.additions > 0 && (
                   <span className="text-emerald-500">+{diffQ.data.additions}</span>
@@ -464,10 +620,38 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
                 )}
               </span>
             )}
+            {diffQ.isPlaceholderData && diffQ.isFetching && (
+              <span className="text-[10.5px] text-[#737373]">Loading…</span>
+            )}
           </div>
         }
         rightControls={
           <>
+            {canToggleVisualPreview && (
+              <div className="inline-flex items-center rounded bg-white/[0.05] p-0.5 border border-white/[0.06] mr-1">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode(true)}
+                  className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[11px] cursor-pointer ${
+                    previewMode ? 'bg-white/[0.12] text-[#f5f5f5]' : 'text-[#a3a3a3] hover:text-[#e5e5e5]'
+                  }`}
+                >
+                  <Eye className="w-3 h-3" />
+                  <span>Preview</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode(false)}
+                  className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[11px] cursor-pointer ${
+                    !previewMode ? 'bg-white/[0.12] text-[#f5f5f5]' : 'text-[#a3a3a3] hover:text-[#e5e5e5]'
+                  }`}
+                >
+                  <Code className="w-3 h-3" />
+                  <span>Diff</span>
+                </button>
+              </div>
+            )}
+
             {onOpenFile && (
               <button
                 type="button"
@@ -506,7 +690,7 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
             <button
               type="button"
               onClick={() => jumpChange(-1)}
-              disabled={totalChanges === 0}
+              disabled={totalChanges === 0 || previewMode}
               title="Previous change (Shift+F7)"
               className="h-6 w-6 inline-flex items-center justify-center rounded text-[#a3a3a3] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-35 transition-colors cursor-pointer"
             >
@@ -515,7 +699,7 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
             <button
               type="button"
               onClick={() => jumpChange(1)}
-              disabled={totalChanges === 0}
+              disabled={totalChanges === 0 || previewMode}
               title="Next change (F7)"
               className="h-6 w-6 inline-flex items-center justify-center rounded text-[#a3a3a3] hover:text-[#f0f0f0] hover:bg-white/[0.08] disabled:opacity-35 transition-colors cursor-pointer"
             >
@@ -525,11 +709,11 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
         }
       />
 
-      {diffQ.isLoading ? (
+      {diffQ.isPending ? (
         <div className="flex-1 flex items-center justify-center text-xs text-[#737373]">
-          Loading diff...
+          Loading diff…
         </div>
-      ) : diffQ.isError ? (
+      ) : diffQ.isError && !diffQ.data ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 text-xs text-red-400">
           <span>Failed to load diff: {(diffQ.error as Error)?.message || 'Unknown error'}</span>
           <button
@@ -541,18 +725,7 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
           </button>
         </div>
       ) : diffQ.data ? (
-        <EmbeddedDiffBody
-          cwd={cwd}
-          filePath={filePath}
-          diffData={diffQ.data}
-          sideBySide={sideBySide}
-          wordWrap={wordWrap}
-          showWhitespace={showWhitespace}
-          collapseUnchanged={collapseUnchanged}
-          activeChangeIdx={activeChangeIdx}
-          scrollToChangeTrigger={navTrigger}
-          onTotalChangesChange={setTotalChanges}
-        />
+        renderDiffSurface(diffQ.isPlaceholderData ? { ...diffQ.data, path: filePath } : diffQ.data)
       ) : null}
     </div>
   );

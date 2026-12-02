@@ -15,18 +15,63 @@ export function splitPathDisplay(filePath: string): PathDisplayParts {
   };
 }
 
+function getLowerExt(filePath: string): string {
+  const base = filePath.replace(/\\/g, '/').split('/').pop() || '';
+  const dot = base.lastIndexOf('.');
+  return dot >= 0 ? base.slice(dot + 1).toLowerCase() : '';
+}
+
+export function isRasterImageFile(filePath: string): boolean {
+  const ext = getLowerExt(filePath);
+  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif'].includes(ext);
+}
+
+export function isSvgFile(filePath: string): boolean {
+  return getLowerExt(filePath) === 'svg';
+}
+
 export function isImageFile(filePath: string): boolean {
-  const ext = filePath.toLowerCase().split('.').pop() || '';
-  return ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'svg'].includes(ext);
+  return isRasterImageFile(filePath) || isSvgFile(filePath);
+}
+
+export function isVideoFile(filePath: string): boolean {
+  const ext = getLowerExt(filePath);
+  return ['mp4', 'm4v', 'mov', 'webm', 'ogv'].includes(ext);
+}
+
+export function isAudioFile(filePath: string): boolean {
+  const ext = getLowerExt(filePath);
+  return ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'oga', 'flac', 'opus'].includes(ext);
+}
+
+export function isMediaFile(filePath: string): boolean {
+  return isVideoFile(filePath) || isAudioFile(filePath);
+}
+
+export function isPdfFile(filePath: string): boolean {
+  return getLowerExt(filePath) === 'pdf';
+}
+
+export function isCsvFile(filePath: string): boolean {
+  const ext = getLowerExt(filePath);
+  return ext === 'csv' || ext === 'tsv';
+}
+
+export function formatFileBytes(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes) || bytes < 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
 export function isMarkdownFile(filePath: string): boolean {
-  const ext = filePath.toLowerCase().split('.').pop() || '';
+  const ext = getLowerExt(filePath);
   return ext === 'md' || ext === 'markdown' || ext === 'mdx';
 }
 
 export function isHtmlFile(filePath: string): boolean {
-  const ext = filePath.toLowerCase().split('.').pop() || '';
+  const ext = getLowerExt(filePath);
   return ext === 'html' || ext === 'htm';
 }
 

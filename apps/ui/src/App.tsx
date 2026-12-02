@@ -58,6 +58,29 @@ const CombinedDiffPane = lazy(() =>
 const GitGraphPane = lazy(() =>
   import('./components/editor/GitGraphPane').then((m) => ({ default: m.GitGraphPane })),
 );
+
+// Quietly warm up editor & Monaco chunks during browser idle time after initial render
+let editorPrewarmScheduled = false;
+function scheduleEditorIdlePrewarm(): void {
+  if (editorPrewarmScheduled || typeof window === 'undefined') return;
+  editorPrewarmScheduled = true;
+  const run = () => {
+    void import('./components/editor/FileViewerPane');
+    void import('./components/editor/DiffViewerPane');
+    void import('./components/editor/MonacoCodeSurface');
+    void import('./components/editor/monacoSetup').then((m) => m.ensureMonacoSetup());
+  };
+  window.setTimeout(() => {
+    const w = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+    };
+    if (typeof w.requestIdleCallback === 'function') {
+      w.requestIdleCallback(run, { timeout: 2500 });
+    } else {
+      run();
+    }
+  }, 1500);
+}
 import {
   resolveEditorTabId,
   type DiffSourceKind,
@@ -190,6 +213,10 @@ export default function App() {
   const [tabMeta, setTabMeta] = useState<Record<string, TabUIMeta>>(loadTabMeta);
   const usagePercentMode = useUsagePercentMode();
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
+
+  useEffect(() => {
+    scheduleEditorIdlePrewarm();
+  }, []);
 
   const updateTabMeta = useCallback((tabId: string, patch: Partial<TabUIMeta>) => {
     setTabMeta((prev) => {
@@ -695,9 +722,19 @@ export default function App() {
       setOpenEditorTabs((prev) => {
         const existingIdx = prev.findIndex((t) => t.id === id);
         if (existingIdx >= 0) {
-          if (!wantPreview && prev[existingIdx].isPreview) {
+          const cur = prev[existingIdx];
+          const needsPromote = !wantPreview && cur.isPreview;
+          const needsOIDUpdate =
+            (target.baseOID && target.baseOID !== cur.baseOID) ||
+            (target.headOID && target.headOID !== cur.headOID);
+          if (needsPromote || needsOIDUpdate) {
             const next = [...prev];
-            next[existingIdx] = { ...next[existingIdx], isPreview: false };
+            next[existingIdx] = {
+              ...cur,
+              isPreview: needsPromote ? false : cur.isPreview,
+              baseOID: target.baseOID ?? cur.baseOID,
+              headOID: target.headOID ?? cur.headOID,
+            };
             return next;
           }
           return prev;
@@ -712,6 +749,8 @@ export default function App() {
           originalPath: target.originalPath,
           baseRef: target.baseRef,
           commit: target.commit,
+          baseOID: target.baseOID,
+          headOID: target.headOID,
           isPreview: wantPreview,
         };
         if (wantPreview) {
@@ -2162,6 +2201,7 @@ export default function App() {
                           revealNonce={etab.revealNonce}
                           onDirtyChange={(dirty) => handleEditorDirtyChange(etab.id, dirty)}
                           onPromotePermanent={() => handlePromoteEditorTab(etab.id)}
+                          onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
                         />
                       ) : etab.mode === 'diff' ? (
                         <DiffViewerPane
@@ -2171,6 +2211,8 @@ export default function App() {
                           originalPath={etab.originalPath}
                           baseRef={etab.baseRef}
                           commit={etab.commit}
+                          baseOID={etab.baseOID}
+                          headOID={etab.headOID}
                           active={isVisible && isFocused}
                           onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
                         />
@@ -2185,6 +2227,8 @@ export default function App() {
                           initialScope={etab.diffSource || 'all'}
                           baseRef={etab.baseRef}
                           commit={etab.commit}
+                          baseOID={etab.baseOID}
+                          headOID={etab.headOID}
                           onOpenFile={(c, fp) => handleOpenFileTab(c, fp, { preview: false })}
                           onOpenDiff={(c, target) => handleOpenDiffTab(c, target, { preview: false })}
                         />

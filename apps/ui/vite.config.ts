@@ -50,10 +50,11 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       output: {
-        manualChunks: {
-          xterm: ['@xterm/xterm', '@xterm/addon-fit', '@xterm/addon-webgl'],
-          tanstack: ['@tanstack/react-query', '@tanstack/react-virtual'],
-          icons: ['lucide-react'],
+        manualChunks(id) {
+          if (id.includes('node_modules/@xterm/')) return 'xterm';
+          if (id.includes('node_modules/@tanstack/')) return 'tanstack';
+          if (id.includes('node_modules/lucide-react/')) return 'icons';
+          return undefined;
         },
       },
     },

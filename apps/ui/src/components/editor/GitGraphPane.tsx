@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   Check,
@@ -63,6 +63,7 @@ export function GitGraphPane({
   onOpenDiff?: (cwd: string, target: WorkspaceDiffTarget, opts?: { preview?: boolean; splitRight?: boolean }) => void;
 }) {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const scrollRef = useRef<HTMLDivElement>(null);
   const [filter, setFilter] = useState('');
   const [selectedCommit, setSelectedCommit] = useState<GitHistoryCommit | null>(null);
@@ -364,6 +365,33 @@ export function GitGraphPane({
                     key={file.path}
                     type="button"
                     title={file.orig_path ? `${file.orig_path} → ${file.path}` : file.path}
+                    onMouseEnter={() => {
+                      void queryClient.prefetchQuery({
+                        queryKey: [
+                          'workspace-git-file-diff',
+                          cwd,
+                          file.path,
+                          false,
+                          false,
+                          true,
+                          '',
+                          activeCommit.hash,
+                          'omitPatch',
+                        ],
+                        queryFn: () =>
+                          api.workspaceGitFileDiff(cwd, file.path, {
+                            staged: false,
+                            untracked: false,
+                            committed: true,
+                            originalPath: file.orig_path,
+                            commit: activeCommit.hash,
+                            baseOID: commitFilesQ.data?.base_oid,
+                            headOID: commitFilesQ.data?.head_oid,
+                            omitPatch: true,
+                          }),
+                        staleTime: Infinity,
+                      });
+                    }}
                     onClick={() =>
                       onOpenDiff?.(
                         cwd,
@@ -374,6 +402,8 @@ export function GitGraphPane({
                           committed: true,
                           originalPath: file.orig_path,
                           commit: activeCommit.hash,
+                          baseOID: commitFilesQ.data?.base_oid,
+                          headOID: commitFilesQ.data?.head_oid,
                         },
                         { preview: true },
                       )

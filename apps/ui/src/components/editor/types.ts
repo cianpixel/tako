@@ -17,6 +17,8 @@ export interface WorkspaceEditorTab {
   originalPath?: string;
   baseRef?: string;
   commit?: string;
+  baseOID?: string;
+  headOID?: string;
 }
 
 export function makeEditorTabId(

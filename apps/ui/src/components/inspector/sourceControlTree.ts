@@ -9,6 +9,8 @@ export type SourceEntry = GitFileChange & {
   originalPath?: string;
   baseRef?: string;
   commit?: string;
+  baseOID?: string;
+  headOID?: string;
 };
 export type SourceRow = {
   key: string;

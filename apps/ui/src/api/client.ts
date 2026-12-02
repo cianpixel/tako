@@ -356,6 +356,7 @@ export interface WorkspaceFileContent {
   path: string;
   content: string;
   size: number;
+  mtime_ms?: number;
   is_binary: boolean;
   truncated: boolean;
 }
@@ -403,7 +404,18 @@ export interface GitStatusResponse {
   head_oid?: string;
 }
 
-export type WorkspaceDiffTarget = { path: string; staged: boolean; untracked: boolean; committed?: boolean; originalPath?: string; baseRef?: string; commit?: string; scope?: 'all' | 'staged' | 'unstaged' | 'untracked' | 'committed' };
+export type WorkspaceDiffTarget = {
+  path: string;
+  staged: boolean;
+  untracked: boolean;
+  committed?: boolean;
+  originalPath?: string;
+  baseRef?: string;
+  commit?: string;
+  baseOID?: string;
+  headOID?: string;
+  scope?: 'all' | 'staged' | 'unstaged' | 'untracked' | 'committed';
+};
 export type GitActionResponse = { ok: boolean; output?: string; warning?: string; status: GitStatusResponse; history?: WorkspaceHistory };
 export type GitHistoryCommit = { hash: string; parents: string[]; author: string; timestamp: number; subject: string; refs: string };
 export type GitCompareResponse = {
@@ -761,10 +773,21 @@ export const api = {
     const sp = new URLSearchParams({ cwd, path: filePath });
     return request<WorkspaceFileContent>(`/api/v1/workspace/file?${sp.toString()}`);
   },
-  workspaceWriteFile: (cwd: string, filePath: string, content: string) =>
-    request<{ path: string; size: number }>('/api/v1/workspace/file', {
+  workspaceWriteFile: (
+    cwd: string,
+    filePath: string,
+    content: string,
+    opts?: { expectedMtimeMs?: number; force?: boolean },
+  ) =>
+    request<{ path: string; size: number; mtime_ms?: number }>('/api/v1/workspace/file', {
       method: 'PUT',
-      body: JSON.stringify({ cwd, path: filePath, content }),
+      body: JSON.stringify({
+        cwd,
+        path: filePath,
+        content,
+        ...(opts?.expectedMtimeMs !== undefined ? { expected_mtime_ms: opts.expectedMtimeMs } : {}),
+        ...(opts?.force ? { force: true } : {}),
+      }),
     }),
   workspaceFileOperation: (body: {
     cwd: string;
@@ -853,7 +876,17 @@ export const api = {
   workspaceGitFileDiff: (
     cwd: string,
     filePath: string,
-    opts?: { staged?: boolean; untracked?: boolean; committed?: boolean; originalPath?: string; baseRef?: string; commit?: string },
+    opts?: {
+      staged?: boolean;
+      untracked?: boolean;
+      committed?: boolean;
+      originalPath?: string;
+      baseRef?: string;
+      commit?: string;
+      baseOID?: string;
+      headOID?: string;
+      omitPatch?: boolean;
+    },
   ) => {
     const sp = new URLSearchParams({ cwd, path: filePath });
     if (opts?.staged) sp.set('staged', 'true');
@@ -862,6 +895,9 @@ export const api = {
     if (opts?.originalPath) sp.set('original_path', opts.originalPath);
     if (opts?.baseRef) sp.set('base_ref', opts.baseRef);
     if (opts?.commit) sp.set('commit', opts.commit);
+    if (opts?.baseOID) sp.set('base_oid', opts.baseOID);
+    if (opts?.headOID) sp.set('head_oid', opts.headOID);
+    if (opts?.omitPatch) sp.set('omit_patch', '1');
     return request<GitFileDiffResponse>(`/api/v1/workspace/git/file-diff?${sp.toString()}`);
   },
   workspaceGitStage: (cwd: string, paths?: string[], all?: boolean) =>

@@ -33,6 +33,7 @@ type workspaceFileContent struct {
 	Path      string `json:"path"`
 	Content   string `json:"content"`
 	Size      int64  `json:"size"`
+	MtimeMs   int64  `json:"mtime_ms,omitempty"`
 	IsBinary  bool   `json:"is_binary"`
 	Truncated bool   `json:"truncated"`
 }
@@ -336,7 +337,9 @@ func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "INVALID_PATH", err.Error())
 		return
 	}
-	s.gitWatcher.EnsureWatching(absRoot, nil)
+	if s.gitWatcher != nil {
+		s.gitWatcher.EnsureWatching(absRoot, nil)
+	}
 	info, err := os.Stat(targetFile)
 	if err != nil {
 		writeErr(w, 404, "FILE_NOT_FOUND", err.Error())
@@ -346,7 +349,7 @@ func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "IS_DIRECTORY", "requested path is a directory")
 		return
 	}
-	const maxBytes = 512 * 1024
+	const maxBytes = 2 * 1024 * 1024
 	f, err := os.Open(targetFile)
 	if err != nil {
 		writeErr(w, 400, "READ_FILE_FAILED", err.Error())
@@ -355,10 +358,20 @@ func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 	defer f.Close()
 
 	buf := make([]byte, minInt64(info.Size(), maxBytes))
-	n, _ := f.Read(buf)
+	n, _ := io.ReadFull(f, buf)
 	buf = buf[:n]
 	truncated := info.Size() > maxBytes
-	isBin := bytes.IndexByte(buf, 0) >= 0 || !utf8.Valid(buf)
+	if truncated {
+		// Avoid splitting a multi-byte UTF-8 rune right at the truncation boundary.
+		for len(buf) > 0 && !utf8.Valid(buf) {
+			last := buf[len(buf)-1]
+			if last < 0x80 || len(buf) <= n-4 {
+				break
+			}
+			buf = buf[:len(buf)-1]
+		}
+	}
+	isBin := isBinaryBytes(buf)
 	content := ""
 	if !isBin {
 		content = string(buf)
@@ -367,6 +380,7 @@ func (s *Server) handleWorkspaceFile(w http.ResponseWriter, r *http.Request) {
 		Path:      filepath.ToSlash(rel),
 		Content:   content,
 		Size:      info.Size(),
+		MtimeMs:   info.ModTime().UnixMilli(),
 		IsBinary:  isBin,
 		Truncated: truncated,
 	})
