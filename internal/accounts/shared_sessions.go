@@ -11,11 +11,12 @@ import (
 	"strings"
 
 	"github.com/tako-dev/tako/internal/config"
+	"github.com/tako-dev/tako/internal/providers"
 )
 
 // EnableSharedCodexSessions configures a single shared Codex sessions directory (e.g. ~/.codex/sessions)
-// and links every registered Codex account's CODEX_HOME/sessions to it via an NTFS Directory Junction
-// (on Windows) or symlink (on Unix), safely merging any existing session files first.
+// and shared CODEX_SQLITE_HOME (its parent ~/.codex), linking every registered Codex account's
+// CODEX_HOME/sessions via an NTFS Directory Junction (on Windows) or symlink (on Unix).
 func (s *Service) EnableSharedCodexSessions(sharedDir string) error {
 	clean := config.CleanDisplayPath(sharedDir)
 	if clean == "" {
@@ -24,8 +25,28 @@ func (s *Service) EnableSharedCodexSessions(sharedDir string) error {
 	if err := os.MkdirAll(clean, 0o700); err != nil {
 		return fmt.Errorf("create shared codex sessions dir: %w", err)
 	}
+	sqliteDir := config.CleanDisplayPath(filepath.Dir(clean))
+	if sqliteDir != "" {
+		_ = os.MkdirAll(sqliteDir, 0o700)
+	}
+	s.mu.Lock()
 	s.sharedCodexSessionsDir = clean
+	s.sharedCodexSqliteDir = sqliteDir
+	s.mu.Unlock()
 	return s.EnsureAllCodexSharedSessions()
+}
+
+// SharedCodexSqliteDir returns the configured shared CODEX_SQLITE_HOME directory (or empty if disabled).
+func (s *Service) SharedCodexSqliteDir() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.sharedCodexSqliteDir
+}
+
+// CodexEnv builds the child environment for a Codex account, isolating CODEX_HOME (auth.json)
+// while pointing CODEX_SQLITE_HOME to the shared local SQLite store when enabled.
+func (s *Service) CodexEnv(codexHome string) []string {
+	return providers.FilteredEnvWithCodexHomeAndSqlite(codexHome, s.SharedCodexSqliteDir())
 }
 
 // EnsureAllCodexSharedSessions links all currently registered Codex accounts to the shared sessions dir.
@@ -67,6 +88,9 @@ func (s *Service) ensureSharedSessionsForHome(codexHome string) error {
 	if err := os.MkdirAll(codexHome, 0o700); err != nil {
 		return err
 	}
+
+	// Automatic per-account SQLite goal merging is intentionally disabled for now:
+	// s.ensureSharedSqliteGoalsForHome(codexHome)
 
 	// Check existing entry at `<codexHome>/sessions`
 	fi, lstatErr := os.Lstat(linkPath)

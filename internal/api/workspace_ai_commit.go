@@ -303,7 +303,11 @@ func (s *Server) runCodexCommitMessage(
 	cmd.Dir = cwd
 	var baseEnv []string
 	if codexHome := s.resolveCodexHomeForWorkspace(cwd); codexHome != "" {
-		baseEnv = providers.FilteredEnvWithCodexHome(codexHome)
+		if s.Accounts != nil {
+			baseEnv = s.Accounts.CodexEnv(codexHome)
+		} else {
+			baseEnv = providers.FilteredEnvWithCodexHome(codexHome)
+		}
 	} else {
 		baseEnv = os.Environ()
 	}

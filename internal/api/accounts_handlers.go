@@ -9,7 +9,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/tako-dev/tako/internal/providers"
 	"github.com/tako-dev/tako/internal/terminal"
 )
 
@@ -64,7 +63,7 @@ func (s *Server) handleCreateCodexAccount(w http.ResponseWriter, r *http.Request
 		Shell:       s.resolveDefaultShell(),
 		Command:     loginCmd,
 		CWD:         cwd,
-		Env:         providers.FilteredEnvWithCodexHome(acc.HomePath),
+		Env:         s.Accounts.CodexEnv(acc.HomePath),
 		Cols:        100,
 		Rows:        30,
 		ClientID:    body.ClientID,

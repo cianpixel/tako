@@ -480,16 +480,26 @@ func readStrClaim(m map[string]any, k string) string {
 // FilteredEnvWithCodexHome constructs a clean child environment with explicit CODEX_HOME
 // so credentials never leak across accounts.
 func FilteredEnvWithCodexHome(codexHome string) []string {
+	return FilteredEnvWithCodexHomeAndSqlite(codexHome, "")
+}
+
+// FilteredEnvWithCodexHomeAndSqlite constructs a clean child environment with per-account
+// CODEX_HOME (isolating auth.json credentials) and optional shared CODEX_SQLITE_HOME
+// (sharing goals_1.sqlite / state_5.sqlite across accounts on local storage).
+func FilteredEnvWithCodexHomeAndSqlite(codexHome, sqliteHome string) []string {
 	var env []string
 	for _, kv := range os.Environ() {
 		upper := strings.ToUpper(kv)
-		if strings.HasPrefix(upper, "CODEX_HOME=") {
+		if strings.HasPrefix(upper, "CODEX_HOME=") || strings.HasPrefix(upper, "CODEX_SQLITE_HOME=") {
 			continue
 		}
 		env = append(env, kv)
 	}
-	if codexHome != "" {
-		env = append(env, "CODEX_HOME="+codexHome)
+	if strings.TrimSpace(codexHome) != "" {
+		env = append(env, "CODEX_HOME="+strings.TrimSpace(codexHome))
+	}
+	if strings.TrimSpace(sqliteHome) != "" {
+		env = append(env, "CODEX_SQLITE_HOME="+strings.TrimSpace(sqliteHome))
 	}
 	return env
 }

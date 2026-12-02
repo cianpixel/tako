@@ -39,6 +39,7 @@ type Service struct {
 	db                     *sql.DB
 	codexHomesDir          string
 	sharedCodexSessionsDir string
+	sharedCodexSqliteDir   string
 	mu                     sync.RWMutex
 	codexHookCmd           string
 }

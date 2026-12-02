@@ -285,7 +285,7 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 	var accName string
 	if a := s.resolveCodexAccountForCWD(cwd, body.AccountID, prjDefaultAccID); a != nil {
 		if a.Provider == "codex" && a.HomePath != "" {
-			env = providers.FilteredEnvWithCodexHome(a.HomePath)
+			env = s.Accounts.CodexEnv(a.HomePath)
 		}
 		// Only attach account badge/owner metadata to the tab when explicitly requested or running Codex.
 		if explicitAccount || isCodexCmd {
@@ -363,7 +363,7 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 	}
 	var env []string
 	if acc := s.resolveCodexAccountForCWD(cwd, body.AccountID, nil); acc != nil && acc.HomePath != "" {
-		env = providers.FilteredEnvWithCodexHome(acc.HomePath)
+		env = s.Accounts.CodexEnv(acc.HomePath)
 	}
 	var cmd *exec.Cmd
 	switch strings.ToLower(strings.TrimSpace(body.App)) {
