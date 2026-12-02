@@ -72,7 +72,13 @@ import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
 import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
-import { normalizePathKey, pathsMatch, suggestWorkspaceName } from './utils/workspaceNames';
+import {
+  loadProjectSetupScript,
+  normalizePathKey,
+  normalizeProjectSetupScript,
+  pathsMatch,
+  suggestWorkspaceName,
+} from './utils/workspaceNames';
 import {
   Ban,
   ChevronRight,
@@ -310,10 +316,13 @@ export default function App() {
   useEffect(() => {
     if (activeProjectId) {
       localStorage.setItem('tako_active_project', activeProjectId);
+      if (isAuthed) {
+        void api.prepareWorktree(activeProjectId).catch(() => {});
+      }
     } else {
       localStorage.removeItem('tako_active_project');
     }
-  }, [activeProjectId]);
+  }, [activeProjectId, isAuthed]);
 
   const startResizeLeft = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -1018,13 +1027,28 @@ export default function App() {
     async (projectId: string) => {
       const [wtsRes, branchesRes] = await Promise.all([
         api.listWorktrees(projectId).catch(() => ({ items: [] })),
-        api.listBranches(projectId).catch(() => ({ items: [] })),
+        api.listBranches(projectId).catch(() => ({ items: [], remote_items: [] })),
       ]);
-      const branch = suggestWorkspaceName(wtsRes.items, branchesRes.items);
+      const remoteLeaves = (branchesRes.remote_items ?? []).map((r) => {
+        const idx = r.indexOf('/');
+        return idx >= 0 ? r.slice(idx + 1) : r;
+      });
+      const branch = suggestWorkspaceName(wtsRes.items, [...branchesRes.items, ...remoteLeaves]);
       const wt = await api.createWorktree(projectId, { branch });
       qc.invalidateQueries({ queryKey: ['worktrees', projectId] });
       qc.invalidateQueries({ queryKey: ['branches', projectId] });
       selectWorkspace(projectId, wt.path, wt.branch);
+      const normalizedSetup = normalizeProjectSetupScript(loadProjectSetupScript(projectId));
+      if (normalizedSetup) {
+        await handleNewTerminal(
+          normalizedSetup,
+          undefined,
+          false,
+          wt.path,
+          projectId,
+          wt.branch,
+        );
+      }
       await handleNewTerminal(
         buildAgentLaunchCommand('codex'),
         undefined,

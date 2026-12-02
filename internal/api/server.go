@@ -48,9 +48,12 @@ type Server struct {
 	codexProbe  providers.ProviderProbe
 	agyProbe    providers.ProviderProbe
 	gitWatcher  *gitWatchManager
-	fileOpsInit sync.Once
-	fileOps     *workspaceFileOperationManager
-	listenAddr  string
+	fileOpsInit      sync.Once
+	fileOps          *workspaceFileOperationManager
+	firstWorkMu      sync.Mutex
+	firstWorkBusy    map[string]bool
+	firstWorkSettled map[string]bool
+	listenAddr       string
 	lanApplyFn  func(enabled bool) bool
 	lanStatusFn func() bool
 }
@@ -164,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("DELETE /api/v1/projects/{id}", s.handleDeleteProject)
 	apiMux.HandleFunc("GET /api/v1/projects/{id}/worktrees", s.handleListWorktrees)
 	apiMux.HandleFunc("POST /api/v1/projects/{id}/worktrees", s.handleCreateWorktree)
+	apiMux.HandleFunc("POST /api/v1/projects/{id}/worktrees/prepare", s.handlePrepareWorktree)
 	apiMux.HandleFunc("DELETE /api/v1/projects/{id}/worktrees", s.handleDeleteWorktree)
 	apiMux.HandleFunc("GET /api/v1/projects/{id}/branches", s.handleListBranches)
 

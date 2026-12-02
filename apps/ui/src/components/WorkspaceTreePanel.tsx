@@ -982,14 +982,28 @@ const ProjectWorkspacesGroup: React.FC<{
   };
 
   const finishWorktreeDeleted = (wt: Worktree) => {
-    // Detach any child worktrees that were nested under the deleted worktree.
+    // Detach any child worktrees that were nested under the deleted worktree, and remove stale metadata for the deleted worktree.
+    const deletedKey = normalizePathKey(wt.path);
+    const curMeta = loadWorktreeMetaMap();
+    let metaChanged = false;
+    const nextMeta: WorktreeUIMetaMap = { ...curMeta };
+    if (deletedKey && nextMeta[deletedKey]) {
+      delete nextMeta[deletedKey];
+      metaChanged = true;
+    }
     for (const other of rawWorktrees) {
-      const pPath = wtMetaMap[normalizePathKey(other.path)]?.parentPath;
+      const otherKey = normalizePathKey(other.path);
+      const pPath = nextMeta[otherKey]?.parentPath;
       if (pPath && pathsMatch(pPath, wt.path)) {
-        onUpdateWtMeta(other.path, { parentPath: undefined });
+        nextMeta[otherKey] = { ...nextMeta[otherKey], parentPath: undefined };
+        metaChanged = true;
       }
     }
+    if (metaChanged) {
+      saveWorktreeMetaMap(nextMeta);
+    }
     qc.invalidateQueries({ queryKey: ['worktrees', project.id] });
+    qc.invalidateQueries({ queryKey: ['branches', project.id] });
     qc.invalidateQueries({ queryKey: ['terminals'] });
     if (pathsMatch(activeWorktreePath, wt.path)) {
       onSelectWorktree(project.id, project.display_path, project.git_branch);

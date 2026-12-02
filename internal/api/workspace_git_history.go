@@ -133,6 +133,27 @@ type workspaceGitHistoryCommit struct {
 	Refs      string   `json:"refs"`
 }
 
+func resolveWorkspaceDefaultCompareBase(ctx context.Context, cwd, head string) string {
+	// Prefer the recorded creation base ref (branch.<name>.base) set when Tako created the worktree (mirrors Orca).
+	if symOut, _, symErr := runGitReadOnlyCommand(ctx, cwd, "symbolic-ref", "--quiet", "--short", "HEAD"); symErr == nil {
+		if curBranch := strings.TrimSpace(symOut); curBranch != "" {
+			if cfgBase, _, cfgErr := runGitReadOnlyCommand(ctx, cwd, "config", "--get", "branch."+curBranch+".base"); cfgErr == nil {
+				if recorded := strings.TrimSpace(cfgBase); recorded != "" && recorded != curBranch {
+					if oid, vErr := verifyWorkspaceGitRef(ctx, cwd, recorded); vErr == nil && oid != "" {
+						return recorded
+					}
+				}
+			}
+		}
+	}
+	for _, candidate := range []string{"origin/main", "main", "origin/master", "master", "@{upstream}"} {
+		if oid, err := verifyWorkspaceGitRef(ctx, cwd, candidate); err == nil && oid != head {
+			return candidate
+		}
+	}
+	return ""
+}
+
 func (s *Server) handleWorkspaceGitHistory(w http.ResponseWriter, r *http.Request) {
 	cwd, _, err := resolveSafeWorkspacePath(r.URL.Query().Get("cwd"), "")
 	if err != nil {
@@ -163,12 +184,7 @@ func (s *Server) handleWorkspaceGitHistory(w http.ResponseWriter, r *http.Reques
 	if scope == "branch" {
 		if base == "" {
 			head, _ := verifyWorkspaceGitRef(r.Context(), cwd, "HEAD")
-			for _, candidate := range []string{"origin/main", "main", "origin/master", "master", "@{upstream}"} {
-				if oid, err := verifyWorkspaceGitRef(r.Context(), cwd, candidate); err == nil && oid != head {
-					base = candidate
-					break
-				}
-			}
+			base = resolveWorkspaceDefaultCompareBase(r.Context(), cwd, head)
 		}
 		if base != "" {
 			if baseOID, err := verifyWorkspaceGitRef(r.Context(), cwd, base); err == nil {
@@ -255,12 +271,7 @@ func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (wor
 	}
 	result.HeadOID = head
 	if base == "" {
-		for _, candidate := range []string{"origin/main", "main", "origin/master", "master", "@{upstream}"} {
-			if oid, err := verifyWorkspaceGitRef(ctx, cwd, candidate); err == nil && oid != head {
-				base = candidate
-				break
-			}
-		}
+		base = resolveWorkspaceDefaultCompareBase(ctx, cwd, head)
 		if base == "" {
 			base = "@{upstream}"
 		}

@@ -3,7 +3,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, Worktree } from '../api/client';
 import { loadSettings } from '../utils/settings';
 import { pushSyncedPref } from '../utils/syncedPrefs';
-import { slugifyBranchName, suggestWorkspaceName } from '../utils/workspaceNames';
+import {
+  loadProjectSetupScript,
+  normalizeProjectSetupScript,
+  SETUP_SCRIPTS_STORAGE_KEY,
+  slugifyBranchName,
+  suggestWorkspaceName,
+} from '../utils/workspaceNames';
 import { ChevronDown, Dices, Folder, GitBranch, Plus, Terminal as TerminalIcon, Wrench, X } from 'lucide-react';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { TakoSelect } from './TakoSelect';
@@ -17,18 +23,6 @@ export interface WorkspaceCreatedAction {
   launchMode: WorkspaceLaunchMode;
   accountId?: string;
   setupScript?: string;
-}
-
-const SETUP_SCRIPTS_STORAGE_KEY = 'tako_project_setup_scripts_v1';
-
-function loadProjectSetupScript(projectId: string): string {
-  try {
-    const raw = localStorage.getItem(SETUP_SCRIPTS_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    return typeof parsed[projectId] === 'string' ? parsed[projectId] : '';
-  } catch {
-    return '';
-  }
 }
 
 function saveProjectSetupScript(projectId: string, script: string): void {
@@ -87,6 +81,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       setBranchInput('');
       setBaseBranch('');
       setErr(null);
+      void api.prepareWorktree(projectId).catch(() => {});
       setTimeout(() => inputRef.current?.focus(), 20);
     }
   }, [projectId, projects]);
@@ -126,13 +121,39 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
   const [randomSeed, setRandomSeed] = useState(0);
   const suggestedName = useMemo(() => {
     void randomSeed;
-    return suggestWorkspaceName(worktreesQ.data?.items ?? [], branchesQ.data?.items ?? []);
+    const local = branchesQ.data?.items ?? [];
+    const remoteLeaves = (branchesQ.data?.remote_items ?? []).map((r) => {
+      const idx = r.indexOf('/');
+      return idx >= 0 ? r.slice(idx + 1) : r;
+    });
+    return suggestWorkspaceName(worktreesQ.data?.items ?? [], [...local, ...remoteLeaves]);
   }, [worktreesQ.data, branchesQ.data, randomSeed]);
+
+  const existingBranches = branchesQ.data?.items ?? [];
+  const remoteBranches = branchesQ.data?.remote_items ?? [];
+  const baseBranchOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: { value: string; label: string }[] = [
+      { value: '', label: `HEAD (${activeProject?.git_branch || 'main'})` },
+    ];
+    for (const b of existingBranches) {
+      if (!seen.has(b)) {
+        seen.add(b);
+        opts.push({ value: b, label: b });
+      }
+    }
+    for (const rb of remoteBranches) {
+      if (!seen.has(rb)) {
+        seen.add(rb);
+        opts.push({ value: rb, label: rb });
+      }
+    }
+    return opts;
+  }, [activeProject?.git_branch, existingBranches, remoteBranches]);
 
   if (!projectId) return null;
 
   const effectiveBranch = slugifyBranchName(branchInput) || suggestedName;
-  const existingBranches = branchesQ.data?.items ?? [];
   const isExistingBranch = existingBranches.some((b) => b.toLowerCase() === effectiveBranch.toLowerCase());
   const existingWorktreeForBranch = (worktreesQ.data?.items ?? []).find(
     (wt) => wt.branch && wt.branch.toLowerCase() === effectiveBranch.toLowerCase(),
@@ -164,11 +185,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
       });
       qc.invalidateQueries({ queryKey: ['worktrees', selectedProjectId] });
       qc.invalidateQueries({ queryKey: ['branches', selectedProjectId] });
-      const normalizedSetup = setupScript
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .join('; ');
+      const normalizedSetup = normalizeProjectSetupScript(setupScript);
       onCreated({
         projectId: selectedProjectId,
         worktree: wt,
@@ -236,6 +253,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                   const nextScript = loadProjectSetupScript(pid);
                   setSetupScript(nextScript);
                   setSetupScriptOpen(Boolean(nextScript.trim()));
+                  void api.prepareWorktree(pid).catch(() => {});
                 }}
                 className="w-full h-9 rounded-lg bg-[#121212] border-white/[0.08] font-medium"
                 options={projects.map((p) => ({ value: p.id, label: p.name }))}
@@ -252,10 +270,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
                 disabled={isExistingBranch}
                 mono
                 className="w-full h-9 rounded-lg bg-[#121212] border-white/[0.08]"
-                options={[
-                  { value: '', label: `HEAD (${activeProject?.git_branch || 'main'})` },
-                  ...existingBranches.map((b) => ({ value: b, label: b })),
-                ]}
+                options={baseBranchOptions}
               />
             </div>
           </div>

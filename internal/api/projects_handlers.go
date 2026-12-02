@@ -227,12 +227,22 @@ func (s *Server) handleListWorktrees(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleListBranches(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	items, err := s.Projects.ListBranches(r.Context(), id)
+	cat, err := s.Projects.ListBranchCatalog(r.Context(), id)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	writeJSON(w, http.StatusOK, cat)
+}
+
+func (s *Server) handlePrepareWorktree(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, err := s.Projects.Get(id); err != nil {
+		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
+		return
+	}
+	s.Projects.EnsureWorktreePreparedAsync(id)
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "warming"})
 }
 
 func (s *Server) handleCreateWorktree(w http.ResponseWriter, r *http.Request) {
@@ -269,9 +279,18 @@ func (s *Server) handleDeleteWorktree(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "path is required")
 		return
 	}
-	if err := s.Projects.RemoveWorktree(r.Context(), id, body.Path, body.Force); err != nil {
+	res, err := s.Projects.RemoveWorktreeWithResult(r.Context(), id, body.Path, body.Force)
+	if err != nil {
 		if errors.Is(err, projects.ErrWorktreeDirty) {
 			writeErr(w, http.StatusConflict, "WORKTREE_DIRTY", err.Error())
+			return
+		}
+		if errors.Is(err, projects.ErrWorktreeLocked) {
+			writeErr(w, http.StatusConflict, "WORKTREE_LOCKED", err.Error())
+			return
+		}
+		if errors.Is(err, projects.ErrWorktreeSubmodule) {
+			writeErr(w, http.StatusConflict, "WORKTREE_SUBMODULE", err.Error())
 			return
 		}
 		if errors.Is(err, projects.ErrMainWorktree) {
@@ -281,7 +300,11 @@ func (s *Server) handleDeleteWorktree(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "WORKTREE_REMOVE_FAILED", err.Error())
 		return
 	}
-	s.Events.Publish("project.updated", map[string]string{"id": id, "removed_worktree": body.Path})
-	writeJSON(w, http.StatusOK, map[string]string{"removed": body.Path})
+	s.Events.Publish("project.updated", map[string]any{
+		"id":               id,
+		"removed_worktree": res.Removed,
+		"deleted_branch":   res.DeletedBranch,
+	})
+	writeJSON(w, http.StatusOK, res)
 }
 

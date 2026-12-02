@@ -45,7 +45,7 @@ export const TAKO_WORKSPACE_NAMES = [
   'leopard',
   'whale-shark',
   'sunfish',
-  'Triggerfish',
+  'triggerfish',
   'parrotfish',
   'angelfish',
   'clownfish',
@@ -170,6 +170,26 @@ export function suggestWorkspaceName(existingWorktrees: Worktree[], existingBran
     tier += 1;
   }
   return `workspace-${Date.now().toString(36)}`;
+}
+
+export const SETUP_SCRIPTS_STORAGE_KEY = 'tako_project_setup_scripts_v1';
+
+export function loadProjectSetupScript(projectId: string): string {
+  try {
+    const raw = localStorage.getItem(SETUP_SCRIPTS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    return typeof parsed[projectId] === 'string' ? parsed[projectId] : '';
+  } catch {
+    return '';
+  }
+}
+
+export function normalizeProjectSetupScript(script: string): string {
+  return script
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('; ');
 }
 
 export function slugifyBranchName(input: string): string {

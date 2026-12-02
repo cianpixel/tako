@@ -68,6 +68,18 @@ export interface Worktree {
   is_main: boolean;
   dirty_count: number;
   is_git: boolean;
+  locked?: boolean;
+  lock_reason?: string;
+  is_sparse?: boolean;
+}
+
+export interface RemoveWorktreeResult {
+  removed: string;
+  deleted_branch?: string;
+  preserved_branch?: {
+    branch: string;
+    head?: string;
+  };
 }
 
 export interface AccountBadge {
@@ -662,11 +674,14 @@ export const api = {
     request<Project>(`/api/v1/projects/${id}`, { method: 'PATCH', body: JSON.stringify(patch) }),
   deleteProject: (id: string) => request<{ deleted: string }>(`/api/v1/projects/${id}`, { method: 'DELETE' }),
   listWorktrees: (projectId: string) => request<{ items: Worktree[] }>(`/api/v1/projects/${projectId}/worktrees`),
-  listBranches: (projectId: string) => request<{ items: string[] }>(`/api/v1/projects/${projectId}/branches`),
+  listBranches: (projectId: string) =>
+    request<{ items: string[]; remote_items?: string[] }>(`/api/v1/projects/${projectId}/branches`),
+  prepareWorktree: (projectId: string) =>
+    request<{ status: string }>(`/api/v1/projects/${projectId}/worktrees/prepare`, { method: 'POST' }),
   createWorktree: (projectId: string, body: { branch: string; base_branch?: string; path?: string }) =>
     request<Worktree>(`/api/v1/projects/${projectId}/worktrees`, { method: 'POST', body: JSON.stringify(body) }),
   removeWorktree: (projectId: string, path: string, force = false) =>
-    request<{ removed: string }>(`/api/v1/projects/${projectId}/worktrees`, {
+    request<RemoveWorktreeResult>(`/api/v1/projects/${projectId}/worktrees`, {
       method: 'DELETE',
       body: JSON.stringify({ path, force }),
     }),

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,7 +32,11 @@ type Project struct {
 }
 
 type Service struct {
-	db *sql.DB
+	db        *sql.DB
+	prepMu    sync.Mutex
+	prepSlots map[string]*preparedWorktreeSlot
+	scanMu    sync.Mutex
+	inflight  map[string]*inflightWorktreeScan
 }
 
 func NewService(db *sql.DB) *Service {
@@ -184,6 +189,7 @@ func (s *Service) Update(id string, name *string, defaultAccID *string, clearDef
 }
 
 func (s *Service) Delete(id string) error {
+	s.DiscardProjectPreparations(context.Background(), id)
 	res, err := s.db.Exec(`DELETE FROM projects WHERE id=?`, id)
 	if err != nil {
 		return err

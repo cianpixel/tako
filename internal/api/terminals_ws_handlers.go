@@ -607,7 +607,7 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 		nativeSessionID = body.ConversationIDAlt
 	}
 	if evName != "" {
-		s.Terminals.ApplyHookEvent(termID, terminal.AgentHook{
+		info, _ := s.Terminals.ApplyHookEvent(termID, terminal.AgentHook{
 			Event:             evName,
 			Tool:              toolName,
 			Prompt:            prompt,
@@ -624,6 +624,9 @@ func (s *Server) handleAgentHook(w http.ResponseWriter, r *http.Request) {
 			StepIdx:           body.StepIdx,
 			ToolInputIsDaemon: toolInputIsDaemon,
 		})
+		if info.Status == "running" && info.ActivityState == "working" && agentID == "" && strings.TrimSpace(prompt) != "" {
+			s.maybeAutoRenameBranchOnFirstWork(info.CWD, prompt)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

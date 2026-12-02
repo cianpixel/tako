@@ -105,7 +105,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
-      if (!useForce && /modified|untracked|dirty|--force/i.test(msg)) {
+      if (!useForce && /modified|untracked|dirty|locked|submodule|--force/i.test(msg)) {
         setForce(true);
       }
     } finally {
@@ -188,14 +188,14 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
             <p className="text-[11.5px] text-[#acacac] leading-relaxed">
               {t(
                 'worktree.cleanDeleteDesc',
-                'This worktree has no uncommitted changes. Its folder will be removed from disk (Git branch history is preserved).',
+                'This worktree has no uncommitted changes. Its folder will be removed and any unmerged commits on its branch are preserved.',
               )}
             </p>
           )}
 
           {/* Checkboxes */}
           <div className="space-y-2 pt-0.5">
-            {isDirty && (
+            {(isDirty || force) && (
               <label className="flex items-center gap-2 text-[11.5px] text-[#e5e5e5] cursor-pointer select-none">
                 <input
                   type="checkbox"
