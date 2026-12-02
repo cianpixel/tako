@@ -90,6 +90,7 @@ import { splitPathDisplay } from './components/editor/syntax';
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
+import { PairingScreen } from './components/PairingScreen';
 import { formatCompactTokens, formatUSD, useUsagePercentMode } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
@@ -185,12 +186,6 @@ export default function App() {
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
-  const [pairCodeInput, setPairCodeInput] = useState('');
-  const [pairDeviceName, setPairDeviceName] = useState(() =>
-    /iPhone|iPad|Android/i.test(navigator.userAgent) ? 'My Phone' : 'Remote Browser',
-  );
-  const [pairErr, setPairErr] = useState<string | null>(null);
-  const [pairBusy, setPairBusy] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState<string | undefined>(
     () => localStorage.getItem('tako_active_project') || undefined,
   );
@@ -213,10 +208,6 @@ export default function App() {
   const [tabMeta, setTabMeta] = useState<Record<string, TabUIMeta>>(loadTabMeta);
   const usagePercentMode = useUsagePercentMode();
   const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
-
-  useEffect(() => {
-    scheduleEditorIdlePrewarm();
-  }, []);
 
   const updateTabMeta = useCallback((tabId: string, patch: Partial<TabUIMeta>) => {
     setTabMeta((prev) => {
@@ -301,8 +292,27 @@ export default function App() {
     return () => window.removeEventListener('tako:open-settings', onOpenSettings);
   }, [openSettings]);
 
-  const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, refetchInterval: 20000 });
+  const healthQ = useQuery({
+    queryKey: ['health'],
+    queryFn: api.health,
+    retry: (failureCount, err) => {
+      const status = (err as { status?: number } | null)?.status;
+      if (status === 401 || status === 403) return false;
+      return failureCount < 1;
+    },
+    refetchInterval: (query) => {
+      const status = (query.state.error as { status?: number } | null)?.status;
+      if (status === 401 || status === 403) return false;
+      return 20000;
+    },
+  });
   const isAuthed = healthQ.isSuccess;
+
+  useEffect(() => {
+    if (isAuthed) {
+      scheduleEditorIdlePrewarm();
+    }
+  }, [isAuthed]);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed });
@@ -1430,85 +1440,37 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeProjectId, activeTabId, workspaceTabs, handleNewTerminal, handleSplit, requestCloseTab, handleSelectTab]);
 
-  const handleCompletePair = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!pairCodeInput.trim()) return;
-    setPairBusy(true);
-    setPairErr(null);
-    try {
-      await api.completePairing(pairCodeInput.trim(), pairDeviceName.trim() || 'Mobile Device');
-      window.location.reload();
-    } catch (err: any) {
-      setPairErr(err.message || t('app.pairFailed', 'Pairing failed'));
-    } finally {
-      setPairBusy(false);
-    }
-  };
-
-  const unauthorized = (healthQ.error as any)?.status === 401;
-  if (unauthorized) {
+  const healthErrStatus = (healthQ.error as { status?: number } | null)?.status;
+  if (healthQ.isPending && !healthQ.data) {
     return (
-      <div className="h-full flex items-center justify-center bg-[#0a0a0a] p-6">
-        <div className="w-full max-w-md rounded-[12px] tako-dialog p-6 space-y-5">
-          <div className="flex flex-col items-center text-center space-y-2">
-            <TakoLogo className="w-11 h-11" />
-            <div className="space-y-1">
-              <h1 className="text-base font-semibold text-[#f0f0f0]">
-                {t('app.connectTitle', 'Connect to Tako Daemon')}
-              </h1>
-              <p className="text-xs text-[#acacac]">
-                {t(
-                  'app.connectSubtitle',
-                  'Enter the 6-digit pairing code from your computer (Mobile Remote), or run the command below on the local host.',
-                )}
-              </p>
-            </div>
-          </div>
-
-          <form onSubmit={handleCompletePair} className="space-y-3">
-            <div>
-              <label className="block text-xs text-[#acacac] mb-1">
-                {t('app.pairCodeLabel', '6-Digit Pairing Code')}
-              </label>
-              <input
-                value={pairCodeInput}
-                onChange={(e) => setPairCodeInput(e.target.value)}
-                placeholder="123456"
-                inputMode="numeric"
-                maxLength={6}
-                className="w-full px-3 py-2 text-center font-mono text-lg tracking-[0.25em] rounded-lg bg-[#141414] border border-white/[0.1] text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/[0.26]"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-[#acacac] mb-1">
-                {t('app.deviceNameLabel', 'Device Name')}
-              </label>
-              <input
-                value={pairDeviceName}
-                onChange={(e) => setPairDeviceName(e.target.value)}
-                className="w-full px-3 py-2 text-xs rounded-lg bg-[#141414] border border-white/[0.1] text-[#e5e5e5] focus:outline-none focus:border-white/[0.26]"
-              />
-            </div>
-            {pairErr && (
-              <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/25 rounded-lg p-2.5">
-                {pairErr}
-              </div>
+      <div className="h-full w-full flex items-center justify-center bg-[#0a0a0a] select-none">
+        <TakoLogo className="w-8 h-8 opacity-75 animate-pulse" />
+      </div>
+    );
+  }
+  if (healthErrStatus === 401) {
+    return (
+      <PairingScreen
+        onPaired={async () => {
+          await healthQ.refetch();
+        }}
+      />
+    );
+  }
+  if (healthErrStatus === 403) {
+    return (
+      <div className="h-full flex items-center justify-center bg-[#0a0a0a] p-6 select-none">
+        <div className="w-full max-w-sm rounded-2xl tako-dialog p-6 text-center space-y-3">
+          <TakoLogo className="w-9 h-9 mx-auto" />
+          <h1 className="text-base font-semibold text-[#f5f5f5]">
+            {t('app.forbiddenHostTitle', 'Host Not Allowed')}
+          </h1>
+          <p className="text-xs leading-relaxed text-[#a3a3a3]">
+            {t(
+              'app.forbiddenHostDesc',
+              'Enable LAN Wi-Fi Access in Tako Desktop → Remote on your computer, or connect via Tailscale.',
             )}
-            <button
-              type="submit"
-              disabled={pairBusy || pairCodeInput.trim().length < 6}
-              className="w-full py-2.5 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#0a0a0a] text-xs font-semibold cursor-pointer transition-colors"
-            >
-              {pairBusy ? t('app.pairingBtn', 'Pairing...') : t('app.pairAndOpenBtn', 'Pair & Open Terminal')}
-            </button>
-          </form>
-
-          <div className="pt-3 border-t border-white/[0.08] text-center space-y-1.5">
-            <div className="text-[11px] text-[#71717a]">
-              {t('app.onHostHint', 'On the machine running the daemon?')}
-            </div>
-            <pre className="p-2 rounded-lg bg-[#141414] border border-white/[0.08] text-[#e5e5e5] font-mono text-xs">tako ui</pre>
-          </div>
+          </p>
         </div>
       </div>
     );
