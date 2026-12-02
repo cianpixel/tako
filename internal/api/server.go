@@ -586,8 +586,12 @@ func (s *Server) handleRevokeRemoteDevice(w http.ResponseWriter, r *http.Request
 
 func (s *Server) handleRemoteNetworkInfo(w http.ResponseWriter, r *http.Request) {
 	lanEnabled := s.DB != nil && s.DB.IsLanAccessEnabled()
+	if s.lanApplyFn != nil {
+		s.lanApplyFn(lanEnabled)
+	}
 	port := "47821"
 	listeningOnLAN := false
+	boundAll := false
 	if s.listenAddr != "" {
 		if host, p, err := net.SplitHostPort(s.listenAddr); err == nil {
 			if p != "" {
@@ -595,6 +599,7 @@ func (s *Server) handleRemoteNetworkInfo(w http.ResponseWriter, r *http.Request)
 			}
 			if host == "0.0.0.0" || host == "::" || host == "" {
 				listeningOnLAN = true
+				boundAll = true
 			}
 		}
 	}
@@ -602,11 +607,14 @@ func (s *Server) handleRemoteNetworkInfo(w http.ResponseWriter, r *http.Request)
 		listeningOnLAN = s.lanStatusFn()
 	}
 	urls := detectLANURLs(port)
+	tsURLs := detectTailscaleURLs(port)
 	writeJSON(w, http.StatusOK, map[string]any{
-		"lan_enabled":      lanEnabled,
-		"listening_on_lan": listeningOnLAN,
-		"port":             port,
-		"lan_urls":         urls,
+		"lan_enabled":            lanEnabled,
+		"listening_on_lan":       listeningOnLAN,
+		"listening_on_tailscale": boundAll || len(tsURLs) > 0,
+		"port":                   port,
+		"lan_urls":               urls,
+		"tailscale_urls":         tsURLs,
 	})
 }
 
@@ -676,8 +684,74 @@ func DetectLANIPs() []string {
 	return out
 }
 
+// DetectTailscaleIPs returns active Tailscale IPv4 (100.64.0.0/10) addresses on the host,
+// including point-to-point Wintun / utun / tailscale0 tunnel interfaces.
+func DetectTailscaleIPs() []string {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var ips []net.IP
+	seen := make(map[string]bool)
+	for _, iface := range ifaces {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		nameLower := strings.ToLower(iface.Name)
+		if strings.Contains(nameLower, "vethernet") ||
+			strings.Contains(nameLower, "wsl") ||
+			strings.Contains(nameLower, "docker") ||
+			strings.Contains(nameLower, "vmware") ||
+			strings.Contains(nameLower, "vbox") {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			var ip net.IP
+			switch v := addr.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil {
+				continue
+			}
+			ip4 := ip.To4()
+			if ip4 == nil || !auth.IsTailscaleIP(ip4) {
+				continue
+			}
+			key := ip4.String()
+			if !seen[key] {
+				seen[key] = true
+				ips = append(ips, ip4)
+			}
+		}
+	}
+	sort.Slice(ips, func(i, j int) bool {
+		return ips[i].String() < ips[j].String()
+	})
+	out := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		out = append(out, ip.String())
+	}
+	return out
+}
+
 func detectLANURLs(port string) []string {
 	ips := DetectLANIPs()
+	out := make([]string, 0, len(ips))
+	for _, ip := range ips {
+		out = append(out, fmt.Sprintf("http://%s:%s", ip, port))
+	}
+	return out
+}
+
+func detectTailscaleURLs(port string) []string {
+	ips := DetectTailscaleIPs()
 	out := make([]string, 0, len(ips))
 	for _, ip := range ips {
 		out = append(out, fmt.Sprintf("http://%s:%s", ip, port))

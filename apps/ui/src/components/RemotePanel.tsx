@@ -76,7 +76,10 @@ export const RemotePanel: React.FC = () => {
     qc.invalidateQueries({ queryKey: ['remote-devices'] });
   };
 
-  const tailscaleCmd = `tailscale serve --bg http://${location.host}`;
+  const daemonPort = netInfo?.port || '47821';
+  const tailscaleCmd = `tailscale serve --bg http://127.0.0.1:${daemonPort}`;
+  const tailscaleUrls = netInfo?.tailscale_urls ?? [];
+  const listeningOnTailscale = Boolean(netInfo?.listening_on_tailscale && tailscaleUrls.length > 0);
 
   return (
     <div className="p-3 space-y-4 overflow-y-auto h-full text-xs bg-[#171717] text-[#f0f0f0]">
@@ -169,11 +172,36 @@ export const RemotePanel: React.FC = () => {
         )}
       </div>
 
-      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#141414] space-y-1.5">
+      <div className="p-3 rounded-lg border border-white/[0.07] bg-[#141414] space-y-2">
         <div className="font-medium text-[#d4d4d4] flex items-center gap-1.5">
           <ShieldCheck className="w-3.5 h-3.5 text-[#a3a3a3]" />{' '}
-          {t('remote.tailscaleTitle', 'Recommended: Tailscale HTTPS')}
+          {t('remote.tailscaleTitle', 'Tailscale Access')}
+          {listeningOnTailscale && (
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+              {t('remote.lanActiveBadge', 'Active')}
+            </span>
+          )}
         </div>
+        {tailscaleUrls.length > 0 && (
+          <div className="space-y-1">
+            {tailscaleUrls.map((u) => (
+              <div
+                key={u}
+                className="flex items-center gap-1 bg-[#1c1c1c] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]"
+              >
+                <span className="flex-1 truncate">{u}</span>
+                <button
+                  type="button"
+                  onClick={() => copyWithFeedback(u)}
+                  title={t('remote.copyUrlTooltip', 'Copy URL')}
+                  className="p-1 text-[#acacac] hover:text-white cursor-pointer"
+                >
+                  {copiedUrl === u ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
         <p className="text-[11px] text-[#acacac] leading-relaxed">
           {t(
             'remote.tailscaleDesc',
@@ -183,11 +211,12 @@ export const RemotePanel: React.FC = () => {
         <div className="flex items-center gap-1 bg-[#1c1c1c] border border-white/[0.07] rounded-lg p-1.5 font-mono text-[10px] text-[#d4d4d4]">
           <span className="flex-1 truncate">{tailscaleCmd}</span>
           <button
-            onClick={() => navigator.clipboard?.writeText(tailscaleCmd)}
+            type="button"
+            onClick={() => copyWithFeedback(tailscaleCmd)}
             title={t('remote.copyCmdTooltip', 'Copy command')}
             className="p-1 text-[#acacac] hover:text-white cursor-pointer"
           >
-            <Copy className="w-3 h-3" />
+            {copiedUrl === tailscaleCmd ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
           </button>
         </div>
       </div>

@@ -208,6 +208,39 @@ func (m *Manager) pruneLocked() {
 	}
 }
 
+// IsTailscaleIP reports whether ip belongs to Tailscale's WireGuard address ranges:
+// IPv4 100.64.0.0/10 (RFC 6598 CGNAT) or IPv6 fd7a:115c:a1e0::/48 (Tailscale ULA).
+func IsTailscaleIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		return ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127
+	}
+	if ip16 := ip.To16(); ip16 != nil {
+		return ip16[0] == 0xfd &&
+			ip16[1] == 0x7a &&
+			ip16[2] == 0x11 &&
+			ip16[3] == 0x5c &&
+			ip16[4] == 0xa1 &&
+			ip16[5] == 0xe0
+	}
+	return false
+}
+
+// IsTailscaleHost reports whether hostname (without port) is a Tailscale IP or MagicDNS (*.ts.net) host.
+func IsTailscaleHost(hostname string) bool {
+	h := strings.ToLower(strings.TrimSpace(hostname))
+	if h == "" {
+		return false
+	}
+	if strings.HasSuffix(h, ".ts.net") {
+		return len(h) > len(".ts.net")
+	}
+	bare := strings.TrimPrefix(strings.TrimSuffix(h, "]"), "[")
+	return IsTailscaleIP(net.ParseIP(bare))
+}
+
 func (m *Manager) IsHostAllowed(host string) bool {
 	h := strings.ToLower(strings.TrimSpace(host))
 	if h == "" {
@@ -215,10 +248,21 @@ func (m *Manager) IsHostAllowed(host string) bool {
 	}
 	// Strip port if present
 	hostname := h
-	if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h[idx:], "]") {
+	if parsedHost, _, err := net.SplitHostPort(h); err == nil {
+		if strings.Contains(parsedHost, ":") {
+			hostname = "[" + parsedHost + "]"
+		} else {
+			hostname = parsedHost
+		}
+	} else if idx := strings.LastIndex(h, ":"); idx > 0 && !strings.Contains(h[idx:], "]") {
 		hostname = h[:idx]
 	}
 	if hostname == "127.0.0.1" || hostname == "localhost" || hostname == "[::1]" || hostname == "wails.localhost" {
+		return true
+	}
+	// Tailscale WireGuard mesh addresses (100.64.0.0/10, fd7a:115c:a1e0::/48, *.ts.net) are private
+	// tailnet endpoints and still require Tako's 6-digit pairing / session authentication.
+	if IsTailscaleHost(hostname) {
 		return true
 	}
 	if m.allowLAN.Load() {

@@ -132,12 +132,14 @@ func Run(opts Options) error {
 	var httpSrv *http.Server
 	var lanMu sync.Mutex
 	lanListeners := make(map[string]net.Listener)
+	lanIPSet := make(map[string]bool)
 
 	closeAllLANLocked := func() {
 		for ip, l := range lanListeners {
 			_ = l.Close()
 			delete(lanListeners, ip)
 		}
+		lanIPSet = make(map[string]bool)
 	}
 
 	applyLANListeners := func(enabled bool) bool {
@@ -146,14 +148,24 @@ func Run(opts Options) error {
 		}
 		lanMu.Lock()
 		defer lanMu.Unlock()
-		if !enabled {
-			closeAllLANLocked()
-			return false
+
+		wanted := make(map[string]bool)
+		nextLANIPs := make(map[string]bool)
+
+		// Always bind active Tailscale WireGuard interface IPs (100.64.0.0/10) so tailnet access works
+		// out-of-the-box without exposing untrusted Wi-Fi interfaces when LAN access is off.
+		for _, tsIP := range api.DetectTailscaleIPs() {
+			wanted[tsIP] = true
 		}
-		ips := api.DetectLANIPs()
-		wanted := make(map[string]bool, len(ips))
-		for _, ip := range ips {
-			wanted[ip] = true
+		if enabled {
+			for _, lanIP := range api.DetectLANIPs() {
+				wanted[lanIP] = true
+				nextLANIPs[lanIP] = true
+			}
+		}
+		lanIPSet = nextLANIPs
+
+		for ip := range wanted {
 			if _, exists := lanListeners[ip]; exists {
 				continue
 			}
@@ -174,7 +186,15 @@ func Run(opts Options) error {
 				delete(lanListeners, ip)
 			}
 		}
-		return len(lanListeners) > 0
+		if !enabled {
+			return false
+		}
+		for ip := range nextLANIPs {
+			if _, ok := lanListeners[ip]; ok {
+				return true
+			}
+		}
+		return false
 	}
 
 	isLANListening := func() bool {
@@ -183,7 +203,12 @@ func Run(opts Options) error {
 		}
 		lanMu.Lock()
 		defer lanMu.Unlock()
-		return len(lanListeners) > 0
+		for ip := range lanIPSet {
+			if _, ok := lanListeners[ip]; ok {
+				return true
+			}
+		}
+		return false
 	}
 
 	var apiSrv *api.Server
@@ -213,8 +238,22 @@ func Run(opts Options) error {
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	if lanEnabled && !boundAllInterfaces {
-		applyLANListeners(true)
+	if !boundAllInterfaces {
+		applyLANListeners(lanEnabled)
+		// Periodically reconcile Tailscale & LAN interface listeners so connecting/disconnecting
+		// Tailscale VPN or switching Wi-Fi binds new IPs automatically without daemon restart.
+		go func() {
+			ticker := time.NewTicker(10 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					applyLANListeners(db.IsLanAccessEnabled())
+				}
+			}
+		}()
 	}
 
 	sigCh := make(chan os.Signal, 1)
