@@ -4,10 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './index.css';
 
-if ('serviceWorker' in navigator && window.isSecureContext) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
-  });
+if ('serviceWorker' in navigator && window.isSecureContext && !window.location.pathname.startsWith('/__tako_host_ui/')) {
+  navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
 
 const queryClient = new QueryClient({

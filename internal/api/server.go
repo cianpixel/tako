@@ -151,6 +151,8 @@ func (s *Server) buildHandler() http.Handler {
 	// 2. Authenticated API routes
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	apiMux.HandleFunc("GET /api/v1/ui-bundle/manifest", s.handleUIBundleManifest)
+	apiMux.HandleFunc("GET /api/v1/ui-bundle/asset", s.handleUIBundleAsset)
 	apiMux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
 	apiMux.HandleFunc("GET /api/v1/settings", s.handleListSettings)
 	apiMux.HandleFunc("PUT /api/v1/settings/{key}", s.handlePutSetting)
@@ -381,6 +383,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":           "ok",
 		"version":          config.AppVersion,
+		"ui_build_id":      loadEmbeddedUIManifest().BuildID,
 		"uptime_sec":       int(time.Since(s.StartedAt).Seconds()),
 		"active_terminals": len(s.Terminals.List()),
 	})

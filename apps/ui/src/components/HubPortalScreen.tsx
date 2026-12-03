@@ -388,7 +388,10 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
     });
   }, [hosts, justPairedHostId]);
 
-  const isConnectingP2P = p2pState.phase === 'signaling' || p2pState.phase === 'punching';
+  const isConnectingP2P =
+    p2pState.phase === 'signaling' ||
+    p2pState.phase === 'punching' ||
+    p2pState.phase === 'syncing-ui';
   const hasCustomTurn = loadClientCustomICEServers().length > 0;
 
   return (
@@ -584,8 +587,10 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
                   </div>
                   <div className="text-xs text-[#9e9e9e]">
                     {p2pState.phase === 'signaling'
-                      ? 'Step 1/2 · Exchanging signed SDP offer over Hub WebSocket...'
-                      : 'Step 2/2 · Punching NAT (UDP STUN) & opening encrypted DTLS 1.3 DataChannel...'}
+                      ? 'Step 1/3 · Exchanging signed SDP offer over Hub WebSocket...'
+                      : p2pState.phase === 'punching'
+                        ? 'Step 2/3 · Punching NAT (UDP STUN) & opening encrypted DTLS 1.3 DataChannel...'
+                        : 'Step 3/3 · Loading matching UI bundle directly from your PC over P2P...'}
                   </div>
                 </div>
               </div>

@@ -16,6 +16,7 @@ export type P2PConnectPhase =
   | 'idle'
   | 'signaling'
   | 'punching'
+  | 'syncing-ui'
   | 'connected'
   | 'reconnecting'
   | 'failed';
@@ -25,14 +26,85 @@ export interface ActiveP2PHostState {
   hubOrigin: string;
   host: HubHostInfo | null;
   routeMode: P2PRouteMode;
+  hostBuildId?: string;
+  hostUiUrl?: string;
   error?: string;
 }
 
+interface RawRPCCallbacks {
+  onHead: (status: number, headers: Record<string, string>) => void;
+  onChunk: (chunk: Uint8Array) => void;
+  onEnd: () => void;
+  onError: (message: string) => void;
+}
+
+export interface ParentP2PBridge {
+  isActive: () => boolean;
+  getState: () => ActiveP2PHostState;
+  subscribe: (listener: (state: ActiveP2PHostState) => void) => () => void;
+  disconnect: () => void;
+  rawRPC: (
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    bodyBytes: Uint8Array,
+    cb: RawRPCCallbacks,
+  ) => () => void;
+  createRawDataChannel: (label: string) => RTCDataChannel | null;
+}
+
+declare global {
+  interface Window {
+    __TAKO_P2P_HOST_BRIDGE__?: ParentP2PBridge;
+  }
+}
+
+const HOST_UI_HTML_CACHE = 'tako-host-ui-html-v1';
+
+function getParentP2PBridge(): ParentP2PBridge | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (window.parent && window.parent !== window && window.parent.__TAKO_P2P_HOST_BRIDGE__) {
+      return window.parent.__TAKO_P2P_HOST_BRIDGE__;
+    }
+  } catch {
+    // cross-origin guard
+  }
+  return null;
+}
+
+function getLocalUIBuildId(): string {
+  if (typeof document === 'undefined') return '';
+  return document.querySelector('meta[name="tako-ui-build"]')?.getAttribute('content')?.trim() || '';
+}
+
+async function ensureServiceWorkerControlling(timeoutMs = 2500): Promise<boolean> {
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext) {
+    return false;
+  }
+  if (navigator.serviceWorker.controller) return true;
+  try {
+    await navigator.serviceWorker.register('/sw.js');
+  } catch {
+    return false;
+  }
+  if (navigator.serviceWorker.controller) return true;
+  return await new Promise<boolean>((resolve) => {
+    const timer = window.setTimeout(() => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onCtrl);
+      resolve(Boolean(navigator.serviceWorker.controller));
+    }, timeoutMs);
+    const onCtrl = () => {
+      window.clearTimeout(timer);
+      navigator.serviceWorker.removeEventListener('controllerchange', onCtrl);
+      resolve(true);
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onCtrl);
+  });
+}
+
 interface PendingRPCCall {
-  resolveHead: (res: Response) => void;
-  rejectHead: (err: Error) => void;
-  headResolved: boolean;
-  streamController: ReadableStreamDefaultController<Uint8Array> | null;
+  cb: RawRPCCallbacks;
 }
 
 function bytesToBase64(bytes: Uint8Array): string {
@@ -126,8 +198,8 @@ class VirtualP2PWebSocket {
 
   private dc: RTCDataChannel;
 
-  constructor(pc: RTCPeerConnection, pathAndQuery: string) {
-    this.dc = pc.createDataChannel(`tako-ws:${pathAndQuery}`, { ordered: true });
+  constructor(dc: RTCDataChannel) {
+    this.dc = dc;
     this.dc.binaryType = 'arraybuffer';
 
     this.dc.onopen = () => {
@@ -136,7 +208,16 @@ class VirtualP2PWebSocket {
     };
 
     this.dc.onmessage = (ev) => {
-      this.onmessage?.(new MessageEvent('message', { data: ev.data }));
+      let dataOut: unknown = ev.data;
+      // Copy cross-realm ArrayBuffers into this window's own ArrayBuffer constructor
+      // so `ev.data instanceof ArrayBuffer` is always true inside Host-UI iframes.
+      if (typeof dataOut !== 'string' && dataOut && typeof (dataOut as ArrayBuffer).byteLength === 'number') {
+        const src = new Uint8Array(dataOut as ArrayBuffer);
+        const localBuf = new ArrayBuffer(src.byteLength);
+        new Uint8Array(localBuf).set(src);
+        dataOut = localBuf;
+      }
+      this.onmessage?.(new MessageEvent('message', { data: dataOut }));
     };
 
     this.dc.onerror = () => {
@@ -147,6 +228,15 @@ class VirtualP2PWebSocket {
       this.readyState = VirtualP2PWebSocket.CLOSED;
       this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true }));
     };
+
+    if (this.dc.readyState === 'open') {
+      window.setTimeout(() => {
+        if (this.readyState === VirtualP2PWebSocket.CONNECTING) {
+          this.readyState = VirtualP2PWebSocket.OPEN;
+          this.onopen?.(new Event('open'));
+        }
+      }, 0);
+    }
   }
 
   public send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
@@ -192,14 +282,21 @@ class P2PSessionController {
   private pendingRPC = new Map<number, PendingRPCCall>();
   private listeners = new Set<(state: ActiveP2PHostState) => void>();
   private swBridgeInstalled = false;
+  private lastSwNotifyAt = 0;
 
   public getState(): ActiveP2PHostState {
+    const parent = getParentP2PBridge();
+    if (parent) {
+      return { ...parent.getState(), hostUiUrl: undefined };
+    }
     return this.state;
   }
 
   public isActive(): boolean {
+    const parent = getParentP2PBridge();
+    if (parent) return parent.isActive();
     return (
-      this.state.phase === 'connected' &&
+      (this.state.phase === 'connected' || this.state.phase === 'syncing-ui') &&
       this.pc !== null &&
       this.rpcChannel !== null &&
       this.rpcChannel.readyState === 'open'
@@ -207,28 +304,43 @@ class P2PSessionController {
   }
 
   public subscribe(listener: (state: ActiveP2PHostState) => void): () => void {
+    const parent = getParentP2PBridge();
+    if (parent) {
+      return parent.subscribe((st) => listener({ ...st, hostUiUrl: undefined }));
+    }
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
   }
 
   private updateState(patch: Partial<ActiveP2PHostState>): void {
     this.state = { ...this.state, ...patch };
-    this.notifyServiceWorker(this.isActive());
+    this.notifyServiceWorker(this.isActive(), this.state.hostBuildId);
     for (const fn of this.listeners) {
       fn(this.state);
     }
   }
 
-  private notifyServiceWorker(active: boolean): void {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+  private notifyServiceWorker(active: boolean, hostBuildId?: string): void {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || getParentP2PBridge()) {
+      return;
+    }
     this.ensureServiceWorkerBridge();
+    this.lastSwNotifyAt = Date.now();
     try {
       navigator.serviceWorker.controller?.postMessage({
         type: 'TAKO_P2P_STATUS',
         active,
+        hostBuildId: active ? hostBuildId || '' : '',
       });
     } catch {
       // ignore
+    }
+  }
+
+  private keepServiceWorkerWarm(): void {
+    if (getParentP2PBridge()) return;
+    if (Date.now() - this.lastSwNotifyAt > 12_000) {
+      this.notifyServiceWorker(this.isActive(), this.state.hostBuildId);
     }
   }
 
@@ -280,6 +392,11 @@ class P2PSessionController {
   }
 
   public disconnect(): void {
+    const parent = getParentP2PBridge();
+    if (parent) {
+      parent.disconnect();
+      return;
+    }
     if (this.signalWs) {
       try {
         this.signalWs.close(1000, 'disconnect');
@@ -299,20 +416,54 @@ class P2PSessionController {
       this.pc = null;
     }
     for (const [, call] of this.pendingRPC) {
-      if (!call.headResolved) {
-        call.rejectHead(new Error('P2P session disconnected'));
-      } else {
-        try {
-          call.streamController?.error(new Error('P2P session disconnected'));
-        } catch {}
-      }
+      call.cb.onError('P2P session disconnected');
     }
     this.pendingRPC.clear();
     this.updateState({
       phase: 'idle',
       host: null,
+      hostBuildId: undefined,
+      hostUiUrl: undefined,
       error: undefined,
     });
+  }
+
+  private async prepareHostUIBundle(): Promise<{ hostBuildId?: string; hostUiUrl?: string }> {
+    try {
+      const res = await this.fetchOverP2P('/api/v1/ui-bundle/manifest');
+      if (!res.ok) return {};
+      const manifest = (await res.json()) as { build_id?: string; index_html?: string };
+      const remoteBuildId = manifest.build_id?.trim() || '';
+      const indexHtml = manifest.index_html || '';
+      if (!remoteBuildId || !indexHtml) return {};
+
+      const localBuildId = getLocalUIBuildId();
+      if (localBuildId && localBuildId === remoteBuildId) {
+        // Fast path: Hub Portal and PC share the exact same UI bundle!
+        return { hostBuildId: remoteBuildId };
+      }
+
+      const swReady = await ensureServiceWorkerControlling();
+      if (!swReady || typeof caches === 'undefined') {
+        return { hostBuildId: remoteBuildId };
+      }
+
+      const hostUiUrl = `/__tako_host_ui/${encodeURIComponent(remoteBuildId)}/index.html`;
+      const htmlCache = await caches.open(HOST_UI_HTML_CACHE);
+      await htmlCache.put(
+        hostUiUrl,
+        new Response(indexHtml, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/html; charset=utf-8',
+            'Cache-Control': 'no-store',
+          },
+        }),
+      );
+      return { hostBuildId: remoteBuildId, hostUiUrl };
+    } catch {
+      return {};
+    }
   }
 
   public async connect(hubOriginRaw: string, host: HubHostInfo): Promise<void> {
@@ -434,8 +585,17 @@ class P2PSessionController {
 
               const routeMode = pc ? await detectSelectedCandidateRoute(pc) : 'direct';
               this.updateState({
+                phase: 'syncing-ui',
+                routeMode,
+                error: undefined,
+              });
+
+              const { hostBuildId, hostUiUrl } = await this.prepareHostUIBundle();
+              this.updateState({
                 phase: 'connected',
                 routeMode,
+                hostBuildId,
+                hostUiUrl,
                 error: undefined,
               });
               resolve();
@@ -500,40 +660,17 @@ class P2PSessionController {
         if (!pending) return;
 
         if (frame.t === 'res_head') {
-          let controllerRef: ReadableStreamDefaultController<Uint8Array> | null = null;
-          const bodyStream = new ReadableStream<Uint8Array>({
-            start(controller) {
-              controllerRef = controller;
-            },
-          });
-          pending.streamController = controllerRef;
-          pending.headResolved = true;
           const status = frame.status || 200;
-          const nullBodyStatus = status === 204 || status === 304;
-          pending.resolveHead(
-            new Response(nullBodyStatus ? null : bodyStream, {
-              status,
-              headers: frame.headers || {},
-            }),
-          );
-          if (nullBodyStatus) {
+          pending.cb.onHead(status, frame.headers || {});
+          if (status === 204 || status === 304) {
             this.pendingRPC.delete(frame.seq);
           }
         } else if (frame.t === 'res_end') {
           this.pendingRPC.delete(frame.seq);
-          try {
-            pending.streamController?.close();
-          } catch {}
+          pending.cb.onEnd();
         } else if (frame.t === 'res_err') {
           this.pendingRPC.delete(frame.seq);
-          const err = new Error(frame.error || 'P2P RPC error');
-          if (!pending.headResolved) {
-            pending.rejectHead(err);
-          } else {
-            try {
-              pending.streamController?.error(err);
-            } catch {}
-          }
+          pending.cb.onError(frame.error || 'P2P RPC error');
         }
         return;
       }
@@ -545,20 +682,103 @@ class P2PSessionController {
         const view = new DataView(ev.data);
         const seq = view.getUint32(1, false);
         const pending = this.pendingRPC.get(seq);
-        if (pending?.streamController) {
-          pending.streamController.enqueue(bytes.subarray(5));
+        if (pending) {
+          pending.cb.onChunk(bytes.subarray(5));
         }
       }
     };
   }
 
-  public async fetchOverP2P(path: string, init?: RequestInit): Promise<Response> {
+  public rawRPC(
+    method: string,
+    path: string,
+    headers: Record<string, string>,
+    bodyBytes: Uint8Array,
+    cb: RawRPCCallbacks,
+  ): () => void {
+    const parent = getParentP2PBridge();
+    if (parent) {
+      return parent.rawRPC(method, path, headers, bodyBytes, cb);
+    }
+
     const dc = this.rpcChannel;
     if (!dc || dc.readyState !== 'open') {
+      cb.onError('P2P DataChannel is not open');
+      return () => {};
+    }
+    this.keepServiceWorkerWarm();
+
+    const seq = this.seqCounter++;
+    this.pendingRPC.set(seq, { cb });
+
+    try {
+      if (bodyBytes.length <= UPLOAD_SLICE_BYTES) {
+        dc.send(
+          JSON.stringify({
+            t: 'req',
+            seq,
+            method,
+            path,
+            headers,
+            body_b64: bodyBytes.length > 0 ? bytesToBase64(bodyBytes) : '',
+            has_more: false,
+          }),
+        );
+      } else {
+        const first = bodyBytes.subarray(0, UPLOAD_SLICE_BYTES);
+        dc.send(
+          JSON.stringify({
+            t: 'req',
+            seq,
+            method,
+            path,
+            headers,
+            body_b64: bytesToBase64(first),
+            has_more: true,
+          }),
+        );
+        for (let offset = UPLOAD_SLICE_BYTES; offset < bodyBytes.length; offset += UPLOAD_SLICE_BYTES) {
+          const slice = bodyBytes.subarray(offset, offset + UPLOAD_SLICE_BYTES);
+          const hasMore = offset + UPLOAD_SLICE_BYTES < bodyBytes.length;
+          dc.send(
+            JSON.stringify({
+              t: 'req_chunk',
+              seq,
+              body_b64: bytesToBase64(slice),
+              has_more: hasMore,
+            }),
+          );
+        }
+      }
+    } catch (err) {
+      this.pendingRPC.delete(seq);
+      cb.onError(err instanceof Error ? err.message : String(err));
+    }
+
+    return () => {
+      if (this.pendingRPC.has(seq)) {
+        this.pendingRPC.delete(seq);
+        try {
+          dc.send(JSON.stringify({ t: 'req_abort', seq }));
+        } catch {}
+      }
+    };
+  }
+
+  public createRawDataChannel(label: string): RTCDataChannel | null {
+    const parent = getParentP2PBridge();
+    if (parent) {
+      return parent.createRawDataChannel(label);
+    }
+    if (!this.pc) return null;
+    return this.pc.createDataChannel(label, { ordered: true });
+  }
+
+  public async fetchOverP2P(path: string, init?: RequestInit): Promise<Response> {
+    if (!this.isActive()) {
       throw new Error('P2P DataChannel is not open');
     }
 
-    const seq = this.seqCounter++;
     const normalizedReq = new Request(`http://127.0.0.1${path.startsWith('/') ? path : '/' + path}`, {
       method: init?.method || 'GET',
       headers: init?.headers,
@@ -576,82 +796,78 @@ class P2PSessionController {
     }
 
     return new Promise<Response>((resolve, reject) => {
-      this.pendingRPC.set(seq, {
-        resolveHead: resolve,
-        rejectHead: reject,
-        headResolved: false,
-        streamController: null,
+      if (init?.signal?.aborted) {
+        reject(new DOMException('Aborted', 'AbortError'));
+        return;
+      }
+
+      let headResolved = false;
+      let streamCtrl: ReadableStreamDefaultController<Uint8Array> | null = null;
+
+      const cancelRPC = this.rawRPC(normalizedReq.method, path, headers, bodyBytes, {
+        onHead: (status, resHeaders) => {
+          const nullBodyStatus = status === 204 || status === 304;
+          const bodyStream = nullBodyStatus
+            ? null
+            : new ReadableStream<Uint8Array>({
+                start(controller) {
+                  streamCtrl = controller;
+                },
+              });
+          headResolved = true;
+          resolve(
+            new Response(bodyStream, {
+              status,
+              headers: resHeaders,
+            }),
+          );
+        },
+        onChunk: (chunk) => {
+          if (streamCtrl) {
+            // Clone into this window's Uint8Array constructor for cross-realm ReadableStream safety
+            const localCopy = new Uint8Array(chunk.byteLength);
+            localCopy.set(chunk);
+            streamCtrl.enqueue(localCopy);
+          }
+        },
+        onEnd: () => {
+          try {
+            streamCtrl?.close();
+          } catch {}
+        },
+        onError: (msg) => {
+          const err = new Error(msg);
+          if (!headResolved) {
+            reject(err);
+          } else {
+            try {
+              streamCtrl?.error(err);
+            } catch {}
+          }
+        },
       });
 
       if (init?.signal) {
-        if (init.signal.aborted) {
-          this.pendingRPC.delete(seq);
-          reject(new DOMException('Aborted', 'AbortError'));
-          return;
-        }
         init.signal.addEventListener(
           'abort',
           () => {
-            if (this.pendingRPC.has(seq)) {
-              this.pendingRPC.delete(seq);
-              try {
-                dc.send(JSON.stringify({ t: 'req_abort', seq }));
-              } catch {}
+            cancelRPC();
+            if (!headResolved) {
               reject(new DOMException('Aborted', 'AbortError'));
+            } else {
+              try {
+                streamCtrl?.error(new DOMException('Aborted', 'AbortError'));
+              } catch {}
             }
           },
           { once: true },
         );
       }
-
-      try {
-        if (bodyBytes.length <= UPLOAD_SLICE_BYTES) {
-          dc.send(
-            JSON.stringify({
-              t: 'req',
-              seq,
-              method: normalizedReq.method,
-              path,
-              headers,
-              body_b64: bodyBytes.length > 0 ? bytesToBase64(bodyBytes) : '',
-              has_more: false,
-            }),
-          );
-        } else {
-          const first = bodyBytes.subarray(0, UPLOAD_SLICE_BYTES);
-          dc.send(
-            JSON.stringify({
-              t: 'req',
-              seq,
-              method: normalizedReq.method,
-              path,
-              headers,
-              body_b64: bytesToBase64(first),
-              has_more: true,
-            }),
-          );
-          for (let offset = UPLOAD_SLICE_BYTES; offset < bodyBytes.length; offset += UPLOAD_SLICE_BYTES) {
-            const slice = bodyBytes.subarray(offset, offset + UPLOAD_SLICE_BYTES);
-            const hasMore = offset + UPLOAD_SLICE_BYTES < bodyBytes.length;
-            dc.send(
-              JSON.stringify({
-                t: 'req_chunk',
-                seq,
-                body_b64: bytesToBase64(slice),
-                has_more: hasMore,
-              }),
-            );
-          }
-        }
-      } catch (err) {
-        this.pendingRPC.delete(seq);
-        reject(err instanceof Error ? err : new Error(String(err)));
-      }
     });
   }
 
   public openRealtimeSocket(urlOrPath: string): WebSocket {
-    if (!this.isActive() || !this.pc) {
+    if (!this.isActive()) {
       return new WebSocket(urlOrPath);
     }
     let pathAndQuery = urlOrPath;
@@ -659,11 +875,19 @@ class P2PSessionController {
       const u = new URL(urlOrPath);
       pathAndQuery = u.pathname + u.search;
     }
-    return new VirtualP2PWebSocket(this.pc, pathAndQuery) as unknown as WebSocket;
+    const dc = this.createRawDataChannel(`tako-ws:${pathAndQuery}`);
+    if (!dc) {
+      return new WebSocket(urlOrPath);
+    }
+    return new VirtualP2PWebSocket(dc) as unknown as WebSocket;
   }
 }
 
 export const p2pSession = new P2PSessionController();
+
+if (typeof window !== 'undefined' && !getParentP2PBridge()) {
+  window.__TAKO_P2P_HOST_BRIDGE__ = p2pSession;
+}
 
 export function takoFetch(path: string, init?: RequestInit): Promise<Response> {
   if (p2pSession.isActive() && path.startsWith('/api/v1/')) {

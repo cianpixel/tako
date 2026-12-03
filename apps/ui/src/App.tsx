@@ -297,13 +297,14 @@ export default function App() {
   const [p2pState, setP2pState] = useState(() => p2pSession.getState());
   useEffect(() => p2pSession.subscribe(setP2pState), []);
   const isP2PConnected = p2pState.phase === 'connected';
+  const isHostingIframe = isP2PConnected && Boolean(p2pState.hostUiUrl);
 
   const [forceHubPortal, setForceHubPortal] = useState<boolean>(() => {
     const sp = new URLSearchParams(window.location.search);
     return Boolean(sp.get('hub') || sp.get('link') || window.location.hash.includes('pair='));
   });
 
-  const activeP2PHostId = isP2PConnected ? p2pState.host?.id ?? null : null;
+  const activeP2PHostId = isP2PConnected && !isHostingIframe ? p2pState.host?.id ?? null : null;
   const prevP2PHostIdRef = React.useRef<string | null>(null);
   useEffect(() => {
     if (activeP2PHostId && activeP2PHostId !== prevP2PHostIdRef.current) {
@@ -334,7 +335,7 @@ export default function App() {
   const healthQ = useQuery({
     queryKey: ['health', activeP2PHostId ?? 'direct'],
     queryFn: api.health,
-    enabled: !forceHubPortal || isP2PConnected,
+    enabled: (!forceHubPortal || isP2PConnected) && !isHostingIframe,
     retry: (failureCount, err) => {
       const e = err as { status?: number; code?: string } | null;
       if (e?.status === 401 || e?.status === 403 || e?.code === 'HUB_ONLY') return false;
@@ -346,7 +347,7 @@ export default function App() {
       return 20000;
     },
   });
-  const isAuthed = healthQ.isSuccess && (!forceHubPortal || isP2PConnected);
+  const isAuthed = healthQ.isSuccess && (!forceHubPortal || isP2PConnected) && !isHostingIframe;
 
   useEffect(() => {
     if (isAuthed) {
@@ -1483,6 +1484,20 @@ export default function App() {
   const healthErr = healthQ.error as { status?: number; code?: string } | null;
   const healthErrStatus = healthErr?.status;
   const isHubPortalMode = !isP2PConnected && (forceHubPortal || healthErr?.code === 'HUB_ONLY');
+
+  if (isHostingIframe && p2pState.hostUiUrl) {
+    return (
+      <div className="h-full w-full bg-[#0a0a0a]">
+        <iframe
+          key={p2pState.hostUiUrl}
+          src={p2pState.hostUiUrl}
+          title={p2pState.host?.name || 'Tako Remote'}
+          className="w-full h-full border-0 block bg-[#0a0a0a]"
+          allow="clipboard-read; clipboard-write"
+        />
+      </div>
+    );
+  }
 
   if (isHubPortalMode) {
     return (

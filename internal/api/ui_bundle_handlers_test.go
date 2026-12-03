@@ -1,0 +1,67 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+func TestUIBundleManifestAndAssetServing(t *testing.T) {
+	srv := &Server{}
+
+	// 1. Fetch manifest and verify build_id + stamped index_html
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/manifest", nil)
+	rec := httptest.NewRecorder()
+	srv.handleUIBundleManifest(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK from manifest endpoint, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var manifest struct {
+		BuildID   string `json:"build_id"`
+		Version   string `json:"version"`
+		IndexHTML string `json:"index_html"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil {
+		t.Fatalf("unmarshal manifest failed: %v", err)
+	}
+	if manifest.BuildID == "" {
+		t.Fatal("expected non-empty ui-bundle build_id")
+	}
+	if !strings.Contains(manifest.IndexHTML, manifest.BuildID) {
+		t.Fatalf("expected index_html to embed build_id %q", manifest.BuildID)
+	}
+
+	// 2. Extract main JS bundle path from index_html and fetch gunzipped via handleUIBundleAsset
+	re := regexp.MustCompile(`src="(/assets/[^"]+\.js)"`)
+	m := re.FindStringSubmatch(manifest.IndexHTML)
+	if len(m) < 2 {
+		t.Fatalf("could not find /assets/*.js entry script in index_html: %s", manifest.IndexHTML)
+	}
+
+	assetReq := httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/asset?path="+m[1], nil)
+	assetRec := httptest.NewRecorder()
+	srv.handleUIBundleAsset(assetRec, assetReq)
+
+	if assetRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK for asset %s, got %d: %s", m[1], assetRec.Code, assetRec.Body.String())
+	}
+	if ct := assetRec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+		t.Fatalf("expected javascript Content-Type, got %q", ct)
+	}
+	if assetRec.Body.Len() < 1000 {
+		t.Fatalf("expected gunzipped JS asset bytes, got only %d bytes", assetRec.Body.Len())
+	}
+
+	// 3. Verify directory traversal is blocked
+	badReq := httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/asset?path=../../go.mod", nil)
+	badRec := httptest.NewRecorder()
+	srv.handleUIBundleAsset(badRec, badReq)
+	if badRec.Code != http.StatusNotFound && badRec.Code != http.StatusBadRequest {
+		t.Fatalf("expected traversal rejection, got %d", badRec.Code)
+	}
+}
