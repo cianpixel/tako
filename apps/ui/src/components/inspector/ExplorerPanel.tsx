@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, Files, Folder, FolderOpen, FolderPlus, ListCollapse, Loader2, MoveRight, Pencil, Redo2, RefreshCw, Scissors, Search, SquareTerminal, Trash2, Undo2, Upload } from 'lucide-react';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { api, type WorkspaceMutationResult, type WorkspaceSearchMatch, type WorkspaceTreeEntry, type WorkspacePathChange } from '../../api/client';
+import { p2pSession, takoFetch } from '../../p2p/p2pSession';
 import { useTranslation } from '../../i18n';
 import { pathsMatch } from '../../utils/workspaceNames';
 import { showConfirm, showPrompt } from '../AppDialog';
@@ -286,9 +287,9 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     await operate({ action: 'move', path: paths[0], paths, target: target.trim().replace(/\\/g, '/') });
   };
   const download = async (entry: WorkspaceTreeEntry) => {
-    const token = localStorage.getItem('tako_device_token');
+    const token = p2pSession.isActive() ? null : localStorage.getItem('tako_device_token');
     const url = entry.is_dir ? `/api/v1/workspace/archive?${new URLSearchParams({ cwd, path: entry.path })}` : api.workspaceFileRawUrl(cwd, entry.path);
-    const response = await fetch(url, { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const response = await takoFetch(url, { credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!response.ok) throw new Error(`Download failed (HTTP ${response.status})`);
     const objectURL = URL.createObjectURL(await response.blob()); const link = document.createElement('a'); link.href = objectURL; link.download = entry.name + (entry.is_dir ? '.zip' : ''); link.click(); setTimeout(() => URL.revokeObjectURL(objectURL), 30_000);
   };

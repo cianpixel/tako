@@ -238,6 +238,9 @@ func Run(opts Options) error {
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	if apiSrv.P2P != nil {
+		apiSrv.P2P.Start()
+	}
 	if !boundAllInterfaces {
 		applyLANListeners(lanEnabled)
 		// Periodically reconcile Tailscale & LAN interface listeners so connecting/disconnecting

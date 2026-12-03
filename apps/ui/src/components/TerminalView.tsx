@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { attachTerminalImages } from '../utils/terminalImages';
 import { api, CLIENT_ID } from '../api/client';
+import { openTakoRealtimeSocket, p2pSession } from '../p2p/p2pSession';
 import {
   attachTerminalTouchGestures,
   clampTerminalFontSize,
@@ -1006,12 +1007,19 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       try {
         await imagesReady;
         if (cancelled) return;
-        const { ticket } = await api.wsTicket();
-        if (cancelled) return;
-        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const dev = clientDeviceRef.current;
-        const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
-        const ws = new WebSocket(url);
+        let ws: WebSocket;
+        if (p2pSession.isActive()) {
+          ws = openTakoRealtimeSocket(
+            `/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}`,
+          );
+        } else {
+          const { ticket } = await api.wsTicket();
+          if (cancelled) return;
+          const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+          const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
+          ws = openTakoRealtimeSocket(url);
+        }
         ws.binaryType = 'arraybuffer';
         wsRef.current = ws;
 

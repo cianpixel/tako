@@ -91,6 +91,8 @@ import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { PairingScreen } from './components/PairingScreen';
+import { HubPortalScreen } from './components/HubPortalScreen';
+import { p2pSession } from './p2p/p2pSession';
 import { formatCompactTokens, formatUSD, useUsagePercentMode } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
@@ -292,21 +294,59 @@ export default function App() {
     return () => window.removeEventListener('tako:open-settings', onOpenSettings);
   }, [openSettings]);
 
+  const [p2pState, setP2pState] = useState(() => p2pSession.getState());
+  useEffect(() => p2pSession.subscribe(setP2pState), []);
+  const isP2PConnected = p2pState.phase === 'connected';
+
+  const [forceHubPortal, setForceHubPortal] = useState<boolean>(() => {
+    const sp = new URLSearchParams(window.location.search);
+    return Boolean(sp.get('hub') || sp.get('link') || window.location.hash.includes('pair='));
+  });
+
+  const activeP2PHostId = isP2PConnected ? p2pState.host?.id ?? null : null;
+  const prevP2PHostIdRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (activeP2PHostId && activeP2PHostId !== prevP2PHostIdRef.current) {
+      prevP2PHostIdRef.current = activeP2PHostId;
+      setOpenTabs([]);
+      setOpenEditorTabs([]);
+      setWorkspaceLayouts({});
+      didInitialRestoreRef.current = false;
+      knownTerminalIdsRef.current.clear();
+      qc.clear();
+      void qc.invalidateQueries();
+    } else if (!activeP2PHostId) {
+      prevP2PHostIdRef.current = null;
+    }
+  }, [activeP2PHostId, qc]);
+
+  const handleSwitchP2PHost = useCallback(() => {
+    p2pSession.disconnect();
+    setForceHubPortal(true);
+    setOpenTabs([]);
+    setOpenEditorTabs([]);
+    setWorkspaceLayouts({});
+    didInitialRestoreRef.current = false;
+    knownTerminalIdsRef.current.clear();
+    qc.clear();
+  }, [qc]);
+
   const healthQ = useQuery({
-    queryKey: ['health'],
+    queryKey: ['health', activeP2PHostId ?? 'direct'],
     queryFn: api.health,
+    enabled: !forceHubPortal || isP2PConnected,
     retry: (failureCount, err) => {
-      const status = (err as { status?: number } | null)?.status;
-      if (status === 401 || status === 403) return false;
+      const e = err as { status?: number; code?: string } | null;
+      if (e?.status === 401 || e?.status === 403 || e?.code === 'HUB_ONLY') return false;
       return failureCount < 1;
     },
     refetchInterval: (query) => {
-      const status = (query.state.error as { status?: number } | null)?.status;
-      if (status === 401 || status === 403) return false;
+      const e = query.state.error as { status?: number; code?: string } | null;
+      if (e?.status === 401 || e?.status === 403 || e?.code === 'HUB_ONLY') return false;
       return 20000;
     },
   });
-  const isAuthed = healthQ.isSuccess;
+  const isAuthed = healthQ.isSuccess && (!forceHubPortal || isP2PConnected);
 
   useEffect(() => {
     if (isAuthed) {
@@ -1440,7 +1480,19 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeProjectId, activeTabId, workspaceTabs, handleNewTerminal, handleSplit, requestCloseTab, handleSelectTab]);
 
-  const healthErrStatus = (healthQ.error as { status?: number } | null)?.status;
+  const healthErr = healthQ.error as { status?: number; code?: string } | null;
+  const healthErrStatus = healthErr?.status;
+  const isHubPortalMode = !isP2PConnected && (forceHubPortal || healthErr?.code === 'HUB_ONLY');
+
+  if (isHubPortalMode) {
+    return (
+      <>
+        <HubPortalScreen p2pState={p2pState} />
+        <AppDialogHost />
+      </>
+    );
+  }
+
   if (healthQ.isPending && !healthQ.data) {
     return (
       <div className="h-full w-full flex items-center justify-center bg-[#0a0a0a] select-none">
@@ -1784,6 +1836,34 @@ export default function App() {
 
           {/* Right side of Center Tab Bar: Quick Commands, Pane Split Controls & External Terminal */}
           <div className="flex items-center gap-0.5 shrink-0 px-2 border-l border-white/[0.07]">
+            {isP2PConnected && p2pState.host && (
+              <TakoTooltip
+                content={
+                  p2pState.routeMode === 'turn'
+                    ? `TURN Relayed P2P · Click to switch computer`
+                    : `Direct WebRTC P2P · Click to switch computer`
+                }
+              >
+                <button
+                  type="button"
+                  onClick={handleSwitchP2PHost}
+                  className={`mr-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    p2pState.routeMode === 'turn'
+                      ? 'bg-amber-500/15 text-amber-200 border-amber-500/30 hover:bg-amber-500/25'
+                      : 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      p2pState.routeMode === 'turn' ? 'bg-amber-400' : 'bg-emerald-400'
+                    }`}
+                  />
+                  <span className="max-w-[120px] truncate">
+                    {p2pState.routeMode === 'turn' ? 'TURN' : 'P2P'} · {p2pState.host.name}
+                  </span>
+                </button>
+              </TakoTooltip>
+            )}
             <QuickCommandsMenu
               activeProjectId={activeProjectId}
               activeProjectName={activeProject?.name}
@@ -1918,6 +1998,29 @@ export default function App() {
             onOpenSettings={(tab) => openSettings(tab ?? 'general')}
           />
         </Suspense>
+      )}
+
+      {/* Mobile P2P Host Banner & Switcher */}
+      {isP2PConnected && p2pState.host && (
+        <div className="md:hidden shrink-0 flex items-center justify-between px-3 py-1 bg-[#141414] border-b border-white/[0.07] text-[11px]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span
+              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                p2pState.routeMode === 'turn' ? 'bg-amber-400' : 'bg-emerald-400'
+              }`}
+            />
+            <span className="text-[#e5e5e5] font-medium truncate">
+              {p2pState.routeMode === 'turn' ? 'TURN P2P' : 'Direct P2P'} · {p2pState.host.name}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={handleSwitchP2PHost}
+            className="px-2 py-0.5 rounded bg-white/[0.08] hover:bg-white/[0.14] text-[#f0f0f0] font-medium shrink-0 cursor-pointer"
+          >
+            Switch PC
+          </button>
+        </div>
       )}
 
       {/* Mobile session header: title, workspace context, actions and tab switcher. */}

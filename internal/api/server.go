@@ -23,6 +23,7 @@ import (
 	"github.com/tako-dev/tako/internal/auth"
 	"github.com/tako-dev/tako/internal/config"
 	"github.com/tako-dev/tako/internal/history"
+	"github.com/tako-dev/tako/internal/p2p"
 	"github.com/tako-dev/tako/internal/projects"
 	"github.com/tako-dev/tako/internal/providers"
 	"github.com/tako-dev/tako/internal/remote"
@@ -41,15 +42,18 @@ type Server struct {
 	History   *history.Service
 	Terminals *terminal.Manager
 	Remote    *remote.Service
+	P2P       *p2p.Manager
 	Usage     *usage.Service
 	Events    *EventBus
 	Shutdown  func()
 
-	codexProbe  providers.ProviderProbe
-	agyProbe    providers.ProviderProbe
-	gitWatcher  *gitWatchManager
+	codexProbe       providers.ProviderProbe
+	agyProbe         providers.ProviderProbe
+	gitWatcher       *gitWatchManager
 	fileOpsInit      sync.Once
 	fileOps          *workspaceFileOperationManager
+	handlerOnce      sync.Once
+	cachedHandler    http.Handler
 	firstWorkMu      sync.Mutex
 	firstWorkBusy    map[string]bool
 	firstWorkSettled map[string]bool
@@ -68,6 +72,9 @@ func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func
 }
 
 func (s *Server) Close() {
+	if s.P2P != nil {
+		s.P2P.Close()
+	}
 	if s.fileOps != nil {
 		s.fileOps.Close()
 	}
@@ -102,7 +109,7 @@ func NewServer(
 		}
 	}
 	ctx := context.Background()
-	return &Server{
+	srv := &Server{
 		StartedAt:  time.Now(),
 		DB:         db,
 		Auth:       authMgr,
@@ -118,9 +125,23 @@ func NewServer(
 		agyProbe:   providers.ProbeAntigravity(ctx),
 		gitWatcher: newGitWatchManager(events),
 	}
+	srv.P2P = p2p.NewManager(db, authMgr, srv.Handler, func() int {
+		if srv.Terminals == nil {
+			return 0
+		}
+		return len(srv.Terminals.List())
+	})
+	return srv
 }
 
 func (s *Server) Handler() http.Handler {
+	s.handlerOnce.Do(func() {
+		s.cachedHandler = s.buildHandler()
+	})
+	return s.cachedHandler
+}
+
+func (s *Server) buildHandler() http.Handler {
 	root := http.NewServeMux()
 
 	// 1. One-time browser bootstrap & public remote pairing handshake (protected by Host/Origin + one-time code)
@@ -144,6 +165,13 @@ func (s *Server) Handler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/remote/network", s.handleRemoteNetworkInfo)
 	apiMux.HandleFunc("GET /api/v1/remote/devices", s.handleListRemoteDevices)
 	apiMux.HandleFunc("DELETE /api/v1/remote/devices/{id}", s.handleRevokeRemoteDevice)
+	apiMux.HandleFunc("GET /api/v1/remote/hub/status", s.handleHubStatus)
+	apiMux.HandleFunc("POST /api/v1/remote/hub/connect", s.handleHubConnect)
+	apiMux.HandleFunc("POST /api/v1/remote/hub/disconnect", s.handleHubDisconnect)
+	apiMux.HandleFunc("POST /api/v1/remote/hub/ice", s.handleHubUpdateICE)
+	apiMux.HandleFunc("POST /api/v1/remote/hub/invite", s.handleHubCreateQRInvite)
+	apiMux.HandleFunc("GET /api/v1/remote/hub/devices", s.handleHubListDevices)
+	apiMux.HandleFunc("DELETE /api/v1/remote/hub/devices/{id}", s.handleHubRevokeDevice)
 
 	apiMux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
 	apiMux.HandleFunc("GET /api/v1/usage", s.handleGetUsage)

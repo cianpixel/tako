@@ -4,6 +4,7 @@ import { api, GitStatusResponse, SessionSummary, TerminalInfo } from '../api/cli
 import { notificationStore } from '../utils/notifications';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import { pathsMatch } from '../utils/workspaceNames';
+import { openTakoRealtimeSocket, p2pSession } from '../p2p/p2pSession';
 
 // Subscribes to /api/v1/events so history, accounts, projects, and terminal lists refresh in real time.
 export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => string | null) {
@@ -67,10 +68,14 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
     const connect = async () => {
       if (cancelled) return;
       try {
-        const { ticket } = await api.wsTicket();
-        if (cancelled) return;
-        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        ws = new WebSocket(`${proto}//${location.host}/api/v1/events?after_seq=${lastSeq}&ticket=${encodeURIComponent(ticket)}`);
+        if (p2pSession.isActive()) {
+          ws = openTakoRealtimeSocket(`/api/v1/events?after_seq=${lastSeq}`);
+        } else {
+          const { ticket } = await api.wsTicket();
+          if (cancelled) return;
+          const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+          ws = openTakoRealtimeSocket(`${proto}//${location.host}/api/v1/events?after_seq=${lastSeq}&ticket=${encodeURIComponent(ticket)}`);
+        }
         ws.onopen = () => {
           retryAttempt = 0;
           void qc.invalidateQueries({ queryKey: ['workspace-tree'] });

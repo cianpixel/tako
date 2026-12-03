@@ -1,4 +1,5 @@
 import type { AgentId, AgentLaunchConfig, AgentPermissionMode } from '../utils/settings';
+import { p2pSession, takoFetch } from '../p2p/p2pSession';
 
 type AgentSettingsPayload = {
   agentPermissionMode: AgentPermissionMode;
@@ -530,17 +531,56 @@ export const CLIENT_ID = (() => {
 
 const DEVICE_TOKEN_KEY = 'tako_device_token';
 
+export interface HubICEServer {
+  urls: string[];
+  username?: string;
+  credential?: string;
+}
+
+export interface HubDaemonStatus {
+  linked: boolean;
+  connected: boolean;
+  hub_url: string;
+  host_id?: string;
+  owner_username?: string;
+  public_key_b64?: string;
+  custom_ice_servers: HubICEServer[];
+  pending_user_code?: string;
+  pending_verify_url?: string;
+  pending_expires_at?: number;
+  last_error?: string;
+  active_p2p_peers: number;
+}
+
+export interface HubQRInviteResponse {
+  qr_url: string;
+  invite_token: string;
+  host_id: string;
+  host_name: string;
+  public_key: string;
+  expires_at: number;
+}
+
+export interface HubPairedDeviceRow {
+  id: string;
+  host_id: string;
+  device_name: string;
+  last_seen_at: number;
+  created_at: number;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const devTok = localStorage.getItem(DEVICE_TOKEN_KEY);
+  const isP2P = p2pSession.isActive();
+  const devTok = isP2P ? null : localStorage.getItem(DEVICE_TOKEN_KEY);
   const authHeader: Record<string, string> = devTok ? { Authorization: `Bearer ${devTok}` } : {};
-  const res = await fetch(path, {
+  const res = await takoFetch(path, {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...authHeader, ...(init?.headers ?? {}) },
     ...init,
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && devTok) {
+    if (res.status === 401 && devTok && !isP2P) {
       localStorage.removeItem(DEVICE_TOKEN_KEY);
     }
     const msg = data?.error?.message || `HTTP ${res.status}`;
@@ -768,6 +808,22 @@ export const api = {
       tailscale_urls?: string[];
     }>('/api/v1/remote/network'),
   revokeRemoteDevice: (id: string) => request<{ revoked: string }>(`/api/v1/remote/devices/${id}`, { method: 'DELETE' }),
+  getHubStatus: () => request<HubDaemonStatus>('/api/v1/remote/hub/status'),
+  connectHub: (hub_url: string) =>
+    request<{ user_code: string; verify_url: string; expires_at: number }>('/api/v1/remote/hub/connect', {
+      method: 'POST',
+      body: JSON.stringify({ hub_url }),
+    }),
+  disconnectHub: () => request<{ ok: boolean }>('/api/v1/remote/hub/disconnect', { method: 'POST' }),
+  updateHubICE: (custom_ice_servers: HubICEServer[]) =>
+    request<HubDaemonStatus>('/api/v1/remote/hub/ice', {
+      method: 'POST',
+      body: JSON.stringify({ custom_ice_servers }),
+    }),
+  createHubQRInvite: () => request<HubQRInviteResponse>('/api/v1/remote/hub/invite', { method: 'POST' }),
+  listHubDevices: () => request<{ items: HubPairedDeviceRow[] }>('/api/v1/remote/hub/devices'),
+  revokeHubDevice: (id: string) =>
+    request<{ revoked: string }>(`/api/v1/remote/hub/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   workspaceTree: (cwd: string, rel = '') => {
     const sp = new URLSearchParams({ cwd, metadata: '0' });
@@ -813,8 +869,8 @@ export const api = {
     const data = new FormData();
     data.append('manifest', JSON.stringify({ cwd, path, files: files.map(file => file.path), directories }));
     for (const file of files) data.append('file', file.file, file.file.name);
-    const token = localStorage.getItem(DEVICE_TOKEN_KEY);
-    const response = await fetch('/api/v1/workspace/import', { method: 'POST', body: data, credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const token = p2pSession.isActive() ? null : localStorage.getItem(DEVICE_TOKEN_KEY);
+    const response = await takoFetch('/api/v1/workspace/import', { method: 'POST', body: data, credentials: 'include', headers: token ? { Authorization: `Bearer ${token}` } : {} });
     if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error?.error?.message || `Import failed (HTTP ${response.status})`); }
     return response.json() as Promise<WorkspaceMutationResult>;
   },
@@ -991,9 +1047,9 @@ export const api = {
     for (const file of files) {
       form.append('files', file, file.name);
     }
-    const devTok = localStorage.getItem(DEVICE_TOKEN_KEY);
+    const devTok = p2pSession.isActive() ? null : localStorage.getItem(DEVICE_TOKEN_KEY);
     const headers: Record<string, string> = devTok ? { Authorization: `Bearer ${devTok}` } : {};
-    const res = await fetch(`/api/v1/terminals/${encodeURIComponent(terminalId)}/upload`, {
+    const res = await takoFetch(`/api/v1/terminals/${encodeURIComponent(terminalId)}/upload`, {
       method: 'POST',
       credentials: 'include',
       headers,

@@ -1,0 +1,40 @@
+name = "tako-hub"
+main = "src/index.js"
+compatibility_date = "2025-02-01"
+workers_dev = true
+
+# Serves the built Tako Web UI (pnpm build:ui) directly from Cloudflare's edge
+[assets]
+directory = "../../internal/uiembed/dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Cloudflare D1 SQLite database:
+# 1. Run: npx wrangler d1 create tako-hub-db
+# 2. Paste the returned database_id below
+# 3. Run: npx wrangler d1 execute tako-hub-db --remote --file=./schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "tako-hub-db"
+database_id = "00000000-0000-0000-0000-000000000000"
+
+# Durable Object WebSocket Hibernation room (1 room per PC host_id)
+[durable_objects]
+bindings = [
+  { name = "SIGNAL_ROOM", class_name = "TakoHostSignalRoom" }
+]
+
+# Uses SQLite-backed Durable Objects so this works on both Cloudflare Free & Paid plans
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["TakoHostSignalRoom"]
+
+[vars]
+TAKO_HUB_ADMIN_USER = "admin"
+TAKO_HUB_CORS_ORIGIN = ""
+
+# Optional secrets (set via `npx wrangler secret put <NAME>`):
+# - TAKO_HUB_ADMIN_PASSWORD   (if omitted, auto-generates a 20-char random password on first request)
+# - GITHUB_CLIENT_ID          (optional GitHub OAuth)
+# - GITHUB_CLIENT_SECRET      (optional GitHub OAuth)
+# - GITHUB_ALLOWED_USERS      (optional comma-separated GitHub login allowlist)

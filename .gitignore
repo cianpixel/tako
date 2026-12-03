@@ -30,3 +30,5 @@ codex-hook-trust.json
 *.pem
 .env
 .env.local
+.dev.vars
+.wrangler/

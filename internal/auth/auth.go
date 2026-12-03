@@ -319,7 +319,7 @@ func (m *Manager) AuthenticateRequest(r *http.Request, allowWSTicket bool) bool 
 		devID := entry.deviceID
 		m.mu.Unlock()
 		if valid {
-			if devID == "" || m.deviceValidator == nil || m.deviceValidator.IsDeviceActive(devID) {
+			if devID == "" || devID == "@p2p" || m.deviceValidator == nil || m.deviceValidator.IsDeviceActive(devID) {
 				return true
 			}
 		}
