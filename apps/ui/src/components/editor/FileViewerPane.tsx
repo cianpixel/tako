@@ -113,7 +113,7 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
   });
 
   const changesQ = useQuery({
-    queryKey: ['workspace-git-file-diff', cwd, filePath, false, false, false, '', '', 'omitPatch'],
+    queryKey: ['workspace-git-file-diff', cwd, filePath, false, false, false, '', '', 'omitPatch', '', '', ''],
     queryFn: () =>
       api.workspaceGitFileDiff(cwd, filePath, {
         staged: false,

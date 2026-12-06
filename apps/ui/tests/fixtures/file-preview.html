@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0"><div id="root"></div><script type="module">
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { DiffViewerPane } from '/src/components/editor/DiffViewerPane.tsx';
+import { FileViewerPane } from '/src/components/editor/FileViewerPane.tsx';
+import { api } from '/src/api/client.ts';
+import '/src/index.css';
+
+const state = window.previewTest = { pending: [], requests: [], fileReads: 0 };
+const image = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><rect width="20" height="20" fill="red"/></svg>');
+api.workspaceFileRawUrl = () => image;
+api.workspaceFile = async (_cwd, path) => { state.fileReads++; return { path, content: '', is_binary: false, size: 0, mtime_ms: 1, truncated: false }; };
+api.workspaceGitFileDiff = async (_cwd, path, options) => {
+  state.requests.push({ path, ...options });
+  if (path !== 'asset.bin') await new Promise(resolve => state.pending.push(resolve));
+  return { path, original: '', modified: '', is_binary: path !== 'notes.md', is_image: path.endsWith('.png'),
+    too_large: false, original_ref: 'HEAD', modified_ref: '', additions: 0, deletions: 0, unified_diff: '' };
+};
+const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } } });
+function App() {
+  const [path, setPath] = useState('asset.bin');
+  const [mode, setMode] = useState('diff');
+  const [head, setHead] = useState('aaa');
+  const [originalPath, setOriginalPath] = useState('');
+  return React.createElement('div', { style: { height: '100dvh', display: 'flex', flexDirection: 'column' } },
+    React.createElement('nav', null,
+      ...['asset.bin', 'photo.png', 'notes.md'].map(file => React.createElement('button', { key: file, onClick: () => setPath(file) }, file)),
+      React.createElement('button', { onClick: () => setMode('file') }, 'Open file'),
+      React.createElement('button', { onClick: () => setHead('bbb') }, 'Change revision'),
+      React.createElement('button', { onClick: () => setOriginalPath('old/photo.png') }, 'Change rename source')),
+    mode === 'diff' ? React.createElement(DiffViewerPane, { cwd: 'C:/fixture', filePath: path, diffSource: 'unstaged', headOID: head, originalPath, active: true })
+      : React.createElement(FileViewerPane, { cwd: 'C:/fixture', filePath: path, active: true }));
+}
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider, { client }, React.createElement(App)));
+</script></body></html>

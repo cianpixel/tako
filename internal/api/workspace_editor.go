@@ -53,17 +53,16 @@ func isImageExt(p string) bool {
 }
 
 func isBinaryBytes(data []byte) bool {
-	if len(data) == 0 {
-		return false
+	// Decode from the actual input so a rune starting before the sample limit
+	// can finish beyond it. Slicing at 8192 bytes can split valid UTF-8 text.
+	for offset := 0; offset < len(data) && offset < 8192; {
+		r, size := utf8.DecodeRune(data[offset:])
+		if r == 0 || (r == utf8.RuneError && size == 1) {
+			return true
+		}
+		offset += size
 	}
-	sample := data
-	if len(sample) > 8192 {
-		sample = sample[:8192]
-	}
-	if bytes.IndexByte(sample, 0) >= 0 {
-		return true
-	}
-	return !utf8.Valid(sample)
+	return false
 }
 
 func runGitRawOutput(ctx context.Context, cwd string, maxBytes int, args ...string) ([]byte, bool, error) {

@@ -1,5 +1,5 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import {
   AlertTriangle,
@@ -432,6 +432,8 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
   const committed = diffSource === 'committed';
 
   const diffQ = useQuery({
+    // File kind and raw preview refs belong to this exact comparison. Reusing
+    // another key's data while loading can label text/images as binary files.
     queryKey: [
       'workspace-git-file-diff',
       cwd,
@@ -442,6 +444,9 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
       baseRef || '',
       commit || '',
       'omitPatch',
+      originalPath || '',
+      baseOID || '',
+      headOID || '',
     ],
     queryFn: () =>
       api.workspaceGitFileDiff(cwd, filePath, {
@@ -456,7 +461,6 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
         omitPatch: true,
       }),
     staleTime: committed && commit ? Infinity : 20_000,
-    placeholderData: keepPreviousData,
     enabled: Boolean(cwd && filePath),
   });
 
@@ -725,7 +729,7 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
           </button>
         </div>
       ) : diffQ.data ? (
-        renderDiffSurface(diffQ.isPlaceholderData ? { ...diffQ.data, path: filePath } : diffQ.data)
+        renderDiffSurface(diffQ.data)
       ) : null}
     </div>
   );

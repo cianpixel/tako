@@ -1,0 +1,32 @@
+async page => {
+  await page.goto('http://127.0.0.1:5184/tests/fixtures/file-preview.html');
+  const assert = (ok, message) => { if (!ok) throw Error(message); };
+  const resolve = () => page.evaluate(() => window.previewTest.pending.splice(0).forEach(done => done()));
+  await page.getByText('Binary file changed', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'photo.png', exact: true }).click();
+  await page.getByText('Loading diff…', { exact: true }).waitFor();
+  assert(await page.getByText('Binary file changed', { exact: true }).count() === 0, 'new image inherited binary metadata from previous file');
+  await resolve();
+  await page.locator('img').first().waitFor();
+  await page.getByRole('button', { name: 'notes.md', exact: true }).click();
+  await page.getByText('Loading diff…', { exact: true }).waitFor();
+  assert(await page.locator('img').count() === 0, 'new text inherited image preview from previous file');
+  await resolve();
+  await page.getByText('No changes to display.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Change revision', exact: true }).click();
+  await page.getByText('Loading diff…', { exact: true }).waitFor();
+  await resolve();
+  await page.getByText('No changes to display.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Change rename source', exact: true }).click();
+  await page.getByText('Loading diff…', { exact: true }).waitFor();
+  await resolve();
+  await page.getByText('No changes to display.', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'photo.png', exact: true }).click();
+  await resolve();
+  await page.locator('img').first().waitFor();
+  await page.getByRole('button', { name: 'Open file', exact: true }).first().click();
+  await page.locator('img').first().waitFor();
+  assert(await page.evaluate(() => window.previewTest.fileReads) === 0, 'raster images must bypass the text/binary endpoint');
+  assert(!(await page.locator('body').innerText()).includes('Binary file'), 'image open showed binary fallback');
+  return { passed: ['binary → image', 'image → text', 'revision cache identity', 'rename cache identity', 'direct image preview'] };
+}
