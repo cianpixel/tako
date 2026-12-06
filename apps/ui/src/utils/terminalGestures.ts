@@ -40,6 +40,8 @@ const HOLD_MAX_MS = 900;
 
 export interface RafWriter {
   write(chunk: Uint8Array): void;
+  /** Flush queued bytes and wait for xterm's parser before changing the replay grid. */
+  afterPendingWrites(onParsed: () => void): void;
   /**
    * Holds all PTY output from now until the resize repaint has fully arrived, then:
    * 1) freezes RenderService + Viewport and runs `onBeforeParse` (e.g. term.resize(cols, rows)),
@@ -331,6 +333,17 @@ export function createRafWriter(
   };
 
   return {
+    afterPendingWrites(onParsed: () => void) {
+      if (holding) {
+        releaseHold();
+      } else {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+        flush();
+      }
+      // xterm parses writes asynchronously, in order. An empty write provides a
+      // barrier after both previously submitted writes and the just-flushed batch.
+      term.write(new Uint8Array(0), onParsed);
+    },
     write(chunk: Uint8Array) {
       queue.push(chunk);
       queuedBytes += chunk.byteLength;

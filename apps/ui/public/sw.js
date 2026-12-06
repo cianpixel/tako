@@ -48,11 +48,18 @@ function bridgeP2PFetch(client, method, pathAndQuery, headers) {
     const channel = new MessageChannel();
     let streamController = null;
     let headResolved = false;
+    const timer = setTimeout(() => {
+      if (!headResolved) {
+        reject(new Error('P2P bridge did not respond'));
+        channel.port1.close();
+      }
+    }, 20_000);
 
     channel.port1.onmessage = (ev) => {
       const msg = ev.data;
       if (!msg) return;
       if (msg.type === 'head') {
+        clearTimeout(timer);
         const bodyStream = new ReadableStream({
           start(controller) {
             streamController = controller;
@@ -69,11 +76,13 @@ function bridgeP2PFetch(client, method, pathAndQuery, headers) {
       } else if (msg.type === 'chunk' && streamController && msg.buffer) {
         streamController.enqueue(new Uint8Array(msg.buffer));
       } else if (msg.type === 'end') {
+        clearTimeout(timer);
         try {
           if (streamController) streamController.close();
         } catch {}
         channel.port1.close();
       } else if (msg.type === 'error') {
+        clearTimeout(timer);
         const err = new Error(msg.error || 'P2P stream failed');
         if (!headResolved) reject(err);
         else {

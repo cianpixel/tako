@@ -625,7 +625,9 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 			time.Sleep(25 * time.Millisecond)
 
 			mt.mu.Lock()
-			if mt.info.Status == "running" {
+			// A phone may have resized the PTY while the repaint nudge was in
+			// flight. Never restore the obsolete desktop grid over that resize.
+			if mt.info.Status == "running" && mt.info.Cols == cols && mt.info.Rows == rows {
 				_ = mt.pty.Resize(cols, rows)
 			}
 			mt.mu.Unlock()

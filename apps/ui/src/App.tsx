@@ -296,7 +296,7 @@ export default function App() {
 
   const [p2pState, setP2pState] = useState(() => p2pSession.getState());
   useEffect(() => p2pSession.subscribe(setP2pState), []);
-  const isP2PConnected = p2pState.phase === 'connected';
+  const isP2PConnected = p2pState.phase === 'connected' || p2pState.phase === 'reconnecting';
   const isHostingIframe = isP2PConnected && Boolean(p2pState.hostUiUrl);
 
   const [forceHubPortal, setForceHubPortal] = useState<boolean>(() => {

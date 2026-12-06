@@ -9,6 +9,7 @@ import {
 
 const RPC_CHUNK_MAGIC = 0x10;
 const UPLOAD_SLICE_BYTES = 48 * 1024;
+const LAST_HOST_KEY = 'tako_p2p_last_host_v1';
 
 export type P2PRouteMode = 'direct' | 'turn';
 
@@ -197,12 +198,26 @@ class VirtualP2PWebSocket {
   public onerror: ((ev: Event) => void) | null = null;
 
   private dc: RTCDataChannel;
+  private openTimer: number;
+
+  private finishClose(): void {
+    window.clearTimeout(this.openTimer);
+    if (this.readyState === VirtualP2PWebSocket.CLOSED) return;
+    this.readyState = VirtualP2PWebSocket.CLOSED;
+    this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true }));
+  }
 
   constructor(dc: RTCDataChannel) {
     this.dc = dc;
     this.dc.binaryType = 'arraybuffer';
+    this.openTimer = window.setTimeout(() => {
+      this.onerror?.(new Event('error'));
+      this.close();
+    }, 10_000);
 
     this.dc.onopen = () => {
+      window.clearTimeout(this.openTimer);
+      if (this.readyState !== VirtualP2PWebSocket.CONNECTING) return;
       this.readyState = VirtualP2PWebSocket.OPEN;
       this.onopen?.(new Event('open'));
     };
@@ -222,16 +237,17 @@ class VirtualP2PWebSocket {
 
     this.dc.onerror = () => {
       this.onerror?.(new Event('error'));
+      this.close();
     };
 
     this.dc.onclose = () => {
-      this.readyState = VirtualP2PWebSocket.CLOSED;
-      this.onclose?.(new CloseEvent('close', { code: 1000, wasClean: true }));
+      this.finishClose();
     };
 
     if (this.dc.readyState === 'open') {
       window.setTimeout(() => {
         if (this.readyState === VirtualP2PWebSocket.CONNECTING) {
+          window.clearTimeout(this.openTimer);
           this.readyState = VirtualP2PWebSocket.OPEN;
           this.onopen?.(new Event('open'));
         }
@@ -263,7 +279,7 @@ class VirtualP2PWebSocket {
     } catch {
       // ignore
     }
-    this.readyState = VirtualP2PWebSocket.CLOSED;
+    this.finishClose();
   }
 }
 
@@ -283,6 +299,71 @@ class P2PSessionController {
   private listeners = new Set<(state: ActiveP2PHostState) => void>();
   private swBridgeInstalled = false;
   private lastSwNotifyAt = 0;
+  private generation = 0;
+  private cancelConnect: (() => void) | null = null;
+  private recoveryTimer: number | undefined;
+  private checkingConnection = false;
+
+  constructor() {
+    if (typeof window === 'undefined' || getParentP2PBridge()) return;
+    const resume = () => {
+      if (document.visibilityState === 'visible') void this.checkConnection();
+    };
+    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('pageshow', resume);
+    window.addEventListener('online', resume);
+    window.setInterval(resume, 20_000);
+  }
+
+  public restoreSavedHost(): void {
+    if (getParentP2PBridge() || this.state.phase !== 'idle') return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_HOST_KEY) || 'null');
+      if (saved?.host?.id && saved.hubOrigin) {
+        void this.connect(saved.hubOrigin, saved.host).catch(() => {});
+      }
+    } catch { /* Storage may be unavailable. */ }
+  }
+
+  private async checkConnection(): Promise<void> {
+    if (!this.state.host || this.checkingConnection) return;
+    if (this.state.phase === 'failed' || this.state.phase === 'reconnecting') {
+      if (this.cancelConnect || this.recoveryTimer !== undefined) return;
+      this.scheduleRecovery(0);
+      return;
+    }
+    if (!this.isActive()) return;
+    this.checkingConnection = true;
+    const generation = this.generation;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await this.fetchOverP2P('/api/v1/health', { signal: controller.signal });
+      if (!response.ok) throw new Error('Host health check failed');
+      await response.arrayBuffer();
+    } catch {
+      if (generation === this.generation) this.scheduleRecovery(0);
+    } finally {
+      window.clearTimeout(timer);
+      this.checkingConnection = false;
+    }
+  }
+
+  private scheduleRecovery(delay = 1500): void {
+    if (!this.state.host) return;
+    const { hubOrigin, host } = this.state;
+    this.closeTransport();
+    this.updateState({ phase: 'reconnecting', error: undefined });
+    if (document.visibilityState !== 'visible') return;
+    this.recoveryTimer = window.setTimeout(() => {
+      this.recoveryTimer = undefined;
+      const attempt = this.connect(hubOrigin, host, true);
+      void attempt.catch((error) => {
+        if (error?.message !== 'P2P connection cancelled' && this.state.host?.id === host.id &&
+            this.state.hubOrigin === hubOrigin && this.state.phase === 'reconnecting') this.scheduleRecovery(5000);
+      });
+    }, delay);
+  }
 
   public getState(): ActiveP2PHostState {
     const parent = getParentP2PBridge();
@@ -296,7 +377,7 @@ class P2PSessionController {
     const parent = getParentP2PBridge();
     if (parent) return parent.isActive();
     return (
-      (this.state.phase === 'connected' || this.state.phase === 'syncing-ui') &&
+      (this.state.phase === 'connected' || this.state.phase === 'syncing-ui' || this.state.phase === 'reconnecting') &&
       this.pc !== null &&
       this.rpcChannel !== null &&
       this.rpcChannel.readyState === 'open'
@@ -397,28 +478,8 @@ class P2PSessionController {
       parent.disconnect();
       return;
     }
-    if (this.signalWs) {
-      try {
-        this.signalWs.close(1000, 'disconnect');
-      } catch {}
-      this.signalWs = null;
-    }
-    if (this.rpcChannel) {
-      try {
-        this.rpcChannel.close();
-      } catch {}
-      this.rpcChannel = null;
-    }
-    if (this.pc) {
-      try {
-        this.pc.close();
-      } catch {}
-      this.pc = null;
-    }
-    for (const [, call] of this.pendingRPC) {
-      call.cb.onError('P2P session disconnected');
-    }
-    this.pendingRPC.clear();
+    try { localStorage.removeItem(LAST_HOST_KEY); } catch {}
+    this.closeTransport();
     this.updateState({
       phase: 'idle',
       host: null,
@@ -428,9 +489,46 @@ class P2PSessionController {
     });
   }
 
+  private closeTransport(): void {
+    this.generation++;
+    window.clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = undefined;
+    this.cancelConnect?.();
+    this.cancelConnect = null;
+    if (this.signalWs) {
+      this.signalWs.onclose = this.signalWs.onerror = this.signalWs.onmessage = null;
+      try {
+        this.signalWs.close(1000, 'disconnect');
+      } catch {}
+      this.signalWs = null;
+    }
+    if (this.rpcChannel) {
+      this.rpcChannel.onclose = this.rpcChannel.onerror = this.rpcChannel.onopen = null;
+      try {
+        this.rpcChannel.close();
+      } catch {}
+      this.rpcChannel = null;
+    }
+    if (this.pc) {
+      this.pc.onconnectionstatechange = null;
+      this.pc.onicecandidate = null;
+      try {
+        this.pc.close();
+      } catch {}
+      this.pc = null;
+    }
+    const calls = [...this.pendingRPC.values()];
+    this.pendingRPC.clear();
+    for (const call of calls) {
+      call.cb.onError('P2P session disconnected');
+    }
+  }
+
   private async prepareHostUIBundle(): Promise<{ hostBuildId?: string; hostUiUrl?: string }> {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
     try {
-      const res = await this.fetchOverP2P('/api/v1/ui-bundle/manifest');
+      const res = await this.fetchOverP2P('/api/v1/ui-bundle/manifest', { signal: controller.signal });
       if (!res.ok) return {};
       const manifest = (await res.json()) as { build_id?: string; index_html?: string };
       const remoteBuildId = manifest.build_id?.trim() || '';
@@ -463,17 +561,21 @@ class P2PSessionController {
       return { hostBuildId: remoteBuildId, hostUiUrl };
     } catch {
       return {};
+    } finally {
+      window.clearTimeout(timer);
     }
   }
 
-  public async connect(hubOriginRaw: string, host: HubHostInfo): Promise<void> {
-    this.disconnect();
+  public async connect(hubOriginRaw: string, host: HubHostInfo, recovering = false): Promise<void> {
+    this.closeTransport();
+    const generation = this.generation;
     const hubOrigin = normalizeOrigin(hubOriginRaw);
     this.updateState({
-      phase: 'signaling',
+      phase: recovering ? 'reconnecting' : 'signaling',
       hubOrigin,
       host,
       routeMode: 'direct',
+      ...(!recovering ? { hostBuildId: undefined, hostUiUrl: undefined } : {}),
       error: undefined,
     });
 
@@ -490,11 +592,14 @@ class P2PSessionController {
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
+      let initializationTimer: number | undefined;
       const fail = (reason: string) => {
-        if (settled) return;
+        if (settled || generation !== this.generation) return;
         settled = true;
-        this.disconnect();
-        this.updateState({ phase: 'failed', hubOrigin, host, error: reason });
+        window.clearTimeout(timeoutId);
+        this.cancelConnect = null;
+        this.closeTransport();
+        this.updateState({ phase: recovering ? 'reconnecting' : 'failed', hubOrigin, host, error: reason });
         reject(new Error(reason));
       };
 
@@ -503,6 +608,12 @@ class P2PSessionController {
           'UDP hole-punching timed out. If your mobile network blocks direct P2P UDP, configure an optional TURN server in Settings.',
         );
       }, 14_000);
+      this.cancelConnect = () => {
+        window.clearTimeout(timeoutId);
+        window.clearTimeout(initializationTimer);
+        settled = true;
+        reject(new Error('P2P connection cancelled'));
+      };
 
       const ws = new WebSocket(wsUrl);
       this.signalWs = ws;
@@ -523,6 +634,7 @@ class P2PSessionController {
       };
 
       ws.onmessage = async (ev) => {
+        if (generation !== this.generation) return;
         try {
           const msg = JSON.parse(String(ev.data));
           if (msg.type === 'signal.error') {
@@ -531,7 +643,8 @@ class P2PSessionController {
           }
 
           if (msg.type === 'signal.ready') {
-            this.updateState({ phase: 'punching' });
+            if (pc) return;
+            this.updateState({ phase: recovering ? 'reconnecting' : 'punching' });
             const hubIce: HubICEServer[] = Array.isArray(msg.ice_servers) ? msg.ice_servers : [];
             const customIce = loadClientCustomICEServers();
             const iceServers: RTCIceServer[] = [...hubIce, ...customIce];
@@ -551,19 +664,15 @@ class P2PSessionController {
             };
 
             pc.onconnectionstatechange = () => {
-              if (!pc) return;
+              if (!pc || generation !== this.generation) return;
               if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
                 if (settled) {
-                  this.disconnect();
-                  this.updateState({
-                    phase: 'failed',
-                    hubOrigin,
-                    host,
-                    error: 'P2P connection lost',
-                  });
+                  this.scheduleRecovery();
                 } else {
                   fail('Direct P2P ICE negotiation failed');
                 }
+              } else if (pc.connectionState === 'disconnected' && settled) {
+                void this.checkConnection();
               }
             };
 
@@ -571,11 +680,20 @@ class P2PSessionController {
             rpc.binaryType = 'arraybuffer';
             this.rpcChannel = rpc;
             this.bindRPCChannel(rpc);
+            rpc.onclose = () => {
+              if (generation !== this.generation) return;
+              if (settled) this.scheduleRecovery();
+              else fail('P2P channel closed before initialization');
+            };
+            rpc.onerror = rpc.onclose;
 
             rpc.onopen = async () => {
-              if (settled) return;
+              if (settled || generation !== this.generation) return;
               settled = true;
               window.clearTimeout(timeoutId);
+              initializationTimer = window.setTimeout(() => {
+                if (generation === this.generation) this.scheduleRecovery(0);
+              }, 15_000);
 
               // Immediately close Hub signaling WebSocket — 0 bytes go through Hub from here on!
               try {
@@ -584,25 +702,31 @@ class P2PSessionController {
               this.signalWs = null;
 
               const routeMode = pc ? await detectSelectedCandidateRoute(pc) : 'direct';
+              if (generation !== this.generation) return;
               this.updateState({
-                phase: 'syncing-ui',
+                phase: recovering ? 'reconnecting' : 'syncing-ui',
                 routeMode,
                 error: undefined,
               });
 
               const { hostBuildId, hostUiUrl } = await this.prepareHostUIBundle();
+              if (generation !== this.generation) return;
+              window.clearTimeout(initializationTimer);
+              this.cancelConnect = null;
+              try { localStorage.setItem(LAST_HOST_KEY, JSON.stringify({ hubOrigin, host })); } catch {}
               this.updateState({
                 phase: 'connected',
                 routeMode,
-                hostBuildId,
-                hostUiUrl,
+                ...(hostBuildId ? { hostBuildId, hostUiUrl } : recovering ? {} : { hostBuildId, hostUiUrl }),
                 error: undefined,
               });
               resolve();
             };
 
             const offer = await pc.createOffer();
+            if (generation !== this.generation) return;
             await pc.setLocalDescription(offer);
+            if (generation !== this.generation) return;
             localOfferSDP = offer.sdp || '';
             ws.send(JSON.stringify({ type: 'signal.offer', sdp: localOfferSDP }));
             return;
@@ -615,11 +739,13 @@ class P2PSessionController {
               localOfferSDP,
               msg.sdp || '',
             );
+            if (generation !== this.generation) return;
             if (!validSig) {
               fail('Cryptographic host key verification failed!');
               return;
             }
             await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+            if (generation !== this.generation) return;
             remoteDescSet = true;
             for (const c of queuedCandidates.splice(0)) {
               await pc.addIceCandidate(c).catch(() => {});
@@ -709,7 +835,21 @@ class P2PSessionController {
     this.keepServiceWorkerWarm();
 
     const seq = this.seqCounter++;
-    this.pendingRPC.set(seq, { cb });
+    // A suspended mobile peer may still report "open" without delivering frames.
+    // Bound the response-head wait, including manifest and authentication requests.
+    const headTimer = window.setTimeout(() => {
+      const call = this.pendingRPC.get(seq);
+      if (!call) return;
+      this.pendingRPC.delete(seq);
+      try { dc.send(JSON.stringify({ t: 'req_abort', seq })); } catch {}
+      call.cb.onError('P2P request timed out');
+    }, 120_000);
+    this.pendingRPC.set(seq, { cb: {
+      onHead: (status, headers) => { window.clearTimeout(headTimer); cb.onHead(status, headers); },
+      onChunk: cb.onChunk,
+      onEnd: () => { window.clearTimeout(headTimer); cb.onEnd(); },
+      onError: (message) => { window.clearTimeout(headTimer); cb.onError(message); },
+    } });
 
     try {
       if (bodyBytes.length <= UPLOAD_SLICE_BYTES) {
@@ -751,11 +891,13 @@ class P2PSessionController {
         }
       }
     } catch (err) {
+      window.clearTimeout(headTimer);
       this.pendingRPC.delete(seq);
       cb.onError(err instanceof Error ? err.message : String(err));
     }
 
     return () => {
+      window.clearTimeout(headTimer);
       if (this.pendingRPC.has(seq)) {
         this.pendingRPC.delete(seq);
         try {
@@ -868,6 +1010,7 @@ class P2PSessionController {
 
   public openRealtimeSocket(urlOrPath: string): WebSocket {
     if (!this.isActive()) {
+      if (this.getState().host) throw new Error('P2P connection is recovering');
       return new WebSocket(urlOrPath);
     }
     let pathAndQuery = urlOrPath;
@@ -890,7 +1033,7 @@ if (typeof window !== 'undefined' && !getParentP2PBridge()) {
 }
 
 export function takoFetch(path: string, init?: RequestInit): Promise<Response> {
-  if (p2pSession.isActive() && path.startsWith('/api/v1/')) {
+  if ((p2pSession.isActive() || p2pSession.getState().host) && path.startsWith('/api/v1/')) {
     return p2pSession.fetchOverP2P(path, init);
   }
   return window.fetch(path, init);

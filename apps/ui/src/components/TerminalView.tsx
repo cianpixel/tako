@@ -115,6 +115,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const fitRef = useRef<FitAddon | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
   const seqRef = useRef<number>(0);
+  const replayingRef = useRef(true);
   const fontSizeRef = useRef<number>(14);
   const renderedFontSizeRef = useRef<number>(fontSizeRef.current);
   const lastSentSizeRef = useRef<{ cols: number; rows: number }>({ cols: 0, rows: 0 });
@@ -380,6 +381,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   };
 
   const syncResizeIfController = () => {
+    if (replayingRef.current) return;
     const term = termRef.current;
     const fitAddon = fitRef.current;
     if (!fitAddon || !term) return;
@@ -1000,13 +1002,39 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     let cancelled = false;
     let exited = false;
     let reconnectTimer: number | undefined;
+    let connectTimer: number | undefined;
+    let connectAttempt = 0;
+
+    const retireSocket = () => {
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        ws.onopen = ws.onmessage = ws.onclose = ws.onerror = null;
+        ws.close();
+      }
+    };
+
+    const retryConnection = (delay: number) => {
+      if (cancelled || exited) return;
+      connectAttempt++;
+      window.clearTimeout(connectTimer);
+      window.clearTimeout(reconnectTimer);
+      retireSocket();
+      setConnState('reconnecting');
+      reconnectTimer = window.setTimeout(() => { void connect(true); }, delay);
+    };
 
     const connect = async (isReconnect: boolean) => {
-      if (cancelled) return;
+      if (cancelled || exited) return;
+      const attempt = ++connectAttempt;
+      replayingRef.current = true;
+      window.clearTimeout(connectTimer);
+      // Require the server's hello, not just an open RTCDataChannel.
+      connectTimer = window.setTimeout(() => retryConnection(1500), 12_000);
       setConnState(isReconnect ? 'reconnecting' : 'connecting');
       try {
         await imagesReady;
-        if (cancelled) return;
+        if (cancelled || attempt !== connectAttempt) return;
         const dev = clientDeviceRef.current;
         let ws: WebSocket;
         if (p2pSession.isActive()) {
@@ -1015,7 +1043,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           );
         } else {
           const { ticket } = await api.wsTicket();
-          if (cancelled) return;
+          if (cancelled || attempt !== connectAttempt) return;
           const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
           const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
           ws = openTakoRealtimeSocket(url);
@@ -1036,7 +1064,6 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           }
         };
 
-        ws.onopen = () => setConnState('connected');
         ws.onmessage = (ev) => {
           if (ev.data instanceof ArrayBuffer) {
             const bytes = new Uint8Array(ev.data);
@@ -1049,6 +1076,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             const msg = JSON.parse(ev.data);
             switch (msg.type) {
               case 'hello':
+                window.clearTimeout(connectTimer);
+                setConnState('connected');
                 adoptGeometry(Boolean(msg.desktop_mirror), msg.geometry_host);
                 roleRef.current = msg.role;
                 controllerDeviceRef.current = msg.controller_device || '';
@@ -1058,22 +1087,15 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 setControllerDevice(msg.controller_device || '');
                 setHeldAtPhoneFit(Boolean(msg.held_at_phone_fit));
                 setDims({ cols: msg.cols, rows: msg.rows });
+                // Replay contains cursor-addressed output produced on the host's
+                // grid. Parse it at that size before requesting the phone grid.
+                applyViewerGrid(msg.cols, msg.rows);
                 if (typeof msg.seq === 'number') seqRef.current = msg.seq;
                 if (msg.status === 'exited') {
                   exited = true;
                   setConnState('exited');
                 }
                 onStatusChangeRef.current?.(msg.status, msg.role);
-                if (msg.role === 'controller' || geometryHostRef.current) {
-                  if (mobileDisplayModeRef.current === 'desktop') {
-                    applyViewerGrid(msg.cols, msg.rows);
-                    requestDisplayMode('desktop');
-                  }
-                  lastSentSizeRef.current = { cols: 0, rows: 0 };
-                  syncResizeIfController();
-                } else {
-                  applyViewerGrid(msg.cols, msg.rows);
-                }
                 break;
               case 'control_changed': {
                 adoptGeometry(Boolean(msg.desktop_mirror), msg.geometry_host);
@@ -1113,8 +1135,16 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 break;
               }
               case 'replay_end':
-                requestAnimationFrame(() => {
-                  if (cancelled) return;
+                rafWriter.afterPendingWrites(() => {
+                  if (cancelled || attempt !== connectAttempt) return;
+                  replayingRef.current = false;
+                  if (roleRef.current === 'controller' || geometryHostRef.current) {
+                    if (mobileDisplayModeRef.current === 'desktop') requestDisplayMode('desktop');
+                    lastSentSizeRef.current = { cols: 0, rows: 0 };
+                    syncResizeIfController();
+                  } else {
+                    layoutFixedGrid();
+                  }
                   try {
                     term.scrollToBottom();
                     syncScrollBadge();
@@ -1147,6 +1177,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 }
                 break;
               case 'exited':
+                window.clearTimeout(connectTimer);
                 exited = true;
                 setConnState('exited');
                 term.writeln(`\r\n\x1b[90m[Process exited with code ${msg.exit_code ?? 0}]\x1b[0m`);
@@ -1158,20 +1189,29 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           }
         };
         ws.onclose = () => {
-          if (!cancelled && !exited) {
-            setConnState('reconnecting');
-            reconnectTimer = window.setTimeout(() => connect(true), 1500);
-          }
+          if (attempt === connectAttempt) retryConnection(1500);
         };
+        ws.onerror = () => { if (attempt === connectAttempt) retryConnection(1500); };
       } catch {
-        if (!cancelled) {
-          setConnState('reconnecting');
-          reconnectTimer = window.setTimeout(() => connect(true), 2000);
-        }
+        if (attempt === connectAttempt) retryConnection(2000);
       }
     };
 
     connect(false);
+    let wasHidden = document.visibilityState === 'hidden';
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHidden = true;
+      } else if (wasHidden) {
+        wasHidden = false;
+        retryConnection(0);
+      }
+    };
+    const onOnline = () => retryConnection(0);
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) retryConnection(0); };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('pageshow', onPageShow);
 
     let lastW = 0;
     let lastH = 0;
@@ -1350,6 +1390,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     return () => {
       cancelled = true;
+      connectAttempt++;
+      window.clearTimeout(connectTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('pageshow', onPageShow);
       if (reconnectTimer) clearTimeout(reconnectTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
       if (zoomHudTimerRef.current) clearTimeout(zoomHudTimerRef.current);

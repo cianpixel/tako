@@ -79,6 +79,10 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   }, []);
 
   const [hubOrigin] = useState<string>(initialHubOrigin);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (!params.has('link') && !window.location.hash.includes('pair=')) p2pSession.restoreSavedHost();
+  }, []);
   const [hubConfig, setHubConfig] = useState<HubPublicConfig | null>(null);
   const [user, setUser] = useState<HubUser | null>(null);
   const [hosts, setHosts] = useState<HubHostInfo[]>([]);
