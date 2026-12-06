@@ -124,6 +124,22 @@ function extractToken(req, cookieName) {
   return '';
 }
 
+export const DEFAULT_RELAY_SETTINGS = {enabled:true,p2p_timeout_ms:5000,batch_ms:20,queue_limit_mib:4,max_inflight:8};
+export function validRelaySettings(s) {
+ return !!s && typeof s.enabled==='boolean' && [['p2p_timeout_ms',1000,30000],['batch_ms',0,100],['queue_limit_mib',1,16],['max_inflight',1,32]].every(([key,min,max])=>Number.isInteger(s[key])&&s[key]>=min&&s[key]<=max);
+}
+let relaySchemaReady=false;
+async function relaySettings(env) {
+ if(!relaySchemaReady){await env.DB.prepare('CREATE TABLE IF NOT EXISTS hub_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();relaySchemaReady=true;}
+ const row=await env.DB.prepare("SELECT value FROM hub_settings WHERE key='relay'").first();
+ if(!row)return {...DEFAULT_RELAY_SETTINGS};
+ try{const parsed=JSON.parse(row.value);return validRelaySettings(parsed)?parsed:{...DEFAULT_RELAY_SETTINGS};}catch{return {...DEFAULT_RELAY_SETTINGS};}
+}
+async function isHubAdmin(env,userID) {
+ const row=await env.DB.prepare("SELECT id FROM hub_users WHERE password_hash<>'' ORDER BY created_at,id LIMIT 1").first();
+ return row?.id===userID;
+}
+
 let bootstrappedThisIsolate = false;
 
 async function ensureSchemaTables(env) {
@@ -370,16 +386,32 @@ async function handleHubFetch(req, env) {
           allow_signup: false,
           github_enabled: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET),
           ice_servers: DEFAULT_ICE_SERVERS,
+          relay_supported: true,
+          relay_settings: await relaySettings(env),
         },
         200,
         corsHeaders,
       );
     }
 
-    if (p === '/api/hub/v1/me' && req.method === 'GET') {
+    if (p === '/api/hub/v1/relay-settings' && req.method === 'PUT') {
+      const auth=await currentUser(req,env);
+      if(!auth)return errResp(401,'UNAUTHORIZED','Hub login required');
+      if(!await isHubAdmin(env,auth.user.id))return errResp(403,'ADMIN_REQUIRED','Hub administrator required');
+      if(Number(req.headers.get('Content-Length')||0)>4096)return errResp(400,'INVALID_RELAY_SETTINGS','settings too large');
+      const text=await req.text();if(text.length>4096)return errResp(400,'INVALID_RELAY_SETTINGS','settings too large');
+      let settings;try{settings=JSON.parse(text);}catch{return errResp(400,'INVALID_RELAY_SETTINGS','invalid JSON');}
+      if(!validRelaySettings(settings))return errResp(400,'INVALID_RELAY_SETTINGS','settings outside supported limits');
+      await relaySettings(env);
+      const saved=Object.fromEntries(Object.keys(DEFAULT_RELAY_SETTINGS).map(key=>[key,settings[key]]));
+      await env.DB.prepare("INSERT INTO hub_settings(key,value) VALUES('relay',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(saved)).run();
+      return jsonResp({relay_settings:saved},200,corsHeaders);
+    }
+
+    if (p === '/api/hub/v1/me'  && req.method === 'GET') {
       const auth = await currentUser(req, env);
       if (!auth) return jsonResp({ authenticated: false }, 200, corsHeaders);
-      return jsonResp({ authenticated: true, user: auth.user }, 200, corsHeaders);
+      return jsonResp({ authenticated: true, user: auth.user, is_admin: await isHubAdmin(env,auth.user.id) }, 200, corsHeaders);
     }
 
     if (p === '/api/hub/v1/auth/login' && req.method === 'POST') {
@@ -737,12 +769,12 @@ export class TakoHostSignalRoom {
 
   getHostSocket() {
     const sockets = this.ctx.getWebSockets('host');
-    return sockets.length > 0 ? sockets[0] : null;
+    return sockets.find(socket => socket.readyState === 1) || null;
   }
 
   getClientSocket(sessionId) {
     const sockets = this.ctx.getWebSockets(`client:${sessionId}`);
-    return sockets.length > 0 ? sockets[0] : null;
+    return sockets.find(socket => socket.readyState === 1) || null;
   }
 
   async fetch(req) {
@@ -775,6 +807,7 @@ export class TakoHostSignalRoom {
       if (!hostWs) {
         return errResp(409, 'HOST_OFFLINE', 'target computer is currently offline');
       }
+      const policy=await relaySettings(this.env);
       const sessionId = 'sig_' + crypto.randomUUID().replace(/-/g, '').slice(0, 20);
       const label = url.searchParams.get('label') || 'Remote Client';
       const pair = new WebSocketPair();
@@ -786,6 +819,8 @@ export class TakoHostSignalRoom {
           type: 'signal.ready',
           session_id: sessionId,
           ice_servers: DEFAULT_ICE_SERVERS,
+          relay_supported: policy.enabled && hostWs.deserializeAttachment()?.relay_version === 1,
+          relay_settings: policy,
         }),
       );
       return new Response(null, { status: 101, webSocket: client });
@@ -796,35 +831,49 @@ export class TakoHostSignalRoom {
 
   async webSocketMessage(ws, message) {
     const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
-    if (text.length > 65536) return;
+    if (text.length > 196608) { ws.close(1009, "message too large"); return; }
     let env;
     try {
       env = JSON.parse(text);
     } catch {
       return;
     }
+    if (!env || typeof env !== 'object' || typeof env.type !== 'string') return;
     const att = ws.deserializeAttachment() || {};
+    if (['signal.offer','signal.answer','signal.error','relay.offer','relay.answer','relay.error'].includes(env.type)) {
+      console.log(JSON.stringify({event:'hub.handshake',role:att.role,type:env.type,host_socket:Boolean(this.getHostSocket())}));
+    }
+    const relayTypes = ['relay.offer','relay.answer','relay.data','relay.error','relay.close','relay.ack'];
+    if (!relayTypes.includes(env.type) && text.length > 65536) return;
+    if (env.type === 'relay.data' && (typeof env.payload !== 'string' || env.payload.length > 175000 || !Number.isSafeInteger(env.counter) || env.counter < 1)) { ws.close(1008, 'invalid relay frame'); return; }
     if (att.role === 'host') {
       if (env.type === 'presence') {
         ws.serializeAttachment({
           ...att,
           active_terminals: env.active_terminals || 0,
+          relay_version: env.relay_version === 1 ? 1 : 0,
           version: env.version || att.version || '',
         });
+        ws.send(JSON.stringify({type:'relay.policy',relay_settings:await relaySettings(this.env)}));
       } else if (
-        (env.type === 'signal.answer' || env.type === 'signal.candidate' || env.type === 'signal.error') &&
+        (['signal.answer','signal.candidate','signal.error','relay.answer','relay.data','relay.error','relay.ack'].includes(env.type)) &&
         env.session_id
       ) {
         const clientWs = this.getClientSocket(env.session_id);
         if (clientWs) clientWs.send(JSON.stringify(env));
       }
     } else if (att.role === 'client') {
-      if (env.type === 'signal.offer' || env.type === 'signal.candidate') {
+      if (['signal.offer','signal.candidate','relay.offer','relay.data','relay.close','relay.ack'].includes(env.type)) {
         const hostWs = this.getHostSocket();
         if (!hostWs) {
           ws.send(JSON.stringify({ type: 'signal.error', session_id: att.sessionId, error: 'host went offline' }));
           return;
         }
+        if(env.type==='relay.offer'){
+          const policy=await relaySettings(this.env);
+          if(!policy.enabled){ws.send(JSON.stringify({type:'relay.error',error:'Hub relay disabled by administrator'}));return;}
+          env.relay_settings=policy;
+        }else delete env.relay_settings;
         env.session_id = att.sessionId;
         env.client_device_name = att.label;
         hostWs.send(JSON.stringify(env));
@@ -832,7 +881,20 @@ export class TakoHostSignalRoom {
     }
   }
 
+  async webSocketError(ws) { await this.webSocketClose(ws); }
+
   async webSocketClose(ws) {
+    const att = ws.deserializeAttachment() || {};
+    if (att.role === 'client') {
+      try { this.getHostSocket()?.send(JSON.stringify({type:'relay.close',session_id:att.sessionId})); } catch {}
+    } else if (att.role === 'host') {
+      const active = this.getHostSocket();
+      if (!active || active === ws || active.readyState !== 1) {
+        for (const client of this.ctx.getWebSockets()) {
+          if (client.deserializeAttachment()?.role === 'client') { try {client.close(1012,'host disconnected');}catch{} }
+        }
+      }
+    }
     try {
       ws.close();
     } catch {}

@@ -1,6 +1,45 @@
-# Deploying Tako Hub (Signaling + Portal)
+# Deploying Tako Hub (Portal, Signaling and Encrypted Relay)
 
-Tako Hub only handles **account/QR authentication, Online/Offline host presence, and ~0.5s WebRTC SDP/ICE signaling**. Once connected, **100% of terminal, file, diff, image, and video traffic flows peer-to-peer (`RTCDataChannel` DTLS 1.3)** directly between your browser and your PC.
+Tako prefers a direct WebRTC connection. On success, the browser closes signaling and data travels directly to the PC. If direct setup fails or takes five seconds, the browser automatically uses an encrypted WebSocket relay through the Hub. No TURN configuration is needed. Recovery of an existing relay connection retries relay immediately.
+
+Both the Hub and PC must be updated for relay support. The browser verifies the PC's pinned Ed25519 identity over a fresh P-256 ECDH handshake, derives separate directional AES-256-GCM keys with HKDF-SHA256, and rejects modified or replayed ciphertext. Verification fails closed if the host key or required WebCrypto support is missing. The Hub sees connection metadata and ciphertext sizes, not terminal/file contents. Authorization still uses the existing account or paired-device credentials; end-to-end encryption does not replace Hub access control.
+
+The Hub administrator can open **Relay settings** on the web portal after signing in with the bootstrap/password administrator account. GitHub users and QR-paired phones cannot change global policy. Settings are stored centrally in D1/SQLite, not browser storage:
+
+- Automatic relay: on/off (default on).
+- Direct-connection wait: 1-30 seconds (default 5).
+- Batching window: 0-100 ms; zero sends writes separately (default 20).
+- Queue limit: 1-16 MiB per endpoint/connection (default 4), shared across channels.
+- Unacknowledged envelopes: 1-32 (default 8).
+
+Batching is a tradeoff between interaction delay and bulk throughput. Off removes
+the batching delay but sends each write separately; it does not guarantee the
+fastest loading. Small terminal input bypasses the batching timer at every setting,
+without overtaking earlier queued writes. Channel setup/control frames flush promptly,
+and full bulk batches flush without waiting for the timer. Both endpoints acknowledge
+after half the packet window (minimum one packet); only sparse traffic uses the
+100 ms delayed acknowledgement. The browser resumes transmission as soon as delivery
+credits arrive, without a polling delay. Network RTT and message overhead still matter.
+Start with 20 ms. A window of 16 instead of 8 can help
+when bulk transfers are waiting on delivery credits, at the cost of more data in
+flight. Raising the queue memory limit alone does not increase transfer speed.
+
+Changes apply to new connections. Existing relay sessions retain their negotiated policy until reconnecting; disabling relay blocks new handshakes. Both relay endpoints receive the Hub policy. The PC Remote panel displays the policy read-only and refreshes from the Hub on the approximately 25-second presence heartbeat.
+
+With default settings, relay batches output over a 20 ms window, bounds queues to 4 MiB per endpoint, and limits unacknowledged encrypted envelopes to eight. Cumulative delivery acknowledgements are public flow-control metadata; payload authentication remains end to end. Oversized frames, congestion, and interrupted connections fail instead of growing buffers indefinitely. The existing recovery flow reconnects to the selected PC.
+
+Cloudflare relay uses WebSocket Hibernation. No terminal data is written to D1 or Durable Object storage. Active relay consumes message and execution quotas; it is not unlimited on Free. File transfers also use the relay when direct connectivity is unavailable.
+
+Validation:
+
+```bash
+pnpm --filter @tako/ui test:p2p
+pnpm --filter @tako/ui test:relay
+node --test deploy/cloudflare-hub/relay.test.mjs
+go test ./internal/p2p
+```
+
+The Go relay integration test runs the actual TypeScript controller against a local Hub and authenticated PC bridges, with WebRTC unavailable. It requires Node and installed UI dependencies and checks a 6 MiB upload, 2 MiB terminal replay, batched output, and keyboard echo. The Cloudflare tests cover Durable Object routing and disconnect cleanup with mocked sockets; verify a real mobile carrier after deployment as well.
 
 You can deploy Tako Hub in **either** of two ways (both implement the exact same `/api/hub/v1/*` protocol):
 

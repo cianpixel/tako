@@ -1,0 +1,10 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0"><div id="root" style="height:100dvh"></div>
+<script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import App from '/src/App.tsx';import {p2pSession} from '/src/p2p/p2pSession.ts';import {hubApi} from '/src/p2p/hubStore.ts';import '/src/index.css';
+let state={phase:'reconnecting',host:{id:'unverified',name:'Unreachable PC'},hubOrigin:location.origin,routeMode:'hub'};
+const listeners=new Set();p2pSession.getState=()=>state;p2pSession.isActive=()=>false;p2pSession.subscribe=listener=>{listeners.add(listener);return()=>listeners.delete(listener);};p2pSession.restoreSavedHost=()=>{};
+window.connectionState={set(phase){state={...state,phase};for(const listener of listeners)listener(state);}};
+hubApi.probeConfig=async()=>({is_tako_hub:true});hubApi.me=async()=>({authenticated:false});hubApi.queryMergedHosts=async()=>[];
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient()},React.createElement(App)));
+</script></body></html>

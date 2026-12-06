@@ -1,3 +1,4 @@
+import type { RelaySettings } from './relaySettings';
 // Tako Hub client API + Zero-Login QR Credential Vault (deduplicated cleanly by host_id)
 
 export interface HubICEServer {
@@ -7,6 +8,7 @@ export interface HubICEServer {
 }
 
 export interface HubPublicConfig {
+  relay_settings?: RelaySettings;
   is_tako_hub: boolean;
   version: string;
   allow_signup: boolean;
@@ -182,6 +184,7 @@ async function hubFetch<T>(hubOrigin: string, path: string, init?: RequestInit):
 }
 
 export const hubApi = {
+  saveRelaySettings: (origin:string,relay_settings:RelaySettings)=>hubFetch<{relay_settings:RelaySettings}>(origin,'/api/hub/v1/relay-settings',{method:'PUT',body:JSON.stringify(relay_settings)}),
   probeConfig: async (hubOrigin = window.location.origin): Promise<HubPublicConfig | null> => {
     try {
       const res = await window.fetch(`${normalizeOrigin(hubOrigin)}/api/hub/v1/config`, {
@@ -196,7 +199,7 @@ export const hubApi = {
   },
 
   me: (hubOrigin = window.location.origin) =>
-    hubFetch<{ authenticated: boolean; user?: HubUser }>(hubOrigin, '/api/hub/v1/me'),
+    hubFetch<{ authenticated: boolean; user?: HubUser; is_admin?: boolean }>(hubOrigin, '/api/hub/v1/me'),
 
   login: async (hubOrigin: string, username: string, password: string) => {
     const res = await hubFetch<{ user: HubUser; session_token: string }>(

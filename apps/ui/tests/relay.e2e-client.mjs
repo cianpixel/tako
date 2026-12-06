@@ -1,0 +1,175 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { webcrypto } from 'node:crypto';
+import ts from 'typescript';
+
+const [hubURL, hostID, publicKey, token, expectedPolicy] = process.argv.slice(2);
+const compile = (path) =>
+  ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
+  }).outputText;
+const window = new EventTarget(),
+  document = new EventTarget();
+document.visibilityState = 'visible';
+document.querySelector = () => ({ getAttribute: () => 'relay-test' });
+window.parent = window;
+window.location = { origin: hubURL };
+window.setTimeout = setTimeout;
+window.clearTimeout = clearTimeout;
+window.setInterval = (fn, ms) => {
+  const timer = setInterval(fn, ms);
+  timer.unref();
+  return timer;
+};
+const storage = new Map();
+let sentFrames = 0,
+  receivedFrames = 0;
+class Socket extends WebSocket {
+  constructor(...args) {
+    super(...args);
+    this.addEventListener('message', (e) => {
+      if (JSON.parse(e.data).type === 'relay.data') receivedFrames++;
+    });
+  }
+  send(value) {
+    const env = JSON.parse(value);
+    if (env.type === 'relay.data') {
+      sentFrames++;
+      assert.ok(!value.includes('small-output'));
+      assert.ok(!value.includes('/api/v1/'));
+    }
+    return super.send(value);
+  }
+}
+const globals = {
+  window,
+  document,
+  crypto: webcrypto,
+  exports: {},
+  require: () => {},
+  localStorage: {
+    getItem: (key) => storage.get(key) ?? null,
+    setItem: (key, value) => storage.set(key, value),
+    removeItem: (key) => storage.delete(key),
+  },
+  WebSocket: Socket,
+  RTCPeerConnection: class {
+    constructor() {
+      throw new Error('UDP/WebRTC blocked in test');
+    }
+  },
+  Event,
+  MessageEvent,
+  CloseEvent: class extends Event {},
+  Request,
+  Response,
+  ReadableStream,
+  AbortController,
+  AbortSignal,
+  DOMException,
+  ArrayBuffer,
+  Uint8Array,
+  DataView,
+  TextEncoder,
+  TextDecoder,
+  URL,
+  URLSearchParams,
+  Map,
+  Blob,
+  btoa,
+  atob,
+  console,
+  setTimeout,
+  clearTimeout,
+};
+const settingsContext = vm.createContext({ ...globals, exports: {} });
+vm.runInContext(compile('../src/p2p/relaySettings.ts'), settingsContext);
+const relayContext = vm.createContext({
+  ...globals,
+  exports: {},
+  require: () => settingsContext.exports,
+});
+vm.runInContext(compile('../src/p2p/relayTransport.ts'), relayContext);
+const relayPolicies = [];
+const NativeRelay = relayContext.exports.RelayTransport;
+relayContext.exports.RelayTransport = class extends NativeRelay {
+  constructor(...args) {
+    super(...args);
+    relayPolicies.push(args[3]);
+  }
+};
+const hubStore = {
+  normalizeOrigin: (value) => value,
+  getSavedHubSessionToken: () => token,
+  loadClientCustomICEServers: () => [],
+  loadSavedQRCredentials: () => [],
+};
+const context = vm.createContext({
+  ...globals,
+  exports: {},
+  require: (name) =>
+    name === './relayTransport'
+      ? relayContext.exports
+      : name === './relaySettings'
+        ? settingsContext.exports
+        : hubStore,
+});
+vm.runInContext(compile('../src/p2p/p2pSession.ts'), context);
+const session = context.exports.p2pSession;
+try {
+  await session.connect(hubURL, {
+    id: hostID,
+    name: 'Test PC',
+    public_key: publicKey,
+    online: true,
+  });
+  assert.equal(session.getState().routeMode, 'hub');
+  if (expectedPolicy)
+    assert.deepEqual(
+      JSON.parse(JSON.stringify(relayPolicies[0])),
+      JSON.parse(expectedPolicy),
+      'relay must use the administrator policy',
+    );
+  assert.ok(session.isActive());
+  const health = await session.fetchOverP2P('/api/v1/health');
+  assert.deepEqual(await health.json(), { status: 'ok' });
+  const upload = new Uint8Array(6 * 1024 * 1024);
+  for (let i = 0; i < upload.length; i++) upload[i] = i % 251;
+  const echo = await session.fetchOverP2P('/api/v1/echo', { method: 'POST', body: upload });
+  assert.deepEqual(
+    new Uint8Array(await echo.arrayBuffer()),
+    upload,
+    'large upload must keep chunk order with bounded queues',
+  );
+  const socket = session.openRealtimeSocket('/api/v1/events');
+  let replayBytes = 0,
+    messages = 0;
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('terminal relay timed out')), 10000);
+    socket.onerror = () => reject(new Error('terminal socket error'));
+    socket.onmessage = (event) => {
+      if (typeof event.data === 'string') {
+        if (event.data === 'keyboard input') {
+          clearTimeout(timer);
+          resolve();
+          return;
+        }
+        assert.deepEqual(JSON.parse(event.data), { t: 'small-output' });
+        messages++;
+        if (messages === 100) socket.send('keyboard input');
+      } else replayBytes += event.data.byteLength;
+    };
+  });
+  assert.equal(replayBytes, 2 << 20);
+  assert.equal(messages, 100);
+  socket.close();
+  // Packet counts include bulk transfers and depend on scheduling/network load.
+  // relayTransport.test.mjs verifies batching in isolation; this test checks
+  // complete, ordered delivery through the actual host and Hub.
+  console.log(
+    `Encrypted Hub relay passed: RPC, 6 MiB upload, 2 MiB replay, 100 batched messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
+  );
+} finally {
+  session.disconnect();
+}

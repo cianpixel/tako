@@ -1,0 +1,96 @@
+<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+  </head>
+  <body style="margin: 0">
+    <div id="root"></div>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { HubPortalScreen } from '/src/components/HubPortalScreen.tsx';
+      import { p2pSession } from '/src/p2p/p2pSession.ts';
+      import { hubApi } from '/src/p2p/hubStore.ts';
+      import { DEFAULT_RELAY_SETTINGS } from '/src/p2p/relaySettings.ts';
+      import '/src/index.css';
+      const state = (window.portalForm = { settings: { ...DEFAULT_RELAY_SETTINGS }, saved: 0 });
+      hubApi.probeConfig = async () => ({
+        is_tako_hub: true,
+        version: 'test',
+        ice_servers: [],
+        relay_settings: state.settings,
+      });
+      hubApi.me = async () => ({
+        authenticated: true,
+        user: { id: 'admin', username: 'Admin' },
+        is_admin: !new URLSearchParams(location.search).has('visitor'),
+      });
+      const params = new URLSearchParams(location.search);
+      p2pSession.restoreSavedHost = () => {};
+      p2pSession.connect = async (_origin, host) => {
+        state.connected = host.id;
+      };
+      hubApi.queryMergedHosts = async () =>
+        params.has('hosts')
+          ? [
+              {
+                id: 'pc',
+                name: 'Example-PC',
+                hostname: 'Example-PC',
+                os: 'windows',
+                arch: 'amd64',
+                online: true,
+                active_terminals: 3,
+                last_seen_at: Date.now(),
+                access_via: ['account'],
+              },
+              {
+                id: 'mac',
+                name: 'MacBook Pro',
+                hostname: 'studio-mac',
+                os: 'darwin',
+                arch: 'arm64',
+                online: true,
+                active_terminals: 1,
+                last_seen_at: Date.now(),
+                access_via: ['qr'],
+              },
+              ...(params.has('many')
+                ? Array.from({ length: 4 }, (_, index) => ({
+                    id: `extra-${index}`,
+                    name: `Build server ${index + 1}`,
+                    hostname: `build-${index}`,
+                    os: 'linux',
+                    arch: 'amd64',
+                    online: true,
+                    active_terminals: 0,
+                    last_seen_at: Date.now(),
+                    access_via: ['qr'],
+                  }))
+                : []),
+              {
+                id: 'offline',
+                name: 'Home server',
+                hostname: 'ubuntu',
+                os: 'linux',
+                arch: 'amd64',
+                online: false,
+                active_terminals: 0,
+                last_seen_at: Date.now() - 3600000,
+                access_via: ['account'],
+              },
+            ]
+          : [];
+      hubApi.saveRelaySettings = async (_origin, settings) => {
+        state.settings = settings;
+        state.saved++;
+        return { relay_settings: settings };
+      };
+      createRoot(document.getElementById('root')).render(
+        React.createElement(HubPortalScreen, {
+          p2pState: { phase: 'idle', host: null, hubOrigin: location.origin, routeMode: 'direct' },
+        }),
+      );
+    </script>
+  </body>
+</html>

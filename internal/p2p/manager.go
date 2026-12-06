@@ -22,6 +22,7 @@ import (
 	"github.com/pion/webrtc/v4"
 	"github.com/tako-dev/tako/internal/auth"
 	"github.com/tako-dev/tako/internal/config"
+	"github.com/tako-dev/tako/internal/relayconfig"
 	"github.com/tako-dev/tako/internal/storage"
 )
 
@@ -44,18 +45,19 @@ type PersistedHubConfig struct {
 }
 
 type HubStatusSnapshot struct {
-	Linked           bool             `json:"linked"`
-	Connected        bool             `json:"connected"`
-	HubURL           string           `json:"hub_url"`
-	HostID           string           `json:"host_id,omitempty"`
-	OwnerUsername    string           `json:"owner_username,omitempty"`
-	PublicKeyB64     string           `json:"public_key_b64,omitempty"`
-	CustomICEServers []ICEServerEntry `json:"custom_ice_servers"`
-	PendingUserCode  string           `json:"pending_user_code,omitempty"`
-	PendingVerifyURL string           `json:"pending_verify_url,omitempty"`
-	PendingExpiresAt int64            `json:"pending_expires_at,omitempty"`
-	LastError        string           `json:"last_error,omitempty"`
-	ActiveP2PPeers   int              `json:"active_p2p_peers"`
+	RelaySettings    relayconfig.Settings `json:"relay_settings"`
+	Linked           bool                 `json:"linked"`
+	Connected        bool                 `json:"connected"`
+	HubURL           string               `json:"hub_url"`
+	HostID           string               `json:"host_id,omitempty"`
+	OwnerUsername    string               `json:"owner_username,omitempty"`
+	PublicKeyB64     string               `json:"public_key_b64,omitempty"`
+	CustomICEServers []ICEServerEntry     `json:"custom_ice_servers"`
+	PendingUserCode  string               `json:"pending_user_code,omitempty"`
+	PendingVerifyURL string               `json:"pending_verify_url,omitempty"`
+	PendingExpiresAt int64                `json:"pending_expires_at,omitempty"`
+	LastError        string               `json:"last_error,omitempty"`
+	ActiveP2PPeers   int                  `json:"active_p2p_peers"`
 }
 
 type QRInviteResult struct {
@@ -68,15 +70,21 @@ type QRInviteResult struct {
 }
 
 type signalEnvelope struct {
-	Type             string           `json:"type"`
-	SessionID        string           `json:"session_id,omitempty"`
-	ClientDeviceName string           `json:"client_device_name,omitempty"`
-	SDP              string           `json:"sdp,omitempty"`
-	Signature        string           `json:"signature,omitempty"`
-	Candidate        json.RawMessage  `json:"candidate,omitempty"`
-	Error            string           `json:"error,omitempty"`
-	ActiveTerminals  int              `json:"active_terminals,omitempty"`
-	Version          string           `json:"version,omitempty"`
+	RelaySettings    *relayconfig.Settings `json:"relay_settings,omitempty"`
+	RelayVersion     int                   `json:"relay_version,omitempty"`
+	Type             string                `json:"type"`
+	SessionID        string                `json:"session_id,omitempty"`
+	ClientDeviceName string                `json:"client_device_name,omitempty"`
+	SDP              string                `json:"sdp,omitempty"`
+	Signature        string                `json:"signature,omitempty"`
+	Candidate        json.RawMessage       `json:"candidate,omitempty"`
+	Error            string                `json:"error,omitempty"`
+	ActiveTerminals  int                   `json:"active_terminals,omitempty"`
+	Version          string                `json:"version,omitempty"`
+	PublicKey        string                `json:"public_key,omitempty"`
+	Nonce            string                `json:"nonce,omitempty"`
+	Counter          uint64                `json:"counter,omitempty"`
+	Payload          string                `json:"payload,omitempty"`
 }
 
 type peerSession struct {
@@ -104,6 +112,7 @@ type Manager struct {
 	pollCancel       context.CancelFunc
 	peers            map[string]*peerSession
 	closed           bool
+	relaySettings    relayconfig.Settings
 }
 
 func NewManager(
@@ -117,6 +126,7 @@ func NewManager(
 		authMgr:          authMgr,
 		getHandler:       getHandler,
 		countTerminalsFn: countTerminalsFn,
+		relaySettings:    relayconfig.Default(),
 		peers:            make(map[string]*peerSession),
 	}
 	m.loadConfigLocked()
@@ -231,6 +241,7 @@ func (m *Manager) Status() HubStatusSnapshot {
 		PendingExpiresAt: m.pendingExpiresAt,
 		LastError:        m.lastError,
 		ActiveP2PPeers:   len(m.peers),
+		RelaySettings:    m.relaySettings,
 	}
 }
 
@@ -598,7 +609,10 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 		return err
 	}
 	defer conn.CloseNow()
-	conn.SetReadLimit(64 * 1024)
+	conn.SetReadLimit(256 * 1024)
+	connectionCtx, connectionCancel := context.WithCancel(ctx)
+	defer connectionCancel()
+	ctx = connectionCtx
 
 	m.mu.Lock()
 	m.connected = true
@@ -627,9 +641,16 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 			Type:            "presence",
 			ActiveTerminals: termCount,
 			Version:         config.AppVersion,
+			RelayVersion:    1,
 		})
 	}
 	sendPresence()
+	relays := make(map[string]*relaySession)
+	defer func() {
+		for _, relay := range relays {
+			relay.close()
+		}
+	}()
 
 	presenceDone := make(chan struct{})
 	defer close(presenceDone)
@@ -658,6 +679,82 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 			continue
 		}
 		switch env.Type {
+		case "relay.policy":
+			if env.RelaySettings != nil && env.RelaySettings.Validate() == nil {
+				m.mu.Lock()
+				m.relaySettings = *env.RelaySettings
+				m.mu.Unlock()
+			}
+		case "relay.offer":
+			policy := relayconfig.Default()
+			if env.RelaySettings != nil {
+				policy = *env.RelaySettings
+			}
+			if policy.Validate() != nil || !policy.Enabled {
+				_ = sendWS(signalEnvelope{Type: "relay.error", SessionID: env.SessionID, Error: "Hub relay disabled"})
+				continue
+			}
+			m.mu.Lock()
+			m.relaySettings = policy
+			m.mu.Unlock()
+			if m.authMgr == nil || m.getHandler == nil {
+				continue
+			}
+			m.mu.Lock()
+			oldPeer := m.peers[env.SessionID]
+			delete(m.peers, env.SessionID)
+			m.mu.Unlock()
+			if oldPeer != nil {
+				_ = oldPeer.pc.Close()
+			}
+			if previous := relays[env.SessionID]; previous != nil {
+				previous.close()
+				delete(relays, env.SessionID)
+			}
+			// Bound a host's concurrent relay clients, including idle authenticated clients.
+			if len(relays) >= 16 {
+				_ = sendWS(signalEnvelope{Type: "relay.error", SessionID: env.SessionID, Error: "relay capacity reached"})
+				continue
+			}
+			m.mu.Lock()
+			key := append(ed25519.PrivateKey(nil), m.privKey...)
+			hostID := m.cfg.HostID
+			m.mu.Unlock()
+			cipher, answer, err := acceptRelayHandshake(hostID, env, key)
+			if err != nil {
+				_ = sendWS(signalEnvelope{Type: "relay.error", SessionID: env.SessionID, Error: "relay handshake rejected"})
+				continue
+			}
+			cookie, err := m.authMgr.CreateDeviceSession("@p2p")
+			if err != nil || m.getHandler() == nil {
+				_ = sendWS(signalEnvelope{Type: "relay.error", SessionID: env.SessionID, Error: "host handler not ready"})
+				continue
+			}
+			relay := newRelaySession(ctx, env.SessionID, cipher, m.getHandler(), cookie, sendWS, policy)
+			relays[env.SessionID] = relay
+			if sendWS(answer) != nil {
+				relay.close()
+			}
+		case "relay.ack":
+			if relay := relays[env.SessionID]; relay != nil {
+				if !relay.acknowledge(env.Counter) {
+					relay.close()
+					delete(relays, env.SessionID)
+				}
+			}
+		case "relay.data":
+			if relay := relays[env.SessionID]; relay != nil {
+				if relay.receive(env) != nil {
+					relay.close()
+					delete(relays, env.SessionID)
+					_ = sendWS(signalEnvelope{Type: "relay.error", SessionID: env.SessionID, Error: "invalid relay stream"})
+				}
+			}
+		case "relay.close":
+			if relay := relays[env.SessionID]; relay != nil {
+				relay.close()
+				delete(relays, env.SessionID)
+			}
 		case "signal.offer":
 			go m.handleIncomingWebRTCOffer(ctx, env, sendWS)
 		case "signal.candidate":

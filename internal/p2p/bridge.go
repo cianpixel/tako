@@ -108,7 +108,20 @@ func (w *streamingRPCWriter) Write(p []byte) (int, error) {
 func (w *streamingRPCWriter) Flush() {}
 
 // attachRPCDataChannel wires the multiplexed `tako-rpc` DataChannel directly to `apiHandler` in RAM.
-func attachRPCDataChannel(dc *webrtc.DataChannel, apiHandler http.Handler, p2pSessionCookie string) {
+type bridgeChannel interface {
+	Send([]byte) error
+	SendText(string) error
+	Close() error
+	ReadyState() webrtc.DataChannelState
+	BufferedAmount() uint64
+	SetBufferedAmountLowThreshold(uint64)
+	OnBufferedAmountLow(func())
+	OnMessage(func(webrtc.DataChannelMessage))
+	OnClose(func())
+	OnOpen(func())
+}
+
+func attachRPCDataChannel(dc bridgeChannel, apiHandler http.Handler, p2pSessionCookie string) {
 	var sendMu sync.Mutex
 	lowCh := make(chan struct{}, 1)
 
@@ -177,7 +190,12 @@ func attachRPCDataChannel(dc *webrtc.DataChannel, apiHandler http.Handler, p2pSe
 			defer func() {
 				activeMu.Lock()
 				delete(cancels, in.Seq)
+				upload := uploads[in.Seq]
+				delete(uploads, in.Seq)
 				activeMu.Unlock()
+				if upload != nil {
+					_ = upload.pw.CloseWithError(context.Canceled)
+				}
 				cancel()
 			}()
 
@@ -244,10 +262,7 @@ func attachRPCDataChannel(dc *webrtc.DataChannel, apiHandler http.Handler, p2pSe
 			activeMu.Lock()
 			uploads[in.Seq] = &pendingUploadStream{pw: pw}
 			activeMu.Unlock()
-			startHTTPRequest(in, pr)
-			if len(firstChunk) > 0 {
-				go func() { _, _ = pw.Write(firstChunk) }()
-			}
+			startHTTPRequest(in, io.MultiReader(bytes.NewReader(firstChunk), pr))
 		case "req_chunk":
 			activeMu.Lock()
 			up := uploads[in.Seq]
@@ -427,7 +442,7 @@ func (l *singleConnListener) Addr() net.Addr { return l.conn.LocalAddr() }
 // attachWSBridgeDataChannel bridges a dedicated `tako-ws:<pathAndQuery>` DataChannel 1:1
 // into `apiHandler`'s WebSocket endpoints (`/api/v1/events`, `/api/v1/terminals/{id}/stream`)
 // over a zero-port in-memory `net.Pipe()`.
-func attachWSBridgeDataChannel(dc *webrtc.DataChannel, wsPathAndQuery string, apiHandler http.Handler, p2pSessionCookie string) {
+func attachWSBridgeDataChannel(dc bridgeChannel, wsPathAndQuery string, apiHandler http.Handler, p2pSessionCookie string) {
 	if !strings.HasPrefix(wsPathAndQuery, "/api/") {
 		_ = dc.Close()
 		return

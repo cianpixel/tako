@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/tako-dev/tako/internal/config"
+	"github.com/tako-dev/tako/internal/relayconfig"
 	"github.com/tako-dev/tako/internal/uiembed"
 )
 
@@ -39,15 +40,21 @@ type Config struct {
 }
 
 type SignalEnvelope struct {
-	Type             string          `json:"type"`
-	SessionID        string          `json:"session_id,omitempty"`
-	ClientDeviceName string          `json:"client_device_name,omitempty"`
-	SDP              string          `json:"sdp,omitempty"`
-	Signature        string          `json:"signature,omitempty"`
-	Candidate        json.RawMessage `json:"candidate,omitempty"`
-	Error            string          `json:"error,omitempty"`
-	ActiveTerminals  int             `json:"active_terminals,omitempty"`
-	Version          string          `json:"version,omitempty"`
+	RelaySettings    *relayconfig.Settings `json:"relay_settings,omitempty"`
+	RelayVersion     int                   `json:"relay_version,omitempty"`
+	PublicKey        string                `json:"public_key,omitempty"`
+	Nonce            string                `json:"nonce,omitempty"`
+	Counter          uint64                `json:"counter,omitempty"`
+	Payload          string                `json:"payload,omitempty"`
+	Type             string                `json:"type"`
+	SessionID        string                `json:"session_id,omitempty"`
+	ClientDeviceName string                `json:"client_device_name,omitempty"`
+	SDP              string                `json:"sdp,omitempty"`
+	Signature        string                `json:"signature,omitempty"`
+	Candidate        json.RawMessage       `json:"candidate,omitempty"`
+	Error            string                `json:"error,omitempty"`
+	ActiveTerminals  int                   `json:"active_terminals,omitempty"`
+	Version          string                `json:"version,omitempty"`
 }
 
 type activeHostConn struct {
@@ -58,6 +65,7 @@ type activeHostConn struct {
 	activeTerminals int
 	version         string
 	connectedAt     int64
+	relayVersion    int
 }
 
 func (hc *activeHostConn) SendJSON(ctx context.Context, v any) error {
@@ -120,6 +128,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/hub/v1/config", s.handleConfig)
+	mux.HandleFunc("PUT /api/hub/v1/relay-settings", s.handleRelaySettings)
 	mux.HandleFunc("GET /api/hub/v1/me", s.handleMe)
 	mux.HandleFunc("POST /api/hub/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/hub/v1/auth/logout", s.handleLogout)
@@ -235,8 +244,14 @@ func (s *Server) decorateLiveHost(h *HostRecord) {
 }
 
 func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+	settings, err := s.Store.RelaySettings()
+	if err != nil {
+		writeHubErr(w, 500, "CONFIG_FAILED", "could not load Hub settings")
+		return
+	}
 	ghEnabled := s.Cfg.GitHubClientID != "" && s.Cfg.GitHubClientSecret != ""
 	writeHubJSON(w, http.StatusOK, map[string]any{
+		"relay_settings": settings,
 		"is_tako_hub":    true,
 		"version":        config.AppVersion,
 		"allow_signup":   false,
@@ -253,6 +268,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 	writeHubJSON(w, http.StatusOK, map[string]any{
 		"authenticated": true,
+		"is_admin":      s.Store.IsAdmin(u.ID),
 		"user":          u,
 	})
 }
@@ -687,7 +703,7 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	conn.SetReadLimit(64 * 1024)
+	conn.SetReadLimit(192 * 1024)
 
 	hc := &activeHostConn{
 		hostID:      host.ID,
@@ -707,10 +723,19 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 
 	defer func() {
 		s.mu.Lock()
+		var clients []*activeSignalClient
 		if s.hosts[host.ID] == hc {
 			delete(s.hosts, host.ID)
+			for _, client := range s.signalSessions {
+				if client.hostID == host.ID {
+					clients = append(clients, client)
+				}
+			}
 		}
 		s.mu.Unlock()
+		for _, client := range clients {
+			_ = client.ws.CloseNow()
+		}
 		s.Store.TouchHostSeen(host.ID, hc.version)
 		_ = conn.CloseNow()
 	}()
@@ -729,12 +754,16 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 		case "presence":
 			s.mu.Lock()
 			hc.activeTerminals = env.ActiveTerminals
+			hc.relayVersion = env.RelayVersion
 			if env.Version != "" {
 				hc.version = env.Version
 			}
 			s.mu.Unlock()
 			s.Store.TouchHostSeen(host.ID, env.Version)
-		case "signal.answer", "signal.candidate", "signal.error":
+			if settings, err := s.Store.RelaySettings(); err == nil {
+				_ = hc.SendJSON(ctx, SignalEnvelope{Type: "relay.policy", RelaySettings: &settings})
+			}
+		case "signal.answer", "signal.candidate", "signal.error", "relay.answer", "relay.data", "relay.error", "relay.ack":
 			if env.SessionID == "" {
 				continue
 			}
@@ -763,6 +792,7 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 
 	s.mu.RLock()
 	hc := s.hosts[hostID]
+	relaySupported := hc != nil && hc.relayVersion >= 1
 	s.mu.RUnlock()
 	if hc == nil {
 		writeHubErr(w, http.StatusConflict, "HOST_OFFLINE", "target computer is currently offline")
@@ -773,7 +803,7 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		return
 	}
-	conn.SetReadLimit(64 * 1024)
+	conn.SetReadLimit(192 * 1024)
 
 	sessionID := "sig_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
 	sc := &activeSignalClient{
@@ -789,15 +819,28 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 	defer func() {
 		s.mu.Lock()
 		delete(s.signalSessions, sessionID)
+		host := s.hosts[hostID]
 		s.mu.Unlock()
+		if host != nil {
+			cleanupCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = host.SendJSON(cleanupCtx, SignalEnvelope{Type: "relay.close", SessionID: sessionID})
+			cancel()
+		}
 		_ = conn.CloseNow()
 	}()
 
 	ctx := r.Context()
+	settings, settingsErr := s.Store.RelaySettings()
+	if settingsErr != nil {
+		_ = conn.CloseNow()
+		return
+	}
 	_ = sc.SendJSON(ctx, map[string]any{
-		"type":        "signal.ready",
-		"session_id":  sessionID,
-		"ice_servers": s.Cfg.DefaultICEServers,
+		"type":            "signal.ready",
+		"session_id":      sessionID,
+		"ice_servers":     s.Cfg.DefaultICEServers,
+		"relay_supported": relaySupported && settings.Enabled,
+		"relay_settings":  settings,
 	})
 
 	for {
@@ -810,7 +853,17 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch env.Type {
-		case "signal.offer", "signal.candidate":
+		case "signal.offer", "signal.candidate", "relay.offer", "relay.data", "relay.close", "relay.ack":
+			if env.Type == "relay.offer" {
+				policy, err := s.Store.RelaySettings()
+				if err != nil || !policy.Enabled {
+					_ = sc.SendJSON(ctx, SignalEnvelope{Type: "relay.error", Error: "Hub relay disabled by administrator"})
+					continue
+				}
+				env.RelaySettings = &policy
+			} else {
+				env.RelaySettings = nil
+			}
 			env.SessionID = sessionID
 			env.ClientDeviceName = clientLabel
 			s.mu.RLock()

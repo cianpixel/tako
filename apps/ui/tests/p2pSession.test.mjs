@@ -8,10 +8,12 @@ const source = readFileSync(new URL('../src/p2p/p2pSession.ts', import.meta.url)
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 });
+const settingsSource=ts.transpileModule(readFileSync(new URL('../src/p2p/relaySettings.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(settingsSource).toString('base64')}`);
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture() {
+function fixture({healthReplies=true}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -27,7 +29,7 @@ function fixture() {
   class DC {
     readyState = 'connecting';
     sent = [];
-    send(value) { if (this.readyState !== 'open') throw new Error('closed'); this.sent.push(value); }
+    send(value) { if (this.readyState !== 'open') throw new Error('closed'); this.sent.push(value);const frame=JSON.parse(value);if(healthReplies&&!this.blackhole&&frame.path==='/api/v1/health')queueMicrotask(()=>this.respond(frame.seq,{status:'ok'})); }
     close() { this.readyState = 'closed'; this.onclose?.(new Event('close')); }
     open() { this.readyState = 'open'; return this.onopen?.(new Event('open')); }
     frame(value) { this.onmessage?.({ data: JSON.stringify(value) }); }
@@ -69,8 +71,19 @@ function fixture() {
     loadClientCustomICEServers: () => [],
     loadSavedQRCredentials: () => [],
   };
+  const relays = [];
+  const relayModule = {
+    createRelayHandshake: async () => ({offer:{type:'relay.offer',public_key:'test-key',nonce:'test-nonce'},accept:async()=>({})}),
+    RelayTransport: class {
+      channels=[];
+      constructor(){relays.push(this);}
+      createChannel(label){const dc=new DC();dc.label=label;this.channels.push(dc);return dc;}
+      close(){for(const dc of this.channels)dc.close();}
+      receive(){}
+    },
+  };
   const context = vm.createContext({
-    exports: {}, require: () => hubStore, window, document,
+    exports: {}, require: name => name === './relayTransport' ? relayModule : name === './relaySettings' ? relaySettings : hubStore, window, document,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     WebSocket: WS, RTCPeerConnection: PC, Event, MessageEvent, CloseEvent: class extends Event {},
     Request, Response, ReadableStream, AbortController, AbortSignal, DOMException,
@@ -89,8 +102,8 @@ function fixture() {
     }
     now = end; await flush();
   };
-  const establish = async (promise) => {
-    await sockets.at(-1).deliver({ type: 'signal.ready', ice_servers: [] });
+  const establish = async (promise, ready = {}) => {
+    await sockets.at(-1).deliver({ type: 'signal.ready', ice_servers: [], ...ready });
     const peer = peers.at(-1), rpc = peer.channels[0];
     peer.connectionState = 'connected';
     const opened = rpc.open();
@@ -102,8 +115,45 @@ function fixture() {
     if (promise) await promise;
     return { peer, rpc };
   };
-  return { session, sockets, peers, timers, storage, document, window, tick, establish, flush };
+  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush };
 }
+
+test('blocked direct connection falls back automatically, and relay recovery keeps the same PC', async () => {
+  const f=fixture();const connecting=f.session.connect(origin,host);const ws=f.sockets[0];
+  await ws.deliver({type:'signal.ready',session_id:'relay-test',relay_supported:true,ice_servers:[]});
+  await f.tick(5000);
+  assert.equal(f.session.getState().phase,'relaying');assert.equal(f.peers[0].connectionState,'closed');
+  assert.equal(ws.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1);
+  await ws.deliver({type:'relay.answer',public_key:'answer',signature:'signature'});
+  const rpc=f.relays[0].channels[0],opened=rpc.open();await f.flush();
+  const request=rpc.sent.map(JSON.parse).find(x=>x.path==='/api/v1/ui-bundle/manifest');
+  rpc.respond(request.seq,{build_id:'same-build'});await opened;await f.flush();await connecting;
+  assert.equal(f.session.getState().routeMode,'hub');assert.equal(ws.readyState,1);assert.ok(f.session.isActive());
+  ws.close();assert.equal(f.session.getState().phase,'reconnecting');assert.equal(f.session.getState().host.id,host.id);
+  await f.tick(1500);const retry=f.sockets.at(-1);
+  await retry.deliver({type:'signal.ready',session_id:'next',relay_supported:true,ice_servers:[]});
+  await f.flush();assert.equal(f.peers.length,1,'relay recovery should not wait on blocked UDP again');
+  assert.equal(retry.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1);
+  f.session.disconnect();await f.flush();
+});
+
+test('direct success cancels relay fallback and closes signaling', async () => {
+ const f=fixture();const connecting=f.session.connect(origin,host);
+ await f.establish(connecting,{relay_supported:true,session_id:'direct-test'});await f.tick(6000);
+ assert.equal(f.relays.length,0);assert.equal(f.session.getState().routeMode,'direct');assert.equal(f.sockets[0].readyState,3);
+ f.session.disconnect();
+});
+
+test('Hub policy disables fallback and supports a 30-second direct wait', async () => {
+ for(const enabled of [false,true]){
+  const f=fixture();const connecting=f.session.connect(origin,host);const cancelled=assert.rejects(connecting,/cancelled/);
+  await f.sockets[0].deliver({type:'signal.ready',session_id:'policy',relay_supported:true,relay_settings:{enabled,p2p_timeout_ms:30000,batch_ms:20,queue_limit_mib:4,max_inflight:8}});
+  await f.tick(enabled?29000:6000);
+  assert.equal(f.relays.length,0);assert.ok(!f.sockets[0].sent.map(JSON.parse).some(x=>x.type==='relay.offer'));
+  if(enabled){await f.tick(1000);assert.equal(f.session.getState().phase,'relaying');}
+  f.session.disconnect();await cancelled;
+ }
+});
 
 test('failed peer reconnects to the same PC without returning to idle; explicit disconnect cancels retries', async () => {
   const f = fixture(), states = [];
@@ -127,7 +177,7 @@ test('failed peer reconnects to the same PC without returning to idle; explicit 
 
 test('foreground detects a silent black hole even while WebRTC reports connected', async () => {
   const f = fixture();
-  await f.establish(f.session.connect(origin, host));
+  const {rpc}=await f.establish(f.session.connect(origin, host));rpc.blackhole=true;
   f.document.dispatchEvent(new Event('visibilitychange'));
   await f.flush();
   await f.tick(4000);
@@ -210,18 +260,18 @@ test('stuck terminal data channels close with one close event so clients can ret
   assert.equal(closes, 1);
 });
 
-test('missing UI manifest does not leave the connection stuck syncing forever', async () => {
-  const f = fixture();
-  const connection = f.session.connect(origin, host);
-  await f.sockets.at(-1).deliver({ type: 'signal.ready', ice_servers: [] });
-  const opened = f.peers.at(-1).channels[0].open();
-  await f.flush();
-  assert.equal(f.session.getState().phase, 'syncing-ui');
-  await f.tick(10_000);
-  await opened;
-  await connection;
-  assert.equal(f.session.getState().phase, 'connected');
-  assert.equal(f.session.pendingRPC.size, 0);
+test('missing UI manifest fails instead of declaring an unresponsive PC connected', async () => {
+  const f=fixture();const connection=f.session.connect(origin,host);const rejected=assert.rejects(connection,/could not reach PC API/);
+  await f.sockets.at(-1).deliver({type:'signal.ready',ice_servers:[]});const opened=f.peers.at(-1).channels[0].open();await f.flush();
+  await f.tick(10000);await opened;await rejected;
+  assert.equal(f.session.getState().phase,'failed');assert.equal(f.session.pendingRPC.size,0);
+});
+
+test('open channel without a working PC API never becomes connected',async()=>{
+ const f=fixture({healthReplies:false}),states=[];f.session.subscribe(s=>states.push(s.phase));
+ const connection=f.session.connect(origin,host);const rejected=assert.rejects(connection,/could not reach PC API/);
+ await f.sockets[0].deliver({type:'signal.ready',ice_servers:[]});const opened=f.peers[0].channels[0].open();await f.flush();await f.tick(5000);await opened;await rejected;
+ assert.ok(!states.includes('connected'));assert.equal(f.session.getState().phase,'failed');
 });
 
 test('a late UI manifest from a cancelled connection cannot select the old PC', async () => {

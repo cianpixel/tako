@@ -1,0 +1,12 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0;background:#141414"><div id="root" style="width:320px;height:100dvh"></div>
+<script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {WorkspaceTreePanel} from '/src/components/WorkspaceTreePanel.tsx';import {api} from '/src/api/client.ts';import '/src/index.css';
+const project={id:'p',name:'tako',display_path:'C:\\repo',canonical_path:'C:\\repo'};
+const sessions=[{id:'s-a',native_session_id:'native-a',provider:'codex',title:'Hiển thị loại tài khoản Antigravity',project_id:'p',raw_cwd:project.display_path},{id:'s-b',native_session_id:'native-b',provider:'codex',title:'Tắt tiếng Đức, thêm tiếng Trung',project_id:'p',raw_cwd:project.display_path}];
+let terminals=sessions.map((session,i)=>({id:`t-${i}`,status:'running',activity_state:'working',created_at:new Date().toISOString(),last_active_at:new Date().toISOString(),title:session.title,command:'codex resume '+session.native_session_id,resumed_session_id:session.id,native_session_id:i?'native-a':undefined,cwd:project.display_path,project_id:'p',account_id:'acc'}));
+api.listAccounts=async()=>({items:[{id:'acc',provider:'codex'}]});api.listSessions=async()=>({items:sessions});api.listWorktrees=async()=>({items:[{path:project.display_path,is_main:true,branch:'main'}]});
+const client=new QueryClient();const root=createRoot(document.getElementById('root'));const noop=()=>{};
+const render=()=>root.render(React.createElement(QueryClientProvider,{client},React.createElement(WorkspaceTreePanel,{projects:[project],terminals,openTabIds:new Set(),onSelectWorktree:noop,onRequestCreateWorktree:noop,onQuickCreateWorkspace:noop,onQuickStartCodex:noop,onQuickStartShell:noop,onAttachTerminal:noop,onKillTerminal:noop,onAddProject:noop,onNativePickFolder:noop,onOpenSettings:noop})));
+window.activityTest={reverse(){terminals=[...terminals].reverse();render();}};render();
+</script></body></html>

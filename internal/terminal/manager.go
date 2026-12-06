@@ -914,8 +914,11 @@ func (m *Manager) watchCodexRollout(id string, mt *ManagedTerminal) {
 		if tr.codexSubagents == nil {
 			tr.codexSubagents = make(map[string]string)
 		}
-		rolloutChanged := tr.codexRollout.applyPollSnapshot(snap, tr.codexSubagents, now)
-		if rolloutChanged || tr.pendingRolloutCompleteTurn != "" {
+		tr.codexRollout.applyPollSnapshot(snap, tr.codexSubagents, now)
+		// Hook prefetch can consume task_complete before a hook is admitted.
+		// A rejected/unidentified Stop must not strand that cached completion:
+		// reconcile it even when this poll has no new transcript bytes.
+		{
 			nextState, changed, comp, reply := tr.reconcileCodexRollout(&mt.info, now)
 			if changed {
 				mt.info.ActivityRevision++

@@ -1,3 +1,5 @@
+import { resolveTerminalProvider } from '../utils/terminalProvider';
+import { liveActivityTerminals, terminalActivitySession } from '../utils/terminalActivityIdentity';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -1387,23 +1389,8 @@ const ProjectWorkspacesGroup: React.FC<{
             const usedSessionIds = new Set<string>();
 
             for (const term of runningTerms) {
-              const isCodex =
-                Boolean(term.command?.includes('codex')) || term.title.toLowerCase().includes('codex');
-              const isAgy =
-                Boolean(term.command?.includes('agy')) || term.title.toLowerCase().includes('agy');
-              const provider: 'codex' | 'antigravity' | 'shell' = isCodex
-                ? 'codex'
-                : isAgy
-                  ? 'antigravity'
-                  : 'shell';
-
-              const matchedSession =
-                (term.resumed_session_id
-                  ? wtSessions.find((s) => s.id === term.resumed_session_id)
-                  : undefined) ??
-                (provider !== 'shell'
-                  ? wtSessions.find((s) => s.provider === provider && !usedSessionIds.has(s.id))
-                  : undefined);
+              const provider = resolveTerminalProvider(term, accounts) || 'shell';
+              const matchedSession = terminalActivitySession(term, wtSessions, accounts);
               if (matchedSession) {
                 usedSessionIds.add(matchedSession.id);
               }
@@ -3124,11 +3111,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     for (const term of terminals) {
       const curState = term.activity_state || 'idle';
       nextMap[term.id] = curState;
-      const isCodex =
-        Boolean(term.command?.toLowerCase().includes('codex')) ||
-        term.title.toLowerCase().includes('codex');
-      const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
-      if (!isCodex && !isAgy && !term.resumed_session_id) continue;
+      if (!resolveTerminalProvider(term, accountsQ.data?.items ?? [])) continue;
       const oldState = prev[term.id];
       if (!oldState || oldState === curState) continue;
       const becameAttention =
@@ -3156,24 +3139,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       (p) => normPath === p || normPath.startsWith(p + '/') || normPath.startsWith(p + '\\'),
     );
   };
-  const isAgentTerminal = (term: TerminalInfo) => {
-    const isCodex =
-      Boolean(term.command?.toLowerCase().includes('codex')) ||
-      term.title.toLowerCase().includes('codex');
-    const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
-    return isCodex || isAgy || Boolean(term.resumed_session_id);
-  };
-
-  // Deduplicated live running agent terminals for badge counts (matches Activity Bell View 1:1)
-  const seenBadgeResumedIds = new Set<string>();
-  const liveBadgeAgentTerminals = terminals.filter((t) => {
-    if (t.status !== 'running' || !isAgentTerminal(t)) return false;
-    if (t.resumed_session_id) {
-      if (seenBadgeResumedIds.has(t.resumed_session_id)) return false;
-      seenBadgeResumedIds.add(t.resumed_session_id);
-    }
-    return true;
-  });
+  const liveBadgeAgentTerminals = liveActivityTerminals(terminals, accountsQ.data?.items ?? []);
 
   // Compute SidebarActivityBadge counts (attention -> working -> unread priority)
   const liveBadgeEffectiveStates = liveBadgeAgentTerminals.map((t) => resolveEffectiveAgentState(t));
@@ -3795,8 +3761,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           const coveredCwds = new Set<string>();
 
           // 1. Live running agent terminals, sorted newest-first (matches Orca: shell exit codes never create fake failed agent rows)
-          const candidateTerminals = [...terminals]
-            .filter((term) => term.status === 'running' && isAgentTerminal(term))
+          const candidateTerminals = [...liveBadgeAgentTerminals]
             .sort((a, b) => {
               const ta = Date.parse(a.last_active_at || a.created_at) || 0;
               const tb = Date.parse(b.last_active_at || b.created_at) || 0;
@@ -3835,9 +3800,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           };
 
           for (const term of candidateTerminals) {
-            if (term.resumed_session_id && coveredSessionIds.has(term.resumed_session_id)) {
-              continue;
-            }
             const eff = resolveEffectiveAgentState(term);
             const st: ActivityGroupKey =
               eff === 'permission'
@@ -3854,23 +3816,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                           ? 'interrupted'
                           : 'done';
             const normCwd = normalizePathKey(term.cwd);
-            const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
-            const termProvider: 'codex' | 'antigravity' = isAgy ? 'antigravity' : 'codex';
-
-            const matchedSess =
-              (term.native_session_id
-                ? allSessions.find((s) => s.native_session_id === term.native_session_id)
-                : undefined) ??
-              (term.resumed_session_id && !(term.command ?? '').includes('[CONTEXT HANDOFF')
-                ? allSessions.find((s) => s.id === term.resumed_session_id)
-                : undefined) ??
-              allSessions.find(
-                (s) =>
-                  !coveredSessionIds.has(s.id) &&
-                  s.provider === termProvider &&
-                  s.raw_cwd &&
-                  pathsMatch(s.raw_cwd, term.cwd),
-              );
+            const provider = resolveTerminalProvider(term, accounts)!;
+            const matchedSess = terminalActivitySession(term, allSessions, accounts);
 
             if (term.resumed_session_id) coveredSessionIds.add(term.resumed_session_id);
             if (matchedSess) coveredSessionIds.add(matchedSess.id);
@@ -3881,8 +3828,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
               matchedSess?.project_name ||
               term.cwd.split(/[\\/]/).filter(Boolean).pop() ||
               term.title;
-            const provider: 'codex' | 'antigravity' =
-              matchedSess?.provider === 'antigravity' || isAgy ? 'antigravity' : 'codex';
             const titleText = resolveTerminalDisplayTitle(term.title, matchedSess?.title);
             const preview = cleanActivityPreview(
               term.last_preview || matchedSess?.latest_preview || matchedSess?.latest_user_prompt || '',

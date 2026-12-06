@@ -1,3 +1,4 @@
+import type { RelaySettings } from '../p2p/relaySettings';
 import type { AgentId, AgentLaunchConfig, AgentPermissionMode } from '../utils/settings';
 import { p2pSession, takoFetch } from '../p2p/p2pSession';
 
@@ -538,6 +539,7 @@ export interface HubICEServer {
 }
 
 export interface HubDaemonStatus {
+  relay_settings?: RelaySettings;
   linked: boolean;
   connected: boolean;
   hub_url: string;

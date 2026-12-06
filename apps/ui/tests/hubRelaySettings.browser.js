@@ -1,0 +1,31 @@
+async page => {
+ const assert=(value,message)=>{if(!value)throw new Error(message);};
+ await page.setViewportSize({width:1100,height:850});await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-settings.html');
+ await page.getByRole('dialog',{name:'Hub relay settings'}).waitFor();
+ assert(await page.getByRole('switch').getAttribute('aria-checked')==='true','relay enabled by default');
+ await page.getByRole('switch').click();assert(await page.getByLabel('P2P wait seconds').isDisabled(),'relay off disables tuning');
+ await page.getByRole('switch').click();
+ await page.getByLabel('P2P wait seconds').fill('15');await page.getByLabel('Output batching').selectOption('0');await page.getByLabel('Queue limit MiB').fill('2');
+ await page.getByText('Delivery flow control',{exact:true}).click();await page.getByLabel('Maximum unacknowledged packets').fill('4');
+ await page.screenshot({path:'output/playwright/hub-relay-settings-desktop.png'});
+ await page.getByRole('button',{name:'Save settings'}).click();
+ assert(await page.evaluate(()=>{const s=window.relayForm.saved[0];return s.p2p_timeout_ms===15000&&s.batch_ms===0&&s.queue_limit_mib===2&&s.max_inflight===4;}),'save must include edited policy');
+ await page.reload();await page.getByRole('dialog').waitFor();await page.evaluate(()=>window.relayForm.error=true);await page.getByRole('button',{name:'Save settings'}).click();
+ await page.getByRole('alert').filter({hasText:'Could not save settings'}).waitFor();
+ await page.setViewportSize({width:390,height:740});
+ const dimensions=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:innerWidth}));assert(dimensions.width<=dimensions.viewport,'mobile must not overflow horizontally');
+ await page.getByRole('button',{name:'Restore defaults'}).click();assert(await page.getByLabel('Queue limit MiB').inputValue()==='4','restore defaults');
+ await page.getByRole('button',{name:'Save settings'}).scrollIntoViewIfNeeded();await page.screenshot({path:'output/playwright/hub-relay-settings-mobile.png'});
+ await page.keyboard.press('Escape');assert(await page.evaluate(()=>window.relayForm.closed>0),'Escape closes dialog');
+ await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-portal.html');
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'Manage Hub relay settings'}).click();
+ await page.getByRole('switch',{name:'Automatic Hub relay'}).click();await page.getByRole('button',{name:'Save settings'}).click();
+ await page.getByText('Relay settings saved for new connections on this Hub.',{exact:true}).waitFor();
+ assert(await page.evaluate(()=>window.portalForm.saved===1&&!window.portalForm.settings.enabled),'admin portal must persist changes through Hub API');
+ await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-portal.html?visitor');
+ await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.locator('main').getByTitle('Manage Hub Account',{exact:true}).waitFor();
+ assert(await page.getByRole('button',{name:'Manage Hub relay settings'}).count()===0,'non-admin must not get Hub policy controls');
+ return 'Relay admin form: defaults, disabled state, tuning, save/error, mobile layout and keyboard checks passed.';
+}

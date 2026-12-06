@@ -90,6 +90,7 @@ func (s *Store) Close() error {
 
 func (s *Store) migrate() error {
 	schema := `
+CREATE TABLE IF NOT EXISTS hub_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS hub_users (
 	id TEXT PRIMARY KEY,
 	username TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -437,14 +438,14 @@ func (s *Store) ApproveDeviceCode(user *User, userCode, customDisplayName string
 		return nil, err
 	}
 	return &HostRecord{
-		ID:        hostID,
-		UserID:    user.ID,
-		Name:      displayName,
-		Hostname:  rec.Hostname,
-		OS:        rec.OS,
-		Arch:      rec.Arch,
-		Version:   rec.Version,
-		PublicKey: rec.PublicKey,
+		ID:         hostID,
+		UserID:     user.ID,
+		Name:       displayName,
+		Hostname:   rec.Hostname,
+		OS:         rec.OS,
+		Arch:       rec.Arch,
+		Version:    rec.Version,
+		PublicKey:  rec.PublicKey,
 		LastSeenAt: now,
 	}, nil
 }

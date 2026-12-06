@@ -296,7 +296,10 @@ export default function App() {
 
   const [p2pState, setP2pState] = useState(() => p2pSession.getState());
   useEffect(() => p2pSession.subscribe(setP2pState), []);
-  const isP2PConnected = p2pState.phase === 'connected' || p2pState.phase === 'reconnecting';
+  const verifiedRemoteHost = React.useRef<string | null>(null);
+  if(p2pState.phase === 'connected') verifiedRemoteHost.current=p2pState.host?.id ?? null;
+  if(p2pState.phase === 'idle' || p2pState.phase === 'failed' || (p2pState.host?.id && p2pState.host.id!==verifiedRemoteHost.current)) verifiedRemoteHost.current=null;
+  const isP2PConnected = p2pState.phase === 'connected' || (p2pState.phase === 'reconnecting' && verifiedRemoteHost.current===p2pState.host?.id);
   const isHostingIframe = isP2PConnected && Boolean(p2pState.hostUiUrl);
 
   const [forceHubPortal, setForceHubPortal] = useState<boolean>(() => {
@@ -1484,7 +1487,7 @@ export default function App() {
 
   const healthErr = healthQ.error as { status?: number; code?: string } | null;
   const healthErrStatus = healthErr?.status;
-  const isHubPortalMode = !isP2PConnected && (forceHubPortal || healthErr?.code === 'HUB_ONLY');
+  const isHubPortalMode = !isP2PConnected && (Boolean(p2pState.host) || forceHubPortal || healthErr?.code === 'HUB_ONLY');
 
   if (isHostingIframe && p2pState.hostUiUrl) {
     return (
@@ -1856,7 +1859,7 @@ export default function App() {
             {isP2PConnected && p2pState.host && (
               <TakoTooltip
                 content={
-                  p2pState.routeMode === 'turn'
+                  p2pState.routeMode === 'hub' ? 'Encrypted Hub relay · Click to switch computer' : p2pState.routeMode === 'turn'
                     ? `TURN Relayed P2P · Click to switch computer`
                     : `Direct WebRTC P2P · Click to switch computer`
                 }
@@ -1865,18 +1868,18 @@ export default function App() {
                   type="button"
                   onClick={handleSwitchP2PHost}
                   className={`mr-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    p2pState.routeMode === 'turn'
+                    p2pState.routeMode !== 'direct'
                       ? 'bg-amber-500/15 text-amber-200 border-amber-500/30 hover:bg-amber-500/25'
                       : 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      p2pState.routeMode === 'turn' ? 'bg-amber-400' : 'bg-emerald-400'
+                      p2pState.routeMode !== 'direct' ? 'bg-amber-400' : 'bg-emerald-400'
                     }`}
                   />
                   <span className="max-w-[120px] truncate">
-                    {p2pState.routeMode === 'turn' ? 'TURN' : 'P2P'} · {p2pState.host.name}
+                    {p2pState.routeMode === 'hub' ? 'Hub Relay' : p2pState.routeMode === 'turn' ? 'TURN' : 'P2P'} · {p2pState.host.name}
                   </span>
                 </button>
               </TakoTooltip>
@@ -2023,11 +2026,11 @@ export default function App() {
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                p2pState.routeMode === 'turn' ? 'bg-amber-400' : 'bg-emerald-400'
+                p2pState.routeMode !== 'direct' ? 'bg-amber-400' : 'bg-emerald-400'
               }`}
             />
             <span className="text-[#e5e5e5] font-medium truncate">
-              {p2pState.routeMode === 'turn' ? 'TURN P2P' : 'Direct P2P'} · {p2pState.host.name}
+              {p2pState.routeMode === 'hub' ? 'Hub Relay' : p2pState.routeMode === 'turn' ? 'TURN P2P' : 'Direct P2P'} · {p2pState.host.name}
             </span>
           </div>
           <button

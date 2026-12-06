@@ -425,6 +425,18 @@ export const RemotePanel: React.FC = () => {
               </div>
             )}
 
+            {hubStatus.relay_settings && <div className="space-y-2 border-t border-white/[0.06] pt-3">
+              <div className="text-xs font-medium text-[#e5e5e5]">Hub relay policy</div>
+              <p className="text-[11px] leading-relaxed text-[#9a9a9a]">Managed in the Hub administrator page. Applies to new connections; this PC refreshes the policy about every 25 seconds.</p>
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[#a3a3a3]">
+                <dt>Automatic relay</dt><dd className="text-right">{hubStatus.relay_settings.enabled?'Enabled':'Disabled'}</dd>
+                <dt>P2P wait</dt><dd className="text-right">{hubStatus.relay_settings.p2p_timeout_ms/1000} s</dd>
+                <dt>Output batching</dt><dd className="text-right">{hubStatus.relay_settings.batch_ms===0?'Off':`${hubStatus.relay_settings.batch_ms} ms`}</dd>
+                <dt>Queue per endpoint</dt><dd className="text-right">{hubStatus.relay_settings.queue_limit_mib} MiB</dd>
+                <dt>Unacknowledged packets</dt><dd className="text-right">{hubStatus.relay_settings.max_inflight}</dd>
+              </dl>
+            </div>}
+
             {/* Collapsible Optional TURN Fallback */}
             <div className="pt-1 border-t border-white/[0.06]">
               <button
