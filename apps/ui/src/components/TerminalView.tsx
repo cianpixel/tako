@@ -3,6 +3,7 @@ import { Terminal, type IMarker } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { attachTerminalImages } from '../utils/terminalImages';
+import { attachTerminalInput } from '../utils/terminalInput';
 import { api, CLIENT_ID } from '../api/client';
 import { openTakoRealtimeSocket, p2pSession } from '../p2p/p2pSession';
 import {
@@ -879,7 +880,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       }
     });
 
-    const dataDisp = term.onData((data) => sendRawSequence(data));
+    const dataDisp = attachTerminalInput(term, (data, userInput) => sendRawSequence(data, userInput));
 
     // Smart copy/paste keybindings (Windows/Linux/macOS):
     // - Ctrl+C / Cmd+C: copies when text is selected, otherwise sends normal SIGINT (^C)
@@ -1510,7 +1511,12 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     setLiveValue('');
   };
 
-  const sendRawSequence = (seq: string) => {
+  const sendRawSequence = (seq: string, userInput = true) => {
+    // Viewer/replay responses to CLI queries must never reclaim control or get
+    // injected into the live prompt by a second terminal emulator.
+    // In particular, a replayed CPR (ESC[1;1R) becomes F3 in system ConPTY,
+    // which opens Codex's transcript search without any user key press.
+    if (!userInput && (roleRef.current !== 'controller' || replayingRef.current)) return;
     if (roleRef.current !== 'controller') {
       // On mobile, deliberate typing automatically reclaims control from Desktop (matching reference UX).
       if (clientDeviceRef.current === 'mobile') {

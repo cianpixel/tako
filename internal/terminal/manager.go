@@ -542,7 +542,8 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 	if devKind == "mobile" {
 		// If Desktop explicitly reclaimed this terminal ("Take back"), a passive mobile reconnect
 		// stays viewer until the user deliberately interacts (types or taps Take Control).
-		blockedByDesktopReclaim := mt.desktopReclaimed && mt.info.ControllerDevice == "desktop" && mt.info.ControllerClientID != ""
+		// Keep this intent even while the desktop stream itself is reconnecting.
+		blockedByDesktopReclaim := mt.desktopReclaimed
 		if !blockedByDesktopReclaim && (mt.info.ControllerClientID != clientID || mt.info.ControllerDevice != "mobile" || mt.info.HeldAtPhoneFit) {
 			if mt.restoreTimer != nil {
 				mt.restoreTimer.Stop()
@@ -1529,9 +1530,7 @@ func (m *Manager) PhoneControlAll(clientID, mode string) []Info {
 		mt.info.DesktopMirror, mt.info.GeometryHost = false, ""
 		mt.info.HeldAtPhoneFit = false
 		mt.resizedByMobile = false
-		if mode == "take_back_all" {
-			mt.desktopReclaimed = true
-		}
+		mt.desktopReclaimed = true
 		if mt.lastDesktopCols > 0 && mt.lastDesktopRows > 0 {
 			if err := mt.pty.Resize(mt.lastDesktopCols, mt.lastDesktopRows); err == nil {
 				mt.info.Cols = mt.lastDesktopCols

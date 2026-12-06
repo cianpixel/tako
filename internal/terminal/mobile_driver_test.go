@@ -198,3 +198,38 @@ func TestDesktopMirrorFollowsHostGrid(t *testing.T) {
 		t.Fatalf("mirror detach: %+v", mt.info)
 	}
 }
+
+func TestDesktopReclaimSurvivesDesktopStreamReconnect(t *testing.T) {
+	for _, mode := range []string{"restore_all", "take_back_all"} {
+		t.Run(mode, func(t *testing.T) {
+			mgr := NewManager(nil, nil)
+			mt := &ManagedTerminal{
+				info: Info{ID: "t", Status: "running", Cols: 52, Rows: 28, HeldAtPhoneFit: true},
+				pty:  &fakePTY{}, ring: newRingBuffer(4096), subs: map[string]*Subscriber{},
+				lastDesktopCols: 130, lastDesktopRows: 40,
+			}
+			mgr.sessions["t"] = mt
+			if len(mgr.PhoneControlAll("desktop", mode)) != 1 {
+				t.Fatal("desktop did not restore terminal")
+			}
+			// Losing the desktop stream must not remove the explicit reclaim intent.
+			mgr.Detach("t", "desktop")
+			_, _, _, info, role, err := mgr.Attach("t", "phone", "mobile", 0, true)
+			if err != nil || role != "viewer" || info.ControllerDevice == "mobile" {
+				t.Fatalf("passive phone reconnect reclaimed terminal: role=%s info=%+v err=%v", role, info, err)
+			}
+			_, _, _, _, role, err = mgr.Attach("t", "desktop", "desktop", 0, false)
+			if err != nil || role != "controller" {
+				t.Fatalf("desktop could not reconnect: role=%s err=%v", role, err)
+			}
+			// An explicit phone action still takes control, and subsequent reconnects keep it.
+			if _, err = mgr.TakeControl("t", "phone", "mobile", 52, 28); err != nil {
+				t.Fatal(err)
+			}
+			_, _, _, _, role, err = mgr.Attach("t", "phone", "mobile", 0, true)
+			if err != nil || role != "controller" {
+				t.Fatalf("explicit phone control lost: role=%s err=%v", role, err)
+			}
+		})
+	}
+}

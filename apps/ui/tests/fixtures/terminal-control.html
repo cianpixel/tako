@@ -1,0 +1,46 @@
+<!doctype html>
+<html>
+<head><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0"><div id="root" style="height:100dvh"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { Terminal } from '@xterm/xterm';
+import { TerminalView } from '/src/components/TerminalView.tsx';
+import { api } from '/src/api/client.ts';
+import { p2pSession } from '/src/p2p/p2pSession.ts';
+import '/src/index.css';
+import '@xterm/xterm/css/xterm.css';
+
+const state = window.controlTest = { claims: 0, sent: [], generated: [], term: null, socket: null };
+const originalOpen = Terminal.prototype.open;
+Terminal.prototype.open = function (...args) {
+  state.term = this;
+  this.onData(data => state.generated.push(data));
+  return originalOpen.apply(this, args);
+};
+const event = (type, role = 'viewer') => ({ type, role, status: 'running', cols: 100, rows: 30,
+  controller_device: role === 'controller' ? 'mobile' : 'desktop',
+  controller_client_id: role === 'controller' ? 'phone' : 'desktop', held_at_phone_fit: false });
+const emit = msg => state.socket.onmessage?.({ data: JSON.stringify(msg) });
+state.reclaimDesktop = () => emit(event('control_changed'));
+p2pSession.isActive = () => true;
+p2pSession.openRealtimeSocket = () => {
+  const socket = state.socket = {
+    readyState: WebSocket.OPEN,
+    send: data => state.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)),
+    close() { this.readyState = WebSocket.CLOSED; },
+  };
+  setTimeout(() => {
+    const role = new URLSearchParams(location.search).has('controller') ? 'controller' : 'viewer';
+    emit({ ...event('hello', role), replay_start_seq: 0 });
+    // Replayed queries must neither answer the live CLI nor steal control.
+    socket.onmessage?.({ data: new TextEncoder().encode('\x1b[6n\x1b[c\x1b]11;?\x07').buffer });
+    emit({ type: 'replay_end', seq: 0 });
+  }, 20);
+  return socket;
+};
+api.takeControl = async () => { state.claims++; emit(event('control_changed', 'controller')); return {}; };
+createRoot(document.getElementById('root')).render(React.createElement(TerminalView, { terminalId: 'control-test', active: true }));
+</script>
+</body></html>
