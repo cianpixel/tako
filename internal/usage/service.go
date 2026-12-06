@@ -133,9 +133,9 @@ type UsageSnapshot struct {
 }
 
 type parsedFileCacheEntry struct {
-	mtimeNs  int64
-	session  parsedSessionFile
-	valid    bool
+	mtimeNs int64
+	session parsedSessionFile
+	valid   bool
 }
 
 type parsedSessionFile struct {
@@ -600,7 +600,7 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 		Provider:    "antigravity",
 		DisplayName: acc.DisplayName,
 		Email:       acc.Email,
-		PlanLabel:   acc.WorkspaceLabel,
+		PlanLabel:   acc.PlanLabel,
 		IsDefault:   acc.IsGlobalDefault,
 		UpdatedAt:   time.Now().UnixMilli(),
 	}
@@ -729,7 +729,21 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 	res.Provider = "antigravity"
 	res.DisplayName = q.DisplayName
 	res.Email = q.Email
-	res.PlanLabel = q.PlanLabel
+	if res.Status == "ok" {
+		var token []byte
+		if tmpTokenPath != "" {
+			token, _ = os.ReadFile(tmpTokenPath)
+		} else {
+			token, _, _ = providers.ReadActiveAntigravityToken()
+		}
+		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, token)
+		providers.SaveAntigravityPlan(acc.HomePath, providers.AntigravityPlanMetadata{
+			Email: acc.Email, Label: res.PlanLabel, Type: res.PlanType,
+		})
+	}
+	if res.PlanLabel == "" {
+		res.PlanLabel = q.PlanLabel
+	}
 	res.IsDefault = q.IsDefault
 	return res
 }
@@ -739,6 +753,9 @@ func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 	if err != nil {
 		return nil
 	}
+	providers.WaitAntigravityLaunchCooldown(ctx)
+	providers.AntigravityKeyringMu.Lock()
+	defer providers.AntigravityKeyringMu.Unlock()
 	agyMeta := providers.ReadAntigravityIdentity()
 	displayName := "Antigravity (AGY)"
 	if agyMeta.Email != "" {
@@ -749,6 +766,10 @@ func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
 	res.Provider = "antigravity"
 	res.DisplayName = displayName
 	res.Email = agyMeta.Email
+	if res.Status == "ok" {
+		token, _, _ := providers.ReadActiveAntigravityToken()
+		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, token)
+	}
 	res.IsDefault = true
 	return &res
 }

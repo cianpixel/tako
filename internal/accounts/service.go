@@ -172,6 +172,7 @@ func (s *Service) enrichCodexIdentity(a *Account) {
 		meta := providers.ReadAntigravityIdentityFromFile(tokPath)
 		a.Email = meta.Email
 		a.WorkspaceLabel = meta.Name
+		a.PlanLabel = providers.ReadAntigravityPlan(a.HomePath, meta.Email).Label
 		if meta.IdentityLabel != "" && a.IdentityLabel != meta.IdentityLabel {
 			a.IdentityLabel = meta.IdentityLabel
 			_, _ = s.db.Exec(`UPDATE accounts SET identity_label=? WHERE id=?`, meta.IdentityLabel, a.ID)

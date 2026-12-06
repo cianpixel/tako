@@ -4,6 +4,7 @@ import { AccountQuota, api, RateLimitWindow } from '../api/client';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { useTranslation } from '../i18n';
 import { pushSyncedPref } from '../utils/syncedPrefs';
+import { shortPlanLabel } from '../utils/accountPlans';
 import {
   Activity,
   ArrowUpDown,
@@ -135,8 +136,8 @@ export const AccountQuotaCard: React.FC<{
               <span className="px-1.5 py-0.2 rounded text-[10px] bg-white/[0.08] text-[#d4d4d4]">Active</span>
             )}
             {(quota.plan_label || quota.plan_type) && (
-              <span className="px-1.5 py-0.2 rounded text-[10px] bg-white/[0.05] border border-white/[0.07] text-[#acacac] capitalize">
-                {quota.plan_label || quota.plan_type}
+              <span title={quota.plan_label || quota.plan_type} className="px-1.5 py-0.2 rounded text-[10px] bg-white/[0.05] border border-white/[0.07] text-[#acacac] capitalize">
+                {shortPlanLabel((quota.plan_label || quota.plan_type)!)}
               </span>
             )}
           </div>

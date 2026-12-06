@@ -7,6 +7,7 @@ import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { formatResetCountdown, useUsagePercentMode, QuotaMeterRow } from './UsagePanel';
 import { useTranslation } from '../i18n';
 import { buildAgentLaunchCommand } from '../utils/settings';
+import { shortPlanLabel } from '../utils/accountPlans';
 import {
   AlertTriangle,
   Check,
@@ -382,8 +383,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       {acc.display_name}
                     </span>
                     {acc.plan_label && (
-                      <span className="px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.08] text-[#e5e5e5] border border-white/[0.11]">
-                        {acc.plan_label}
+                      <span title={acc.plan_label} className="px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.08] text-[#e5e5e5] border border-white/[0.11]">
+                        {shortPlanLabel(acc.plan_label)}
                       </span>
                     )}
                     {acc.workspace_label && acc.workspace_label !== acc.plan_label && (
@@ -626,6 +627,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               const agyQuota =
                 usageData?.antigravity_accounts?.find((q) => q.account_id === acc.id) ??
                 (isActive ? usageData?.antigravity : undefined);
+              const planLabel = agyQuota?.plan_label || acc.plan_label || agyQuota?.plan_type;
               return (
                 <div
                   key={acc.id}
@@ -652,8 +654,13 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       <span className="font-medium text-xs text-[#f0f0f0] break-all sm:truncate">
                         {acc.display_name}
                       </span>
-                      {acc.workspace_label && (
-                        <span className="px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.08] text-[#e5e5e5] border border-white/[0.11]">
+                      {planLabel && (
+                        <span title={planLabel} className="px-1.5 py-0 rounded text-[10px] font-medium bg-white/[0.08] text-[#e5e5e5] border border-white/[0.11]">
+                          {shortPlanLabel(planLabel)}
+                        </span>
+                      )}
+                      {acc.workspace_label && acc.workspace_label !== planLabel && (
+                        <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.05] text-[#c4c4c4] border border-white/[0.07]">
                           {acc.workspace_label}
                         </span>
                       )}
