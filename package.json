@@ -10,6 +10,8 @@
     "build": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1",
     "build:bundled-conpty": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -BundleConPTY",
     "dev:bundled-conpty": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1 -BundleConPTY",
+    "build:system-conpty": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -SystemConPTY",
+    "dev:system-conpty": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/dev-desktop.ps1 -SystemConPTY",
     "build:all": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -IncludeCLI",
     "build:ui": "pnpm --filter @tako/ui build",
     "ui:build": "pnpm --filter @tako/ui build",

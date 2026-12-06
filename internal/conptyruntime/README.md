@@ -1,19 +1,24 @@
 # ConPTY runtime
 
-Default builds use the ConPTY provided by Windows. They do not embed
-`assets/conpty-1.25.261109001.nupkg`, extract files, or load a cached redistributable.
+The standard Windows build and dev scripts bundle Microsoft's pinned ConPTY
+runtime by default so terminal image previews survive the PTY transport.
 
-To opt into bundling Microsoft's runtime:
+The default commands include the runtime:
 
 ```powershell
-pnpm build:bundled-conpty
+pnpm dev
+pnpm build:win
 # Or include the CLI/installer as well:
-powershell -File scripts/build-all.ps1 -BundleConPTY -IncludeCLI -Installer
+powershell -File scripts/build-all.ps1 -IncludeCLI -Installer
 ```
 
 For direct Go builds, add `-tags bundled_conpty`. For desktop builds combine it
 with the existing desktop/production tags; Wails accepts `-tags bundled_conpty`.
-`pnpm dev` uses the system runtime; `pnpm dev:bundled-conpty` opts into bundling.
+The explicit `pnpm build:bundled-conpty` and `pnpm dev:bundled-conpty` aliases
+remain available. To opt out, use `pnpm build:system-conpty`,
+`pnpm dev:system-conpty`, or pass `-SystemConPTY` to the build/dev scripts.
+`-BundleConPTY:$false` is also supported. Untagged direct Go builds use the
+system runtime and do not embed, extract, or load the redistributable.
 Test both variants with `go test ./...` and `go test -tags bundled_conpty ./...`.
 
 Default system-runtime behavior and image/VT support depend on the Windows

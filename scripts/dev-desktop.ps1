@@ -1,6 +1,10 @@
-﻿param([switch]$BundleConPTY)
+﻿param(
+  [switch]$BundleConPTY = $true,
+  [switch]$SystemConPTY
+)
 
 $ErrorActionPreference = "Stop"
+if ($SystemConPTY) { $BundleConPTY = $false }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 

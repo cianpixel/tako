@@ -1,9 +1,11 @@
 param(
-  [switch]$BundleConPTY,
+  [switch]$BundleConPTY = $true,
+  [switch]$SystemConPTY,
   [string]$OutputPath
 )
 
 $ErrorActionPreference = "Stop"
+if ($SystemConPTY) { $BundleConPTY = $false }
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $OutputPath) { $OutputPath = Join-Path $root "tako.exe" }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)

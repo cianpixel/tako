@@ -6,11 +6,11 @@ Thay wrapper dựa trên UserExistsError/conpty bằng
 `github.com/aymanbagabas/go-pty` v0.2.3. Dùng chung API quản lý lệnh, I/O,
 resize và chờ tiến trình cho Windows, Linux, macOS và các hệ Unix mà thư viện hỗ trợ.
 
-Mặc định Windows dùng runtime ConPTY của hệ điều hành, không nhúng runtime vào
-binary. `pnpm build:bundled-conpty`, cờ `-BundleConPTY` của script build hoặc Go
-build tag `bundled_conpty` cho phép đóng gói kèm runtime Microsoft. Thử nghiệm
+Các script build/dev Windows mặc định bật Go build tag `bundled_conpty` để đóng
+gói kèm runtime Microsoft. Cờ `-SystemConPTY` cho phép dùng ConPTY hệ thống;
+Go build trực tiếp không truyền tag cũng dùng runtime hệ thống. Thử nghiệm
 trên máy phát triển xác nhận ConPTY hệ thống loại bỏ chuỗi điều khiển ảnh, nên
-chế độ mặc định không bảo đảm thumbnail trên mọi Windows. Upstream go-pty chưa có
+bản đóng gói kèm được chọn mặc định để hỗ trợ thumbnail SIXEL/Kitty. Upstream go-pty chưa có
 API chọn DLL nên dùng bản sao v0.2.3 trong `third_party/go-pty`, được nối bằng
 `replace` trong cả module gốc và module desktop. `TAKO_PATCHES.md` và
 `tako.patch` ghi rõ thay đổi để so sánh khi cập nhật upstream.

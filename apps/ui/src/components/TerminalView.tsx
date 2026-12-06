@@ -1745,7 +1745,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         resetLiveInput();
         const joined = paths.join(' ');
         if (termRef.current) {
-          termRef.current.paste(joined);
+          termRef.current.paste(joined + ' ');
         } else {
           sendRawSequence(joined + ' ');
         }
@@ -1793,6 +1793,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     }
   };
 
+  const pasteLocalClipboardImage = () => {
+    resetLiveInput();
+    sendRawSequence('\x16 ');
+  };
+
   const pasteFromClipboard = async () => {
     // Try rich clipboard first so pasted screenshots/images upload cleanly
     if (navigator.clipboard && 'read' in navigator.clipboard) {
@@ -1811,8 +1816,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           const h = window.location.hostname;
           const isLocal = h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === 'wails.localhost' || h === '';
           if (isLocal) {
-            resetLiveInput();
-            sendRawSequence('\x16');
+            pasteLocalClipboardImage();
           } else {
             await uploadFilesArray(imageFiles);
           }
@@ -1841,19 +1845,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     copySelection: copySelectionToClipboard,
     pasteFromClipboard,
     uploadFiles: uploadFilesArray,
-    sendCtrlV: () => {
-      resetLiveInput();
-      sendRawSequence('\x16');
-    },
+    sendCtrlV: pasteLocalClipboardImage,
   });
   clipboardActionsRef.current = {
     copySelection: copySelectionToClipboard,
     pasteFromClipboard,
     uploadFiles: uploadFilesArray,
-    sendCtrlV: () => {
-      resetLiveInput();
-      sendRawSequence('\x16');
-    },
+    sendCtrlV: pasteLocalClipboardImage,
   };
 
   useEffect(() => {

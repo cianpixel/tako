@@ -2,7 +2,7 @@
 
 package conptyruntime
 
-// Default builds use Windows' own ConPTY. No redistributable bytes are embedded,
+// Untagged Go builds use Windows' own ConPTY. No redistributable bytes are embedded,
 // and no cached runtime is extracted or loaded even if one was used previously.
 const Bundled = false
 

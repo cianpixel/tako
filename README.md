@@ -27,10 +27,10 @@ tailscale serve --bg http://127.0.0.1:47821
 
 Xem hướng dẫn chi tiết remote tại [docs/security/remote-tailscale-guide.md](./docs/security/remote-tailscale-guide.md).
 
-Khi build, mặc định Tako dùng ConPTY có sẵn trong Windows và không nhúng runtime
-Microsoft vào `.exe`. Dùng `pnpm build:bundled-conpty` hoặc thêm `-BundleConPTY`
-vào `scripts/build-all.ps1` để đóng gói kèm. Khả năng hiển thị ảnh ở chế độ mặc
-định phụ thuộc phiên bản Windows. Xem [tùy chọn runtime](internal/conptyruntime/README.md).
+Các lệnh `pnpm dev`, `pnpm build` và `pnpm build:win` mặc định đóng gói ConPTY
+Microsoft đi kèm để hỗ trợ preview ảnh SIXEL/Kitty. Khi cần dùng ConPTY hệ thống,
+chạy `pnpm dev:system-conpty`, `pnpm build:system-conpty` hoặc thêm `-SystemConPTY`
+vào script PowerShell. Xem [tùy chọn runtime](internal/conptyruntime/README.md).
 
 ---
 

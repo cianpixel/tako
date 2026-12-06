@@ -1,12 +1,14 @@
 # Maintaining terminal dependencies
 
-Windows uses the system ConPTY by default. `bundled_conpty` explicitly embeds
-Microsoft's runtime. Linux and macOS use native PTYs without ConPTY assets.
+The standard Windows build/dev scripts enable `bundled_conpty` by default to
+embed Microsoft's runtime with SIXEL/Kitty passthrough. Pass `-SystemConPTY`
+to opt out; untagged direct Go builds also use the system runtime.
+Linux and macOS use native PTYs without ConPTY assets.
 
 ## Layout
 
-- `internal/conptyruntime/system_windows.go`: default, no embedded assets.
-- `internal/conptyruntime/bundled_windows.go`: opt-in extraction and loading.
+- `internal/conptyruntime/system_windows.go`: untagged Go builds, no embedded assets.
+- `internal/conptyruntime/bundled_windows.go`: default scripted builds, extraction and loading.
 - `internal/conptyruntime/assets/conpty-<version>.nupkg`: original NuGet archive.
 - `internal/conptyruntime/manifest.json`: version, source URL, archive SHA-256,
   architecture payload hashes and Microsoft license provenance.

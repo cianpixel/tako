@@ -3,11 +3,13 @@
   [switch]$IncludeCLI,
   [switch]$SkipDesktop,
   [switch]$Installer,
-  [switch]$BundleConPTY,
+  [switch]$BundleConPTY = $true,
+  [switch]$SystemConPTY,
   [switch]$Clean
 )
 
 $ErrorActionPreference = "Stop"
+if ($SystemConPTY) { $BundleConPTY = $false }
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 if ($Installer -and $SkipDesktop) { throw "-Installer requires the desktop build." }
@@ -18,7 +20,7 @@ $env:CGO_ENABLED = "0"
 $desktopTags = "desktop,production,native_webview2loader"
 if ($BundleConPTY) {
   $desktopTags += ",bundled_conpty"
-  Write-Host "[Tako Build] ConPTY: bundled Microsoft runtime (opt-in)" -ForegroundColor Cyan
+  Write-Host "[Tako Build] ConPTY: bundled Microsoft runtime (default)" -ForegroundColor Cyan
 } else {
   Write-Host "[Tako Build] ConPTY: Windows system runtime (no bundled runtime)" -ForegroundColor DarkGray
 }
