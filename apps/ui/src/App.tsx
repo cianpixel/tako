@@ -97,6 +97,7 @@ import { formatCompactTokens, formatUSD, useUsagePercentMode } from './component
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
+import { resolveTerminalProvider } from './utils/terminalProvider';
 import { loadTerminalLayouts, restoreTerminalLayouts, saveTerminalLayouts, type WorkspaceLayoutState } from './utils/terminalLayouts';
 import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
 import {
@@ -1591,8 +1592,9 @@ export default function App() {
               const isFocused = tab.id === activeTabId;
               const cmdLower = (tab.command ?? '').toLowerCase();
               const titleLower = tab.title.toLowerCase();
-              const isCodex = cmdLower.includes('codex') || titleLower.includes('codex');
-              const isAgy = cmdLower.includes('agy') || titleLower.includes('agy') || titleLower.includes('antigravity');
+              const provider = resolveTerminalProvider(tab, accountsQ.data?.items);
+              const isCodex = provider === 'codex';
+              const isAgy = provider === 'antigravity';
               const isPowerShell =
                 !isCodex &&
                 !isAgy &&
@@ -2038,14 +2040,8 @@ export default function App() {
       {(() => {
         const mobileTabItems: MobileTabItem[] = [
           ...workspaceTabs.map((tab): MobileTabItem => {
-            const cmdLower = (tab.command ?? '').toLowerCase();
-            const titleLower = tab.title.toLowerCase();
-            const isAgent =
-              cmdLower.includes('codex') ||
-              cmdLower.includes('agy') ||
-              titleLower.includes('codex') ||
-              titleLower.includes('agy') ||
-              titleLower.includes('antigravity');
+            const provider = resolveTerminalProvider(tab, accountsQ.data?.items);
+            const isAgent = provider !== null;
             let dotState: MobileTabItem['dotState'] = 'idle';
             let stateWord: string | undefined;
             if (tab.status === 'running' && isAgent) {
@@ -2071,6 +2067,7 @@ export default function App() {
               title: tab.title,
               detail: tab.last_preview?.trim() || undefined,
               terminal: tab,
+              provider,
               dotState,
               group,
               stateWord,
@@ -2524,24 +2521,9 @@ export default function App() {
         <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 min-w-0 max-w-full ml-auto">
           {(() => {
             const activeTab = activeTabId ? workspaceTabs.find((t) => t.id === activeTabId) : undefined;
-            const activeCmd = (activeTab?.command ?? '').toLowerCase();
-            const activeTitle = (activeTab?.title ?? '').toLowerCase();
-            const isActiveAgyTab = Boolean(
-              activeTab &&
-                (activeCmd.startsWith('agy') ||
-                  activeCmd.includes(' agy') ||
-                  activeTitle.includes('agy') ||
-                  activeTitle.includes('antigravity') ||
-                  agyAccounts.some((a) => a.id === activeTab.account_id)),
-            );
-            const isActiveCodexTab = Boolean(
-              activeTab &&
-                !isActiveAgyTab &&
-                (activeCmd.startsWith('codex') ||
-                  activeCmd.includes(' codex') ||
-                  activeTitle.includes('codex') ||
-                  codexAccounts.some((a) => a.id === activeTab.account_id)),
-            );
+            const provider = resolveTerminalProvider(activeTab, accountsQ.data?.items);
+            const isActiveAgyTab = provider === 'antigravity';
+            const isActiveCodexTab = provider === 'codex';
             const activeCodexAccId =
               (isActiveCodexTab ? activeTab?.account_id : undefined) ||
               effectiveWorkspaceCodexAccountId ||
@@ -3000,9 +2982,7 @@ export default function App() {
                   </div>
                   {sheetTab.account_name && (
                     <div className="mt-1 flex items-center gap-1.5 text-xs text-[#acacac]">
-                      {agyAccounts.some((a) => a.id === sheetTab.account_id) ||
-                      (sheetTab.command ?? '').toLowerCase().includes('agy') ||
-                      sheetTab.title.toLowerCase().includes('agy') ? (
+                      {resolveTerminalProvider(sheetTab, accountsQ.data?.items) === 'antigravity' ? (
                         <AntigravityIcon className="w-3 h-3 shrink-0" />
                       ) : (
                         <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />

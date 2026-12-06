@@ -10,6 +10,7 @@
     "test:p2p": "node --test tests/p2pSession.test.mjs",
     "test:terminal-replay": "node --test tests/terminalReplay.test.mjs",
     "test:terminal-layouts": "node --test tests/terminalLayouts.test.mjs",
+    "test:terminal-provider": "node --test tests/terminalProvider.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

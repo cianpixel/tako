@@ -4,6 +4,7 @@ import { api, GitStatusResponse, SessionSummary, TerminalInfo } from '../api/cli
 import { notificationStore } from '../utils/notifications';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import { pathsMatch } from '../utils/workspaceNames';
+import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { openTakoRealtimeSocket, p2pSession } from '../p2p/p2pSession';
 
 // Subscribes to /api/v1/events so history, accounts, projects, and terminal lists refresh in real time.
@@ -51,8 +52,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
     const findSessionContext = (term: TerminalInfo) => {
       const cachedSessions =
         qc.getQueryData<{ items: SessionSummary[] }>(['sessions', 'all'])?.items ?? [];
-      const isAgy = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`);
-      const termProvider: 'codex' | 'antigravity' = isAgy ? 'antigravity' : 'codex';
+      const termProvider = resolveTerminalProvider(term) ?? 'codex';
       const matchedSess =
         (term.resumed_session_id
           ? cachedSessions.find((s) => s.id === term.resumed_session_id)

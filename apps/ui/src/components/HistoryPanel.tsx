@@ -9,6 +9,7 @@ import { TakoSelect } from './TakoSelect';
 import { TakoTooltip } from './TakoTooltip';
 import { useTranslation } from '../i18n';
 import { normalizePathKey } from '../utils/workspaceNames';
+import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { buildEffectiveAgentCommand, loadSettings } from '../utils/settings';
 import {
   AlertCircle,
@@ -680,11 +681,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
     const usedTabs = new Set<string>();
     const tabMatchesProvider = (tab: TerminalInfo, provider: string) => {
-      const cmd = (tab.command ?? '').toLowerCase();
-      const title = tab.title.toLowerCase();
-      return provider === 'antigravity'
-        ? cmd.includes('agy') || title.includes('agy') || title.includes('antigravity')
-        : cmd.includes('codex') || title.includes('codex');
+      return resolveTerminalProvider(tab) === provider;
     };
     const cleanTitle = (s: string) =>
       s

@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import type { TerminalInfo } from '../api/client';
 import { useTranslation } from '../i18n';
+import { resolveTerminalProvider, type TerminalProvider } from '../utils/terminalProvider';
 import {
   AntigravityIcon,
   CmdIcon,
@@ -33,6 +34,7 @@ export interface MobileTabItem {
   title: string;
   detail?: string;
   terminal?: TerminalInfo;
+  provider?: TerminalProvider | null;
   editorMode?: 'edit' | 'diff' | 'combined-diff' | 'git-graph';
   isDirty?: boolean;
   dotState?: AgentDotState;
@@ -63,10 +65,11 @@ function renderTabIcon(item: MobileTabItem, sizeClass = 'w-3.5 h-3.5') {
   }
   const cmdLower = (item.terminal?.command ?? '').toLowerCase();
   const titleLower = item.title.toLowerCase();
-  if (cmdLower.includes('codex') || titleLower.includes('codex')) {
+  const provider = item.provider ?? resolveTerminalProvider(item.terminal);
+  if (provider === 'codex') {
     return <OpenAIIcon className={`${sizeClass} text-[#e5e5e5] shrink-0`} />;
   }
-  if (cmdLower.includes('agy') || titleLower.includes('agy') || titleLower.includes('antigravity')) {
+  if (provider === 'antigravity') {
     return <AntigravityIcon className={`${sizeClass} shrink-0`} />;
   }
   if (
