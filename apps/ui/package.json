@@ -9,6 +9,7 @@
     "test:terminal-gestures": "node --test tests/terminalGestures.test.mjs",
     "test:p2p": "node --test tests/p2pSession.test.mjs",
     "test:terminal-replay": "node --test tests/terminalReplay.test.mjs",
+    "test:terminal-layouts": "node --test tests/terminalLayouts.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -1004,6 +1004,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     let reconnectTimer: number | undefined;
     let connectTimer: number | undefined;
     let connectAttempt = 0;
+    let redrawOnNextReconnect = false;
 
     const retireSocket = () => {
       const ws = wsRef.current;
@@ -1036,20 +1037,26 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         await imagesReady;
         if (cancelled || attempt !== connectAttempt) return;
         const dev = clientDeviceRef.current;
+        // Redraw once after losing a working stream. Failed handshakes must not
+        // repeatedly resize Codex on the PC on every retry.
+        const redraw = isReconnect && redrawOnNextReconnect;
+        redrawOnNextReconnect = false;
         let ws: WebSocket;
         if (p2pSession.isActive()) {
           ws = openTakoRealtimeSocket(
-            `/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}`,
+            `/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${redraw ? 'true' : 'false'}`,
           );
         } else {
           const { ticket } = await api.wsTicket();
           if (cancelled || attempt !== connectAttempt) return;
           const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-          const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${isReconnect ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
+          const url = `${proto}//${location.host}/api/v1/terminals/${terminalId}/stream?client_id=${encodeURIComponent(CLIENT_ID)}&device=${dev}&after_seq=${seqRef.current}&redraw=${redraw ? 'true' : 'false'}&ticket=${encodeURIComponent(ticket)}`;
           ws = openTakoRealtimeSocket(url);
         }
         ws.binaryType = 'arraybuffer';
         wsRef.current = ws;
+        let receivingReplay = true;
+        let replayHasStartSequence = false;
 
         const applyViewerGrid = (cols?: number, rows?: number) => {
           if (cols && rows && cols > 0 && rows > 0) {
@@ -1067,7 +1074,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         ws.onmessage = (ev) => {
           if (ev.data instanceof ArrayBuffer) {
             const bytes = new Uint8Array(ev.data);
-            seqRef.current += bytes.byteLength;
+            if (receivingReplay) {
+              window.clearTimeout(connectTimer);
+              connectTimer = window.setTimeout(() => retryConnection(1500), 12_000);
+            }
+            if (!receivingReplay || replayHasStartSequence) seqRef.current += bytes.byteLength;
             rafWriter.write(bytes);
             return;
           }
@@ -1077,7 +1088,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             switch (msg.type) {
               case 'hello':
                 window.clearTimeout(connectTimer);
-                setConnState('connected');
+                connectTimer = window.setTimeout(() => retryConnection(1500), 12_000);
                 adoptGeometry(Boolean(msg.desktop_mirror), msg.geometry_host);
                 roleRef.current = msg.role;
                 controllerDeviceRef.current = msg.controller_device || '';
@@ -1090,8 +1101,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 // Replay contains cursor-addressed output produced on the host's
                 // grid. Parse it at that size before requesting the phone grid.
                 applyViewerGrid(msg.cols, msg.rows);
-                if (typeof msg.seq === 'number') seqRef.current = msg.seq;
+                replayHasStartSequence = typeof msg.replay_start_seq === 'number';
+                if (replayHasStartSequence) seqRef.current = msg.replay_start_seq;
                 if (msg.status === 'exited') {
+                  window.clearTimeout(connectTimer);
                   exited = true;
                   setConnState('exited');
                 }
@@ -1135,8 +1148,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 break;
               }
               case 'replay_end':
+                window.clearTimeout(connectTimer);
+                receivingReplay = false;
+                redrawOnNextReconnect = true;
+                if (typeof msg.seq === 'number') seqRef.current = msg.seq;
                 rafWriter.afterPendingWrites(() => {
                   if (cancelled || attempt !== connectAttempt) return;
+                  if (!exited) setConnState('connected');
                   replayingRef.current = false;
                   if (roleRef.current === 'controller' || geometryHostRef.current) {
                     if (mobileDisplayModeRef.current === 'desktop') requestDisplayMode('desktop');

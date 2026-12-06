@@ -97,6 +97,7 @@ import { formatCompactTokens, formatUSD, useUsagePercentMode } from './component
 import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
+import { loadTerminalLayouts, restoreTerminalLayouts, saveTerminalLayouts, type WorkspaceLayoutState } from './utils/terminalLayouts';
 import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
 import {
   loadProjectSetupScript,
@@ -126,12 +127,6 @@ import {
   X,
   XSquare,
 } from 'lucide-react';
-
-interface WorkspaceLayoutState {
-  activeTabId: string | null;
-  splitPaneIds: string[];
-  splitDir: 'vertical' | 'horizontal';
-}
 
 declare global {
   interface Window {
@@ -209,7 +204,10 @@ export default function App() {
   const tabLongPressTriggeredRef = React.useRef(false);
   const [tabMeta, setTabMeta] = useState<Record<string, TabUIMeta>>(loadTabMeta);
   const usagePercentMode = useUsagePercentMode();
-  const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>({});
+  const [workspaceLayoutsHostId, setWorkspaceLayoutsHostId] = useState<string | null>(() => p2pSession.getState().host?.id ?? null);
+  const [workspaceLayouts, setWorkspaceLayouts] = useState<Record<string, WorkspaceLayoutState>>(
+    () => loadTerminalLayouts(p2pSession.getState().host?.id ?? null),
+  );
 
   const updateTabMeta = useCallback((tabId: string, patch: Partial<TabUIMeta>) => {
     setTabMeta((prev) => {
@@ -311,7 +309,8 @@ export default function App() {
       prevP2PHostIdRef.current = activeP2PHostId;
       setOpenTabs([]);
       setOpenEditorTabs([]);
-      setWorkspaceLayouts({});
+      setWorkspaceLayoutsHostId(activeP2PHostId);
+      setWorkspaceLayouts(loadTerminalLayouts(activeP2PHostId));
       didInitialRestoreRef.current = false;
       knownTerminalIdsRef.current.clear();
       qc.clear();
@@ -327,6 +326,7 @@ export default function App() {
     setOpenTabs([]);
     setOpenEditorTabs([]);
     setWorkspaceLayouts({});
+    setWorkspaceLayoutsHostId(null);
     didInitialRestoreRef.current = false;
     knownTerminalIdsRef.current.clear();
     qc.clear();
@@ -483,7 +483,7 @@ export default function App() {
   // terminals across devices (Desktop <-> Mobile) whenever terminalsQ updates via WebSocket.
   useEffect(() => {
     const items = terminalsQ.data?.items;
-    if (!items) return;
+    if (!items || !isAuthed || workspaceLayoutsHostId !== (activeP2PHostId ?? null)) return;
 
     if (!didInitialRestoreRef.current) {
       didInitialRestoreRef.current = true;
@@ -494,18 +494,7 @@ export default function App() {
       const running = items.filter((t) => t.status === 'running');
       if (running.length > 0) {
         setOpenTabs(running);
-        const layouts: Record<string, WorkspaceLayoutState> = {};
-        for (const t of running) {
-          const k = normalizePathKey(t.cwd) || '__global__';
-          if (!layouts[k]) {
-            layouts[k] = {
-              activeTabId: t.id,
-              splitPaneIds: [t.id],
-              splitDir: 'vertical',
-            };
-          }
-        }
-        setWorkspaceLayouts(layouts);
+        setWorkspaceLayouts(restoreTerminalLayouts(running, loadTerminalLayouts(workspaceLayoutsHostId)));
         const curKey = normalizePathKey(activeWorktreePath || activeProject?.display_path);
         if (!activeProjectId && !curKey) {
           const first = running[0];
@@ -592,7 +581,14 @@ export default function App() {
 
       return changed ? nextLayouts : prevLayouts;
     });
-  }, [terminalsQ.data, activeWorktreePath, activeProject]);
+  }, [terminalsQ.data, activeWorktreePath, activeProject, isAuthed, activeP2PHostId, workspaceLayoutsHostId]);
+
+  useEffect(() => {
+    // Device-local selection must not be overwritten by Desktop or another PC.
+    // Wait for the correct host's terminal list before persisting its layout.
+    if (!isAuthed || !didInitialRestoreRef.current || workspaceLayoutsHostId !== (activeP2PHostId ?? null)) return;
+    saveTerminalLayouts(workspaceLayoutsHostId, workspaceLayouts);
+  }, [workspaceLayouts, workspaceLayoutsHostId, activeP2PHostId, isAuthed]);
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
   const agyAccounts = accountsQ.data?.items.filter((a) => a.provider === 'antigravity') ?? [];

@@ -9,6 +9,31 @@ type fakePTY struct {
 	cols, rows int
 }
 
+func TestStaleStreamDetachDoesNotRemoveReconnectedSubscriber(t *testing.T) {
+	mgr := NewManager(nil, nil)
+	mt := &ManagedTerminal{
+		info: Info{ID: "t", Status: "running", Cols: 120, Rows: 36},
+		pty:  &fakePTY{}, ring: newRingBuffer(4096), subs: map[string]*Subscriber{},
+	}
+	mgr.sessions["t"] = mt
+	old, _, _, _, _, err := mgr.Attach("t", "phone", "mobile", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, _, _, _, _, err := mgr.Attach("t", "phone", "mobile", 0, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr.DetachSubscriber("t", old)
+	if mt.subs["phone"] != next || mt.info.ControllerClientID != "phone" {
+		t.Fatal("stale cleanup detached the replacement stream or cleared its control")
+	}
+	mgr.DetachSubscriber("t", next)
+	if mt.subs["phone"] != nil || mt.info.ControllerClientID != "" {
+		t.Fatal("current stream was not detached")
+	}
+}
+
 func (f *fakePTY) Read(p []byte) (int, error)  { return 0, nil }
 func (f *fakePTY) Write(p []byte) (int, error) { return len(p), nil }
 func (f *fakePTY) Resize(cols, rows int) error { f.cols, f.rows = cols, rows; return nil }

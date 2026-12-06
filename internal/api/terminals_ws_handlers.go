@@ -695,7 +695,7 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 		return
 	}
-	defer s.Terminals.Detach(id, clientID)
+	defer s.Terminals.DetachSubscriber(id, sub)
 
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true}) // Origin already verified by GuardMiddleware
 	if err != nil {
@@ -721,6 +721,7 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 		"cols":                 info.Cols,
 		"rows":                 info.Rows,
 		"seq":                  curSeq,
+		"replay_start_seq":     curSeq - int64(len(replay)),
 		"status":               info.Status,
 	})
 	if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {

@@ -444,6 +444,28 @@ func attachWSBridgeDataChannel(dc *webrtc.DataChannel, wsPathAndQuery string, ap
 	closed := false
 
 	ctx, cancel := context.WithCancel(context.Background())
+	lowBuffer := make(chan struct{}, 1)
+	dc.SetBufferedAmountLowThreshold(lowWaterBufferByte)
+	dc.OnBufferedAmountLow(func() {
+		select {
+		case lowBuffer <- struct{}{}:
+		default:
+		}
+	})
+	waitDrain := func() error {
+		for dc.BufferedAmount() > highWaterBufferByte {
+			if dc.ReadyState() != webrtc.DataChannelStateOpen {
+				return io.ErrClosedPipe
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-lowBuffer:
+			case <-time.After(40 * time.Millisecond):
+			}
+		}
+		return ctx.Err()
+	}
 
 	dc.OnMessage(func(msg webrtc.DataChannelMessage) {
 		dataCopy := append([]byte(nil), msg.Data...)
@@ -547,12 +569,25 @@ func attachWSBridgeDataChannel(dc *webrtc.DataChannel, wsPathAndQuery string, ap
 					return
 				}
 				if mt == websocket.MessageText {
+					if waitDrain() != nil {
+						return
+					}
 					if sErr := dc.SendText(string(payload)); sErr != nil {
 						return
 					}
 				} else {
-					if sErr := dc.Send(payload); sErr != nil {
-						return
+					// Terminal replay is up to 2 MiB. Browser SCTP message limits
+					// are much smaller; binary frames form a byte stream, so split
+					// them without changing ANSI/UTF-8 ordering or replay_end order.
+					for len(payload) > 0 {
+						if waitDrain() != nil {
+							return
+						}
+						n := min(len(payload), maxRPCChunkBytes)
+						if sErr := dc.Send(payload[:n]); sErr != nil {
+							return
+						}
+						payload = payload[n:]
 					}
 				}
 			}

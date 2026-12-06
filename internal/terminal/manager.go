@@ -638,6 +638,16 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 }
 
 func (m *Manager) Detach(id, clientID string) {
+	m.detach(id, clientID, nil)
+}
+
+// DetachSubscriber ignores a stale stream's deferred cleanup after a reconnect
+// has already attached a replacement stream with the same client ID.
+func (m *Manager) DetachSubscriber(id string, sub *Subscriber) {
+	m.detach(id, sub.ClientID, sub)
+}
+
+func (m *Manager) detach(id, clientID string, expected *Subscriber) {
 	m.mu.RLock()
 	mt, ok := m.sessions[id]
 	m.mu.RUnlock()
@@ -647,6 +657,10 @@ func (m *Manager) Detach(id, clientID string) {
 	var controlCleared bool
 	var infoCopy Info
 	mt.mu.Lock()
+	if expected != nil && mt.subs[clientID] != expected {
+		mt.mu.Unlock()
+		return
+	}
 	delete(mt.subs, clientID)
 	if mt.info.GeometryHost == clientID && mt.info.DesktopMirror {
 		mt.info.GeometryHost = mt.desktopSubscriber()
