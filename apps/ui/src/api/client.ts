@@ -764,6 +764,9 @@ export const api = {
     }),
 
   listTerminals: () => request<{ items: TerminalInfo[] }>('/api/v1/terminals'),
+  terminalLinkTargets: (id: string, paths: string[], cwd?: string) => request<{ items: {
+    path: string; exists: boolean; directory?: boolean; cwd?: string; relative_path?: string; absolute_path?: string;
+  }[] }>(`/api/v1/terminals/${encodeURIComponent(id)}/link-targets`, { method: 'POST', body: JSON.stringify({ paths, cwd }) }),
   createTerminal: (body: { project_id?: string; account_id?: string; command?: string; shell?: string; cwd?: string; title?: string; cols?: number; rows?: number }) =>
     request<TerminalInfo>('/api/v1/terminals', {
       method: 'POST',

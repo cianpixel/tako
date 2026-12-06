@@ -1381,6 +1381,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
                 </SettingGroup>
 
+                <SettingGroup label={t('settings.groupTerminalLinks', 'Terminal Links')}>
+                  <SettingRow stackOnMobile title={t('settings.terminalLinkClick', 'Click a link or file path')}
+                    description={t('settings.terminalLinkClickDesc', 'Ctrl/Cmd-click always opens directly. Dragging still selects text.')}
+                    control={<TakoSelect value={settings.terminalLinkClickBehavior} onChange={v => updateField('terminalLinkClickBehavior', v as TakoSettings['terminalLinkClickBehavior'])}
+                      options={[{value:'actions',label:t('settings.linkActions','Show actions')},{value:'open',label:t('settings.linkOpen','Open directly')},{value:'none',label:t('settings.linkNone','Leave to terminal')}]} />}
+                  />
+                  <SettingRow stackOnMobile title={t('settings.terminalLinkMiddleClick', 'Middle-click a link')}
+                    control={<TakoSelect value={settings.terminalUrlMiddleClickBehavior} onChange={v => updateField('terminalUrlMiddleClickBehavior', v as TakoSettings['terminalUrlMiddleClickBehavior'])}
+                      options={[{value:'actions',label:t('settings.linkActions','Show actions')},{value:'open',label:t('settings.linkOpen','Open directly')},{value:'none',label:t('settings.linkNone','Leave to terminal')}]} />}
+                  />
+                </SettingGroup>
+
                 <SettingGroup label={t('settings.groupCursorBuffer', 'Cursor & Buffer')}>
                   <SettingRow
                     stackOnMobile

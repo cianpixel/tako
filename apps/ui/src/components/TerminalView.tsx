@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Terminal, type IMarker } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { attachTerminalImages } from '../utils/terminalImages';
 import { attachTerminalInput } from '../utils/terminalInput';
+import { installTerminalLinks, type ResolvedTerminalLink } from '../utils/terminalLinkProvider';
+import { TerminalLinkMenu, openTerminalURL, type TerminalFileOpen, type TerminalLinkRequest } from './TerminalLinkMenu';
 import { api, CLIENT_ID } from '../api/client';
 import { openTakoRealtimeSocket, p2pSession } from '../p2p/p2pSession';
 import {
@@ -35,6 +37,10 @@ interface TerminalViewProps {
   agentTitle?: string;
   activityState?: string;
   active: boolean;
+  onOpenFile?: TerminalFileOpen;
+  onOpenFolder?: (path: string) => void;
+  onRename?: () => void;
+  onSplit?: (direction: 'vertical' | 'horizontal') => void;
   onStatusChange?: (status: 'running' | 'exited', role: 'controller' | 'viewer') => void;
 }
 
@@ -107,9 +113,38 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   agentTitle,
   activityState,
   active,
+  onOpenFile,
+  onOpenFolder,
+  onRename,
+  onSplit,
   onStatusChange,
 }) => {
   const { t } = useTranslation();
+  const [linkRequest, setLinkRequest] = useState<TerminalLinkRequest | null>(null);
+  const onOpenFileRef = useRef(onOpenFile);
+  onOpenFileRef.current = onOpenFile;
+  const onOpenFolderRef = useRef(onOpenFolder);
+  onOpenFolderRef.current = onOpenFolder;
+  const activateLinkRef = useRef<(link: ResolvedTerminalLink, event: MouseEvent) => void>(() => {});
+  activateLinkRef.current = (link, event) => {
+    const settings = loadSettings();
+    const modifier = /Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey;
+    const behavior = event.button === 1 ? settings.terminalUrlMiddleClickBehavior : settings.terminalLinkClickBehavior;
+    if (!modifier && behavior === 'none') return;
+    if (modifier || behavior === 'open') {
+      if (link.kind === 'url') openTerminalURL(link.target);
+      else if (link.cwd && link.path) {
+        if (modifier && event.shiftKey && !p2pSession.isActive() && (window as unknown as {runtime?:unknown}).runtime) {
+          void api.workspaceDesktopAction(link.cwd, [link.path], 'open').catch(error => showAttachNotice('err', String(error.message || error)));
+        } else if (!link.directory) onOpenFileRef.current?.(link.cwd, link.path, {line:link.line,column:link.column,preview:false});
+        else if (link.absolutePath && onOpenFolderRef.current) onOpenFolderRef.current(link.absolutePath);
+        else setLinkRequest({link,x:event.clientX,y:event.clientY});
+      }
+      return;
+    }
+    setLinkRequest({link,x:event.clientX,y:event.clientY});
+  };
+  useEffect(() => { if (!active) setLinkRequest(null); }, [active]);
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -861,7 +896,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       const away = buf.baseY - buf.viewportY > 2;
       setShowScrollBottom((prev) => (prev === away ? prev : away));
     };
-    const scrollDisp = term.onScroll(syncScrollBadge);
+    const scrollDisp = term.onScroll(() => { syncScrollBadge(); setLinkRequest(null); });
     const bufferDisp = term.buffer.onBufferChange(syncScrollBadge);
     const rafWriter = createRafWriter(
       term,
@@ -880,7 +915,17 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       }
     });
 
-    const dataDisp = attachTerminalInput(term, (data, userInput) => sendRawSequence(data, userInput));
+    const links = installTerminalLinks(term, {
+      canActivate: event => {
+        const settings = loadSettings();
+        return (/Mac/.test(navigator.platform) ? event.metaKey : event.ctrlKey) ||
+          (event.button === 1 ? settings.terminalUrlMiddleClickBehavior : settings.terminalLinkClickBehavior) !== 'none';
+      },
+      resolve: (paths, cwd) => paths.length ? api.terminalLinkTargets(terminalId, paths, cwd).then(result => result.items) : Promise.resolve([]),
+      activate: (link, event) => activateLinkRef.current(link, event),
+      hint: () => `${/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+click to open; click for actions`,
+    });
+    const dataDisp = attachTerminalInput(term, (data, userInput) => links.handleInput(data, () => sendRawSequence(data, userInput)));
 
     // Smart copy/paste keybindings (Windows/Linux/macOS):
     // - Ctrl+C / Cmd+C: copies when text is selected, otherwise sends normal SIGINT (^C)
@@ -984,7 +1029,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
     const onContextMenu = (ev: MouseEvent) => {
       ev.preventDefault();
-      if (ev.shiftKey) {
+      if (ev.shiftKey || ev.ctrlKey) {
         setTermContextMenu({
           x: Math.min(ev.clientX, window.innerWidth - 188),
           y: Math.min(ev.clientY, window.innerHeight - 168),
@@ -1435,6 +1480,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       bufferDisp.dispose();
       ro.disconnect();
       dataDisp.dispose();
+      links.dispose();
       wsRef.current?.close();
       termRef.current = null;
       fitRef.current = null;
@@ -1864,14 +1910,23 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     if (!termContextMenu) return;
     const close = () => setTermContextMenu(null);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTermContextMenu(null);
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setTermContextMenu(null); termRef.current?.focus(); }
     };
     window.addEventListener('mousedown', close);
-    window.addEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
     return () => {
       window.removeEventListener('mousedown', close);
-      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', onKey, true);
     };
+  }, [termContextMenu]);
+
+  const contextMenuRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = contextMenuRef.current;
+    if (!el || !termContextMenu) return;
+    el.style.left = `${Math.max(10, Math.min(termContextMenu.x, innerWidth - el.offsetWidth - 10))}px`;
+    el.style.top = `${Math.max(10, Math.min(termContextMenu.y, innerHeight - el.offsetHeight - 28))}px`;
+    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
   }, [termContextMenu]);
 
   const handleMobilePaste = async () => {
@@ -1922,6 +1977,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       data-terminal-align={clientDeviceRef.current === 'desktop' && (role === 'viewer' || controllerDevice === 'mobile' || heldAtPhoneFit) ? 'left' : undefined}
       style={{ display: active ? 'flex' : 'none' }}
     >
+      {linkRequest && <TerminalLinkMenu key={`${linkRequest.link.target}:${linkRequest.x}:${linkRequest.y}`} request={linkRequest} onClose={() => setLinkRequest(null)} onOpenFile={onOpenFile} onOpenFolder={onOpenFolder} focusTerminal={() => termRef.current?.focus()} />}
       {role === 'viewer' && !showMobileDriverOverlay && connState !== 'exited' && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-white/[0.07] bg-[#171717] px-2 text-xs">
           <div className="flex min-h-8 items-center gap-1.5 pl-1 text-[#d4d4d4]">
@@ -2051,6 +2107,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         )}
         {termContextMenu && (
           <div
+            ref={contextMenuRef}
+            role="menu"
+            aria-label="Terminal actions"
             style={{ top: termContextMenu.y, left: termContextMenu.x }}
             onMouseDown={(e) => e.stopPropagation()}
             className="fixed z-50 w-44 rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5] space-y-0.5"
@@ -2110,6 +2169,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
               <Trash2 className="size-3.5" />
               <span>{t('terminal.clear', 'Clear')}</span>
             </button>
+            <button type="button" onClick={() => {setTermContextMenu(null);termRef.current?.reset();termRef.current?.focus();}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Reset Terminal</button>
+            {onRename && <button type="button" onClick={() => {setTermContextMenu(null);onRename();}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Rename Terminal</button>}
+            {onSplit && <><div className="-mx-1 my-1 h-px bg-white/10" /><button type="button" onClick={() => {setTermContextMenu(null);onSplit('vertical');}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Split Terminal Right</button><button type="button" onClick={() => {setTermContextMenu(null);onSplit('horizontal');}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Split Terminal Down</button></>}
+            <button type="button" onClick={() => {void navigator.clipboard.writeText(terminalId).catch(error => showAttachNotice('err', String(error)));setTermContextMenu(null);}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Copy Terminal ID</button>
           </div>
         )}
         {showScrollBottom && (

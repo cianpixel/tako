@@ -1,0 +1,100 @@
+<!doctype html>
+<html>
+  <head>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+  </head>
+  <body style="margin: 0; background: #161616">
+    <div id="root" style="height: 100dvh"></div>
+    <script type="module">
+      import React from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { Terminal } from '@xterm/xterm';
+      import { TerminalView } from '/src/components/TerminalView.tsx';
+      import { api } from '/src/api/client.ts';
+      import { p2pSession } from '/src/p2p/p2pSession.ts';
+      import '/src/index.css';
+      import '@xterm/xterm/css/xterm.css';
+      const state = (window.linkTest = {
+        term: null,
+        files: [],
+        sent: [],
+        claims: 0,
+        splits: [],
+        renames: 0,
+        opens: [],
+        lookups: [],
+        lookupDelay: 0,
+        folders: [],
+      });
+      const original = Terminal.prototype.open;
+      Terminal.prototype.open = function (...args) {
+        state.term = this;
+        return original.apply(this, args);
+      };
+      window.open = (...args) => {
+        state.opens.push(args);
+        return null;
+      };
+      p2pSession.isActive = () => true;
+      p2pSession.openRealtimeSocket = () => {
+        const socket = {
+          readyState: WebSocket.OPEN,
+          send: (data) =>
+            state.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data)),
+          close() {
+            this.readyState = WebSocket.CLOSED;
+          },
+        };
+        setTimeout(() => {
+          socket.onmessage?.({
+            data: JSON.stringify({
+              type: 'hello',
+              role: new URLSearchParams(location.search).has('controller')
+                ? 'controller'
+                : 'viewer',
+              status: 'running',
+              cols: 100,
+              rows: 30,
+              controller_device: 'desktop',
+              controller_client_id: 'desktop',
+              replay_start_seq: 0,
+            }),
+          });
+          socket.onmessage?.({
+            data: JSON.stringify({ type: 'replay_end', seq: 0 }),
+          });
+        }, 20);
+        return socket;
+      };
+      api.takeControl = async () => {
+        state.claims++;
+        return {};
+      };
+      api.terminalLinkTargets = async (_id, paths, cwd) => {
+        state.lookups.push({ paths, cwd });
+        if (state.lookupDelay)
+          await new Promise((resolve) => setTimeout(resolve, state.lookupDelay));
+        return {
+          items: paths.map((path) => ({
+            path,
+            exists: path === 'src/app.ts' || path === 'README.md' || path === 'src/',
+            directory: path === 'src/',
+            cwd: 'C:\\repo',
+            relative_path: path,
+            absolute_path: 'C:\\repo\\' + path,
+          })),
+        };
+      };
+      createRoot(document.getElementById('root')).render(
+        React.createElement(TerminalView, {
+          terminalId: 'links-test',
+          active: true,
+          onOpenFile: (...args) => state.files.push(args),
+          onSplit: (direction) => state.splits.push(direction),
+          onRename: () => state.renames++,
+          onOpenFolder: (path) => state.folders.push(path),
+        }),
+      );
+    </script>
+  </body>
+</html>

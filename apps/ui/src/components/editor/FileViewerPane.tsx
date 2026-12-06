@@ -45,6 +45,7 @@ export interface FileViewerPaneProps {
   filePath: string;
   active: boolean;
   revealLine?: number;
+  revealColumn?: number;
   revealNonce?: number;
   onDirtyChange?: (dirty: boolean) => void;
   onPromotePermanent?: () => void;
@@ -56,6 +57,7 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
   filePath,
   active,
   revealLine,
+  revealColumn,
   revealNonce,
   onDirtyChange,
   onPromotePermanent,
@@ -504,6 +506,7 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
             wordWrap={wordWrap}
             showWhitespace={showWhitespace}
             revealLine={revealLine}
+            revealColumn={revealColumn}
             revealNonce={revealNonce}
           />
         </Suspense>

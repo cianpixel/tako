@@ -251,6 +251,7 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("POST /api/v1/terminals/{id}/resize", s.handleResizeTerminal)
 	apiMux.HandleFunc("POST /api/v1/terminals/{id}/control", s.handleControlTerminal)
 	apiMux.HandleFunc("POST /api/v1/terminals/phone-control", s.handlePhoneControlAll)
+	apiMux.HandleFunc("POST /api/v1/terminals/{id}/link-targets", s.handleTerminalLinkTargets)
 	apiMux.HandleFunc("POST /api/v1/terminals/{id}/upload", s.handleUploadTerminalFiles)
 	apiMux.HandleFunc("POST /api/v1/hooks/agent", s.handleAgentHook)
 	apiMux.HandleFunc("POST /api/v1/notifications/native", s.handleNativeNotification)

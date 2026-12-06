@@ -315,6 +315,7 @@ interface RightInspectorSidebarProps {
   onOpenGitGraph?: (cwd: string) => void;
   activeFilePath?: string;
   activeWorktreePath?: string;
+  terminalFolderRequest?: { cwd: string; workspaceCwd?: string; nonce: number };
   workspaceTabs: TerminalInfo[];
   focusExplorerSearchNonce?: number;
   onExplorerSearchFocused?: () => void;
@@ -343,6 +344,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   onOpenGitGraph,
   activeFilePath,
   activeWorktreePath,
+  terminalFolderRequest,
   workspaceTabs,
   focusExplorerSearchNonce = 0,
   onExplorerSearchFocused,
@@ -353,6 +355,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   onRequestResume,
 }) => {
   const [explorerReveal, setExplorerReveal] = useState<{path: string; nonce: number} | undefined>();
+  const [terminalExplorerCwd, setTerminalExplorerCwd] = useState<string>();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<RightInspectorTabId>(() => loadSavedTab());
   const [tabOrder, setTabOrder] = useState<RightInspectorTabId[]>(() => loadTabOrder());
@@ -361,6 +364,17 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
     setActiveTab(id);
     localStorage.setItem(TAB_STORAGE_KEY, id);
   };
+
+  React.useEffect(() => {
+    setTerminalExplorerCwd(undefined);
+    setExplorerReveal(undefined);
+  }, [activeWorktreePath]);
+  React.useEffect(() => {
+    if (!terminalFolderRequest || terminalFolderRequest.workspaceCwd !== activeWorktreePath) return;
+    setTerminalExplorerCwd(terminalFolderRequest.cwd);
+    setExplorerReveal(undefined);
+    selectTab('explorer');
+  }, [terminalFolderRequest, activeWorktreePath]);
 
   React.useEffect(() => {
     if (!focusExplorerSearchNonce) return;
@@ -449,9 +463,10 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
 
       {/* Active Tab Panel */}
       <div className="flex-1 min-h-0 flex flex-col">
+        {activeTab === 'explorer' && terminalExplorerCwd && <button type="button" onClick={() => setTerminalExplorerCwd(undefined)} className="px-3 py-2 text-left text-xs text-[#a1a1aa] hover:text-white">{t('inspector.backToWorkspace', 'Back to workspace')}</button>}
         {activeTab === 'explorer' && (
           <FileExplorerPanel
-            cwd={activeWorktreePath}
+            cwd={terminalExplorerCwd || activeWorktreePath}
             onOpenTerminal={onOpenTerminal}
             onAddProject={onAddProject}
             onFileOperation={onFileOperation}
@@ -481,7 +496,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             onJumpToWorktree={wtPath => onJumpToWorkspace?.(activeProjectId, wtPath)}
             onBeforeDiscard={onBeforeDiscard}
             onOpenPullRequests={() => selectTab('checks')}
-            onRevealInExplorer={path => { setExplorerReveal({ path, nonce: Date.now() }); selectTab('explorer'); }}
+            onRevealInExplorer={path => { setTerminalExplorerCwd(undefined); setExplorerReveal({ path, nonce: Date.now() }); selectTab('explorer'); }}
             onOpenDiff={onOpenDiff}
           />
         )}

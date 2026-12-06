@@ -12,6 +12,7 @@ export interface WorkspaceEditorTab {
   isPreview?: boolean;
   isDirty?: boolean;
   revealLine?: number;
+  revealColumn?: number;
   revealNonce?: number;
   title?: string;
   originalPath?: string;

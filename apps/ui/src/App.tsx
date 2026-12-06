@@ -173,6 +173,7 @@ export default function App() {
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(() => loadSettings().defaultRightSidebarOpen);
   const [focusExplorerSearchNonce, setFocusExplorerSearchNonce] = useState(0);
+  const [terminalFolderRequest, setTerminalFolderRequest] = useState<{ cwd: string; workspaceCwd?: string; nonce: number }>();
   const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('tako_left_sidebar_width'));
     return Number.isFinite(saved) && saved >= 190 && saved <= 520 ? saved : 256;
@@ -699,11 +700,11 @@ export default function App() {
     (
       cwd: string,
       filePath: string,
-      opts?: { line?: number; preview?: boolean; splitRight?: boolean },
+      opts?: { line?: number; column?: number; preview?: boolean; splitRight?: boolean; workspaceCwd?: string },
     ) => {
       const owner = normalizePathKey(effectiveWorktreePath);
       const source = normalizePathKey(cwd);
-      if (owner && source.startsWith(owner + '/') && effectiveWorktreePath) {
+      if (owner && source.startsWith(owner + '\\') && effectiveWorktreePath) {
         filePath = cwd.replace(/\\/g, '/').replace(/\/+$/, '').slice(effectiveWorktreePath.replace(/\\/g, '/').replace(/\/+$/, '').length + 1) + '/' + filePath;
         cwd = effectiveWorktreePath;
       }
@@ -717,6 +718,7 @@ export default function App() {
             ...next[existingIdx],
             isPreview: wantPreview ? next[existingIdx].isPreview : false,
             revealLine: opts?.line ?? next[existingIdx].revealLine,
+            revealColumn: opts?.line !== undefined ? opts?.column : next[existingIdx].revealColumn,
             revealNonce: opts?.line !== undefined ? Date.now() : next[existingIdx].revealNonce,
           };
           return next;
@@ -728,6 +730,8 @@ export default function App() {
           filePath,
           isPreview: wantPreview,
           revealLine: opts?.line,
+          revealColumn: opts?.column,
+          workspaceCwd: opts?.workspaceCwd || effectiveWorktreePath || cwd,
           revealNonce: opts?.line !== undefined ? Date.now() : undefined,
         };
         if (wantPreview) {
@@ -2235,6 +2239,14 @@ export default function App() {
                       agentTitle={liveTerminalMap.get(tab.id)?.title ?? tab.title}
                       activityState={liveTerminalMap.get(tab.id)?.activity_state ?? tab.activity_state}
                       active={isVisible}
+                      onOpenFile={(c, p, opts) => handleOpenFileTab(c, p, { ...opts, workspaceCwd: effectiveWorktreePath || tab.cwd })}
+                      onOpenFolder={cwd => {
+                        setTerminalFolderRequest({cwd, workspaceCwd:effectiveWorktreePath, nonce:Date.now()});
+                        if (window.matchMedia('(max-width: 767px)').matches) setMobileRightDrawerOpen(true);
+                        else setRightSidebarOpen(true);
+                      }}
+                      onSplit={handleSplit}
+                      onRename={() => { void handleRenameTab(tab); }}
                       onStatusChange={(st) => {
                         setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));
                       }}
@@ -2271,6 +2283,7 @@ export default function App() {
                           filePath={etab.filePath}
                           active={isVisible && isFocused}
                           revealLine={etab.revealLine}
+                          revealColumn={etab.revealColumn}
                           revealNonce={etab.revealNonce}
                           onDirtyChange={(dirty) => handleEditorDirtyChange(etab.id, dirty)}
                           onPromotePermanent={() => handlePromoteEditorTab(etab.id)}
@@ -2340,6 +2353,7 @@ export default function App() {
                 return active ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
               })()}
               activeWorktreePath={effectiveWorktreePath}
+              terminalFolderRequest={terminalFolderRequest}
               workspaceTabs={workspaceTabs}
               focusExplorerSearchNonce={focusExplorerSearchNonce}
               onExplorerSearchFocused={() => setFocusExplorerSearchNonce(0)}
@@ -2366,6 +2380,7 @@ export default function App() {
         <RightInspectorSidebar
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
+          terminalFolderRequest={terminalFolderRequest}
           workspaceTabs={workspaceTabs}
           focusExplorerSearchNonce={focusExplorerSearchNonce}
           onExplorerSearchFocused={() => setFocusExplorerSearchNonce(0)}

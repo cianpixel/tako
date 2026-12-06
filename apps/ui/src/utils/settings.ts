@@ -49,6 +49,8 @@ export interface SourceControlAiSettings {
 }
 
 export interface TakoSettings {
+  terminalLinkClickBehavior: 'actions' | 'open' | 'none';
+  terminalUrlMiddleClickBehavior: 'actions' | 'open' | 'none';
   // General & Workspace
   language: UILanguage;
   defaultLaunchAgent: DefaultLaunchAgent;
@@ -114,6 +116,8 @@ export const DEFAULT_SOURCE_CONTROL_AI_SETTINGS: SourceControlAiSettings = {
 const LEGACY_DEFAULT_FONT_FAMILY = '"Cascadia Code", "JetBrains Mono", Consolas, monospace';
 
 export const DEFAULT_SETTINGS: TakoSettings = {
+  terminalLinkClickBehavior: 'actions',
+  terminalUrlMiddleClickBehavior: 'open',
   language: 'en',
   defaultLaunchAgent: 'codex',
   defaultShell: 'powershell',
@@ -169,6 +173,8 @@ export function loadSettings(): TakoSettings {
       ...DEFAULT_SETTINGS,
       ...parsed,
       language: lang,
+      terminalLinkClickBehavior: ['actions', 'open', 'none'].includes(parsed.terminalLinkClickBehavior) ? parsed.terminalLinkClickBehavior : DEFAULT_SETTINGS.terminalLinkClickBehavior,
+      terminalUrlMiddleClickBehavior: ['actions', 'open', 'none'].includes(parsed.terminalUrlMiddleClickBehavior) ? parsed.terminalUrlMiddleClickBehavior : DEFAULT_SETTINGS.terminalUrlMiddleClickBehavior,
       agentPermissionMode: permMode,
       defaultAgentId: defAgent,
       mobileAutoRestoreFitMs:

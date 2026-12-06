@@ -84,6 +84,7 @@ export type MonacoSurfaceProps =
       wordWrap?: boolean;
       showWhitespace?: boolean;
       revealLine?: number;
+      revealColumn?: number;
       revealNonce?: number;
     }
   | {
@@ -237,6 +238,7 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
   const codeWordWrap = props.kind === 'code' ? Boolean(props.wordWrap) : false;
   const codeShowWhitespace = props.kind === 'code' ? Boolean(props.showWhitespace) : false;
   const codeRevealLine = props.kind === 'code' ? props.revealLine : undefined;
+  const codeRevealColumn = props.kind === 'code' ? props.revealColumn : undefined;
   const codeRevealNonce = props.kind === 'code' ? props.revealNonce : undefined;
 
   useEffect(() => {
@@ -313,7 +315,7 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
 
     const clampedLine = Math.min(Math.max(1, codeRevealLine), Math.max(1, model.getLineCount()));
     editor.revealLineInCenter(clampedLine);
-    editor.setPosition({ lineNumber: clampedLine, column: 1 });
+    editor.setPosition({ lineNumber: clampedLine, column: Math.min(Math.max(1, codeRevealColumn || 1), model.getLineMaxColumn(clampedLine)) });
     revealDecorationsRef.current?.set([
       {
         range: {
@@ -335,7 +337,7 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
       revealDecorationsRef.current?.clear();
       revealTimerRef.current = null;
     }, 1800);
-  }, [props.kind, codeFilePath, codeRevealLine, codeRevealNonce]);
+  }, [props.kind, codeFilePath, codeRevealLine, codeRevealColumn, codeRevealNonce]);
 
   // ── Diff Editor lifecycle ──
   const diffFilePath = props.kind === 'diff' ? props.filePath : '';
