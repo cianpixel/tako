@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;background:#282828;color:white"><div id="root" style="height:100dvh;width:340px"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { WorkspaceTreePanel } from '/src/components/WorkspaceTreePanel.tsx';
+import { AppDialogHost } from '/src/components/AppDialog.tsx';
+import { api } from '/src/api/client.ts';
+import { normalizePathKey } from '/src/utils/workspaceNames.ts';
+import '/src/index.css';
+
+const state = window.menuTest = { killed: [], attached: [], resumed: [], selected: [], removed: [], opened: [] };
+state.meta = path => JSON.parse(localStorage.getItem('tako_worktree_ui_meta_v1') || '{}')[normalizePathKey(path)];
+localStorage.removeItem('tako_worktree_ui_meta_v1');
+localStorage.removeItem('tako_project_ui_meta_v1');
+localStorage.removeItem('tako_skip_clean_wt_delete_confirm_v1');
+const projects = ['one', 'two', 'three', 'four', 'five', 'six'].map(id => ({id, name: 'Project '+id, canonical_path: 'C:/fixture/'+id, display_path: 'C:/fixture/'+id, default_codex_account_id:null, git_dirty:false, remote_allowed:false, session_count:0}));
+const worktrees = id => [{path:'C:/fixture/'+id,canonical_path:'C:/fixture/'+id,name:'main',branch:'main',is_main:true,is_git:true,dirty_count:0},
+  {path:'C:/fixture/'+id+'/.tako-worktrees/feature',canonical_path:'C:/fixture/'+id+'/.tako-worktrees/feature',name:'feature',branch:'feature',is_main:false,is_git:true,dirty_count:0}];
+const terminals = projects.flatMap(project => worktrees(project.id).map((wt,index) => ({id:project.id+'-'+index,project_id:project.id,cwd:wt.path,title:index?'Review feature':'Review main',shell:'powershell',command:'codex',status:'running',activity_state:'done',cols:100,rows:30,pid:1,created_at:new Date().toISOString()})));
+terminals.push({...terminals[0], id:'one-extra', title:'Second agent'});
+api.listWorktrees = async id => ({items:worktrees(id)});
+api.listAccounts = async () => ({items:[]});
+api.listSessions = async () => ({items:[]});
+api.putSetting = async () => ({});
+api.removeWorktree = async (...args) => {state.removed.push(args);return {};};
+api.workspaceGitStatus = async () => ({staged:[],unstaged:[],untracked:[],committed:[],branch:'feature',ahead:0,behind:0});
+api.openExternalTerminal = async (...args) => {state.opened.push(args);return {};};
+const client = new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
+const noop = () => {};
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client},
+  React.createElement(WorkspaceTreePanel,{projects,terminals,activeProjectId:'one',activeWorktreePath:'C:/fixture/one',openTabIds:new Set(),hasNativePicker:false,
+    onSelectWorktree:(...args)=>state.selected.push(args),onRequestCreateWorktree:noop,onQuickCreateWorkspace:async()=>{},onQuickStartCodex:noop,onQuickStartShell:noop,
+    onAttachTerminal:term=>state.attached.push(term.id),onRequestResume:id=>state.resumed.push(id),onKillTerminal:id=>state.killed.push(id),onAddProject:async()=>{},onNativePickFolder:async()=>{},onOpenSettings:noop}),
+  React.createElement(AppDialogHost)));
+</script></body></html>
