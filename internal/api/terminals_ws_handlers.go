@@ -773,6 +773,7 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 				Rows   int      `json:"rows"`
 				Data   string   `json:"data"`
 				Chunks []string `json:"chunks"`
+				Probe  string   `json:"probe"`
 			}
 			if json.Unmarshal(data, &ctrl) == nil {
 				switch ctrl.Type {
@@ -788,7 +789,8 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 				case "resize":
 					_ = s.Terminals.Resize(id, clientID, ctrl.Cols, ctrl.Rows)
 				case "ping":
-					_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"pong"}`))
+					b, _ := json.Marshal(map[string]any{"type": "pong", "probe": ctrl.Probe, "needs_replay": sub.NeedsReplay()})
+					_ = conn.Write(ctx, websocket.MessageText, b)
 				}
 			}
 		}

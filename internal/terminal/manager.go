@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,11 +54,15 @@ type Info struct {
 }
 
 type Subscriber struct {
-	ClientID string
-	Device   string // "desktop" | "mobile"
-	Out      chan []byte
-	Ctrl     chan ControlEvent
+	ClientID  string
+	Device    string // "desktop" | "mobile"
+	Out       chan []byte
+	Ctrl      chan ControlEvent
+	outputGap atomic.Bool
 }
+
+// NeedsReplay is sticky for this stream once its bounded output queue overflows.
+func (s *Subscriber) NeedsReplay() bool { return s.outputGap.Load() }
 
 type ControlEvent struct {
 	DesktopMirror      bool   `json:"desktop_mirror,omitempty"`
@@ -379,10 +384,19 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			}
 		}
 		for _, sub := range mt.subs {
+			if sub.NeedsReplay() {
+				continue
+			}
 			select {
 			case sub.Out <- out:
 			default:
-				// Backpressure: drop slow viewer frame rather than stalling PTY
+				// Keep draining the PTY, but never silently continue after a gap:
+				// the client's byte offset must describe a contiguous prefix.
+				sub.outputGap.Store(true)
+				select {
+				case sub.Ctrl <- ControlEvent{Type: "output_gap"}:
+				default:
+				}
 			}
 		}
 		mt.mu.Unlock()

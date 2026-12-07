@@ -12,7 +12,7 @@ import { p2pSession } from '/src/p2p/p2pSession.ts';
 import '/src/index.css';
 import '@xterm/xterm/css/xterm.css';
 
-const state = window.controlTest = { claims: 0, sent: [], responses: [], generated: [], term: null, socket: null };
+const state = window.controlTest = { claims: 0, sent: [], responses: [], generated: [], term: null, socket: null, connections: 0, pings: 0, dropPongs: false, pongDelay: 0 };
 const originalOpen = Terminal.prototype.open;
 Terminal.prototype.open = function (...args) {
   state.term = this;
@@ -26,10 +26,20 @@ const emit = msg => state.socket.onmessage?.({ data: JSON.stringify(msg) });
 state.reclaimDesktop = () => emit(event('control_changed'));
 p2pSession.isActive = () => true;
 p2pSession.openRealtimeSocket = () => {
+  state.connections++;
   const socket = state.socket = {
     readyState: WebSocket.OPEN,
     send: data => {
-      if(typeof data==='string'){const message=JSON.parse(data);if(message.type==='terminal_response'){state.responses.push(message.data);return;}}
+      if (typeof data === 'string') {
+        const message = JSON.parse(data);
+        if (message.type === 'ping') {
+          state.pings++;
+          state.lastProbe = message.probe;
+          if (!state.dropPongs) setTimeout(() => socket.onmessage?.({ data: JSON.stringify({ type: 'pong', probe: message.probe, needs_replay: Boolean(state.outputGap) }) }), state.pongDelay);
+          return;
+        }
+        if (message.type === 'terminal_response') { state.responses.push(message.data); return; }
+      }
       state.sent.push(typeof data === 'string' ? data : new TextDecoder().decode(data));
     },
     close() { this.readyState = WebSocket.CLOSED; },

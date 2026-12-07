@@ -1058,8 +1058,17 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     let exited = false;
     let reconnectTimer: number | undefined;
     let connectTimer: number | undefined;
+    let resumeProbeTimer: number | undefined;
+    let resumeProbeSocket: WebSocket | null = null;
+    let resumeProbeID = 0;
     let connectAttempt = 0;
     let redrawOnNextReconnect = false;
+
+    const clearResumeProbe = () => {
+      window.clearTimeout(resumeProbeTimer);
+      resumeProbeTimer = undefined;
+      resumeProbeSocket = null;
+    };
 
     const retireSocket = () => {
       const ws = wsRef.current;
@@ -1075,6 +1084,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       connectAttempt++;
       window.clearTimeout(connectTimer);
       window.clearTimeout(reconnectTimer);
+      clearResumeProbe();
       retireSocket();
       setConnState('reconnecting');
       reconnectTimer = window.setTimeout(() => { void connect(true); }, delay);
@@ -1142,6 +1152,13 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
           try {
             const msg = JSON.parse(ev.data);
             switch (msg.type) {
+              case 'pong':
+                if (resumeProbeSocket === ws && msg.probe === String(resumeProbeID)) clearResumeProbe();
+                if (msg.needs_replay) retryConnection(0);
+                break;
+              case 'output_gap':
+                retryConnection(0);
+                break;
               case 'hello':
                 window.clearTimeout(connectTimer);
                 connectTimer = window.setTimeout(() => retryConnection(1500), 12_000);
@@ -1275,17 +1292,40 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     };
 
     connect(false);
+    const checkResumedStream = () => {
+      if (cancelled || exited || document.visibilityState === 'hidden') return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        retryConnection(0);
+        return;
+      }
+      // Keep receiving/rendering output while checking liveness. Visibility is
+      // not a disconnect: closing a healthy stream here forced a replay and a
+      // PTY redraw on every app switch, making live answers appear to stop.
+      if (replayingRef.current || resumeProbeSocket === ws) return;
+      resumeProbeSocket = ws;
+      const probe = String(++resumeProbeID);
+      resumeProbeTimer = window.setTimeout(() => {
+        if (wsRef.current === ws) retryConnection(0);
+      }, 2500);
+      try {
+        ws.send(JSON.stringify({ type: 'ping', probe }));
+      } catch {
+        retryConnection(0);
+      }
+    };
     let wasHidden = document.visibilityState === 'hidden';
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') {
         wasHidden = true;
+        clearResumeProbe();
       } else if (wasHidden) {
         wasHidden = false;
-        retryConnection(0);
+        checkResumedStream();
       }
     };
-    const onOnline = () => retryConnection(0);
-    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) retryConnection(0); };
+    const onOnline = () => checkResumedStream();
+    const onPageShow = (event: PageTransitionEvent) => { if (event.persisted) checkResumedStream(); };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
     window.addEventListener('pageshow', onPageShow);
@@ -1469,6 +1509,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       cancelled = true;
       connectAttempt++;
       window.clearTimeout(connectTimer);
+      clearResumeProbe();
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('pageshow', onPageShow);

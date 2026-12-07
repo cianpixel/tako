@@ -15,6 +15,19 @@ startup requests `after_seq` beyond the new output and leaves the view blank.
 The test verifies full replay for a new renderer, rejection of late events from
 retired sockets, and incremental replay when reconnecting the same renderer.
 
+`terminalResume.browser.js` dispatches foreground/background, restored-page and
+online events against the actual TerminalView with a simulated socket. A healthy
+stream must stay open, keep rendering arriving output while its ping is pending,
+and coalesce duplicate resume signals into one probe. A silent stream must be
+replaced after 2.5 seconds. Probes are JSON control messages, never PTY input,
+and must not claim control. A pong reporting a missing output segment must also
+trigger replay even though the socket is alive. The host marks queue overflows,
+notifies the viewer with `output_gap`, and stops sending later live segments on
+that subscriber, preserving a contiguous replay offset. A slow phone never
+blocks the PTY or other subscribers (`TestSlowPhoneCannotStallPTYOrHideOutputGap`).
+This simulates lifecycle transitions; physical Android
+freezing, process eviction and carrier network changes still need device testing.
+
 Start `pnpm --filter @tako/ui dev --host 127.0.0.1 --port 5184`, then from the repository root:
 
 ```powershell
