@@ -279,7 +279,7 @@ class VirtualP2PWebSocket {
   }
 }
 
-class P2PSessionController {
+export class P2PSessionController {
   private state: ActiveP2PHostState = {
     phase: 'idle',
     hubOrigin: '',
@@ -307,7 +307,8 @@ class P2PSessionController {
   private checkingConnection = false;
   private authorizationRevoked = false;
 
-  constructor() {
+  constructor(private readonly headless = false) {
+    if (headless) return;
     if (typeof window === 'undefined' || getParentP2PBridge()) return;
     const resume = () => {
       if (document.visibilityState === 'visible') void this.checkConnection();
@@ -330,7 +331,7 @@ class P2PSessionController {
     }
   }
 
-  private async checkConnection(): Promise<void> {
+  public async checkConnection(): Promise<void> {
     if (!this.state.host || this.checkingConnection || this.authorizationRevoked) return;
     if (this.state.phase === 'failed' || this.state.phase === 'reconnecting') {
       if (this.cancelConnect || this.recoveryTimer !== undefined) return;
@@ -418,6 +419,7 @@ class P2PSessionController {
   }
 
   private notifyServiceWorker(active: boolean, hostBuildId?: string): void {
+    if (this.headless) return;
     if (
       typeof navigator === 'undefined' ||
       !('serviceWorker' in navigator) ||
@@ -523,7 +525,7 @@ class P2PSessionController {
       return;
     }
     try {
-      localStorage.removeItem(LAST_HOST_KEY);
+      if (!this.headless) localStorage.removeItem(LAST_HOST_KEY);
     } catch {}
     this.closeTransport();
     this.hostUIRoot = '';
@@ -774,7 +776,7 @@ class P2PSessionController {
           } finally {
             window.clearTimeout(timer);
           }
-          bundle = await this.prepareHostUIBundle();
+          bundle = this.headless ? {} : await this.prepareHostUIBundle();
         } catch (error) {
           fail(
             `Connected transport could not reach PC API: ${error instanceof Error ? error.message : String(error)}`,
@@ -790,7 +792,7 @@ class P2PSessionController {
         initializing = false;
         this.verifiedHostId = host.id;
         try {
-          localStorage.setItem(LAST_HOST_KEY, JSON.stringify({ hubOrigin, host }));
+          if (!this.headless) localStorage.setItem(LAST_HOST_KEY, JSON.stringify({ hubOrigin, host }));
         } catch {}
         this.updateState({
           phase: 'connected',

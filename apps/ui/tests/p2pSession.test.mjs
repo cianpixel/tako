@@ -13,7 +13,7 @@ const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(sett
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3}={}) {
+function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -105,7 +105,7 @@ function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerV
     btoa, atob, console,
   });
   vm.runInContext(outputText, context);
-  const session = context.exports.p2pSession;
+  const session = headless ? new context.exports.P2PSessionController(true) : context.exports.p2pSession;
   const flush = async () => { for (let i = 0; i < 32; i++) await Promise.resolve(); };
   const tick = async delay => {
     const end = now + delay;
@@ -123,8 +123,10 @@ function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerV
     const opened = rpc.open();
     await flush();
     const req = rpc.sent.map(s => JSON.parse(s)).find(s => s.path === '/api/v1/ui-bundle/manifest');
-    assert.ok(req, 'UI manifest must be requested over the live P2P transport');
-    rpc.respond(req.seq, { build_id: 'same-build', index_html: '<html></html>', startup_assets: { 'assets/main.js': 2048000, 'assets/main.css': 120000 } });
+    if (!headless) {
+      assert.ok(req, 'UI manifest must be requested over the live P2P transport');
+      rpc.respond(req.seq, { build_id: 'same-build', index_html: '<html></html>', startup_assets: { 'assets/main.js': 2048000, 'assets/main.css': 120000 } });
+    } else assert.equal(req,undefined,'catalog connections do not load PC UI');
     await opened;
     if (promise) await promise;
     return { peer, rpc };
@@ -398,4 +400,16 @@ test('an obsolete Service Worker cannot enable the PC UI loader',async()=>{
  const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
  rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await f.flush();await f.tick(5000);await opened;await rejected;
  assert.equal(f.cachedHTML.size,0);
+});
+
+test('headless catalog connection preserves last workspace and never mounts PC UI',async()=>{
+ const f=fixture({headless:true});
+ f.storage.set('tako_p2p_last_host_v1','saved-workspace');
+ await f.establish(f.session.connect(origin,host));
+ assert.equal(f.session.getState().phase,'connected');
+ assert.equal(f.session.getState().hostUiUrl,undefined);
+ assert.equal(f.cachedHTML.size,0);
+ assert.equal(f.storage.get('tako_p2p_last_host_v1'),'saved-workspace');
+ f.session.disconnect();
+ assert.equal(f.storage.get('tako_p2p_last_host_v1'),'saved-workspace');
 });

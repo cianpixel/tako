@@ -487,7 +487,7 @@ export default function App() {
         knownTerminalIdsRef.current.add(t.id);
       }
       if (!loadSettings().restoreRunningTerminalsOnLoad) return;
-      const running = items.filter((t) => t.status === 'running');
+      const running = items.filter((t) => t.status === 'running' && !t.workload_id);
       if (running.length > 0) {
         setOpenTabs(running);
         setWorkspaceLayouts(restoreTerminalLayouts(running, loadTerminalLayouts(workspaceLayoutsHostId)));
@@ -503,7 +503,7 @@ export default function App() {
 
     const liveIdSet = new Set(items.map((t) => t.id));
     const newlyCreatedRunning = items.filter(
-      (t) => t.status === 'running' && !knownTerminalIdsRef.current.has(t.id),
+      (t) => t.status === 'running' && !t.workload_id && !knownTerminalIdsRef.current.has(t.id),
     );
     const previouslyKnown = new Set(knownTerminalIdsRef.current);
     for (const t of items) {
@@ -689,6 +689,31 @@ export default function App() {
     },
     [workspaceKey, updateWorkspaceLayout],
   );
+
+  const [remoteTarget, setRemoteTarget] = useState<{terminalId?:string;sessionId?:string;projectId?:string;cwd?:string}|null>(null);
+  useEffect(() => {
+    const open = (event: MessageEvent) => {
+      if (window.parent===window || event.source!==window.parent || event.origin!==window.location.origin || event.data?.type!=='TAKO_OPEN_WORKSPACE' || event.data.hostId!==p2pSession.getState().host?.id) return;
+      setRemoteTarget(event.data);
+    };
+    window.addEventListener('message',open);
+    return()=>window.removeEventListener('message',open);
+  },[]);
+  useEffect(()=>{
+    if(!remoteTarget || !isAuthed || !terminalsQ.isSuccess) return;
+    const target=remoteTarget;
+    const terminal=terminalsQ.data?.items.find(item=>target.terminalId?item.id===target.terminalId:item.resumed_session_id===target.sessionId);
+    if(!terminal){
+      if(target.sessionId)setResumeSessionId(target.sessionId);
+      setRemoteTarget(null);
+      return;
+    }
+    if(terminal.project_id && activeProjectId!==terminal.project_id){setActiveProjectId(terminal.project_id);return;}
+    if(terminal.cwd && !pathsMatch(terminal.cwd,effectiveWorktreePath)){setActiveWorktreePath(terminal.cwd);setActiveWorktreeBranch(undefined);return;}
+    setOpenTabs(previous=>previous.some(item=>item.id===terminal.id)?previous:[...previous,terminal]);
+    focusOrSplitTab(terminal.id);
+    setRemoteTarget(null);
+  },[remoteTarget,isAuthed,terminalsQ.isSuccess,terminalsQ.data,activeProjectId,effectiveWorktreePath,focusOrSplitTab]);
 
   const handleOpenFileTab = useCallback(
     (

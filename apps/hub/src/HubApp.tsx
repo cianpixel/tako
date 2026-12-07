@@ -11,6 +11,14 @@ export function HubApp() {
     Record<string, { loaded: number; complete: boolean; cached: boolean }>
   >({});
   const frame = useRef<HTMLIFrameElement>(null);
+  const target = useRef<Record<string, string> | null>(null);
+  useEffect(() => {
+    const open = (event: Event) => {
+      target.current = (event as CustomEvent).detail;
+    };
+    window.addEventListener('tako:open-workspace', open);
+    return () => window.removeEventListener('tako:open-workspace', open);
+  }, []);
   useEffect(() => p2pSession.subscribe(setState), []);
   const showWorkspace =
     !!state.hostUiUrl && (state.phase === 'connected' || state.phase === 'reconnecting');
@@ -74,6 +82,13 @@ export function HubApp() {
       waiting = false;
       setLoading(false);
       setLoadError(false);
+      if (target.current?.hostId === state.host?.id) {
+        frame.current?.contentWindow?.postMessage(
+          { type: 'TAKO_OPEN_WORKSPACE', ...target.current },
+          location.origin,
+        );
+        target.current = null;
+      }
     };
     window.addEventListener('message', ready);
     window.addEventListener('tako:host-ui-progress', progress);
@@ -83,7 +98,6 @@ export function HubApp() {
       window.removeEventListener('tako:host-ui-progress', progress);
     };
   }, [showWorkspace, state.hostUiUrl, attempt]);
-  if (!showWorkspace) return <HubPortalScreen p2pState={state} />;
   const expected = Object.entries(state.hostUIAssets || {});
   const total = expected.reduce((sum, [, size]) => sum + size, 0);
   const received = expected.reduce(
@@ -103,73 +117,85 @@ export function HubApp() {
       maximumFractionDigits: 1,
     });
   return (
-    <div className="hub-host-container">
-      <iframe
-        ref={frame}
-        key={`${state.hostUiUrl}:${attempt}`}
-        src={state.hostUiUrl}
-        onLoad={() =>
-          frame.current?.contentWindow?.postMessage({ type: 'TAKO_HOST_UI_PING' }, location.origin)
-        }
-        title={state.host?.name || 'Tako Remote'}
-        className="hub-host-frame"
-        allow="clipboard-read; clipboard-write"
-      />
-      {loading && (
-        <div className="hub-host-loading" role="status">
-          <div className="hub-download">
-            <p className="hub-download-title">
-              {loadError ? 'Could not load the PC interface.' : label}
-            </p>
-            {!loadError && (
-              <>
-                <div
-                  className="hub-download-track"
-                  role="progressbar"
-                  aria-label="Downloading the PC interface"
-                  aria-valuemin={0}
-                  aria-valuemax={100}
-                  aria-valuenow={percent}
-                >
-                  <div
-                    className={
-                      percent === undefined
-                        ? 'hub-download-fill hub-download-indeterminate'
-                        : 'hub-download-fill'
-                    }
-                    style={{ transform: `scaleX(${percent === undefined ? 0.3 : percent / 100})` }}
-                  />
+    <>
+      <div hidden={showWorkspace}>
+        <HubPortalScreen p2pState={state} />
+      </div>
+      {showWorkspace && (
+        <div className="hub-host-container">
+          <iframe
+            ref={frame}
+            key={`${state.hostUiUrl}:${attempt}`}
+            src={state.hostUiUrl}
+            onLoad={() =>
+              frame.current?.contentWindow?.postMessage(
+                { type: 'TAKO_HOST_UI_PING' },
+                location.origin,
+              )
+            }
+            title={state.host?.name || 'Tako Remote'}
+            className="hub-host-frame"
+            allow="clipboard-read; clipboard-write"
+          />
+          {loading && (
+            <div className="hub-host-loading" role="status">
+              <div className="hub-download">
+                <p className="hub-download-title">
+                  {loadError ? 'Could not load the PC interface.' : label}
+                </p>
+                {!loadError && (
+                  <>
+                    <div
+                      className="hub-download-track"
+                      role="progressbar"
+                      aria-label="Downloading the PC interface"
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={percent}
+                    >
+                      <div
+                        className={
+                          percent === undefined
+                            ? 'hub-download-fill hub-download-indeterminate'
+                            : 'hub-download-fill'
+                        }
+                        style={{
+                          transform: `scaleX(${percent === undefined ? 0.3 : percent / 100})`,
+                        }}
+                      />
+                    </div>
+                    <p className="hub-download-caption">
+                      From {state.host?.name || 'PC'} ·{' '}
+                      {total > 0
+                        ? `${size(received)} of ${size(total)} ${unit}`
+                        : `${size(bytes)} ${unit} · ${files} files ready`}
+                    </p>
+                    <p className="hub-download-detail">
+                      {percent === undefined ? 'Preparing interface' : `${percent}%`}
+                      {Object.values(assets).some((asset) => asset.cached)
+                        ? ' · Using cached files'
+                        : ''}
+                    </p>
+                  </>
+                )}
+              </div>
+              {loadError && (
+                <div className="flex gap-3 mt-4">
+                  <button
+                    className="hub-button hub-primary"
+                    onClick={() => setAttempt((value) => value + 1)}
+                  >
+                    Retry
+                  </button>
+                  <button className="hub-button" onClick={() => p2pSession.disconnect()}>
+                    Back to computers
+                  </button>
                 </div>
-                <p className="hub-download-caption">
-                  From {state.host?.name || 'PC'} ·{' '}
-                  {total > 0
-                    ? `${size(received)} of ${size(total)} ${unit}`
-                    : `${size(bytes)} ${unit} · ${files} files ready`}
-                </p>
-                <p className="hub-download-detail">
-                  {percent === undefined ? 'Preparing interface' : `${percent}%`}
-                  {Object.values(assets).some((asset) => asset.cached)
-                    ? ' · Using cached files'
-                    : ''}
-                </p>
-              </>
-            )}
-          </div>
-          {loadError && (
-            <div className="flex gap-3 mt-4">
-              <button
-                className="hub-button hub-primary"
-                onClick={() => setAttempt((value) => value + 1)}
-              >
-                Retry
-              </button>
-              <button className="hub-button" onClick={() => p2pSession.disconnect()}>
-                Back to computers
-              </button>
+              )}
             </div>
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

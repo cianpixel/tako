@@ -229,7 +229,7 @@ export const hubApi = {
       body: JSON.stringify({ user_code: userCode, display_name: displayName }),
     }),
 
-  redeemQRInvite: async (hubOrigin: string, inviteToken: string, deviceName: string, expected?: {hostId:string;pubKey?:string}) => {
+  redeemQRInvite: async (hubOrigin: string, inviteToken: string, deviceName: string, expected?: {hostId:string;pubKey?:string}, signal?: AbortSignal) => {
     const res = await hubFetch<{
       device_id: string;
       resume_token: string;
@@ -237,10 +237,12 @@ export const hubApi = {
     }>(hubOrigin, '/api/hub/v1/pair/redeem', {
       method: 'POST',
       body: JSON.stringify({ invite_token: inviteToken, device_name: deviceName }),
+      signal,
     });
     if(expected && (res.host.id!==expected.hostId || (expected.pubKey && res.host.public_key!==expected.pubKey))) {
       throw new Error('The PC identity does not match the scanned QR code.');
     }
+    signal?.throwIfAborted();
     saveQRCredential({
       hubOrigin,
       hostId: res.host.id,
@@ -267,7 +269,7 @@ export const hubApi = {
     if (res.revoked_tokens?.length) {
       removeRevokedResumeTokens(hubOrigin, res.revoked_tokens);
     }
-    return res.hosts || [];
+    return (res.hosts || []).map(host=>{try{const alias=localStorage.getItem('tako_hub_host_alias:'+normalizeOrigin(hubOrigin)+':'+host.id);return alias?{...host,name:alias}:host;}catch{return host;}});
   },
 
   renameHost: (hubOrigin: string, hostId: string, name: string) =>
@@ -293,7 +295,10 @@ export interface ParsedQRPairOffer {
 
 export function extractPairOfferFromLocation(): ParsedQRPairOffer | null {
   if (typeof window === 'undefined') return null;
-  const hash = window.location.hash || '';
+  return parseQRPairOffer(window.location.hash, window.location.origin);
+}
+
+export function parseQRPairOffer(hash: string, origin: string): ParsedQRPairOffer | null {
   const match = /(?:^#|&)pair=([A-Za-z0-9_-]+)/.exec(hash);
   if (!match) return null;
   try {
@@ -304,7 +309,7 @@ export function extractPairOfferFromLocation(): ParsedQRPairOffer | null {
     if (!parsed?.inviteToken || !parsed?.hostId) return null;
     return {
       ...parsed,
-      hub: parsed.hub ? normalizeOrigin(parsed.hub) : window.location.origin,
+      hub: parsed.hub ? normalizeOrigin(parsed.hub) : origin,
     };
   } catch {
     return null;
@@ -314,6 +319,6 @@ export function extractPairOfferFromLocation(): ParsedQRPairOffer | null {
 export function clearPairOfferFromLocation(): void {
   if (typeof window === 'undefined') return;
   if (window.location.hash.includes('pair=')) {
-    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
   }
 }

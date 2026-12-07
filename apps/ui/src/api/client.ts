@@ -138,6 +138,7 @@ export interface ResumeOptions {
 }
 
 export interface TerminalInfo {
+  workload_id?: string;
   id: string;
   project_id?: string | null;
   account_id?: string | null;

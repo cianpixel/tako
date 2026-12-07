@@ -37,11 +37,11 @@ async page => {
   await page.setViewportSize({ width: 390, height: 740 });
   await page.getByRole('button', {name:'Back to Feed'}).click();
   await navigate('Connect');
-  await page.getByRole('heading', { name: 'Pair with your phone' }).waitFor();
+  await page.getByRole('dialog', { name: 'Scan pairing code' }).waitFor();
   await page.screenshot({ path: 'output/playwright/hub-redesign-pair-mobile.png' });
   await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-portal.html');
   await page.getByRole('heading', { name: 'Connect your computer' }).waitFor();
-  await page.getByRole('button', { name: 'Pair a computer', exact: true }).last().click();
-  await page.getByRole('heading', { name: 'Pair with your phone' }).waitFor();
+  await page.getByRole('button', { name: 'Scan code', exact: true }).last().click();
+  await page.getByRole('dialog', { name: 'Scan pairing code' }).waitFor();
   return 'Hub desktop/mobile: host selection, offline guard, search, navigation, empty state, modal keyboard and fixed footer passed.';
 }

@@ -7,7 +7,7 @@ async page => {
   await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-portal.html?hosts');
   const actions = () => page.getByRole('button',{name:'Actions for Example-PC',exact:true}).click();
   await actions();
-  await page.getByRole('button',{name:'Rename computer',exact:true}).click();
+  await page.getByRole('button',{name:'Edit computer',exact:true}).click();
   await page.getByRole('dialog',{name:'Rename computer',exact:true}).waitFor();
   await settle();
   let box = await page.getByRole('dialog').boundingBox();

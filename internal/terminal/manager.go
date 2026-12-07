@@ -21,6 +21,7 @@ var (
 )
 
 type Info struct {
+	WorkloadID         string  `json:"workload_id,omitempty"`
 	DesktopMirror      bool    `json:"desktop_mirror,omitempty"`
 	GeometryHost       string  `json:"geometry_host,omitempty"`
 	ID                 string  `json:"id"`
@@ -203,6 +204,7 @@ func (m *Manager) SetHookEndpoint(hookURL, hookToken string) {
 }
 
 type CreateRequest struct {
+	WorkloadID       string
 	ProjectID        *string
 	AccountID        *string
 	AccountName      string
@@ -268,6 +270,7 @@ func (m *Manager) Create(req CreateRequest) (*Info, error) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	tracker := newActivityTracker(req.Command, req.Title)
 	info := Info{
+		WorkloadID:         req.WorkloadID,
 		ID:                 id,
 		ProjectID:          req.ProjectID,
 		AccountID:          req.AccountID,
@@ -511,6 +514,21 @@ func (m *Manager) Get(id string) (*Info, error) {
 	cp := mt.info
 	mt.mu.Unlock()
 	return &cp, nil
+}
+
+// OutputSnapshot reads retained output without attaching a subscriber, changing
+// control ownership, resizing, or requesting a TUI redraw.
+func (m *Manager) OutputSnapshot(id string) ([]byte, error) {
+	m.mu.RLock()
+	mt, ok := m.sessions[id]
+	m.mu.RUnlock()
+	if !ok {
+		return nil, ErrNotFound
+	}
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+	data, _ := mt.ring.Snapshot(0)
+	return append([]byte(nil), data...), nil
 }
 
 func normalizeDeviceKind(device string) string {

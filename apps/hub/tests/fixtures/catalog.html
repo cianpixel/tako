@@ -1,0 +1,32 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="root"></div><script type="module">
+import React from 'react';import{createRoot}from'react-dom/client';
+import{HubPortalScreen}from'/src/components/HubPortalScreen.tsx';
+import{hubApi}from'/@tako-remote/hubStore.ts';import{p2pSession,P2PSessionController}from'/@tako-remote/p2pSession.ts';import'/src/style.css';
+const state=window.catalogFixture={requests:[],opened:null,db:{},next:1};
+const hosts=[{id:'pc-a',name:'Work PC',online:true,last_seen_at:Date.now(),active_terminals:1,os:'windows',access_via:['qr']},{id:'pc-b',name:'Home PC',online:true,last_seen_at:Date.now(),active_terminals:1,os:'linux',access_via:['qr']}];
+for(const host of hosts)state.db[host.id]={bot:[],automation:[],run:[]};
+hubApi.probeConfig=async()=>({is_tako_hub:true,version:'fixture'});hubApi.me=async()=>({authenticated:false});hubApi.queryMergedHosts=async()=>hosts;
+p2pSession.restoreSavedHost=()=>{};
+P2PSessionController.prototype.isActive=function(){return this.state.phase==='connected';};
+P2PSessionController.prototype.connect=async function(_origin,host){if(this===p2pSession){state.opened=host.id;return;}this.state={phase:'connected',host,routeMode:'hub',hubOrigin:location.origin};};
+P2PSessionController.prototype.fetchOverP2P=async function(path,init={}){
+ const host=this.state.host,id=host.id,method=init.method||'GET';state.requests.push({host:id,path,method});const db=state.db[id];
+ if(path.startsWith('/api/v1/mobile/')){
+  const [,kind,item,action]=path.split('/mobile/')[1].match(/^([^/]+)(?:\/([^/]+))?(?:\/(.+))?$/)||[];
+  const body=init.body?JSON.parse(init.body):{};
+  if(action==='run'){db.run.push({id:'run-'+state.next++,bot_id:db.automation.find(value=>value.id===item).bot_id,automation_id:item,prompt:'Scheduled review',status:'queued',created_at:Date.now()});return Response.json({status:'queued'});}
+  if(kind==='run'&&action==='output')return Response.json({output:'{"type":"item.completed","item":{"type":"agent_message","text":"Review complete"}}'});
+  if(method==='GET')return Response.json({items:db[kind]});
+  if(method==='POST'){const value={...body,id:kind+'-'+state.next++,...(kind==='run'?{status:'queued',created_at:Date.now()}:{})};db[kind].push(value);return Response.json(value);}
+  if(method==='PUT'){db[kind]=db[kind].map(value=>value.id===item?{...body,id:item}:value);return Response.json(body);}
+  if(method==='DELETE'){db[kind]=db[kind].filter(value=>value.id!==item);return Response.json({removed:true});}
+ }
+ if(path.startsWith('/api/v1/sessions'))return Response.json({items:[{id:'session-'+id,title:'History '+host.name,provider:'codex',project_id:'project',last_active_at:new Date().toISOString()}]});
+ if(path==='/api/v1/terminals')return Response.json({items:[{id:'terminal-'+id,title:'Live '+host.name,provider:'codex',project_id:'project',cwd:'/work',status:'running',activity_state:id==='pc-a'?'working':'permission'}]});
+ if(path==='/api/v1/accounts')return Response.json({items:[{id:'account-'+id,display_name:'Account '+host.name,provider:'codex'}]});
+ if(path==='/api/v1/projects')return Response.json({items:[{id:'project',name:'Project '+host.name}]});
+ if(path==='/api/v1/usage')return Response.json({summary:{total_tokens:id==='pc-a'?12345:23456,estimated_cost_usd:2.5,sessions:3},codex_accounts:[{account_id:'account-'+id,provider:'codex',display_name:'Account '+host.name,status:'ok',session_window:{remaining_percent:75}}]});
+ return Response.json({error:{message:'Unknown PC API'}},{status:404});
+};
+createRoot(document.getElementById('root')).render(React.createElement(React.StrictMode,null,React.createElement(HubPortalScreen,{p2pState:{phase:'idle',hubOrigin:location.origin,host:null,routeMode:'hub'}})));
+</script></body></html>

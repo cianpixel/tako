@@ -771,9 +771,12 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 				Type string `json:"type"`
 				Cols int    `json:"cols"`
 				Rows int    `json:"rows"`
+				Data string `json:"data"`
 			}
 			if json.Unmarshal(data, &ctrl) == nil {
 				switch ctrl.Type {
+				case "terminal_response":
+					_ = s.Terminals.WriteProtocolResponse(id, clientID, []byte(ctrl.Data))
 				case "desktop_view", "phone_view":
 					_ = s.Terminals.SetDesktopMirror(id, clientID, ctrl.Type == "desktop_view")
 				case "resize":

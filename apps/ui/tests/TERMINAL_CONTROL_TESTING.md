@@ -46,7 +46,20 @@ The bundled ConPTY behaved differently in the same probe; it consumed this repor
 Do not assume all Windows/runtime versions map stale replies identically. The fix
 suppresses protocol replies from **both viewer and controller replay**, rather than
 filtering F3 bytes (which would also break legitimate F3 input). Live controller
-responses and deliberate keyboard/paste input remain enabled.
+responses use a separate `terminal_response` JSON frame. On Windows the daemon
+does not feed these replies into ConPTY's keyboard input, including replies that
+arrive after replay has ended. Unix PTYs still receive live controller responses
+without updating agent activity. Deliberate keyboard/paste input remains binary
+stdin and is unchanged on either platform.
+
+The late-reply regression exercises foreground/background color queries (OSC 10
+and 11) together with CPR after `replay_end`. Previously those controller replies
+were sent as binary stdin, producing visible `]10;rgb:…` / `]11;rgb:…` text or
+phantom transcript keys on a slow relay. Run the host-side regression with:
+
+```powershell
+go test ./internal/terminal -run TestProtocolResponsesCannotBecomeConPTYKeysOrPromptText -count=1
+```
 
 References for the tested CLI version:
 - [F3 transcript search binding](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/keymap.rs)

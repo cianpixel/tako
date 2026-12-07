@@ -83,6 +83,18 @@ loading the portal alone does not verify WebSocket forwarding.
 
 ## Updates and backups
 
+The five-tab mobile Hub (Feed, Bots, Agents, Usage, Automations) also needs the
+matching PC daemon for Bots, Automations and opening the selected agent. Rebuild
+and restart the PC app with `pnpm dev`, or install a new `pnpm build:win` build.
+Updating only the hosted Hub cannot add PC execution APIs. Pairing credentials
+and the Hub `data/` directory remain valid across this update.
+
+Bots and scheduled work run on the PC, using its selected provider account and
+permission settings. Keep that PC and its daemon running for scheduled work;
+the phone and Hub do not run CLI jobs. A schedule uses its configured timezone.
+Work missed beyond its grace period is skipped, and interrupted runs after a
+daemon restart show an unknown outcome rather than being automatically repeated.
+
 Stop the Hub, replace the binary or **all** split files plus their matching
 `start.sh`, and restart. Do not mix split files from different builds.
 The generated script explicitly names its parts, so older extra parts are ignored.

@@ -1,5 +1,7 @@
 import { HubRelaySettingsDialog } from './HubRelaySettingsDialog';
 import { HubPortalLayout } from './HubPortalLayout';
+import { HubCatalog } from './HubCatalog';
+import { useHubComputers } from '../useHubComputers';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Computer, Github, KeyRound, Loader2, Lock, X } from 'lucide-react';
 import { HubPortalDialog, HubField } from './HubPortalDialog';
@@ -52,6 +54,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const [hubConfig, setHubConfig] = useState<HubPublicConfig | null>(null);
   const [user, setUser] = useState<HubUser | null>(null);
   const [hosts, setHosts] = useState<HubHostInfo[]>([]);
+  const catalog = useHubComputers(hubOrigin, hosts);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [portalBanner, setPortalBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(
@@ -100,12 +103,12 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         const [cfg, meRes, mergedHosts] = await Promise.all([
           hubApi.probeConfig(hubOrigin),
           hubApi.me(hubOrigin).catch(() => ({ authenticated: false, user: undefined })),
-          hubApi.queryMergedHosts(hubOrigin).catch(() => [] as HubHostInfo[]),
+          hubApi.queryMergedHosts(hubOrigin).catch(() => null),
         ]);
         if (cfg) setHubConfig(cfg);
         setUser(meRes.authenticated && meRes.user ? meRes.user : null);
         setIsAdmin(meRes.authenticated && 'is_admin' in meRes && meRes.is_admin === true);
-        setHosts(mergedHosts);
+        if (mergedHosts) setHosts(mergedHosts);
       } finally {
         setLoadingInitial(false);
         setRefreshing(false);
@@ -114,44 +117,37 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
     [hubOrigin],
   );
 
-  // Redeem #pair=<offer> QR code automatically on mount & hashchange (zero login needed!)
+  const [initialPairCode, setInitialPairCode] = useState<string | null>(() =>
+    extractPairOfferFromLocation() ? window.location.origin + '/' + window.location.hash : null,
+  );
   useEffect(() => {
-    let cancelled = false;
-    const processPairHash = async () => {
-      const offer = extractPairOfferFromLocation();
-      if (!offer) return;
-      clearPairOfferFromLocation();
-      try {
-        const res = await hubApi.redeemQRInvite(
-          offer.hub || hubOrigin,
-          offer.inviteToken,
-          detectDefaultDeviceLabel(),
-          {hostId:offer.hostId,pubKey:offer.pubKey},
-        );
-        if (cancelled) return;
-        setJustPairedHostId(res.host.id);
-        setPortalBanner({
-          tone: 'ok',
-          text: `Paired with "${res.host.name}"! Select the computer below to open your workspace.`,
-        });
-        await refreshPortalData(true);
-      } catch (err) {
-        if (cancelled) return;
-        setPortalBanner({
-          tone: 'err',
-          text: err instanceof Error ? `QR Pairing failed: ${err.message}` : 'QR Pairing failed',
-        });
+    const read = () => {
+      if (extractPairOfferFromLocation()) {
+        setInitialPairCode(window.location.origin + '/' + window.location.hash);
+        clearPairOfferFromLocation();
       }
     };
-
-    void processPairHash();
-    const onHashChange = () => void processPairHash();
-    window.addEventListener('hashchange', onHashChange);
-    return () => {
-      cancelled = true;
-      window.removeEventListener('hashchange', onHashChange);
-    };
-  }, [hubOrigin, refreshPortalData]);
+    read();
+    window.addEventListener('hashchange', read);
+    return () => window.removeEventListener('hashchange', read);
+  }, []);
+  const handlePair = async (
+    offer: import('@tako/remote/hubStore').ParsedQRPairOffer,
+    signal: AbortSignal,
+  ) => {
+    const result = await hubApi.redeemQRInvite(
+      hubOrigin,
+      offer.inviteToken,
+      detectDefaultDeviceLabel(),
+      { hostId: offer.hostId, pubKey: offer.pubKey },
+      signal,
+    );
+    signal.throwIfAborted();
+    setJustPairedHostId(result.host.id);
+    setHosts((previous) => [result.host, ...previous.filter((host) => host.id !== result.host.id)]);
+    void refreshPortalData(true);
+    return result.host;
+  };
 
   // Initial load + 8-second live status refresh
   useEffect(() => {
@@ -317,11 +313,21 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
       const { host, kind } = hostEdit;
       if (kind === 'rename') {
         if (!hostName.trim()) return;
-        await hubApi.renameHost(hubOrigin, host.id, hostName.trim());
+        if (host.access_via?.includes('account') && user)
+          await hubApi.renameHost(hubOrigin, host.id, hostName.trim());
+        else
+          localStorage.setItem(
+            'tako_hub_host_alias:' + normalizeOrigin(hubOrigin) + ':' + host.id,
+            hostName.trim(),
+          );
       } else {
         if (host.access_via?.includes('account') && user)
           await hubApi.deleteHost(hubOrigin, host.id);
         removeQRCredential(hubOrigin, host.id);
+        catalog.disconnectHost(host.id);
+        localStorage.removeItem(
+          'tako_hub_host_alias:' + normalizeOrigin(hubOrigin) + ':' + host.id,
+        );
       }
       await refreshPortalData(true);
       setHostEdit(null);
@@ -380,6 +386,100 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           setCredModalOpen(true);
         }}
         onRelay={() => setRelaySettingsOpen(true)}
+        onPair={handlePair}
+        onDisconnect={(host) => catalog.disconnectHost(host.id)}
+        onDiagnostics={(host) => ({
+          state: catalog.computers[host.id]?.state || 'offline',
+          error: catalog.computers[host.id]?.error,
+          updatedAt: catalog.computers[host.id]?.updatedAt,
+        })}
+        agentsBadge={Object.values(catalog.computers).reduce(
+          (count, pc) =>
+            count +
+            (pc.terminals || []).filter((agent) => agent.activity_state === 'permission').length,
+          0,
+        )}
+        feedActivity={
+          <>
+            {Object.values(catalog.computers).some((pc) =>
+              (pc.terminals || []).some(
+                (agent) =>
+                  agent.activity_state === 'permission' || agent.activity_state === 'working',
+              ),
+            ) && (
+              <>
+                <div className="hub-section-heading">
+                  <h2>Active agents</h2>
+                </div>
+                <div className="hub-setting-group">
+                  {Object.values(catalog.computers).flatMap((pc) =>
+                    (pc.terminals || [])
+                      .filter(
+                        (agent) =>
+                          agent.activity_state === 'permission' ||
+                          agent.activity_state === 'working',
+                      )
+                      .map((agent) => (
+                        <button
+                          type="button"
+                          key={pc.host.id + agent.id}
+                          className="hub-setting-row"
+                          disabled={!pc.host.online}
+                          onClick={() => {
+                            window.dispatchEvent(
+                              new CustomEvent('tako:open-workspace', {
+                                detail: {
+                                  hostId: pc.host.id,
+                                  terminalId: agent.id,
+                                  projectId: agent.project_id,
+                                  cwd: agent.cwd,
+                                },
+                              }),
+                            );
+                            void handleConnectHost(pc.host);
+                          }}
+                        >
+                          <span className={`hub-agent-state is-${agent.activity_state}`}>
+                            {agent.activity_state === 'working' ? (
+                              <Loader2 size={15} className="animate-spin" />
+                            ) : (
+                              <KeyRound size={15} />
+                            )}
+                          </span>
+                          <span>
+                            <strong>{agent.title}</strong>
+                            <small>
+                              {pc.host.name} ·{' '}
+                              {agent.activity_state === 'permission' ? 'Needs you' : 'Working'}
+                            </small>
+                          </span>
+                        </button>
+                      )),
+                  )}
+                </div>
+              </>
+            )}
+          </>
+        }
+        initialPairCode={initialPairCode}
+        onPairCodeConsumed={() => setInitialPairCode(null)}
+        renderCatalog={(tab, active) => (
+          <HubCatalog
+            tab={tab}
+            active={active}
+            hosts={sortedHosts}
+            data={catalog}
+            onOpen={(host, target) => {
+              if (target)
+                window.dispatchEvent(
+                  new CustomEvent('tako:open-workspace', {
+                    detail: { hostId: host.id, ...target },
+                  }),
+                );
+              void handleConnectHost(host);
+            }}
+          />
+        )}
       >
         {/* Device Link Approval Card (?link=ABCD-1234) */}
         {pendingLinkCode && user && (
@@ -470,36 +570,15 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           </div>
         )}
 
-        {/* Active P2P Handshake Progress Card */}
         {isConnectingP2P && p2pState.host && (
-          <div className="rounded-xl border border-white/[0.12] bg-[var(--bg-surface)] p-5 space-y-3">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <Loader2 className="w-5 h-5 text-emerald-400 animate-spin shrink-0" />
-                <div>
-                  <div className="text-sm font-medium text-white">
-                    Connecting to {p2pState.host.name}...
-                  </div>
-                  <div className="text-xs text-[#9e9e9e]">
-                    {p2pState.phase === 'signaling'
-                      ? 'Finding your PC...'
-                      : p2pState.phase === 'relaying'
-                        ? 'Direct connection unavailable. Connecting securely through Hub...'
-                        : p2pState.phase === 'punching'
-                          ? 'Opening a direct connection...'
-                          : 'Loading your workspace...'}
-                  </div>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => p2pSession.disconnect()}
-                className="px-2.5 py-1.5 rounded-lg border border-white/[0.1] text-xs text-[#cfcfcf] hover:bg-white/[0.06] cursor-pointer"
-              >
-                Cancel
-              </button>
+          <section className="hub-connect-screen" aria-label="Connecting to computer">
+            <div className="hub-pair-state" role="status">
+              <Loader2 size={30} className="animate-spin" />
+              <p>Connecting...</p>
+              <small>{p2pState.host.name}</small>
+              <button type="button" className="hub-button" onClick={() => p2pSession.disconnect()}>Cancel</button>
             </div>
-          </div>
+          </section>
         )}
       </HubPortalLayout>
 
@@ -701,7 +780,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           }}
         />
       )}
-
     </div>
   );
 };

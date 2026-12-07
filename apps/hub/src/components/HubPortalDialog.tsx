@@ -1,6 +1,8 @@
 import React, { useEffect, useId, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import './hubPortal.css';
+import { lockHubBackground } from './hubModalFocus';
 
 /** Shared Hub form: the fields scroll while its heading and actions stay visible. */
 export function HubPortalDialog({
@@ -12,6 +14,7 @@ export function HubPortalDialog({
   children,
   footer,
   variant = 'form',
+  layerClassName = '',
 }: {
   title: string;
   description: string;
@@ -21,6 +24,7 @@ export function HubPortalDialog({
   children: React.ReactNode;
   footer?: React.ReactNode;
   variant?: 'form' | 'actions' | 'confirm';
+  layerClassName?: string;
 }) {
   const titleId = useId();
   const descriptionId = useId();
@@ -48,9 +52,7 @@ export function HubPortalDialog({
   }, []);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
-    const background = document.querySelector<HTMLElement>('.hub-workspace');
-    const wasInert = background?.inert ?? false;
-    if (background) background.inert = true;
+    const releaseBackground = lockHubBackground();
     (
       ref.current?.querySelector<HTMLElement>('[role="switch"]') ||
       ref.current?.querySelector<HTMLElement>('input') ||
@@ -81,14 +83,14 @@ export function HubPortalDialog({
     document.addEventListener('keydown', handleKey, true);
     return () => {
       document.removeEventListener('keydown', handleKey, true);
-      if (background) background.inert = wasInert;
+      releaseBackground();
       if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
-  return (
+  return createPortal(
     <div
       ref={overlayRef}
-      className="hub-modal-backdrop"
+      className={`hub-modal-backdrop ${layerClassName}`}
       onPointerDown={(event) => {
         if (event.target === event.currentTarget && !latest.current.busy) latest.current.onClose();
       }}
@@ -152,7 +154,8 @@ export function HubPortalDialog({
           {variant === 'confirm' && footer && <div className="hub-modal-footer">{footer}</div>}
         </form>
       </div>
-    </div>
+    </div>,
+    document.querySelector('.hub-portal') || document.body,
   );
 }
 

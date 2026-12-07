@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"mime"
 	"net"
 	"net/http"
@@ -34,18 +35,19 @@ import (
 )
 
 type Server struct {
-	StartedAt time.Time
-	DB        *storage.DB
-	Auth      *auth.Manager
-	Accounts  *accounts.Service
-	Projects  *projects.Service
-	History   *history.Service
-	Terminals *terminal.Manager
-	Remote    *remote.Service
-	P2P       *p2p.Manager
-	Usage     *usage.Service
-	Events    *EventBus
-	Shutdown  func()
+	StartedAt       time.Time
+	DB              *storage.DB
+	Auth            *auth.Manager
+	Accounts        *accounts.Service
+	Projects        *projects.Service
+	History         *history.Service
+	Terminals       *terminal.Manager
+	Remote          *remote.Service
+	P2P             *p2p.Manager
+	Usage           *usage.Service
+	mobileWorkloads *mobileWorkloads
+	Events          *EventBus
+	Shutdown        func()
 
 	codexProbe       providers.ProviderProbe
 	agyProbe         providers.ProviderProbe
@@ -77,6 +79,9 @@ func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func
 }
 
 func (s *Server) Close() {
+	if s.mobileWorkloads != nil {
+		s.mobileWorkloads.close()
+	}
 	if s.P2P != nil {
 		s.P2P.Close()
 	}
@@ -136,6 +141,13 @@ func NewServer(
 		}
 		return len(srv.Terminals.List())
 	})
+	if db != nil && trmMgr != nil {
+		var err error
+		srv.mobileWorkloads, err = newMobileWorkloads(srv)
+		if err != nil {
+			log.Printf("mobile workloads unavailable: %v", err)
+		}
+	}
 	return srv
 }
 
@@ -188,6 +200,13 @@ func (s *Server) buildHandler() http.Handler {
 
 	apiMux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
 	apiMux.HandleFunc("GET /api/v1/usage", s.handleGetUsage)
+	apiMux.HandleFunc("GET /api/v1/mobile/{kind}", s.handleMobileWorkloads)
+	apiMux.HandleFunc("POST /api/v1/mobile/agent", s.handleCreateMobileAgent)
+	apiMux.HandleFunc("POST /api/v1/mobile/{kind}", s.handleMobileWorkloads)
+	apiMux.HandleFunc("PUT /api/v1/mobile/{kind}/{id}", s.handleMobileWorkloads)
+	apiMux.HandleFunc("DELETE /api/v1/mobile/{kind}/{id}", s.handleMobileWorkloads)
+	apiMux.HandleFunc("GET /api/v1/mobile/run/{id}/output", s.handleMobileRunOutput)
+	apiMux.HandleFunc("POST /api/v1/mobile/automation/{id}/run", s.handleMobileAutomationRun)
 	apiMux.HandleFunc("POST /api/v1/accounts/codex", s.handleCreateCodexAccount)
 	apiMux.HandleFunc("POST /api/v1/accounts/codex/import", s.handleImportCodexHome)
 	apiMux.HandleFunc("POST /api/v1/accounts/antigravity/sync", s.handleSyncAntigravityAccount)

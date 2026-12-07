@@ -42,3 +42,19 @@ accounting, mobile layout and cached re-entry. Startup sizes are taken from the
 final built entry dependency graph; lazy editor files are not fetched for the
 progress bar. Build tests and the Go asset test compare these totals with the
 actual uncompressed bytes served by the PC.
+
+`qrScanner.browser.js` uses a canvas-backed camera stream and actual QR images
+to exercise decoding, rear-camera preferences, denied permissions and retry,
+track cleanup, foreign-Hub rejection and one-time invite redemption with the
+PC public key preserved. It runs on the Hub fixture server at port 5185.
+
+`catalog.browser.js` exercises all five tabs with two mock authenticated PCs:
+agents and needs-you filtering, retained filters, aggregate usage and computer
+selection, bot creation/message, automation creation/manual run, and PC isolation.
+The fixture mounts StrictMode, so effect cleanup is checked during development.
+
+`go test -race ./internal/api -run TestMobile -count=1` covers persistent workload
+definitions, per-bot serialization and native thread reuse, timezone recurrence,
+missed-run grace, restart outcomes, queued/starting cancellation and standalone
+automations owning hidden agent definitions. No paid provider request is executed
+by these tests.

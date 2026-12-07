@@ -1572,6 +1572,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // In particular, a replayed CPR (ESC[1;1R) becomes F3 in system ConPTY,
     // which opens Codex's transcript search without any user key press.
     if (!userInput && (roleRef.current !== 'controller' || replayingRef.current)) return;
+    if (!userInput) {
+      // ConPTY's VT input parser can turn
+      // duplicate/late browser replies into keys (CPR => F3) or prompt text.
+      // Keep these out of stdin; the host decides whether its PTY needs them.
+      if (wsRef.current?.readyState === WebSocket.OPEN)
+        wsRef.current.send(JSON.stringify({ type: 'terminal_response', data: seq }));
+      return;
+    }
     if (roleRef.current !== 'controller') {
       // On mobile, deliberate typing automatically reclaims control from Desktop (matching reference UX).
       if (clientDeviceRef.current === 'mobile') {
