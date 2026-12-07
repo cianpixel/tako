@@ -10,7 +10,7 @@ Set-Location $root
 
 $env:PATH = "C:\Program Files\Go\bin;$HOME\go\bin;" + $env:PATH
 $env:CGO_ENABLED = "0"
-$env:WAILS_DEV_ALLOWED_HOSTS = "wails.localhost,wails.localhost:34115,localhost,localhost:34115,127.0.0.1,127.0.0.1:5173"
+$env:TAKO_DEVTOOLS = "1"
 
 # Stop previous Tako instances cleanly before rebuilding
 $devExecutables = @((Join-Path $root "tako.exe"), (Join-Path $root "tako-desktop.exe"))

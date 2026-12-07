@@ -2,17 +2,17 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { webcrypto as crypto } from 'node:crypto';
-import ts from 'typescript';
-const { outputText } = ts.transpileModule(
+import { transpile } from './helpers/transpile.mjs';
+const { outputText } = transpile(
   readFileSync(new URL('../../../packages/remote/src/relayTransport.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+  { format: 'esm' },
 );
-const settingsSource = ts.transpileModule(
+const settingsSource = transpile(
   readFileSync(new URL('../../../packages/remote/src/relaySettings.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+  { format: 'esm' },
 ).outputText;
 const settingsURL = `data:text/javascript;base64,${Buffer.from(settingsSource).toString('base64')}`;
-const resolvedSource = outputText.replace("'./relaySettings'", JSON.stringify(settingsURL));
+const resolvedSource = outputText.replace(/['"]\.\/relaySettings['"]/, JSON.stringify(settingsURL));
 const { createRelayHandshake, relaySocketSender, RelayTransport } = await import(
   `data:text/javascript;base64,${Buffer.from(resolvedSource).toString('base64')}`
 );

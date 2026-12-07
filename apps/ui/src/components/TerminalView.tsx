@@ -135,7 +135,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     if (modifier || behavior === 'open') {
       if (link.kind === 'url') openTerminalURL(link.target);
       else if (link.cwd && link.path) {
-        if (modifier && event.shiftKey && !p2pSession.isActive() && (window as unknown as {runtime?:unknown}).runtime) {
+        if (modifier && event.shiftKey && !p2pSession.isActive() && window.takoDesktop) {
           void api.workspaceDesktopAction(link.cwd, [link.path], 'open').catch(error => showAttachNotice('err', String(error.message || error)));
         } else if (!link.directory) onOpenFileRef.current?.(link.cwd, link.path, {line:link.line,column:link.column,preview:false});
         else if (link.absolutePath && onOpenFolderRef.current) onOpenFolderRef.current(link.absolutePath);

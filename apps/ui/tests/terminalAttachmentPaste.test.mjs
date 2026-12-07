@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
-const compiled = ts.transpileModule(
+import { transpile } from './helpers/transpile.mjs';
+const compiled = transpile(
   readFileSync(new URL('../src/utils/terminalAttachmentPaste.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+  { format: 'esm' },
 ).outputText;
 const { terminalAttachmentPaste } = await import(
   `data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`

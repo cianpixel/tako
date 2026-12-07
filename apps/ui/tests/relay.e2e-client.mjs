@@ -2,13 +2,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
 const [hubURL, hostID, publicKey, token, expectedPolicy] = process.argv.slice(2);
 const compile = (path) =>
-  ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
-    compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-  }).outputText;
+  transpile(readFileSync(new URL(path, import.meta.url), 'utf8'), { format: 'cjs' }).outputText;
 const window = new EventTarget(),
   document = new EventTarget();
 document.visibilityState = 'visible';

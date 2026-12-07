@@ -80,8 +80,8 @@ go run ./tools/deps notices --output dist/fresh-notices --desktop --bundled
 
 Output must be new or empty. Omit `--bundled` for system builds and `--desktop`
 for CLI-only builds. Direct `go build` does not package notices; distribute the
-whole generated directory alongside the executable. For direct `wails build
--nsis`, first copy generated notices into `apps/desktop/build/windows/installer/notices`.
+whole generated directory alongside the executable. For direct packaging, pass a fresh generated notice directory to
+`scripts/build-desktop.ps1 -Installer -NoticePath <directory>`.
 
 GitHub Actions verifies dependency pins, tests the frontend and Go packages,
 and builds Windows releases for both `system` and `bundled` ConPTY modes in a
@@ -89,3 +89,51 @@ single `windows-latest` job. Each artifact bundles the Wails desktop binary
 (with Windows icon, metadata, and DPI manifest), NSIS installer
 (`Tako-<version>-<arch>-<mode>-setup.exe`), headless CLI (`tako-cli.exe`), and
 generated third-party notices. CI needs a push or PR to run.
+
+## Desktop and frontend toolchain
+
+App and Hub use Vite 8.4.1 / Oxc with React plugin 6.3.1. The pinned xterm is
+unmodified; the production terminal fixture covers Antigravity DECRQM startup.
+`pnpm install --frozen-lockfile` installs the exact tested dependency graph.
+
+The December 7, 2026 dependency refresh uses Node 26.14.0, pnpm 12.26.0,
+Go 1.27.4, TypeScript 7.0.2, React 19.3.1, Tailwind 4.3.5 and Lucide 1.88.0.
+The root package pins pnpm and a pnpm-managed Node runtime; run frontend scripts
+through pnpm so they use that runtime. Installing does not replace the system
+Node executable. Both Go modules declare the tested Go version.
+
+TypeScript 7's native checker no longer includes the old `transpileModule` API.
+VM-based unit/interoperability tests use the small esbuild helper under
+`apps/ui/tests/helpers`; application bundling/minification still uses Oxc.
+Vite client types explicitly declare CSS side-effect imports for the checker.
+
+The CLI uses Bubble Tea 2.2.0 / Lip Gloss 2.1.1 with `KeyPressMsg` and the v2
+`View`/alternate-screen API. Backend updates include SQLite 1.64.0,
+WebSocket 1.8.16, fsnotify 1.10.1 and the current Pion dependencies. Dependency
+versions in parent modules supersede the unchanged go-pty fork's constraints.
+The fork's upstream 0.2.3, xterm beta/addons and stable ConPTY 1.25.261109001
+were already current and retain their verified pins. Dependency major versions
+required internally by upstream libraries remain governed by those libraries.
+
+CI actions are pinned to the verified commit of each latest stable release.
+After future upgrades, check registries again, update both Go module graphs,
+run unit/browser terminal regressions, verify fork/runtime provenance, and
+regenerate release notices and installers.
+
+Desktop uses Wails 3.1.0 in its own Go module. `scripts/build-desktop.ps1` calls
+the pinned Wails 3 resource/bootstrapper generators and Go's Windows compiler;
+`build-all.ps1 -Installer` retains the existing NSIS options, notices and output
+location. `pnpm dev` uses the same Wails 3 wrapper and opts into DevTools.
+
+The workspace UI stays on the authenticated loopback daemon origin, preserving
+HTTP/WebSocket behavior. A small `takoDesktop` facade uses Wails 3's
+`RawMessageHandler`/WebView2 message transport for native directory dialogs,
+external HTTP(S) links and notifications; responses match pending calls by ID.
+Foreign origins and Hub child frames do not get the native facade. Native drop
+objects are resolved by Wails 3 before dispatching the existing Tako drop event.
+The window/tray remains independent of the daemon's PTY ownership.
+
+Native round-trip smoke harness: start the desktop with `--desktop-smoke`,
+`TAKO_DESKTOP_SMOKE_URL` pointing at the loopback desktop-bridge fixture, and
+`TAKO_DESKTOP_SMOKE_PROFILE` pointing at a disposable profile. This uses a hidden
+window and a separate instance lock, and does not start/stop the daemon or tray.

@@ -158,22 +158,7 @@ function getDesktopNotifyBridge():
   | ((title: string, body: string, silent: boolean, notificationId?: string) => Promise<void> | void)
   | null {
   if (typeof window === 'undefined') return null;
-  const fn = (
-    window as unknown as {
-      go?: {
-        main?: {
-          App?: {
-            ShowNotification?: (
-              title: string,
-              body: string,
-              silent: boolean,
-              notificationId?: string,
-            ) => Promise<void> | void;
-          };
-        };
-      };
-    }
-  ).go?.main?.App?.ShowNotification;
+  const fn = window.takoDesktop?.ShowNotification;
   return typeof fn === 'function' ? fn : null;
 }
 

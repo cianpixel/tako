@@ -16,7 +16,9 @@ p2pSession.openRealtimeSocket=path=>{
  const socket={readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}};
  state.sockets.push(socket);
  setTimeout(()=>{
-  const full=new TextEncoder().encode(id==='first'?'Earlier Codex output\r\n'.repeat(100):'Antigravity CLI\r\nReady for input\r\n> ');
+  // agy asks DECRQM before printing its startup banner. Production bundling of
+  // the pinned ESM xterm previously left an unbound enum initializer here.
+  const full=new TextEncoder().encode(id==='first'?'Earlier Codex output\r\n'.repeat(100):'\x1b[?2026$p\x1b[?2027$p\x1b[4$p\x1b[?2004$p\x1b[?9001$pAntigravity CLI\r\nReady for input\r\n> ');
   socket.onmessage?.({data:JSON.stringify({type:'hello',role:'controller',status:'running',cols:100,rows:30,replay_start_seq:Math.min(after,full.length)})});
   if(after<full.length)socket.onmessage?.({data:full.slice(after).buffer});
   socket.onmessage?.({data:JSON.stringify({type:'replay_end',seq:full.length})});

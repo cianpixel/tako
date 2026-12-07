@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
 const source = readFileSync(new URL('../src/utils/terminalGestures.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
+const { outputText } = transpile(source, { format: 'esm' });
 const { attachTerminalTouchGestures } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 function fixture(t, { scale = 1, onVerticalPan, rows = 25 } = {}) {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/tako-dev/tako/internal/auth"
 )
 
@@ -42,7 +42,7 @@ type model struct {
 }
 
 func Run(info *auth.DaemonInfo) error {
-	p := tea.NewProgram(model{info: info, status: "Loading..."}, tea.WithAltScreen())
+	p := tea.NewProgram(model{info: info, status: "Loading..."})
 	_, err := p.Run()
 	return err
 }
@@ -140,7 +140,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
@@ -182,7 +182,7 @@ var (
 	dimStyle      = lipgloss.NewStyle().Foreground(lipgloss.Color("242"))
 )
 
-func (m model) View() string {
+func (m model) View() tea.View {
 	var b strings.Builder
 	b.WriteString(headerStyle.Render("TAKO TUI — Terminal-first AI Workspace") + "\n\n")
 
@@ -262,5 +262,7 @@ func (m model) View() string {
 	}
 
 	b.WriteString("\n" + dimStyle.Render(m.status) + "\n")
-	return b.String()
+	view := tea.NewView(b.String())
+	view.AltScreen = true
+	return view
 }

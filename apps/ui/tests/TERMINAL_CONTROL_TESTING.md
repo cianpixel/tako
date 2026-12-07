@@ -15,6 +15,28 @@ startup requests `after_seq` beyond the new output and leaves the view blank.
 The test verifies full replay for a new renderer, rejection of late events from
 retired sockets, and incremental replay when reconnecting the same renderer.
 
+## Production-only Antigravity parser regression
+
+Antigravity sends DECRQM mode queries before its banner (`CSI ? 2026 $ p`,
+`CSI ? 2027 $ p`). The former Vite 6/Rollup/esbuild production pipeline produced
+an unbound variable in xterm's `InputHandler.requestMode`, leaving a blank
+terminal. Dev fixtures alone did not detect it. The app and Hub now use Vite 8
+with Rolldown/Oxc and the original pinned xterm package, without a local xterm
+patch. This regression must remain green when changing the build toolchain.
+
+Build and serve the real production-minified TerminalView fixture:
+
+```powershell
+pnpm --filter @tako/ui test:terminal-production:build
+pnpm --filter @tako/ui test:terminal-production:serve
+```
+
+Then run `terminalProduction.browser.js` with the same Playwright runner as the
+other browser checks, on port 5186. It verifies private and ANSI mode queries,
+startup text, later writes, parser callbacks and a resumed renderer without
+uncaught page errors. It uses sanitized startup data, never host credentials or
+a paid CLI prompt. Build output is confined to `output/terminal-production-test`.
+
 `terminalResume.browser.js` dispatches foreground/background, restored-page and
 online events against the actual TerminalView with a simulated socket. A healthy
 stream must stay open, keep rendering arriving output while its ping is pending,

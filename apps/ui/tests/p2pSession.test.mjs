@@ -2,16 +2,12 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
 const source = readFileSync(new URL('../../../packages/remote/src/p2pSession.ts', import.meta.url), 'utf8');
-const poolOutput = ts.transpileModule(readFileSync(new URL('../../hub/src/hubConnections.ts', import.meta.url), 'utf8'), {
-  compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
-}).outputText;
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
-});
-const settingsSource=ts.transpileModule(readFileSync(new URL('../../../packages/remote/src/relaySettings.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const poolOutput = transpile(readFileSync(new URL('../../hub/src/hubConnections.ts', import.meta.url), 'utf8'), { format: 'cjs' }).outputText;
+const { outputText } = transpile(source, { format: 'cjs' });
+const settingsSource=transpile(readFileSync(new URL('../../../packages/remote/src/relaySettings.ts',import.meta.url),'utf8'),{ format: 'esm' }).outputText;
 const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(settingsSource).toString('base64')}`);
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';

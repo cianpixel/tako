@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import ts from 'typescript';
-const compile=name=>ts.transpileModule(readFileSync(new URL(`../src/utils/${name}.ts`,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+import { transpile } from './helpers/transpile.mjs';
+const compile=name=>transpile(readFileSync(new URL(`../src/utils/${name}.ts`,import.meta.url),'utf8'),{ format: 'esm' }).outputText;
 const url=source=>`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
-const providerURL=url(compile('terminalProvider'));
-const source=compile('terminalActivityIdentity').replace("'./terminalProvider'",JSON.stringify(providerURL));
+const providerURL=url(transpile(readFileSync(new URL('../../../packages/remote/src/terminalProvider.ts',import.meta.url),'utf8'),{ format: 'esm' }).outputText);
+const source=compile('terminalActivityIdentity').replace(/['"]\.\/terminalProvider['"]/,JSON.stringify(providerURL));
 const {liveActivityTerminals,terminalActivitySession}=await import(url(source));
 const {resolveTerminalProvider}=await import(providerURL);
 const accounts=[{id:'codex-account',provider:'codex'},{id:'agy-account',provider:'antigravity'}];

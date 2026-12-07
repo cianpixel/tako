@@ -97,7 +97,7 @@ func (c *collector) collectGo(desktop bool) error {
 	configurations := []struct{ directory, pkg, tags string }{{c.repo.root, "./cmd/tako", ""}}
 	if desktop {
 		configurations = append(configurations, struct{ directory, pkg, tags string }{
-			c.repo.path("apps", "desktop"), ".", "desktop,production,native_webview2loader",
+			c.repo.path("apps", "desktop"), ".", "production",
 		})
 	}
 	modules := make(map[string]goModule)

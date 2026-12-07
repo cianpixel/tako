@@ -2,10 +2,10 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
-import { embeddedDist } from '../../scripts/vite-embedded';
-const outDir = path.resolve(__dirname, '../../internal/hubembed/dist');
+import { embeddedDist } from '../../scripts/vite-embedded.mts';
+const outDir = path.resolve(import.meta.dirname, '../../internal/hubembed/dist');
 export default defineConfig({
-  resolve: { alias: { '/@tako-remote': path.resolve(__dirname, '../../packages/remote/src') } },
+  resolve: { alias: { '/@tako-remote': path.resolve(import.meta.dirname, '../../packages/remote/src') } },
   plugins: [
     react(),
     tailwindcss(),
@@ -27,7 +27,7 @@ export default defineConfig({
     },
     embeddedDist(outDir),
   ],
-  build: { outDir, emptyOutDir: true },
+  build: { outDir, emptyOutDir: true, minify: 'oxc' },
   server: {
     port: 5185,
     proxy: {

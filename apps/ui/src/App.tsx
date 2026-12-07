@@ -128,17 +128,6 @@ import {
   XSquare,
 } from 'lucide-react';
 
-declare global {
-  interface Window {
-    go?: {
-      main?: {
-        App?: {
-          PickFolder?: () => Promise<string>;
-        };
-      };
-    };
-  }
-}
 
 const TAB_COLOR_PALETTE = [
   '#3b82f6', // blue
@@ -1284,8 +1273,8 @@ export default function App() {
   };
 
   const handleNativeFolderPick = async () => {
-    if (window.go?.main?.App?.PickFolder) {
-      const picked = await window.go.main.App.PickFolder();
+    if (window.takoDesktop?.PickFolder) {
+      const picked = await window.takoDesktop.PickFolder();
       if (picked) {
         await handleAddProject(picked);
       }

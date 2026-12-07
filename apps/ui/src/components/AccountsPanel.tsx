@@ -248,8 +248,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   };
 
   const handleBrowseHome = async () => {
-    if (window.go?.main?.App?.PickFolder) {
-      const picked = await window.go.main.App.PickFolder();
+    if (window.takoDesktop?.PickFolder) {
+      const picked = await window.takoDesktop.PickFolder();
       if (picked) setImportPath(picked);
       return;
     }

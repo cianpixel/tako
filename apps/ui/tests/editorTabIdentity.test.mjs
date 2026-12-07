@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
-const { outputText } = ts.transpileModule(readFileSync(new URL('../src/components/editor/types.ts', import.meta.url), 'utf8'), {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
+const { outputText } = transpile(readFileSync(new URL('../src/components/editor/types.ts', import.meta.url), 'utf8'), { format: 'esm' });
 const { makeEditorTabId, resolveEditorTabId } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 test('historical snapshots and branch comparisons have independent tab identities', () => {

@@ -1,12 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
 const source = readFileSync(new URL('../src/api/client.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
-});
+const { outputText } = transpile(source, { format: 'esm' });
 
 test('content search handles empty legacy responses and preserves matching results', async t => {
   // Replace descriptors without invoking Node's lazy browser-storage getters.
@@ -20,7 +18,11 @@ test('content search handles empty legacy responses and preserves matching resul
       ? Object.defineProperty(globalThis, key, original)
       : Reflect.deleteProperty(globalThis, key));
   }
-  const { api } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+  // Client imports the shared transport now. This test covers response shape,
+  // with HTTP delegated to the fetch mock rather than constructing a PC session.
+  const transport = `data:text/javascript;base64,${Buffer.from("export const p2pSession={isActive:()=>false,getState:()=>({})};export const takoFetch=(...args)=>fetch(...args);").toString('base64')}`;
+  const compiled = outputText.replace(/(['"])\.\.\/p2p\/p2pSession\1/, JSON.stringify(transport));
+  const { api } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   const file = { path: 'notes.txt', matches: [{ line: 1, column: 1, length: 5, line_content: 'hello' }] };
   for (const files of [null, undefined, [], [file]]) {
     const payload = { files, total_matches: files?.length ?? 0, total_files: files?.length ?? 0, truncated: false, duration_ms: 1 };

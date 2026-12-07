@@ -1,0 +1,12 @@
+<!doctype html><html><body><p id="result">Checking desktop bridge</p><script type="module">
+import {installDesktopBridge} from '/src/utils/desktopBridge.ts';
+installDesktopBridge();
+window.nativeTest = {present:!!window.takoDesktop};
+try {
+ await window.takoDesktop.OpenURL('javascript:alert(1)');
+ window.nativeTest.error='unsafe URL accepted';
+} catch(error) {
+ window.nativeTest.reply=String(error.message);
+ document.getElementById('result').textContent=window.nativeTest.reply;
+}
+</script></body></html>

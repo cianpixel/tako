@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
 function fixture() {
   const storage = new Map();
@@ -14,9 +14,7 @@ function fixture() {
   const load = name => {
     if (modules.has(name)) return modules.get(name);
     const source = readFileSync(new URL(`../src/utils/${name}.ts`, import.meta.url), 'utf8');
-    const { outputText } = ts.transpileModule(source, { compilerOptions: {
-      target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS,
-    } });
+    const { outputText } = transpile(source, { format: 'cjs' });
     const exports = {};
     context.exports = exports;
     context.require = path => load(path.replace('./', ''));

@@ -19,11 +19,11 @@ jobs:
     env:
       CGO_ENABLED: '0'
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup Go
         id: go
-        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
           cache-dependency-path: |
@@ -46,7 +46,7 @@ jobs:
           $ErrorActionPreference = "Stop"
           $gopath = (& go env GOPATH).Trim()
           $gobin = Join-Path $gopath "bin"
-          $match = Select-String -Path "apps\desktop\go.mod" -Pattern '^\s*github\.com/wailsapp/wails/v2\s+(v[^\s]+)' | Select-Object -First 1
+          $match = Select-String -Path "apps\desktop\go.mod" -Pattern '^\s*github\.com/wailsapp/wails/v3\s+(v[^\s]+)' | Select-Object -First 1
           if (-not $match) { throw "Failed to resolve Wails version from apps/desktop/go.mod" }
           $ver = $match.Matches[0].Groups[1].Value
           "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
@@ -56,9 +56,9 @@ jobs:
 
       - name: Cache Wails CLI
         id: wails-cache
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ steps.wails.outputs.bin }}/wails.exe
+          path: ${{ steps.wails.outputs.bin }}/wails3.exe
           key: ${{ runner.os }}-${{ runner.arch }}-wails-${{ steps.wails.outputs.version }}-${{ steps.go.outputs.go-version }}
 
       - name: Install Wails CLI
@@ -66,7 +66,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          go install "github.com/wailsapp/wails/v2/cmd/wails@${{ steps.wails.outputs.version }}"
+          go install "github.com/wailsapp/wails/v3/cmd/wails3@${{ steps.wails.outputs.version }}"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Ensure NSIS is available
@@ -92,18 +92,18 @@ jobs:
               }
             }
           }
-          wails version
+          wails3 version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           makensis -VERSION
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - uses: pnpm/action-setup@f40ffcd9367d9f12939873eb1018b921a783ffaa # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
-          version: 10
+          version: 12.26.0
 
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '22'
+          node-version: '26.14.0'
           cache: pnpm
 
       - name: Install, test, and build frontend
@@ -135,9 +135,11 @@ jobs:
 
           Push-Location "apps\desktop"
           try {
-            go vet -tags "desktop,wv2runtime.download,production" ./...
+            go test ./...
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            go vet -tags "desktop,wv2runtime.download,production,bundled_conpty" ./...
+            go vet -tags "production" ./...
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            go vet -tags "production,bundled_conpty" ./...
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             Pop-Location
@@ -150,7 +152,6 @@ jobs:
           $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
           $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
           $arch = (& go env GOARCH).Trim()
-          $installerNotices = Join-Path (Resolve-Path "apps\desktop\build\windows\installer").Path "notices"
 
           $summary = @(
             "### Windows Release Artifacts (v$ver / $arch)",
@@ -169,18 +170,8 @@ jobs:
             & go @noticeArgs
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-            if (Test-Path $installerNotices) { Remove-Item $installerNotices -Recurse -Force }
-            Copy-Item $outDir $installerNotices -Recurse
-
-            $wailsArgs = @("build", "-s", "-skipbindings", "-nosyncgomod", "-m", "-clean", "-trimpath", "-ldflags", "-s -w", "-nsis")
-            if ($mode -eq "bundled") { $wailsArgs += @("-tags", "bundled_conpty") }
-            Push-Location "apps\desktop"
-            try {
-              & wails @wailsArgs
-              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            } finally {
-              Pop-Location
-            }
+            & ./scripts/build-desktop.ps1 -BundleConPTY:($mode -eq "bundled") -Installer -NoticePath (Resolve-Path $outDir).Path -OutputPath (Join-Path (Resolve-Path $outDir).Path "tako.exe")
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
             $desktopBin = "apps\desktop\build\bin\tako.exe"
             if (-not (Test-Path $desktopBin)) { throw "Missing desktop binary: $desktopBin" }
@@ -212,7 +203,7 @@ jobs:
           }
 
       - name: Upload system artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tako-${{ runner.os }}-${{ runner.arch }}-system
           path: dist/release/system/
@@ -220,7 +211,7 @@ jobs:
           retention-days: 14
 
       - name: Upload bundled artifact
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tako-${{ runner.os }}-${{ runner.arch }}-bundled
           path: dist/release/bundled/

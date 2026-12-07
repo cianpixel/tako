@@ -3,7 +3,7 @@ import { HubPortalLayout } from './HubPortalLayout';
 import { HubCatalog } from './HubCatalog';
 import { useHubComputers } from '../useHubComputers';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Computer, Github, KeyRound, Loader2, Lock, X } from 'lucide-react';
+import { Check, Computer, CodeXml, KeyRound, Loader2, Lock, X } from 'lucide-react';
 import { HubPortalDialog, HubField } from './HubPortalDialog';
 import {
   clearPairOfferFromLocation,
@@ -695,7 +695,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
                 className="hub-button"
                 href={`${hubOrigin}/api/hub/v1/auth/github/start?redirect=${encodeURIComponent(window.location.pathname + window.location.search)}`}
               >
-                <Github size={16} />
+                <CodeXml size={16} />
                 Continue with GitHub
               </a>
             </div>

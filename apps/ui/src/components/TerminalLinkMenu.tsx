@@ -25,12 +25,7 @@ export type TerminalLinkRequest = {
 export function openTerminalURL(target: string) {
   const safe = safeTerminalURL(target);
   if (!safe) return;
-  const runtime = (
-    window as unknown as {
-      runtime?: { BrowserOpenURL?: (url: string) => void };
-    }
-  ).runtime;
-  if (runtime?.BrowserOpenURL) runtime.BrowserOpenURL(safe);
+  if (window.takoDesktop) void window.takoDesktop.OpenURL(safe);
   else window.open(safe, '_blank', 'noopener,noreferrer');
 }
 
@@ -51,7 +46,7 @@ export function TerminalLinkMenu({
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
   const { link } = request;
-  const remote = p2pSession.isActive() || !(window as unknown as { runtime?: unknown }).runtime;
+  const remote = p2pSession.isActive() || !window.takoDesktop;
   const close = () => {
     onClose();
     focusTerminal();

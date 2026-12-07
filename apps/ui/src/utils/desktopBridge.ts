@@ -1,0 +1,78 @@
+export interface DesktopBridge {
+  PickFolder(): Promise<string>;
+  OpenURL(url: string): Promise<void>;
+  ShowNotification(title: string, body: string, silent: boolean, id?: string): Promise<void>;
+}
+declare global {
+  interface Window {
+    takoDesktop?: DesktopBridge;
+  }
+}
+
+// Wails 3 raw messages keep native calls independent of the authenticated
+// daemon's HTTP/WebSocket origin. Browser/Hub frames never get this bridge.
+export function installDesktopBridge(): void {
+  const native = (
+    window as unknown as {
+      chrome?: {
+        webview?: {
+          postMessage(message: string): void;
+          postMessageWithAdditionalObjects?(message: string, files: File[]): void;
+        };
+      };
+    }
+  ).chrome?.webview;
+  if (
+    !native ||
+    window.parent !== window ||
+    !/^http:\/\/(127\.0\.0\.1|localhost):(47821|5173)$/.test(location.origin)
+  )
+    return;
+  let sequence = 0;
+  const pending = new Map<
+    string,
+    { resolve(value: unknown): void; reject(error: Error): void; timer: number }
+  >();
+  const call = (method: string, args: unknown[] = []) =>
+    new Promise<unknown>((resolve, reject) => {
+      const id = `${Date.now()}-${++sequence}`;
+      const timer = window.setTimeout(() => {
+        pending.delete(id);
+        reject(new Error('Desktop request timed out'));
+      }, 120000);
+      pending.set(id, { resolve, reject, timer });
+      try {
+        native.postMessage('tako:desktop:' + JSON.stringify({ id, method, args }));
+      } catch (error) {
+        pending.delete(id);
+        window.clearTimeout(timer);
+        reject(error);
+      }
+    });
+  window.addEventListener('tako:desktop-response', (event) => {
+    const message = (event as CustomEvent).detail;
+    const request = pending.get(message?.id);
+    if (!request) return;
+    pending.delete(message.id);
+    window.clearTimeout(request.timer);
+    if (message.error) request.reject(new Error(message.error));
+    else request.resolve(message.value);
+  });
+  window.takoDesktop = {
+    PickFolder: () => call('PickFolder') as Promise<string>,
+    OpenURL: (url) => call('OpenURL', [url]) as Promise<void>,
+    ShowNotification: (title, body, silent, id = '') =>
+      call('ShowNotification', [title, body, silent, id]) as Promise<void>,
+  };
+  // Wails 3 resolves these File objects to native paths before notifying Go.
+  document.addEventListener(
+    'drop',
+    (event) => {
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (!files.length || !native.postMessageWithAdditionalObjects) return;
+      event.preventDefault();
+      native.postMessageWithAdditionalObjects(`file:drop:${event.clientX}:${event.clientY}`, files);
+    },
+    true,
+  );
+}

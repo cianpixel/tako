@@ -4,6 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import './index.css';
+import { installDesktopBridge } from './utils/desktopBridge';
+
+installDesktopBridge();
 
 function PCUIReady() {
   React.useEffect(() => {

@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import ts from 'typescript';
+import { transpile } from './helpers/transpile.mjs';
 
-const { outputText } = ts.transpileModule(
+const { outputText } = transpile(
   readFileSync(new URL('../src/components/inspector/sourceControlLogic.ts', import.meta.url), 'utf8'),
-  { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
+  { format: 'esm' },
 );
 const logic = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 

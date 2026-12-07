@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import {embeddedDist} from '../../scripts/vite-embedded';
+import {embeddedDist} from '../../scripts/vite-embedded.mts';
 
 function readDaemonInfo(): { addr: string; local_token: string } | null {
   try {
@@ -16,22 +16,24 @@ function readDaemonInfo(): { addr: string; local_token: string } | null {
   }
 }
 
-const uiOutDir = path.resolve(__dirname, '../../internal/uiembed/dist');
+const uiOutDir = path.resolve(import.meta.dirname, '../../internal/uiembed/dist');
 
 export default defineConfig({
   base: './',
-  resolve: {alias: {'/@tako-hub': path.resolve(__dirname, '../hub/src')}},
+  resolve: {alias: {'/@tako-hub': path.resolve(import.meta.dirname, '../hub/src')}},
   plugins: [react(), tailwindcss(), embeddedDist(uiOutDir)],
   build: {
+    minify: 'oxc',
     outDir: uiOutDir,
     emptyOutDir: true,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('node_modules/@xterm/')) return 'xterm';
-          if (id.includes('node_modules/@tanstack/')) return 'tanstack';
-          if (id.includes('node_modules/lucide-react/')) return 'icons';
-          return undefined;
+        codeSplitting: {
+          groups: [
+            { name: 'xterm', test: /node_modules[\\/]@xterm[\\/]/ },
+            { name: 'tanstack', test: /node_modules[\\/]@tanstack[\\/]/ },
+            { name: 'icons', test: /node_modules[\\/]lucide-react[\\/]/ },
+          ],
         },
       },
     },

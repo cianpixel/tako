@@ -1,29 +1,25 @@
 package main
 
 import (
-	"context"
-	"embed"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
+	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"strings"
 	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/tako-dev/tako/internal/config"
 	"github.com/tako-dev/tako/internal/daemonrun"
-	"github.com/wailsapp/wails/v2"
-	"github.com/wailsapp/wails/v2/pkg/options"
-	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
-	"github.com/wailsapp/wails/v2/pkg/options/windows"
-	wailsRuntime "github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
-
-//go:embed all:frontend
-var assets embed.FS
 
 type daemonInfo struct {
 	PID        int    `json:"pid"`
@@ -35,103 +31,115 @@ type daemonInfo struct {
 // App is the thin Wails desktop wrapper.
 // It NEVER owns the Go daemon lifecycle: closing the Wails window leaves the daemon and all PTYs running.
 type App struct {
-	ctx       context.Context
+	app       *application.App
+	window    *application.WebviewWindow
 	tray      *windowsTray
 	forceQuit atomic.Bool
 }
 
-func (a *App) startup(ctx context.Context) {
-	a.ctx = ctx
-	a.tray = startWindowsTray(a.showWindow, a.handleNotificationClick, a.quitAll)
-}
-
 func (a *App) handleNotificationClick(notificationID string) {
 	a.showWindow()
-	if a.ctx == nil || notificationID == "" {
+	if a.window == nil || notificationID == "" {
 		return
 	}
-	payload, err := json.Marshal(map[string]string{"id": notificationID})
-	if err != nil {
-		return
-	}
-	js := fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-notification-click', { detail: %s }));", string(payload))
-	wailsRuntime.WindowExecJS(a.ctx, js)
+	payload, _ := json.Marshal(map[string]string{"id": notificationID})
+	a.window.ExecJS(fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-notification-click', {detail:%s}));", payload))
 }
-
-func (a *App) domReady(ctx context.Context) {
-	wailsRuntime.WindowShow(ctx)
-	wailsRuntime.WindowUnminimise(ctx)
-	wailsRuntime.OnFileDrop(ctx, func(x, y int, paths []string) {
-		if len(paths) == 0 {
-			return
-		}
-		payload := map[string]any{
-			"x":     x,
-			"y":     y,
-			"paths": paths,
-		}
-		wailsRuntime.EventsEmit(ctx, "tako:native-file-drop", payload)
-		if b, err := json.Marshal(payload); err == nil {
-			js := fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-file-drop', { detail: %s }));", string(b))
-			wailsRuntime.WindowExecJS(ctx, js)
-		}
-	})
-}
-
 func (a *App) showWindow() {
-	if a.ctx == nil {
+	if a.window == nil {
 		return
 	}
-	wailsRuntime.WindowShow(a.ctx)
-	wailsRuntime.WindowUnminimise(a.ctx)
-	wailsRuntime.WindowSetAlwaysOnTop(a.ctx, true)
-	wailsRuntime.WindowSetAlwaysOnTop(a.ctx, false)
+	a.window.Show()
+	a.window.UnMinimise()
+	a.window.SetAlwaysOnTop(true)
+	a.window.SetAlwaysOnTop(false)
+	a.window.Focus()
 }
-
 func (a *App) quitAll() {
-	a.forceQuit.Store(true)
+	if a.forceQuit.Swap(true) {
+		return
+	}
 	stopRunningDaemon()
 	if a.tray != nil {
 		a.tray.Close()
 	}
-	if a.ctx != nil {
-		wailsRuntime.Quit(a.ctx)
+	if a.app != nil {
+		a.app.Quit()
 	}
 }
-
-func (a *App) beforeClose(ctx context.Context) (prevent bool) {
-	if a.forceQuit.Load() {
-		return false
-	}
-	if readCloseWindowBehavior() == "quit" {
-		stopRunningDaemon()
-		if a.tray != nil {
-			a.tray.Close()
-		}
-		return false
-	}
-	wailsRuntime.WindowHide(ctx)
-	return true
-}
-
-func (a *App) shutdown(ctx context.Context) {
-	if a.tray != nil {
-		a.tray.Close()
-	}
-}
-
-// PickFolder opens a native Windows directory dialog.
 func (a *App) PickFolder() (string, error) {
-	return wailsRuntime.OpenDirectoryDialog(a.ctx, wailsRuntime.OpenDialogOptions{
-		Title: "Select Workspace / Project Folder",
-	})
+	return a.app.Dialog.OpenFile().CanChooseFiles(false).CanChooseDirectories(true).SetTitle("Select Workspace / Project Folder").AttachToWindow(a.window).PromptForSingleSelection()
 }
-
-// ShowNotification displays a native Windows Notification Center toast via the system tray icon.
 func (a *App) ShowNotification(title, body string, silent bool, notificationID string) {
 	if a.tray != nil {
 		a.tray.ShowNotification(title, body, silent, notificationID)
 	}
+}
+
+// UI stays on the authenticated daemon origin (including real WebSockets).
+// Wails 3's raw native transport avoids exposing native RPC on an HTTP port.
+func nativeOrigin(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" {
+		return ""
+	}
+	if u.Host != "127.0.0.1:47821" && u.Host != "localhost:47821" && u.Host != "127.0.0.1:5173" && u.Host != "localhost:5173" {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+func (a *App) nativeMessage(window application.Window, message string, origin *application.OriginInfo) {
+	if origin == nil || nativeOrigin(origin.Origin) == "" || nativeOrigin(origin.Origin) != nativeOrigin(origin.TopOrigin) || len(message) > 65536 {
+		return
+	}
+	if !strings.HasPrefix(message, "tako:desktop:") {
+		return
+	}
+	var request struct {
+		ID     string            `json:"id"`
+		Method string            `json:"method"`
+		Args   []json.RawMessage `json:"args"`
+	}
+	if json.Unmarshal([]byte(strings.TrimPrefix(message, "tako:desktop:")), &request) != nil || len(request.ID) > 100 {
+		return
+	}
+	go func() {
+		var result any
+		var err error
+		switch request.Method {
+		case "PickFolder":
+			result, err = a.PickFolder()
+		case "OpenURL":
+			var target string
+			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &target) != nil {
+				return
+			}
+			parsed, e := url.Parse(target)
+			if e != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") {
+				err = fmt.Errorf("unsupported link")
+			} else {
+				err = a.app.Browser.OpenURL(target)
+			}
+		case "ShowNotification":
+			var title, body, id string
+			var silent bool
+			if len(request.Args) != 4 {
+				return
+			}
+			if json.Unmarshal(request.Args[0], &title) != nil || json.Unmarshal(request.Args[1], &body) != nil || json.Unmarshal(request.Args[2], &silent) != nil || json.Unmarshal(request.Args[3], &id) != nil {
+				return
+			}
+			a.ShowNotification(title, body, silent, id)
+		default:
+			err = fmt.Errorf("unknown desktop method")
+		}
+		response := map[string]any{"id": request.ID, "value": result}
+		if err != nil {
+			response["error"] = err.Error()
+		}
+		payload, _ := json.Marshal(response)
+		window.ExecJS(fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:desktop-response',{detail:%s}));", payload))
+	}()
 }
 
 // EnsureDaemonAndBootstrapURL ensures the standalone Tako Go daemon is running,
@@ -335,72 +343,74 @@ func main() {
 		return
 	}
 
-	// DWMWA_COLOR_DEFAULT (0xFFFFFFFF) tells Windows 11 DWM to draw its exact native
-	// 1px translucent dark window border in both focused and unfocused states.
-	const dwmColorDefault int32 = -1
-
-	app := &App{}
-	err := wails.Run(&options.App{
-		Title:            "Tako — Terminal-first AI Workspace",
-		Width:            1440,
-		Height:           900,
-		MinWidth:         880,
-		MinHeight:        540,
-		BackgroundColour: &options.RGBA{R: 10, G: 10, B: 10, A: 255},
-		AssetServer: &assetserver.Options{
-			Assets: assets,
-		},
-		Windows: &windows.Options{
-			WebviewIsTransparent: false,
-			WindowIsTranslucent:  false,
-			Theme:                windows.Dark,
-			CustomTheme: &windows.ThemeSettings{
-				DarkModeTitleBar:           windows.RGB(23, 23, 23),
-				DarkModeTitleBarInactive:   windows.RGB(23, 23, 23),
-				DarkModeTitleText:          windows.RGB(240, 240, 240),
-				DarkModeTitleTextInactive:  windows.RGB(172, 172, 172),
-				DarkModeBorder:             dwmColorDefault,
-				DarkModeBorderInactive:     dwmColorDefault,
-				LightModeTitleBar:          windows.RGB(23, 23, 23),
-				LightModeTitleBarInactive:  windows.RGB(23, 23, 23),
-				LightModeTitleText:         windows.RGB(240, 240, 240),
-				LightModeTitleTextInactive: windows.RGB(172, 172, 172),
-				LightModeBorder:            dwmColorDefault,
-				LightModeBorderInactive:    dwmColorDefault,
-			},
-		},
-		OnStartup:     app.startup,
-		OnDomReady:    app.domReady,
-		OnBeforeClose: app.beforeClose,
-		OnShutdown:    app.shutdown,
-		SingleInstanceLock: &options.SingleInstanceLock{
-			UniqueId: "com.tako.desktop.single-instance",
-			OnSecondInstanceLaunch: func(_ options.SecondInstanceData) {
-				if app.ctx == nil {
-					return
-				}
-				wailsRuntime.WindowUnminimise(app.ctx)
-				wailsRuntime.WindowShow(app.ctx)
-				wailsRuntime.WindowSetAlwaysOnTop(app.ctx, true)
-				wailsRuntime.WindowSetAlwaysOnTop(app.ctx, false)
-			},
-		},
-		DragAndDrop: &options.DragAndDrop{
-			EnableFileDrop:     true,
-			DisableWebViewDrop: false,
-			CSSDropProperty:    "--wails-drop-target",
-			CSSDropValue:       "drop",
-		},
-		BindingsAllowedOrigins: "http://127.0.0.1:47821,http://localhost:47821,http://127.0.0.1:5173,http://localhost:5173",
-		Debug: options.Debug{
-			OpenInspectorOnStartup: false,
-		},
-		Bind: []any{
-			app,
+	a := &App{}
+	smoke := isFlagPresent(os.Args[1:], "--desktop-smoke")
+	instanceID := "com.tako.desktop.single-instance"
+	profile := ""
+	if smoke {
+		instanceID += ".smoke"
+		profile = os.Getenv("TAKO_DESKTOP_SMOKE_PROFILE")
+	}
+	desktop := application.New(application.Options{
+		Name: "Tako", Description: "Terminal-first AI Workspace", Icon: trayIconICO,
+		Windows:           application.WindowsOptions{DisableQuitOnLastWindowClosed: true, WebviewUserDataPath: profile},
+		RawMessageHandler: a.nativeMessage,
+		SingleInstance:    &application.SingleInstanceOptions{UniqueID: instanceID, OnSecondInstanceLaunch: func(_ application.SecondInstanceData) { a.showWindow() }},
+		OnShutdown: func() {
+			if a.tray != nil {
+				a.tray.Close()
+			}
 		},
 	})
+	a.app = desktop
+	var target string
+	var err error
+	if smoke {
+		target = os.Getenv("TAKO_DESKTOP_SMOKE_URL")
+		if nativeOrigin(target) == "" {
+			log.Fatal("smoke URL must be an allowed loopback origin")
+		}
+	} else {
+		target, err = a.EnsureDaemonAndBootstrapURL()
+	}
+	windowOptions := application.WebviewWindowOptions{
+		Name: "main", Title: "Tako \u2014 Terminal-first AI Workspace", Width: 1440, Height: 900, MinWidth: 880, MinHeight: 540,
+		BackgroundColour: application.NewRGB(10, 10, 10), EnableFileDrop: true,
+		DevToolsEnabled: os.Getenv("TAKO_DEVTOOLS") == "1",
+		Windows:         application.WindowsWindow{Theme: application.Dark},
+		Hidden:          smoke,
+	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "wails error: %v\n", err)
-		os.Exit(1)
+		windowOptions.HTML = "<html><body style='background:#141416;color:#eee;font-family:system-ui'>Unable to start Tako: " + html.EscapeString(err.Error()) + "</body></html>"
+	} else {
+		windowOptions.URL = target
+	}
+	a.window = desktop.Window.NewWithOptions(windowOptions)
+	a.window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		if a.forceQuit.Load() {
+			return
+		}
+		event.Cancel()
+		if readCloseWindowBehavior() == "quit" {
+			go a.quitAll()
+		} else {
+			a.window.Hide()
+		}
+	})
+	a.window.OnWindowEvent(events.Common.WindowFilesDropped, func(event *application.WindowEvent) {
+		paths := event.Context().DroppedFiles()
+		if len(paths) == 0 {
+			return
+		}
+		payload, _ := json.Marshal(map[string]any{"paths": paths})
+		a.window.ExecJS(fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-file-drop',{detail:%s}));", payload))
+	})
+	desktop.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		if !smoke {
+			a.tray = startWindowsTray(a.showWindow, a.handleNotificationClick, a.quitAll)
+		}
+	})
+	if err := desktop.Run(); err != nil {
+		log.Fatal(err)
 	}
 }

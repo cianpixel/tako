@@ -2505,9 +2505,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     setAddProjectMenuOpen(false);
     setAddProjectHostSubOpen(false);
     setAddRemoteHostSubOpen(false);
-    if (window.go?.main?.App?.PickFolder) {
+    if (window.takoDesktop?.PickFolder) {
       try {
-        const picked = await window.go.main.App.PickFolder();
+        const picked = await window.takoDesktop.PickFolder();
         if (picked) {
           openAddProjectRequest({ kind: 'picked-path', path: picked });
         }
@@ -2583,33 +2583,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     document.addEventListener('drop', clearDrag, true);
     document.addEventListener('dragend', clearDrag, true);
     window.addEventListener('tako:native-file-drop', onCustomNativeDrop);
-    const runtime = (window as any).runtime;
-    let offNativeDrop: (() => void) | undefined;
-    let offFileDrop: (() => void) | undefined;
-    if (runtime?.EventsOn) {
-      offNativeDrop = runtime.EventsOn(
-        'tako:native-file-drop',
-        (payload?: { x?: number; y?: number; paths?: string[] }) => {
-          clearDrag();
-          const paths = payload?.paths;
-          if (Array.isArray(paths) && paths.length > 0) {
-            void handleNativeDroppedPaths(paths);
-          }
-        },
-      );
-      offFileDrop = runtime.EventsOn('wails:file-drop', (_x: number, _y: number, paths: string[]) => {
-        clearDrag();
-        if (Array.isArray(paths) && paths.length > 0) {
-          void handleNativeDroppedPaths(paths);
-        }
-      });
-    }
     return () => {
       document.removeEventListener('drop', clearDrag, true);
       document.removeEventListener('dragend', clearDrag, true);
       window.removeEventListener('tako:native-file-drop', onCustomNativeDrop);
-      if (typeof offNativeDrop === 'function') offNativeDrop();
-      if (typeof offFileDrop === 'function') offFileDrop();
     };
   }, [handleNativeDroppedPaths]);
 
@@ -2705,7 +2682,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         }
         await new Promise((r) => window.setTimeout(r, 25));
       }
-    } else if ((window as any).runtime?.EventsOn) {
+    } else if (window.takoDesktop) {
       await new Promise((r) => window.setTimeout(r, 80));
       if (Date.now() - lastDropTimestampRef.current < 800) {
         dragDepthRef.current = 0;

@@ -12,31 +12,34 @@
     "test:terminal-replay": "node --test tests/terminalReplay.test.mjs",
     "test:terminal-layouts": "node --test tests/terminalLayouts.test.mjs",
     "test:terminal-provider": "node --test tests/terminalProvider.test.mjs",
+    "test:terminal-production:build": "vite build --config tests/terminal-production.vite.config.ts",
+    "test:terminal-production:serve": "vite preview --config tests/terminal-production.vite.config.ts --host 127.0.0.1 --port 5186 --strictPort",
     "test:terminal-links": "node --test tests/terminalLinks.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.75.0",
-    "@tanstack/react-virtual": "^3.14.26",
+    "@tako/remote": "workspace:*",
+    "@tanstack/react-query": "^5.108.6",
+    "@tanstack/react-virtual": "^3.14.32",
     "@xterm/addon-fit": "0.12.0-beta.336",
     "@xterm/addon-image": "0.10.0-beta.335",
     "@xterm/addon-webgl": "0.20.0-beta.333",
     "@xterm/xterm": "6.1.0-beta.340",
-    "lucide-react": "^0.511.0",
+    "lucide-react": "^1.88.0",
     "monaco-editor": "^0.58.0",
     "qrcode": "^1.5.4",
-    "react": "^19.1.0",
-    "react-dom": "^19.1.0",
-    "@tako/remote": "workspace:*"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.1.4",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/qrcode": "^1.5.6",
-    "@types/react": "^19.1.2",
-    "@types/react-dom": "^19.1.2",
-    "@vitejs/plugin-react": "^4.4.1",
-    "tailwindcss": "^4.1.4",
-    "typescript": "^5.8.3",
-    "vite": "^6.3.3"
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "esbuild": "^0.28.2",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "8.4.1"
   }
 }
