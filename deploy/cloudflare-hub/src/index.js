@@ -4,9 +4,7 @@
 const SESSION_COOKIE = 'tako_hub_session';
 // Cloudflare Workers WebCrypto (`workerd`) enforces a maximum of 100,000 PBKDF2 iterations.
 const PBKDF2_ITERATIONS = 100000;
-const DEFAULT_ICE_SERVERS = [
-  { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
-];
+const DEFAULT_ICE_SERVERS = [];
 
 function toHex(bytes) {
   return Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, '0')).join('');

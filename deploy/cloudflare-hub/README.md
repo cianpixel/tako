@@ -1,6 +1,6 @@
 # Deploying Tako Hub (Portal, Signaling and Encrypted Relay)
 
-Tako prefers a direct WebRTC connection. On success, the browser closes signaling and data travels directly to the PC. If direct setup fails or takes five seconds, the browser automatically uses an encrypted WebSocket relay through the Hub. No TURN configuration is needed. Recovery of an existing relay connection retries relay immediately.
+Tako automatically tries authenticated LAN / Tailscale IP routes and local WebRTC host candidates. If direct setup fails or reaches the configured timeout, it uses an encrypted WebSocket relay through the Hub. External STUN and TURN servers are not used; saved custom ICE settings are ignored. Recovery of an existing relay connection retries relay immediately.
 
 Both the Hub and PC must be updated for relay support. The browser verifies the PC's pinned Ed25519 identity over a fresh P-256 ECDH handshake, derives separate directional AES-256-GCM keys with HKDF-SHA256, and rejects modified or replayed ciphertext. Verification fails closed if the host key or required WebCrypto support is missing. The Hub sees connection metadata and ciphertext sizes, not terminal/file contents. Authorization still uses the existing account or paired-device credentials; end-to-end encryption does not replace Hub access control.
 
@@ -118,9 +118,10 @@ paired phone closes its signaling lease and the corresponding direct, WebRTC
 and relay sessions. Fresh automatic connections require the Hub to be reachable;
 standalone LAN pairing remains available under Advanced for independent use.
 
-Tailscale is optional. If installed and logged in, Tako discovers its addresses
-and tries a bounded automatic `tailscale serve --bg --https=443
---set-path=/tako-connect` configuration for the route listener. It never resets
-Serve, overwrites an unowned path, or configures Funnel. Without usable CLI
-permissions/HTTPS it keeps the other routes. The browser may ask once for local
+Tailscale is optional. If installed and logged in, Tako connects directly to its
+IP and the daemon port. No Serve command or configuration is required. The PC
+only reads `tailscale serve status --json` in the background to discover an
+existing HTTPS proxy pointing to Tako. It never enables, changes, or resets Serve.
+IP routes do not wait for this discovery. Matching HTTPS routes remain available
+as browser-compatibility fallbacks on subsequent route offers. The browser may ask once for local
 network access; denied or unsupported local WebSockets fall back automatically.

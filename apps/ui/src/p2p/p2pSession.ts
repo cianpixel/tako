@@ -3,18 +3,16 @@ import { normalizeRelaySettings, DEFAULT_RELAY_SETTINGS } from './relaySettings'
 import { createRelayHandshake, RelayTransport } from './relayTransport';
 import {
   getSavedHubSessionToken,
-  loadClientCustomICEServers,
   loadSavedQRCredentials,
   normalizeOrigin,
   type HubHostInfo,
-  type HubICEServer,
 } from './hubStore';
 
 const RPC_CHUNK_MAGIC = 0x10;
 const UPLOAD_SLICE_BYTES = 48 * 1024;
 const LAST_HOST_KEY = 'tako_p2p_last_host_v1';
 
-export type P2PRouteMode = 'direct' | 'turn' | 'hub' | 'lan' | 'tailscale';
+export type P2PRouteMode = 'direct' | 'hub' | 'lan' | 'tailscale';
 
 export type P2PConnectPhase =
   | 'idle'
@@ -166,31 +164,6 @@ async function verifyHostEd25519Signature(
     // Older WebViews without WebCrypto Ed25519 support fall back to DTLS fingerprint binding
     return true;
   }
-}
-
-async function detectSelectedCandidateRoute(pc: RTCPeerConnection): Promise<P2PRouteMode> {
-  try {
-    const stats = await pc.getStats();
-    let localCandidateId = '';
-    let remoteCandidateId = '';
-    stats.forEach((report) => {
-      if (report.type === 'candidate-pair' && (report.nominated || report.state === 'succeeded')) {
-        localCandidateId = report.localCandidateId || '';
-        remoteCandidateId = report.remoteCandidateId || '';
-      }
-    });
-    if (localCandidateId) {
-      const local = stats.get(localCandidateId);
-      if (local?.candidateType === 'relay') return 'turn';
-    }
-    if (remoteCandidateId) {
-      const remote = stats.get(remoteCandidateId);
-      if (remote?.candidateType === 'relay') return 'turn';
-    }
-  } catch {
-    // ignore stats inspection errors
-  }
-  return 'direct';
 }
 
 // WebSocket-compatible wrapper over an ordered RTCDataChannel (`tako-ws:<path>`)
@@ -720,7 +693,7 @@ class P2PSessionController {
           } catch {}
           this.signalWs = null;
         }
-        if (routeMode === 'direct' || routeMode === 'turn') {
+        if (routeMode === 'direct') {
           this.cancelDirectAttempt?.();
           this.cancelDirectAttempt = null;
         }
@@ -986,12 +959,8 @@ class P2PSessionController {
                 relayPolicy.p2p_timeout_ms,
               );
             this.updateState({ phase: recovering ? 'reconnecting' : 'punching' });
-            const hubIce: HubICEServer[] = Array.isArray(msg.ice_servers) ? msg.ice_servers : [];
-            const customIce = loadClientCustomICEServers();
-            const iceServers: RTCIceServer[] = [...hubIce, ...customIce];
-
             try {
-              pc = new RTCPeerConnection({ iceServers });
+              pc = new RTCPeerConnection({ iceServers: [] });
             } catch {
               fallback('WebRTC is unavailable');
               return;
@@ -1040,8 +1009,7 @@ class P2PSessionController {
               initializationTimer = window.setTimeout(() => {
                 if (generation === this.generation) this.scheduleRecovery(0);
               }, 15_000);
-              const routeMode = pc ? await detectSelectedCandidateRoute(pc) : 'direct';
-              if (!relayStarted) await transportOpened(routeMode);
+              if (!relayStarted) await transportOpened('direct');
             };
 
             const offer = await pc.createOffer();

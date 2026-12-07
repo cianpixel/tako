@@ -1,19 +1,12 @@
 import type { RelaySettings } from './relaySettings';
 // Tako Hub client API + Zero-Login QR Credential Vault (deduplicated cleanly by host_id)
 
-export interface HubICEServer {
-  urls: string[];
-  username?: string;
-  credential?: string;
-}
-
 export interface HubPublicConfig {
   relay_settings?: RelaySettings;
   is_tako_hub: boolean;
   version: string;
   allow_signup: boolean;
   github_enabled: boolean;
-  ice_servers: HubICEServer[];
 }
 
 export interface HubUser {
@@ -49,7 +42,6 @@ export interface SavedQRHostCredential {
 
 const QR_VAULT_STORAGE_KEY = 'tako_hub_qr_vault_v1';
 const SESSION_TOKEN_PREFIX = 'tako_hub_sess_v1:';
-const CLIENT_TURN_STORAGE_KEY = 'tako_p2p_client_ice_v1';
 
 export function normalizeOrigin(urlOrOrigin: string): string {
   const trimmed = urlOrOrigin.trim().replace(/\/+$/, '');
@@ -132,25 +124,6 @@ export function setSavedHubSessionToken(hubOrigin: string, token: string): void 
     const key = SESSION_TOKEN_PREFIX + normalizeOrigin(hubOrigin);
     if (token) localStorage.setItem(key, token);
     else localStorage.removeItem(key);
-  } catch {
-    // ignore
-  }
-}
-
-export function loadClientCustomICEServers(): HubICEServer[] {
-  try {
-    const raw = localStorage.getItem(CLIENT_TURN_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function saveClientCustomICEServers(servers: HubICEServer[]): void {
-  try {
-    localStorage.setItem(CLIENT_TURN_STORAGE_KEY, JSON.stringify(servers));
   } catch {
     // ignore
   }

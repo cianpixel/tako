@@ -18,7 +18,6 @@ import (
 	"github.com/coder/websocket"
 	"github.com/tako-dev/tako/internal/auth"
 	"github.com/tako-dev/tako/internal/relayconfig"
-	"github.com/tako-dev/tako/internal/storage"
 )
 
 type directRoute struct {
@@ -50,11 +49,10 @@ type directRouteServer struct {
 	leases       map[string]bool
 	offered      map[string]bool
 	routes       []directRoute
-	warmup       chan struct{}
 	offerSlots   chan struct{}
 }
 
-func newDirectRouteServer(ctx context.Context, host, origin string, key ed25519.PrivateKey, handler http.Handler, authMgr *auth.Manager, policy relayconfig.Settings, databases ...*storage.DB) (*directRouteServer, error) {
+func newDirectRouteServer(ctx context.Context, host, origin string, key ed25519.PrivateKey, handler http.Handler, authMgr *auth.Manager, policy relayconfig.Settings) (*directRouteServer, error) {
 	listener, err := net.Listen("tcp4", "0.0.0.0:0")
 	if err != nil {
 		return nil, err
@@ -62,17 +60,12 @@ func newDirectRouteServer(ctx context.Context, host, origin string, key ed25519.
 	ctx, cancel := context.WithCancel(ctx)
 	d := &directRouteServer{ctx: ctx, cancel: cancel, listener: listener, host: host, origin: origin, key: key, handler: handler, auth: authMgr, policy: policy, grants: map[string]routeGrant{}, sockets: map[string]map[*websocket.Conn]struct{}{}, leases: map[string]bool{}, offered: map[string]bool{}}
 	port := listener.Addr().(*net.TCPAddr).Port
-	d.warmup = make(chan struct{})
 	d.offerSlots = make(chan struct{}, 32)
 	d.policy.BatchMS = 0
 	d.routes = discoverDirectRoutes(port)
 	d.httpServer = &http.Server{Handler: http.HandlerFunc(d.serve), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 8192}
 	go func() { _ = d.httpServer.Serve(listener) }()
-	if len(databases) > 0 && databases[0] != nil {
-		go func() { defer close(d.warmup); d.configureTailscale(databases[0]) }()
-	} else {
-		close(d.warmup)
-	}
+
 	return d, nil
 }
 
@@ -124,11 +117,7 @@ func (d *directRouteServer) offer(env signalEnvelope) (signalEnvelope, error) {
 		return signalEnvelope{}, errors.New("route requests busy")
 	}
 	defer func() { <-d.offerSlots }()
-	select {
-	case <-d.ctx.Done():
-		return signalEnvelope{}, d.ctx.Err()
-	case <-d.warmup:
-	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.ctx.Err() != nil || !d.leases[env.SessionID] || d.offered[env.SessionID] {
@@ -140,7 +129,7 @@ func (d *directRouteServer) offer(env signalEnvelope) (signalEnvelope, error) {
 			delete(d.grants, token)
 		}
 	}
-	if len(d.grants) >= 224 {
+	if len(d.grants) >= 256 {
 		return signalEnvelope{}, errors.New("route capacity reached")
 	}
 	d.offered[env.SessionID] = true

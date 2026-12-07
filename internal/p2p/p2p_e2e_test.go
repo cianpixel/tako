@@ -38,9 +38,7 @@ func TestEndToEndHubAndDirectWebRTCP2P(t *testing.T) {
 		t.Fatalf("BootstrapDefaultAdmin unexpected result: user=%q len=%d created=%v err=%v", adminUser, len(adminPass), created, err)
 	}
 
-	hubSrv := hub.NewServer(hubStore, hub.Config{
-		DefaultICEServers: []hub.ICEServerConfig{},
-	})
+	hubSrv := hub.NewServer(hubStore, hub.Config{})
 	hubHTTP := httptest.NewServer(hubSrv.Handler())
 	defer hubHTTP.Close()
 

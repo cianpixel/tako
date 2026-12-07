@@ -25,18 +25,11 @@ import (
 
 const HubSessionCookieName = "tako_hub_session"
 
-type ICEServerConfig struct {
-	URLs       []string `json:"urls"`
-	Username   string   `json:"username,omitempty"`
-	Credential string   `json:"credential,omitempty"`
-}
-
 type Config struct {
 	GitHubClientID     string
 	GitHubClientSecret string
 	GitHubAllowedUsers []string
 	CORSOrigin         string
-	DefaultICEServers  []ICEServerConfig
 }
 
 type SignalEnvelope struct {
@@ -114,11 +107,6 @@ type Server struct {
 }
 
 func NewServer(store *Store, cfg Config) *Server {
-	if len(cfg.DefaultICEServers) == 0 {
-		cfg.DefaultICEServers = []ICEServerConfig{
-			{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}},
-		}
-	}
 	return &Server{
 		Store:          store,
 		Cfg:            cfg,
@@ -260,7 +248,7 @@ func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		"version":        config.AppVersion,
 		"allow_signup":   false,
 		"github_enabled": ghEnabled,
-		"ice_servers":    s.Cfg.DefaultICEServers,
+		"ice_servers":    []any{},
 	})
 }
 
@@ -851,7 +839,7 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 	_ = sc.SendJSON(ctx, map[string]any{
 		"type":             "signal.ready",
 		"session_id":       sessionID,
-		"ice_servers":      s.Cfg.DefaultICEServers,
+		"ice_servers":      []any{},
 		"relay_supported":  relaySupported && settings.Enabled,
 		"routes_supported": routesSupported,
 		"relay_settings":   settings,

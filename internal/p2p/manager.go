@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -28,20 +29,13 @@ import (
 
 const hubConfigSettingKey = "tako_hub_config"
 
-type ICEServerEntry struct {
-	URLs       []string `json:"urls"`
-	Username   string   `json:"username,omitempty"`
-	Credential string   `json:"credential,omitempty"`
-}
-
 type PersistedHubConfig struct {
-	HubURL           string           `json:"hub_url"`
-	HostID           string           `json:"host_id,omitempty"`
-	HostToken        string           `json:"host_token,omitempty"`
-	OwnerUsername    string           `json:"owner_username,omitempty"`
-	PrivateKeyHex    string           `json:"private_key_hex,omitempty"`
-	PublicKeyB64     string           `json:"public_key_b64,omitempty"`
-	CustomICEServers []ICEServerEntry `json:"custom_ice_servers,omitempty"`
+	HubURL        string `json:"hub_url"`
+	HostID        string `json:"host_id,omitempty"`
+	HostToken     string `json:"host_token,omitempty"`
+	OwnerUsername string `json:"owner_username,omitempty"`
+	PrivateKeyHex string `json:"private_key_hex,omitempty"`
+	PublicKeyB64  string `json:"public_key_b64,omitempty"`
 }
 
 type HubStatusSnapshot struct {
@@ -52,7 +46,6 @@ type HubStatusSnapshot struct {
 	HostID           string               `json:"host_id,omitempty"`
 	OwnerUsername    string               `json:"owner_username,omitempty"`
 	PublicKeyB64     string               `json:"public_key_b64,omitempty"`
-	CustomICEServers []ICEServerEntry     `json:"custom_ice_servers"`
 	PendingUserCode  string               `json:"pending_user_code,omitempty"`
 	PendingVerifyURL string               `json:"pending_verify_url,omitempty"`
 	PendingExpiresAt int64                `json:"pending_expires_at,omitempty"`
@@ -98,6 +91,8 @@ type peerSession struct {
 }
 
 type Manager struct {
+	directHTTPOrigin string
+	activeDirect     *directRouteServer
 	db               *storage.DB
 	authMgr          *auth.Manager
 	getHandler       func() http.Handler
@@ -224,10 +219,6 @@ func (m *Manager) Close() {
 func (m *Manager) Status() HubStatusSnapshot {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	ice := m.cfg.CustomICEServers
-	if ice == nil {
-		ice = []ICEServerEntry{}
-	}
 	if m.pendingExpiresAt > 0 && time.Now().UnixMilli() > m.pendingExpiresAt {
 		m.pendingUserCode = ""
 		m.pendingVerifyURL = ""
@@ -240,7 +231,6 @@ func (m *Manager) Status() HubStatusSnapshot {
 		HostID:           m.cfg.HostID,
 		OwnerUsername:    m.cfg.OwnerUsername,
 		PublicKeyB64:     m.cfg.PublicKeyB64,
-		CustomICEServers: ice,
 		PendingUserCode:  m.pendingUserCode,
 		PendingVerifyURL: m.pendingVerifyURL,
 		PendingExpiresAt: m.pendingExpiresAt,
@@ -248,13 +238,6 @@ func (m *Manager) Status() HubStatusSnapshot {
 		ActiveP2PPeers:   len(m.peers),
 		RelaySettings:    m.relaySettings,
 	}
-}
-
-func (m *Manager) UpdateCustomICEServers(entries []ICEServerEntry) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.cfg.CustomICEServers = entries
-	m.saveConfigLocked()
 }
 
 // LinkDirect configures Hub credentials directly (useful for programmatic setups & integration tests).
@@ -659,6 +642,11 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 	var direct *directRouteServer
 	defer func() {
 		if direct != nil {
+			m.mu.Lock()
+			if m.activeDirect == direct {
+				m.activeDirect = nil
+			}
+			m.mu.Unlock()
 			direct.close()
 		}
 	}()
@@ -782,7 +770,26 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 			}
 		case "route.offer":
 			if direct == nil && m.authMgr != nil && m.getHandler != nil {
-				direct, _ = newDirectRouteServer(ctx, directHost, hubURL, directKey, m.getHandler(), m.authMgr, directPolicy, m.db)
+				direct, _ = newDirectRouteServer(ctx, directHost, hubURL, directKey, m.getHandler(), m.authMgr, directPolicy)
+				if direct != nil {
+					m.mu.Lock()
+					m.activeDirect = direct
+					target := m.directHTTPOrigin
+					m.mu.Unlock()
+					if target != "" {
+						parsed, _ := url.Parse(target)
+						if parsed != nil {
+							for i := range direct.routes {
+								if direct.routes[i].Kind == "tailscale" {
+									u, _ := url.Parse(direct.routes[i].URL)
+									u.Host = net.JoinHostPort(u.Hostname(), parsed.Port())
+									direct.routes[i].URL = u.String()
+								}
+							}
+						}
+						go direct.discoverTailscaleHTTPS(target)
+					}
+				}
 			}
 			if direct != nil && direct.authorize(env.SessionID) {
 				go func(router *directRouteServer, request signalEnvelope) {
@@ -828,26 +835,8 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 }
 
 func (m *Manager) buildWebRTCConfig() webrtc.Configuration {
-	m.mu.Lock()
-	custom := append([]ICEServerEntry(nil), m.cfg.CustomICEServers...)
-	m.mu.Unlock()
-
-	servers := []webrtc.ICEServer{
-		{URLs: []string{"stun:stun.cloudflare.com:3478", "stun:stun.l.google.com:19302"}},
-	}
-	for _, entry := range custom {
-		if len(entry.URLs) == 0 {
-			continue
-		}
-		s := webrtc.ICEServer{URLs: entry.URLs}
-		if entry.Username != "" || entry.Credential != "" {
-			s.Username = entry.Username
-			s.Credential = entry.Credential
-			s.CredentialType = webrtc.ICECredentialTypePassword
-		}
-		servers = append(servers, s)
-	}
-	return webrtc.Configuration{ICEServers: servers}
+	// Local host candidates only. LAN/Tailscale routes and Hub relay handle remote access.
+	return webrtc.Configuration{}
 }
 
 func (m *Manager) handleIncomingWebRTCOffer(
@@ -1014,4 +1003,21 @@ func (m *Manager) handleIncomingCandidate(env signalEnvelope) {
 	ps.mu.Unlock()
 
 	_ = ps.pc.AddICECandidate(cand)
+}
+
+func (m *Manager) SetDirectHTTPOrigin(origin string) {
+	m.mu.Lock()
+	m.directHTTPOrigin = origin
+	m.mu.Unlock()
+}
+
+func (m *Manager) ServeDirectRoute(w http.ResponseWriter, r *http.Request) {
+	m.mu.Lock()
+	direct := m.activeDirect
+	m.mu.Unlock()
+	if direct == nil {
+		http.NotFound(w, r)
+		return
+	}
+	direct.serve(w, r)
 }

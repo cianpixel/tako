@@ -47,9 +47,9 @@ async page => {
   await page.keyboard.press('Escape');
   assert(await page.locator('.hub-workspace').evaluate(element => !element.inert), 'background reenabled on dismissal');
   await page.setViewportSize({width:390,height:740});
-  await page.getByRole('button',{name:/Advanced network settings/}).click();
+  await page.locator('main').getByTitle('Manage Hub Account').click();
   await settle();
-  await page.screenshot({path:'output/playwright/hub-sheet-network-mobile.png'});
+  await page.screenshot({path:'output/playwright/hub-sheet-account-mobile.png'});
   // Escape and backdrop dismiss the same sheet; the header never leaves the viewport.
   await page.mouse.click(5,5);
   await page.getByRole('dialog').waitFor({state:'detached'});
@@ -62,10 +62,10 @@ async page => {
   await page.mouse.up();
   await page.getByRole('dialog').waitFor({state:'detached'});
   await page.setViewportSize({width:1100,height:850});
-  await page.getByRole('button',{name:/Advanced network settings/}).click();
+  await page.locator('main').getByTitle('Manage Hub Account').click();
   await settle();
   box = await page.getByRole('dialog').boundingBox();
   assert(box.width <= 480 && Math.abs(box.y + box.height / 2 - 425) < 1, 'wide layout centers a 480px dialog');
-  await page.screenshot({path:'output/playwright/hub-sheet-network-desktop.png'});
+  await page.screenshot({path:'output/playwright/hub-sheet-account-desktop.png'});
   return 'Hub sheets: bottom anchor, desktop center, drafts and errors, rename/remove, inert background, backdrop/Escape/swipe and short viewports passed.';
 }

@@ -17,7 +17,6 @@ import {
   ShieldCheck,
   Trash2,
   UserRound,
-  Wifi,
   X,
 } from 'lucide-react';
 import { HubPortalDialog } from './HubPortalDialog';
@@ -35,7 +34,6 @@ interface Props {
   refreshing: boolean;
   connectingHostId?: string;
   justPairedHostId: string | null;
-  hasCustomTurn: boolean;
   banner: { tone: 'ok' | 'err'; text: string } | null;
   onDismissBanner: () => void;
   onRefresh: () => void;
@@ -45,7 +43,6 @@ interface Props {
   onLogin: () => void;
   onLogout: () => void;
   onAccount: () => void;
-  onNetwork: () => void;
   onRelay: () => void;
   children?: React.ReactNode;
 }
@@ -412,19 +409,6 @@ export function HubPortalLayout(props: Props) {
                       <ChevronRight size={16} />
                     </button>
                   )}
-                  <button className="hub-setting-row" onClick={props.onNetwork}>
-                    <span className="hub-setting-icon">
-                      <Wifi size={20} />
-                    </span>
-                    <span>
-                      <strong>Advanced network settings</strong>
-                      <small>Optional TURN / STUN server for this browser</small>
-                    </span>
-                    <span className="hub-setting-value">
-                      {props.hasCustomTurn ? 'Custom' : 'Default'}
-                    </span>
-                    <ChevronRight size={16} />
-                  </button>
                 </div>
                 <p className="hub-settings-hint">
                   Tako tries a direct connection first, then uses encrypted relay if available.

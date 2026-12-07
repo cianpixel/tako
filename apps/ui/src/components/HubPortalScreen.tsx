@@ -7,12 +7,9 @@ import {
   clearPairOfferFromLocation,
   extractPairOfferFromLocation,
   hubApi,
-  loadClientCustomICEServers,
   normalizeOrigin,
   removeQRCredential,
-  saveClientCustomICEServers,
   type HubHostInfo,
-  type HubICEServer,
   type HubPublicConfig,
   type HubUser,
 } from '../p2p/hubStore';
@@ -75,17 +72,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const [newPassInput, setNewPassInput] = useState('');
   const [credBusy, setCredBusy] = useState(false);
   const [credMsg, setCredMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
-
-  const [turnModalOpen, setTurnModalOpen] = useState(false);
-  const [turnUrlInput, setTurnUrlInput] = useState(
-    () => loadClientCustomICEServers()[0]?.urls?.[0] || '',
-  );
-  const [turnUserInput, setTurnUserInput] = useState(
-    () => loadClientCustomICEServers()[0]?.username || '',
-  );
-  const [turnPassInput, setTurnPassInput] = useState(
-    () => loadClientCustomICEServers()[0]?.credential || '',
-  );
 
   // Device Link Flow (?link=ABCD-1234)
   const [pendingLinkCode, setPendingLinkCode] = useState<string | null>(() => {
@@ -287,31 +273,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
     }
   };
 
-  const handleSaveClientTurn = (e: React.FormEvent) => {
-    e.preventDefault();
-    const u = turnUrlInput.trim();
-    if (!u) {
-      saveClientCustomICEServers([]);
-    } else {
-      const entry: HubICEServer = {
-        urls: u
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        ...(turnUserInput.trim() ? { username: turnUserInput.trim() } : {}),
-        ...(turnPassInput ? { credential: turnPassInput } : {}),
-      };
-      saveClientCustomICEServers([entry]);
-    }
-    setTurnModalOpen(false);
-    setPortalBanner({
-      tone: 'ok',
-      text: u
-        ? 'Saved custom TURN/STUN server for this browser.'
-        : 'Using the default connection settings for this browser.',
-    });
-  };
-
   const handleConnectHost = async (host: HubHostInfo) => {
     if (!host.online) return;
     setPortalBanner(null);
@@ -386,7 +347,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
     p2pState.phase === 'relaying' ||
     p2pState.phase === 'syncing-ui' ||
     p2pState.phase === 'reconnecting';
-  const hasCustomTurn = loadClientCustomICEServers().length > 0;
 
   return (
     <div className="hub-portal">
@@ -399,7 +359,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         refreshing={refreshing}
         connectingHostId={isConnectingP2P ? p2pState.host?.id : undefined}
         justPairedHostId={justPairedHostId}
-        hasCustomTurn={hasCustomTurn}
         banner={portalBanner}
         onDismissBanner={() => setPortalBanner(null)}
         onRefresh={() => void refreshPortalData(false)}
@@ -417,7 +376,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           setCredMsg(null);
           setCredModalOpen(true);
         }}
-        onNetwork={() => setTurnModalOpen(true)}
         onRelay={() => setRelaySettingsOpen(true)}
       >
         {/* Device Link Approval Card (?link=ABCD-1234) */}
@@ -741,50 +699,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         />
       )}
 
-      {turnModalOpen && (
-        <HubPortalDialog
-          title="Advanced network settings"
-          description="Optional TURN / STUN server for this browser. Tako automatically tries a direct connection, then Hub relay when available."
-          onClose={() => setTurnModalOpen(false)}
-          onSubmit={handleSaveClientTurn}
-          footer={
-            <>
-              <button type="button" className="hub-button" onClick={() => setTurnModalOpen(false)}>
-                Cancel
-              </button>
-              <button type="submit" className="hub-button hub-primary">
-                <Check size={14} />
-                Save settings
-              </button>
-            </>
-          }
-        >
-          <HubField
-            label="TURN / STUN URL"
-            placeholder="turn:turn.yourdomain.com:3478"
-            value={turnUrlInput}
-            onChange={(event) => setTurnUrlInput(event.target.value)}
-          />
-          <div className="hub-form-columns">
-            <HubField
-              label="Username"
-              autoComplete="off"
-              value={turnUserInput}
-              onChange={(event) => setTurnUserInput(event.target.value)}
-            />
-            <HubField
-              label="Credential"
-              type="password"
-              autoComplete="off"
-              value={turnPassInput}
-              onChange={(event) => setTurnPassInput(event.target.value)}
-            />
-          </div>
-          <p className="hub-form-notice">
-            Leave the URL empty to use the default connection settings.
-          </p>
-        </HubPortalDialog>
-      )}
     </div>
   );
 };

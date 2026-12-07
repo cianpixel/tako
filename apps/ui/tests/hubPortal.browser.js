@@ -21,7 +21,8 @@ async page => {
   await page.getByRole('dialog', { name: 'Account security' }).waitFor();
   await page.keyboard.press('Escape');
   assert(await page.getByRole('dialog').count() === 0, 'Escape closes account modal');
-  await page.getByRole('button', { name: /Advanced network settings/ }).click();
+  assert(await page.getByRole('button', { name: /Advanced network settings/ }).count() === 0, 'obsolete network configuration is removed');
+  await page.getByRole('button', { name: 'Manage Hub relay settings' }).click();
   await page.getByRole('dialog').evaluate(async element => { await Promise.all(element.getAnimations().map(animation => animation.finished)); });
   for (const height of [740, 480]) {
     await page.setViewportSize({ width: 390, height });
@@ -29,7 +30,7 @@ async page => {
     const before = await save.boundingBox();
     await page.locator('.hub-modal-body').evaluate(element => element.scrollTop = element.scrollHeight);
     const after = await save.boundingBox();
-    assert(before.y === after.y && after.y >= 0 && after.y + after.height <= height, 'network footer stays visible at small heights');
+    assert(before.y === after.y && after.y >= 0 && after.y + after.height <= height, 'relay footer stays visible at small heights');
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow');
   }
   await page.keyboard.press('Escape');

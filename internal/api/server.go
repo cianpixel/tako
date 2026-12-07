@@ -58,12 +58,17 @@ type Server struct {
 	firstWorkBusy    map[string]bool
 	firstWorkSettled map[string]bool
 	listenAddr       string
-	lanApplyFn  func(enabled bool) bool
-	lanStatusFn func() bool
+	lanApplyFn       func(enabled bool) bool
+	lanStatusFn      func() bool
 }
 
 func (s *Server) SetListenAddr(addr string) {
 	s.listenAddr = strings.TrimSpace(addr)
+	if s.P2P != nil {
+		if _, port, err := net.SplitHostPort(s.listenAddr); err == nil {
+			s.P2P.SetDirectHTTPOrigin("http://127.0.0.1:" + port)
+		}
+	}
 }
 
 func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func() bool) {
@@ -146,6 +151,13 @@ func (s *Server) buildHandler() http.Handler {
 
 	// 1. One-time browser bootstrap & public remote pairing handshake (protected by Host/Origin + one-time code)
 	root.HandleFunc("GET /auth/bootstrap", s.handleBrowserBootstrap)
+	root.HandleFunc("GET /tako-route", func(w http.ResponseWriter, r *http.Request) {
+		if s.P2P == nil {
+			http.NotFound(w, r)
+			return
+		}
+		s.P2P.ServeDirectRoute(w, r)
+	})
 	root.HandleFunc("POST /api/v1/remote/pair", s.handleRemotePairComplete)
 
 	// 2. Authenticated API routes
@@ -170,7 +182,6 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/remote/hub/status", s.handleHubStatus)
 	apiMux.HandleFunc("POST /api/v1/remote/hub/connect", s.handleHubConnect)
 	apiMux.HandleFunc("POST /api/v1/remote/hub/disconnect", s.handleHubDisconnect)
-	apiMux.HandleFunc("POST /api/v1/remote/hub/ice", s.handleHubUpdateICE)
 	apiMux.HandleFunc("POST /api/v1/remote/hub/invite", s.handleHubCreateQRInvite)
 	apiMux.HandleFunc("GET /api/v1/remote/hub/devices", s.handleHubListDevices)
 	apiMux.HandleFunc("DELETE /api/v1/remote/hub/devices/{id}", s.handleHubRevokeDevice)

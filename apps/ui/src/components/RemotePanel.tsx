@@ -51,12 +51,6 @@ export const RemotePanel: React.FC = () => {
   const [hubError, setHubError] = useState<string | null>(null);
   const [qrInvite, setQrInvite] = useState<HubQRInviteResponse | null>(null);
   const [qrSvg, setQrSvg] = useState<string>('');
-  const [showTurnConfig, setShowTurnConfig] = useState(false);
-  const [turnUrl, setTurnUrl] = useState('');
-  const [turnUsername, setTurnUsername] = useState('');
-  const [turnCredential, setTurnCredential] = useState('');
-  const [turnSavedToast, setTurnSavedToast] = useState(false);
-
   const [pairCode, setPairCode] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -70,13 +64,7 @@ export const RemotePanel: React.FC = () => {
     if (hubStatus?.hub_url && !hubUrlInput) {
       setHubUrlInput(hubStatus.hub_url);
     }
-    if (hubStatus?.custom_ice_servers) {
-      const first = hubStatus.custom_ice_servers[0];
-      setTurnUrl(first?.urls?.[0] || '');
-      setTurnUsername(first?.username || '');
-      setTurnCredential(first?.credential || '');
-    }
-  }, [hubStatus?.hub_url, hubStatus?.custom_ice_servers]);
+  }, [hubStatus?.hub_url]);
 
   useEffect(() => {
     const onSettingsUpdated = () => {
@@ -159,33 +147,6 @@ export const RemotePanel: React.FC = () => {
       void refetchHubDevices();
     } catch (err) {
       setHubError(err instanceof Error ? err.message : 'Failed to generate QR code');
-    } finally {
-      setHubBusy(false);
-    }
-  };
-
-  const handleSaveHostTurn = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setHubBusy(true);
-    setHubError(null);
-    try {
-      const u = turnUrl.trim();
-      await api.updateHubICE(
-        u
-          ? [
-              {
-                urls: u.split(',').map((s) => s.trim()).filter(Boolean),
-                ...(turnUsername.trim() ? { username: turnUsername.trim() } : {}),
-                ...(turnCredential ? { credential: turnCredential } : {}),
-              },
-            ]
-          : [],
-      );
-      setTurnSavedToast(true);
-      setTimeout(() => setTurnSavedToast(false), 1800);
-      await refetchHub();
-    } catch (err) {
-      setHubError(err instanceof Error ? err.message : 'Failed to save ICE servers');
     } finally {
       setHubBusy(false);
     }
@@ -439,52 +400,6 @@ export const RemotePanel: React.FC = () => {
               </dl>
             </div>}
 
-            {/* Collapsible Optional TURN Fallback */}
-            <div className="pt-1 border-t border-white/[0.06]">
-              <button
-                type="button"
-                onClick={() => setShowTurnConfig((v) => !v)}
-                className="flex items-center gap-1 text-[11px] text-[#9a9a9a] hover:text-[#e5e5e5] cursor-pointer"
-              >
-                {showTurnConfig ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                <span>Optional TURN Fallback (for symmetric 4G CGNAT)</span>
-              </button>
-              {showTurnConfig && (
-                <form onSubmit={handleSaveHostTurn} className="mt-2 space-y-2">
-                  <input
-                    type="text"
-                    value={turnUrl}
-                    onChange={(e) => setTurnUrl(e.target.value)}
-                    placeholder="turn:turn.yourdomain.com:3478 (leave empty for pure STUN)"
-                    className="w-full rounded-md border border-white/[0.1] bg-[#1c1c1c] px-2.5 py-1.5 text-[11px] font-mono text-white outline-none focus:border-white/25"
-                  />
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <input
-                      type="text"
-                      value={turnUsername}
-                      onChange={(e) => setTurnUsername(e.target.value)}
-                      placeholder="TURN username"
-                      className="rounded-md border border-white/[0.1] bg-[#1c1c1c] px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-white/25"
-                    />
-                    <input
-                      type="password"
-                      value={turnCredential}
-                      onChange={(e) => setTurnCredential(e.target.value)}
-                      placeholder="TURN credential"
-                      className="rounded-md border border-white/[0.1] bg-[#1c1c1c] px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-white/25"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={hubBusy}
-                    className="px-3 py-1.5 rounded-md bg-white/10 hover:bg-white/15 text-[11px] text-white font-medium cursor-pointer inline-flex items-center gap-1.5"
-                  >
-                    {turnSavedToast ? <Check className="w-3 h-3 text-emerald-400" /> : null}
-                    {turnSavedToast ? 'Saved' : 'Save ICE Settings'}
-                  </button>
-                </form>
-              )}
-            </div>
           </div>
         )}
       </div>

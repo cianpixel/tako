@@ -532,12 +532,6 @@ export const CLIENT_ID = (() => {
 
 const DEVICE_TOKEN_KEY = 'tako_device_token';
 
-export interface HubICEServer {
-  urls: string[];
-  username?: string;
-  credential?: string;
-}
-
 export interface HubDaemonStatus {
   relay_settings?: RelaySettings;
   linked: boolean;
@@ -546,7 +540,6 @@ export interface HubDaemonStatus {
   host_id?: string;
   owner_username?: string;
   public_key_b64?: string;
-  custom_ice_servers: HubICEServer[];
   pending_user_code?: string;
   pending_verify_url?: string;
   pending_expires_at?: number;
@@ -820,11 +813,6 @@ export const api = {
       body: JSON.stringify({ hub_url }),
     }),
   disconnectHub: () => request<{ ok: boolean }>('/api/v1/remote/hub/disconnect', { method: 'POST' }),
-  updateHubICE: (custom_ice_servers: HubICEServer[]) =>
-    request<HubDaemonStatus>('/api/v1/remote/hub/ice', {
-      method: 'POST',
-      body: JSON.stringify({ custom_ice_servers }),
-    }),
   createHubQRInvite: () => request<HubQRInviteResponse>('/api/v1/remote/hub/invite', { method: 'POST' }),
   listHubDevices: () => request<{ items: HubPairedDeviceRow[] }>('/api/v1/remote/hub/devices'),
   revokeHubDevice: (id: string) =>

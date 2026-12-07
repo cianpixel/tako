@@ -56,7 +56,7 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
   class PC {
     connectionState = 'connecting';
     channels = [];
-    constructor() { peers.push(this); }
+    constructor(config) { this.config = config; peers.push(this); }
     createDataChannel(label) { const dc = new DC(); dc.label = label; this.channels.push(dc); return dc; }
     async createOffer() { return { sdp: 'offer' }; }
     async setLocalDescription() {}
@@ -68,7 +68,6 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
   const hubStore = {
     normalizeOrigin: value => value,
     getSavedHubSessionToken: () => 'test-session',
-    loadClientCustomICEServers: () => [],
     loadSavedQRCredentials: () => qrCredentials,
   };
   const relays = [];
@@ -315,19 +314,17 @@ test('API calls during recovery never fall through to the Hub HTTP endpoints', a
   assert.throws(() => f.session.openRealtimeSocket('/api/v1/events'), /recovering/);
 });
 
-test('initialization watchdog also handles stalled WebRTC stats after the channel opens', async () => {
+test('connection setup ignores obsolete ICE settings and never waits for TURN route statistics', {timeout: 2000}, async () => {
   const f = fixture();
+  f.storage.set('tako_p2p_client_ice_v1', JSON.stringify([{urls:['turn:obsolete.example:3478']} ]));
   const connection = f.session.connect(origin, host);
-  const rejected = assert.rejects(connection, /cancelled/);
-  await f.sockets.at(-1).deliver({ type: 'signal.ready', ice_servers: [] });
-  f.peers.at(-1).getStats = () => new Promise(() => {});
-  void f.peers.at(-1).channels[0].open();
-  await f.tick(15_000);
-  await rejected;
-  assert.equal(f.session.getState().phase, 'reconnecting');
-  assert.equal(f.sockets.length, 2);
-  await f.establish();
+  await f.sockets.at(-1).deliver({ type: 'signal.ready', ice_servers: [{urls:['stun:obsolete.example:3478']}] });
+  const peer = f.peers.at(-1);
+  assert.equal(peer.config.iceServers.length, 0);
+  peer.getStats = () => new Promise(() => {});
+  await f.establish(connection);
   assert.equal(f.session.getState().phase, 'connected');
+  f.session.disconnect();
 });
 
 

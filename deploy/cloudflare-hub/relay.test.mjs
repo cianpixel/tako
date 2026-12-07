@@ -160,7 +160,9 @@ test('public config works without a host; only the Hub administrator can save pe
     );
   let result = await request('GET', '/api/hub/v1/config', null, false);
   assert.equal(result.status, 200);
-  assert.deepEqual((await result.json()).relay_settings, DEFAULT_RELAY_SETTINGS);
+  const config = await result.json();
+  assert.deepEqual(config.relay_settings, DEFAULT_RELAY_SETTINGS);
+  assert.deepEqual(config.ice_servers, [], 'Hub never advertises external STUN/TURN servers');
   const policy = { ...DEFAULT_RELAY_SETTINGS, enabled: false, batch_ms: 0, queue_limit_mib: 2 };
   assert.equal((await request('PUT', '/api/hub/v1/relay-settings', policy, false)).status, 401);
   userID = 'visitor';

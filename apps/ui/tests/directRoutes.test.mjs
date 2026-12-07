@@ -52,7 +52,7 @@ test('one paired identity verifies the signed list and races usable encrypted ro
  try{
   let ready;const done=new Promise(resolve=>ready=resolve);
   attempt=await createDirectAttempt('pc','session',pinned,policy,ready);
-  const payload=JSON.stringify([{url:'ws://192.168.1.5:9/tako-route',kind:'lan',ticket:'A'.repeat(43)},{url:'ws://100.80.1.2:9/tako-route',kind:'tailscale',ticket:'B'.repeat(43)}]);
+  const payload=JSON.stringify([{url:'ws://192.168.1.5:9/tako-route',kind:'lan',ticket:'A'.repeat(43)},{url:'ws://100.80.1.2:9/tako-route',kind:'tailscale',ticket:'B'.repeat(43)},{url:'wss://pc.test.ts.net/tako-route',kind:'tailscale',ticket:'C'.repeat(43)}]);
   const transcript=`tako-routes-v1\npc\nsession\n${attempt.offer.public_key}\n${attempt.offer.nonce}\n${payload}`;
   const signature=b64(await crypto.subtle.sign('Ed25519',signing.privateKey,encode(transcript)));
   await attempt.accept({type:'route.answer',payload:payload.replace('192.168.1.5','192.168.1.6'),signature});
@@ -60,6 +60,7 @@ test('one paired identity verifies the signed list and races usable encrypted ro
   await attempt.accept({type:'route.answer',payload,signature});
   let timer;const connection=await Promise.race([done,new Promise((_,reject)=>timer=setTimeout(()=>reject(Error('route selection timed out')),2000))]);clearTimeout(timer);
   assert.equal(connection.kind,'tailscale','fastest verified health response wins');
+  assert.equal(sockets.length,2,'working IP routes must win before the optional Serve fallback is opened');
   assert.equal(sockets[0].readyState,3,'losing route is closed');
   let lost=false;connection.onLost=()=>lost=true;connection.socket.close();assert.equal(lost,true);
  } finally{attempt?.cancel();globalThis.WebSocket=original;}

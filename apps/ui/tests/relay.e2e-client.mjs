@@ -104,7 +104,6 @@ vm.runInContext(compile('../src/p2p/directRoutes.ts'),directContext);
 const hubStore = {
   normalizeOrigin: (value) => value,
   getSavedHubSessionToken: () => token,
-  loadClientCustomICEServers: () => [],
   loadSavedQRCredentials: () => [],
 };
 const context = vm.createContext({

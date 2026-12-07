@@ -48,11 +48,14 @@ export async function createDirectAttempt(
 ) {
   const handshake = await createRelayHandshake(hostID, sessionID, pinnedKey);
   const sockets = new Set<WebSocket>();
+  const fallbackTimers = new Set<ReturnType<typeof setTimeout>>();
   let cancelled = false,
     answerAccepted = false,
     winner: DirectConnection | undefined;
   const cancel = () => {
     cancelled = true;
+    for (const timer of fallbackTimers) clearTimeout(timer);
+    fallbackTimers.clear();
     for (const socket of sockets) {
       try {
         socket.close();
@@ -89,13 +92,14 @@ export async function createDirectAttempt(
     const candidates: Candidate[] = JSON.parse(answer.payload);
     if (!Array.isArray(candidates) || candidates.length > 8 || cancelled) return;
     answerAccepted = true;
-    for (const candidate of candidates) {
+    const openCandidate = (candidate: Candidate) => {
+      if (cancelled || winner) return;
       if (
         !allowedDirectURL(candidate.url) ||
         !['lan', 'tailscale'].includes(candidate.kind) ||
         !/^[A-Za-z0-9_-]{43}$/.test(candidate.ticket)
       )
-        continue;
+        return;
       let socket: WebSocket;
       try {
         // New Chromium can request local-network access explicitly (including
@@ -111,7 +115,7 @@ export async function createDirectAttempt(
           }
         } else socket = new WebSocket(candidate.url);
       } catch {
-        continue;
+        return;
       }
       sockets.add(socket);
       let connection: DirectConnection | undefined, transport: RelayTransport | undefined;
@@ -211,6 +215,8 @@ export async function createDirectAttempt(
                   }
                   clearTimeout(timer);
                   winner = connection;
+                  for (const timer of fallbackTimers) clearTimeout(timer);
+                  fallbackTimers.clear();
                   rpc.onmessage = null;
                   for (const other of sockets) {
                     if (other !== socket) {
@@ -245,6 +251,17 @@ export async function createDirectAttempt(
           stop();
         }
       };
+    };
+    // Raw LAN / tailnet IPs get the first attempt. Existing HTTPS Serve is a
+    // browser-compatibility fallback, never a prerequisite for the IP routes.
+    for (const candidate of candidates) {
+      if (candidate.url?.startsWith('wss:')) {
+        const timer = setTimeout(() => {
+          fallbackTimers.delete(timer);
+          openCandidate(candidate);
+        }, 250);
+        fallbackTimers.add(timer);
+      } else openCandidate(candidate);
     }
   };
   return { offer: { ...handshake.offer, type: 'route.offer', lease: true }, accept, cancel };

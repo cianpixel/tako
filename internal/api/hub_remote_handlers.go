@@ -9,7 +9,7 @@ import (
 
 func (s *Server) handleHubStatus(w http.ResponseWriter, r *http.Request) {
 	if s.P2P == nil {
-		writeJSON(w, http.StatusOK, p2p.HubStatusSnapshot{CustomICEServers: []p2p.ICEServerEntry{}})
+		writeJSON(w, http.StatusOK, p2p.HubStatusSnapshot{})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.P2P.Status())
@@ -36,9 +36,9 @@ func (s *Server) handleHubConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"user_code":   userCode,
-		"verify_url":  verifyURL,
-		"expires_at":  exp,
+		"user_code":  userCode,
+		"verify_url": verifyURL,
+		"expires_at": exp,
 	})
 }
 
@@ -50,25 +50,6 @@ func (s *Server) handleHubDisconnect(w http.ResponseWriter, r *http.Request) {
 		s.P2P.DisconnectHub()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (s *Server) handleHubUpdateICE(w http.ResponseWriter, r *http.Request) {
-	if !s.requireLocalDesktop(w, r) {
-		return
-	}
-	if s.P2P == nil {
-		writeErr(w, http.StatusNotImplemented, "P2P_DISABLED", "P2P manager is not initialized")
-		return
-	}
-	var body struct {
-		CustomICEServers []p2p.ICEServerEntry `json:"custom_ice_servers"`
-	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384)).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "BAD_JSON", err.Error())
-		return
-	}
-	s.P2P.UpdateCustomICEServers(body.CustomICEServers)
-	writeJSON(w, http.StatusOK, s.P2P.Status())
 }
 
 func (s *Server) handleHubCreateQRInvite(w http.ResponseWriter, r *http.Request) {
