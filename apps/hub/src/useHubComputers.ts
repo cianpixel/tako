@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { P2PSessionController } from '@tako/remote/p2pSession';
+import type { P2PSessionController } from '@tako/remote/p2pSession';
+import type { P2PConnectPhase, P2PRouteMode } from '@tako/remote/p2pSession';
+import { connectedComputer, preparedComputer, releaseComputer } from './hubConnections';
 import type { HubHostInfo } from '@tako/remote/hubStore';
 import { resolveTerminalProvider } from '@tako/remote/terminalProvider';
 
@@ -45,6 +47,8 @@ export interface ComputerSnapshot {
   terminals?: HubAgent[];
   usage?: HubUsage;
   updatedAt?: number;
+  connectionPhase?: P2PConnectPhase;
+  routeMode?: P2PRouteMode;
 }
 
 /** Each PC keeps its own encrypted connection. Catalog reads never mount its UI. */
@@ -54,9 +58,9 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
       string,
       {
         client: P2PSessionController;
-        connecting?: Promise<void>;
         events?: WebSocket;
         refreshTimer?: number;
+        unsubscribe?: () => void;
       }
     >(),
   );
@@ -70,10 +74,11 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
     active.current = true;
     return () => {
       active.current = false;
-      for (const entry of clients.current.values()) {
+      for (const [id, entry] of clients.current) {
         window.clearTimeout(entry.refreshTimer);
         entry.events?.close();
-        entry.client.disconnect();
+        entry.unsubscribe?.();
+        releaseComputer(origin, id);
       }
       clients.current.clear();
     };
@@ -82,16 +87,39 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
     async (host: HubHostInfo) => {
       if (!host.online) throw new Error('Computer is offline.');
       let entry = clients.current.get(host.id);
+      const prepared = preparedComputer(origin, host);
+      if (entry && entry.client !== prepared.client) {
+        entry.unsubscribe?.();
+        entry.events?.close();
+        clients.current.delete(host.id);
+        entry = undefined;
+      }
       if (!entry) {
-        entry = { client: new P2PSessionController(true) };
+        entry = { client: prepared.client };
         clients.current.set(host.id, entry);
-      }
-      if (!entry.client.isActive()) {
-        entry.connecting ??= entry.client.connect(origin, host).finally(() => {
-          entry!.connecting = undefined;
+        entry.unsubscribe = entry.client.subscribe((state) => {
+          if (!active.current) return;
+          setComputers((old) => ({
+            ...old,
+            [host.id]: {
+              ...old[host.id],
+              host,
+              state:
+                state.phase === 'connected' && old[host.id]?.updatedAt
+                  ? 'ready'
+                  : state.phase === 'failed'
+                    ? 'error'
+                    : 'connecting',
+              connectionPhase: state.phase,
+              routeMode: state.routeMode,
+              error: state.error,
+            },
+          }));
         });
-        await entry.connecting;
       }
+      const client = await connectedComputer(origin, host);
+      if (!active.current || client !== entry.client || clients.current.get(host.id) !== entry)
+        throw new Error('The selected computer changed while connecting.');
       if (!entry.events || entry.events.readyState === 3) {
         try {
           entry.events = entry.client.openRealtimeSocket('/api/v1/events');
@@ -134,7 +162,11 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
         }
         const result = await response.json().catch(() => {
           if (response.ok)
-            throw new Error(init?.method && init.method!=='GET'?'The result is unknown because the PC response was interrupted. Refresh this computer before trying again.':'The PC response was interrupted. Refresh to try again.');
+            throw new Error(
+              init?.method && init.method !== 'GET'
+                ? 'The result is unknown because the PC response was interrupted. Refresh this computer before trying again.'
+                : 'The PC response was interrupted. Refresh to try again.',
+            );
           return {};
         });
         if (!response.ok)
@@ -189,6 +221,8 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
                 ...old[host.id],
                 host,
                 state: 'ready',
+                connectionPhase: clients.current.get(host.id)?.client.getState().phase,
+                routeMode: clients.current.get(host.id)?.client.getState().routeMode,
                 error: undefined,
                 ...result,
                 updatedAt: Date.now(),
@@ -233,12 +267,22 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
   }, [hostKey, refresh]);
   useEffect(() => {
     const resume = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible') {
+        void Promise.all(
+          [...clients.current.values()].map((entry) => entry.client.checkConnection()),
+        )
+          .then(() => refresh())
+          .catch(() => {});
+      }
     };
     document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', resume);
+    window.addEventListener('pageshow', resume);
     const timer = window.setInterval(resume, 20000);
     return () => {
       document.removeEventListener('visibilitychange', resume);
+      window.removeEventListener('online', resume);
+      window.removeEventListener('pageshow', resume);
       window.clearInterval(timer);
     };
   }, [refresh]);
@@ -248,7 +292,8 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
       if (!ids.has(id)) {
         window.clearTimeout(entry.refreshTimer);
         entry.events?.close();
-        entry.client.disconnect();
+        entry.unsubscribe?.();
+        releaseComputer(origin, id);
         clients.current.delete(id);
       }
     setComputers((old) => Object.fromEntries(Object.entries(old).filter(([id]) => ids.has(id))));
@@ -258,7 +303,8 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
     if (entry) {
       window.clearTimeout(entry.refreshTimer);
       entry.events?.close();
-      entry.client.disconnect();
+      entry.unsubscribe?.();
+      releaseComputer(origin, id);
       clients.current.delete(id);
     }
     setComputers((old) => (old[id] ? { ...old, [id]: { ...old[id], state: 'offline' } } : old));

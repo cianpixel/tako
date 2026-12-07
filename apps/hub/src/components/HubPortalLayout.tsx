@@ -27,6 +27,7 @@ import { HOME_TAB_ICONS, type HomeTabId } from './HubHomeIcons';
 import { parseQRPairOffer } from '@tako/remote/hubStore';
 import { TakoLogo } from '../../../ui/src/components/TakoLogo';
 import type { HubHostInfo, HubUser, HubPublicConfig } from '@tako/remote/hubStore';
+import type { P2PRouteMode, P2PConnectPhase } from '@tako/remote/p2pSession';
 import './hubPortal.css';
 
 type Page = 'computers' | 'pair' | 'settings';
@@ -52,7 +53,7 @@ interface Props {
   initialPairCode?: string | null;
   onPairCodeConsumed: () => void;
   onDisconnect: (host: HubHostInfo) => void;
-  onDiagnostics: (host: HubHostInfo) => { state: string; error?: string; updatedAt?: number };
+  onDiagnostics: (host: HubHostInfo) => { state: string; error?: string; updatedAt?: number; connectionPhase?: P2PConnectPhase; routeMode?: P2PRouteMode };
   onPair: (
     offer: import('@tako/remote/hubStore').ParsedQRPairOffer,
     signal: AbortSignal,
@@ -305,6 +306,10 @@ export function HubPortalLayout(props: Props) {
                 <div className="hub-host-list">
                   {filtered.map((host) => {
                     const connecting = props.connectingHostId === host.id;
+                    const connection = props.onDiagnostics(host);
+                    const ready = host.online && connection.connectionPhase === 'connected';
+                    const checking = host.online && !ready && connection.state !== 'error';
+                    const route = connection.routeMode && ({lan:'LAN',tailscale:'Tailscale',direct:'P2P',hub:'Relay'}[connection.routeMode]);
                     return (
                       <article
                         key={host.id}
@@ -351,11 +356,11 @@ export function HubPortalLayout(props: Props) {
                           aria-label={`Open ${host.name}`}
                         >
                           <span className="hub-status-slot">
-                            {connecting ? (
+                            {connecting || checking ? (
                               <Loader2 size={13} className="animate-spin" />
                             ) : (
                               <span
-                                className={`hub-status-dot ${host.online ? 'is-online' : ''}`}
+                                className={`hub-status-dot ${ready ? 'is-online' : ''}`}
                               />
                             )}
                           </span>
@@ -365,7 +370,9 @@ export function HubPortalLayout(props: Props) {
                               {connecting
                                 ? 'Connecting?'
                                 : host.online
-                                  ? `${host.active_terminals} active terminal${host.active_terminals === 1 ? '' : 's'}`
+                                  ? ready
+                                    ? `${route || 'Connected'} · ${host.active_terminals} active terminal${host.active_terminals === 1 ? '' : 's'}`
+                                    : checking ? 'Checking connection...' : 'Connection unavailable'
                                   : `Offline · ${lastSeen(host.last_seen_at).replace('Seen ', '')}`}
                             </span>
                           </span>
@@ -653,6 +660,10 @@ export function HubPortalLayout(props: Props) {
             <dd>{diagnosticHost.online ? 'Online' : 'Offline'}</dd>
             <dt>Connection</dt>
             <dd>{props.onDiagnostics(diagnosticHost).state}</dd>
+            <dt>Verified route</dt>
+            <dd>{props.onDiagnostics(diagnosticHost).connectionPhase === 'connected'
+              ? props.onDiagnostics(diagnosticHost).routeMode === 'hub' ? 'Relay' : props.onDiagnostics(diagnosticHost).routeMode === 'direct' ? 'P2P' : props.onDiagnostics(diagnosticHost).routeMode === 'lan' ? 'LAN' : 'Tailscale'
+              : 'Not verified'}</dd>
             <dt>Last data received</dt>
             <dd>
               {props.onDiagnostics(diagnosticHost).updatedAt

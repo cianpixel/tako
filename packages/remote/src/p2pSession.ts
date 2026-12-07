@@ -305,8 +305,26 @@ export class P2PSessionController {
   private cancelConnect: (() => void) | null = null;
   private recoveryTimer: number | undefined;
   private verifiedHostId: string | null = null;
-  private checkingConnection = false;
+  private checkingConnection: Promise<void> | null = null;
   private authorizationRevoked = false;
+  private lastResponseAt = 0;
+
+  public hasFreshConnection(maxAge = 5000): boolean {
+    return this.state.phase === 'connected' && this.isActive() && Date.now() - this.lastResponseAt < maxAge;
+  }
+  private connectionProvider?: (origin: string, host: HubHostInfo) => Promise<P2PSessionController>;
+  private sharedConnection: P2PSessionController | null = null;
+  private sharedUnsubscribe?: () => void;
+  private sharedCalls = new Set<() => void>();
+  private sharedChannels = new Set<RTCDataChannel>();
+
+  public setConnectionProvider(provider: (origin: string, host: HubHostInfo) => Promise<P2PSessionController>): void {
+    this.connectionProvider = provider;
+  }
+
+  public usesConnection(source: P2PSessionController): boolean {
+    return this.sharedConnection === source;
+  }
   private lastSuccessfulRoute?: {
     origin: string; hostID: string; publicKey: string; network: string;
     mode: P2PRouteMode; at: number;
@@ -343,15 +361,21 @@ export class P2PSessionController {
     }
   }
 
-  public async checkConnection(): Promise<void> {
-    if (!this.state.host || this.checkingConnection || this.authorizationRevoked) return;
+  public checkConnection(): Promise<void> {
+    if (this.sharedConnection) return this.sharedConnection.checkConnection();
+    if (this.checkingConnection) return this.checkingConnection;
+    this.checkingConnection = this.performConnectionCheck().finally(() => { this.checkingConnection = null; });
+    return this.checkingConnection;
+  }
+
+  private async performConnectionCheck(): Promise<void> {
+    if (!this.state.host || this.authorizationRevoked) return;
     if (this.state.phase === 'failed' || this.state.phase === 'reconnecting') {
       if (this.cancelConnect || this.recoveryTimer !== undefined) return;
       this.scheduleRecovery(0);
       return;
     }
     if (!this.isActive()) return;
-    this.checkingConnection = true;
     const generation = this.generation;
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 4000);
@@ -359,15 +383,19 @@ export class P2PSessionController {
       const response = await this.fetchOverP2P('/api/v1/health', { signal: controller.signal });
       if (!response.ok) throw new Error('Host health check failed');
       await response.arrayBuffer();
+      this.lastResponseAt = Date.now();
     } catch {
       if (generation === this.generation) this.scheduleRecovery(0);
     } finally {
       window.clearTimeout(timer);
-      this.checkingConnection = false;
     }
   }
 
   private scheduleRecovery(delay = 250): void {
+    if (this.sharedConnection) {
+      this.sharedConnection.scheduleRecovery(delay);
+      return;
+    }
     if (!this.state.host) return;
     const { hubOrigin, host } = this.state;
     this.closeTransport();
@@ -403,6 +431,7 @@ export class P2PSessionController {
   public isActive(): boolean {
     const parent = getParentP2PBridge();
     if (parent) return parent.isActive();
+    if (this.sharedConnection) return this.sharedConnection.isActive();
     return (
       (this.state.phase === 'connected' ||
         this.state.phase === 'syncing-ui' ||
@@ -557,6 +586,15 @@ export class P2PSessionController {
     this.recoveryTimer = undefined;
     this.cancelConnect?.();
     this.cancelConnect = null;
+    this.sharedUnsubscribe?.();
+    this.sharedUnsubscribe = undefined;
+    this.sharedConnection = null;
+    for (const stop of [...this.sharedCalls]) stop();
+    this.sharedCalls.clear();
+    for (const channel of this.sharedChannels) {
+      try { channel.close(); } catch {}
+    }
+    this.sharedChannels.clear();
     if (this.signalWs) {
       this.signalWs.onclose = this.signalWs.onerror = this.signalWs.onmessage = null;
       try {
@@ -656,7 +694,86 @@ export class P2PSessionController {
     }
   }
 
+  /** Workspace owns its UI and streams; the catalog owns the authenticated transport. */
+  private async connectShared(originRaw: string, host: HubHostInfo, recovering: boolean): Promise<void> {
+    this.closeTransport();
+    const generation = this.generation;
+    const origin = normalizeOrigin(originRaw);
+    if (!recovering) {
+      this.hostUIRoot = '';
+      this.verifiedHostId = null;
+    }
+    this.updateState({ phase: recovering ? 'reconnecting' : 'signaling', hubOrigin: origin, host,
+      ...(!recovering ? {hostUiUrl: undefined, hostBuildId: undefined, hostUIAssets: undefined} : {}), error: undefined });
+    await new Promise<void>((resolve, reject) => {
+      let completed = false;
+      let epoch = 0;
+      let preparing = false;
+      const current = () => generation === this.generation;
+      const fail = (message: string) => {
+        if (!current()) return;
+        this.cancelConnect = null;
+        this.closeTransport();
+        this.updateState({phase: 'failed', error: message});
+        if (!completed) { completed = true; reject(new Error(message)); }
+      };
+      this.cancelConnect = () => {
+        if (!completed) { completed = true; reject(new Error('P2P connection cancelled')); }
+      };
+      const savedKey = loadSavedQRCredentials(origin).find(c => c.hostId === host.id)?.publicKey;
+      if (savedKey && host.public_key && savedKey !== host.public_key) {
+        fail('The PC identity changed since pairing. Verify the PC and pair again.');
+        return;
+      }
+      void this.connectionProvider!(origin, host).then(source => {
+        if (!current()) return;
+        const identity = source.getState();
+        const pinnedKey = loadSavedQRCredentials(origin).find(c => c.hostId === host.id)?.publicKey || host.public_key;
+        if (source === this || !source.headless || identity.host?.id !== host.id || identity.hubOrigin !== origin ||
+          (pinnedKey && identity.host.public_key !== pinnedKey)) {
+          fail('The prepared connection does not match the selected PC identity.');
+          return;
+        }
+        this.sharedConnection = source;
+        const sync = (state: ActiveP2PHostState) => {
+          if (!current()) return;
+          if (state.phase === 'idle' || state.phase === 'failed' || state.host?.id !== host.id) {
+            fail(state.error || 'The prepared PC connection was closed.');
+            return;
+          }
+          if (state.phase !== 'connected' || !source.isActive()) {
+            epoch++;
+            preparing = false;
+            for (const channel of this.sharedChannels) { try { channel.close(); } catch {} }
+            this.sharedChannels.clear();
+            this.updateState({phase: this.verifiedHostId || state.phase === 'connected' ? 'reconnecting' : state.phase,
+              routeMode: state.routeMode, error: state.error});
+            return;
+          }
+          if (preparing) return;
+          preparing = true;
+          const job = ++epoch;
+          this.updateState({phase: this.verifiedHostId ? 'reconnecting' : 'syncing-ui', routeMode: state.routeMode, error: undefined});
+          void this.prepareHostUIBundle().then(bundle => {
+            if (!current() || job !== epoch) return;
+            preparing = false;
+            this.verifiedHostId = host.id;
+            this.cancelConnect = null;
+            try { localStorage.setItem(LAST_HOST_KEY, JSON.stringify({hubOrigin: origin, host: state.host})); } catch {}
+            this.updateState({phase: 'connected', host: state.host, routeMode: state.routeMode, ...bundle, error: undefined});
+            if (!completed) { completed = true; resolve(); }
+          }).catch(error => {
+            if (current() && job === epoch) fail(error instanceof Error ? error.message : String(error));
+          });
+        };
+        this.sharedUnsubscribe = source.subscribe(sync);
+        sync(source.getState());
+      }).catch(error => fail(error instanceof Error ? error.message : String(error)));
+    });
+  }
+
   public async connect(hubOriginRaw: string, host: HubHostInfo, recovering = false): Promise<void> {
+    if (!this.headless && this.connectionProvider) return this.connectShared(hubOriginRaw, host, recovering);
     if (!recovering) {
       this.authorizationRevoked = false;
       this.hostUIRoot = '';
@@ -807,6 +924,7 @@ export class P2PSessionController {
         ready = true;
         initializing = false;
         this.verifiedHostId = host.id;
+        this.lastResponseAt = Date.now();
         this.lastSuccessfulRoute = {
           origin: hubOrigin, hostID: host.id, publicKey: host.public_key || '',
           network: this.networkHint(), mode: routeMode, at: Date.now(),
@@ -1152,6 +1270,7 @@ export class P2PSessionController {
             this.pendingRPC.delete(frame.seq);
           }
         } else if (frame.t === 'res_end') {
+          this.lastResponseAt = Date.now();
           this.pendingRPC.delete(frame.seq);
           pending.cb.onEnd();
         } else if (frame.t === 'res_err') {
@@ -1185,6 +1304,25 @@ export class P2PSessionController {
     const parent = getParentP2PBridge();
     if (parent) {
       return parent.rawRPC(method, path, headers, bodyBytes, cb);
+    }
+
+    if (this.sharedConnection) {
+      this.keepServiceWorkerWarm();
+      let finished = false;
+      let cancelRemote = () => {};
+      const finish = () => { finished = true; this.sharedCalls.delete(retire); };
+      const retire = () => {
+        if (finished) return;
+        finish(); cancelRemote(); cb.onError('P2P session disconnected');
+      };
+      this.sharedCalls.add(retire);
+      cancelRemote = this.sharedConnection.rawRPC(method, path, headers, bodyBytes, {
+        onHead: (status, headers) => { if (!finished) cb.onHead(status, headers); },
+        onChunk: bytes => { if (!finished) cb.onChunk(bytes); },
+        onEnd: () => { if (!finished) { finish(); cb.onEnd(); } },
+        onError: message => { if (!finished) { finish(); cb.onError(message); } },
+      });
+      return () => { if (!finished) { finish(); cancelRemote(); } };
     }
 
     const dc = this.rpcChannel;
@@ -1296,6 +1434,11 @@ export class P2PSessionController {
     const parent = getParentP2PBridge();
     if (parent) {
       return parent.createRawDataChannel(label);
+    }
+    if (this.sharedConnection) {
+      const channel = this.sharedConnection.createRawDataChannel(label);
+      if (channel) this.sharedChannels.add(channel);
+      return channel;
     }
     if (this.relay) return this.relay.createChannel(label);
     if (!this.pc) return null;

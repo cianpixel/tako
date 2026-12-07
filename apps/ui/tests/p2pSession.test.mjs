@@ -5,6 +5,9 @@ import vm from 'node:vm';
 import ts from 'typescript';
 
 const source = readFileSync(new URL('../../../packages/remote/src/p2pSession.ts', import.meta.url), 'utf8');
+const poolOutput = ts.transpileModule(readFileSync(new URL('../../hub/src/hubConnections.ts', import.meta.url), 'utf8'), {
+  compilerOptions: {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS},
+}).outputText;
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 });
@@ -103,6 +106,7 @@ function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWork
     Request, Response, ReadableStream, AbortController, AbortSignal, DOMException,
     ArrayBuffer, Uint8Array, DataView, TextEncoder, URL, URLSearchParams, Map, Blob,
     btoa, atob, console,
+    Date: class extends Date { static now() { return now; } },
   });
   vm.runInContext(outputText, context);
   const session = headless ? new context.exports.P2PSessionController(true) : context.exports.p2pSession;
@@ -131,8 +135,102 @@ function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWork
     if (promise) await promise;
     return { peer, rpc };
   };
-  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush, openDirect, cachedHTML };
+  const installPool = () => {
+    const exports = {};
+    const run = vm.runInContext('(function(exports,require){' + poolOutput + '\n})', context);
+    run(exports, name => name.includes('p2pSession') ? context.exports : hubStore);
+    return exports;
+  };
+  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush, openDirect, cachedHTML, installPool };
 }
+
+async function warmCatalog(f,pool,computer=host) {
+ const pending=pool.connectedComputer(origin,computer);
+ await f.sockets.at(-1).deliver({type:'signal.ready',session_id:'prepared',routes_supported:true,relay_supported:true});
+ const peer=f.peers.at(-1),rpc=peer.channels[0];
+ await rpc.open();await pending;
+ return {peer,rpc,client:pool.preparedComputer(origin,computer).client};
+}
+
+test('Feed and workspace share one verified transport and keep separate RPC/channel lifetimes',async()=>{
+ const f=fixture(),pool=f.installPool();
+ const {rpc,peer,client}=await warmCatalog(f,pool);
+ assert.equal(f.cachedHTML.size,0,'background connection must not load workspace UI');
+ assert.equal(f.storage.has('tako_p2p_last_host_v1'),false,'background connection must not select a workspace');
+ const opening=f.session.connect(origin,host);await f.flush();
+ const manifest=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ assert.ok(manifest,'workspace manifest must use the existing Feed RPC channel');
+ rpc.respond(manifest.seq,{build_id:'same-build',index_html:'<html></html>'});await opening;
+ assert.equal(f.sockets.length,1);assert.equal(f.peers.length,1);
+ assert.equal(client.getState().hostUiUrl,undefined,'catalog remains headless');
+ const feedChannel=client.createRawDataChannel('feed-events');
+ const terminal=f.session.createRawDataChannel('workspace-terminal');
+ let feedFinished=false,workspaceStopped=false;
+ client.rawRPC('GET','/feed',{},new Uint8Array(),{onHead(){},onChunk(){},onEnd(){feedFinished=true},onError(){throw Error('workspace exit cancelled Feed')}});
+ f.session.rawRPC('GET','/workspace',{},new Uint8Array(),{onHead(){},onChunk(){},onEnd(){},onError(){workspaceStopped=true}});
+ const feed=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/feed');
+ f.session.disconnect();
+ assert.equal(workspaceStopped,true);assert.equal(terminal.readyState,'closed');
+ assert.notEqual(feedChannel.readyState,'closed');assert.equal(rpc.readyState,'open');assert.notEqual(peer.connectionState,'closed');
+ rpc.respond(feed.seq,{ok:true});assert.equal(feedFinished,true);
+ assert.equal(client.isActive(),true,'returning to Feed must retain the authenticated connection');
+ pool.releaseComputer(origin,host.id);
+});
+
+test('pool deduplicates stale health probes and recovers a silent socket before promotion',async()=>{
+ const f=fixture(),pool=f.installPool();const {rpc,client}=await warmCatalog(f,pool);
+ await f.tick(6000);
+ await Promise.all([pool.connectedComputer(origin,host),pool.connectedComputer(origin,host),pool.connectedComputer(origin,host)]);
+ assert.equal(rpc.sent.map(JSON.parse).filter(frame=>frame.path==='/api/v1/health').length,2,'one initial health probe and one shared freshness check');
+ assert.equal(f.sockets.length,1);
+ await f.tick(6000);rpc.blackhole=true;
+ const pending=pool.connectedComputer(origin,host);await f.flush();await f.tick(4000);
+ assert.equal(f.sockets.length,2,'silent prepared connection must recover instead of being promoted as ready');
+ await f.sockets.at(-1).deliver({type:'signal.ready',session_id:'recovered',relay_supported:true});
+ await f.peers.at(-1).channels[0].open();
+ assert.equal(await pending,client);assert.equal(client.isActive(),true);
+ pool.releaseComputer(origin,host.id);
+});
+
+test('a shared workspace follows one transport recovery without another ICE negotiation',async()=>{
+ const f=fixture(),pool=f.installPool();const {peer,rpc}=await warmCatalog(f,pool);
+ const opening=f.session.connect(origin,host);await f.flush();
+ rpc.respond(rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest').seq,{build_id:'same-build',index_html:'<html></html>'});await opening;
+ const previousUI=f.session.getState().hostUiUrl;
+ peer.connectionState='failed';peer.onconnectionstatechange();
+ assert.equal(f.session.getState().phase,'reconnecting');assert.equal(f.session.getState().hostUiUrl,previousUI);
+ await f.tick(250);assert.equal(f.sockets.length,2);
+ await f.sockets.at(-1).deliver({type:'signal.ready',session_id:'recovered',relay_supported:true});
+ const next=f.peers.at(-1).channels[0];await next.open();await f.flush();
+ next.respond(next.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest').seq,{build_id:'same-build',index_html:'<html></html>'});await f.flush();
+ assert.equal(f.session.getState().phase,'connected');assert.equal(f.sockets.length,2);assert.equal(f.peers.length,2);
+ assert.equal(f.session.getState().hostUiUrl,previousUI,'stable build must keep the mounted workspace');
+ pool.releaseComputer(origin,host.id);assert.equal(f.session.getState().phase,'idle');
+});
+
+test('a provider cannot attach the wrong PC to the workspace',async()=>{
+ const f=fixture(),pool=f.installPool();const {client,rpc}=await warmCatalog(f,pool,{...host,id:'other-pc'});
+ f.session.setConnectionProvider(async()=>client);
+ await assert.rejects(f.session.connect(origin,host),/does not match/);
+ assert.equal(rpc.sent.map(JSON.parse).filter(frame=>frame.path==='/api/v1/ui-bundle/manifest').length,0);
+ assert.equal(client.isActive(),true,'identity rejection must not destroy another PC catalog');
+ pool.releaseComputer(origin,'other-pc');
+});
+
+test('concurrent Feed reads and a relay workspace share a single encrypted handshake',async()=>{
+ const f=fixture(),pool=f.installPool();
+ const reads=[pool.connectedComputer(origin,host),pool.connectedComputer(origin,host),pool.connectedComputer(origin,host)];
+ assert.equal(f.sockets.length,1,'parallel catalog requests must share preparation');
+ await f.sockets[0].deliver({type:'signal.ready',session_id:'prepared-relay',routes_supported:true,relay_supported:true});
+ await f.tick(800);await f.sockets[0].deliver({type:'relay.answer'});
+ const rpc=f.relays[0].channels[0];await rpc.open();await Promise.all(reads);
+ const opening=f.session.connect(origin,host);await f.flush();
+ const manifest=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ rpc.respond(manifest.seq,{build_id:'same-build',index_html:'<html></html>'});await opening;
+ assert.equal(f.session.getState().routeMode,'hub');assert.equal(f.sockets.length,1);assert.equal(f.relays.length,1);
+ assert.equal(f.sockets[0].sent.map(JSON.parse).filter(frame=>frame.type==='relay.offer').length,1);
+ pool.releaseComputer(origin,host.id);
+});
 
 test('blocked direct connection falls back automatically, and relay recovery keeps the same PC', async () => {
   const f=fixture();const connecting=f.session.connect(origin,host);const ws=f.sockets[0];

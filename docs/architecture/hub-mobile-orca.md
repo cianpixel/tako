@@ -26,7 +26,29 @@ The current reference scanner is full-bleed with a camera footer and Paste actio
 it differs from the older screenshot's instructional page. Prefer the checked-in
 mobile source when resolving that difference.
 
-## Backend dependencies
+## Prepared PC connections
+
+`apps/hub/src/hubConnections.ts` owns one headless authenticated transport per
+Hub origin and PC identity. Feed/Agents/Bots/Usage and the selected workspace
+reuse it, including concurrent initial requests and restoration of the last PC.
+The workspace controller keeps its own Service Worker scope, UI manifest/cache,
+pending RPC cancellation and terminal channels. Returning to Feed closes only
+workspace requests/channels; removing the PC releases the shared transport too.
+
+A transport with a successful response in the last five seconds can be reused
+immediately. Older transports share a bounded health check; dead transports
+recover once before promotion. Catalog lifecycle handlers probe on resume/online
+and keep route availability separate from the Hub presence flag. Cards show
+verified LAN, Tailscale, P2P or Relay, or Checking/Unavailable. Transport recovery
+keeps the mounted workspace for an unchanged build and propagates state through
+one subscription instead of starting another ICE/relay handshake.
+
+`apps/ui/tests/p2pSession.test.mjs` exercises the actual shared controller/pool
+with simulated RTC/relay channels: one handshake, simultaneous reads, stale and
+silent sockets, recovery, identity rejection and independent cancellation.
+`hubRouteReadiness.browser.js` verifies the phone card states in a real browser.
+
+## PC workloads
 
 Tako already has native session history, terminal activity, accounts and quota
 APIs. The implementation adds PC-owned Bots and Automations services with

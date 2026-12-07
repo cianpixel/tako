@@ -392,6 +392,8 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           state: catalog.computers[host.id]?.state || 'offline',
           error: catalog.computers[host.id]?.error,
           updatedAt: catalog.computers[host.id]?.updatedAt,
+          connectionPhase: catalog.computers[host.id]?.connectionPhase,
+          routeMode: catalog.computers[host.id]?.routeMode,
         })}
         agentsBadge={Object.values(catalog.computers).reduce(
           (count, pc) =>
