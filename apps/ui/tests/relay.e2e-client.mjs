@@ -136,28 +136,37 @@ try {
   assert.deepEqual(await health.json(), { status: 'ok' });
   const upload = new Uint8Array(6 * 1024 * 1024);
   for (let i = 0; i < upload.length; i++) upload[i] = i % 251;
-  const echo = await session.fetchOverP2P('/api/v1/echo', { method: 'POST', body: upload });
+  const echoRequest = session.fetchOverP2P('/api/v1/echo', { method: 'POST', body: upload });
+  const rpcBurst = Promise.all(Array.from({length: 32}, async () => {
+    const reply = await session.fetchOverP2P('/api/v1/health');
+    assert.deepEqual(await reply.json(), {status:'ok'});
+  }));
+  const [echo] = await Promise.all([echoRequest, rpcBurst]);
   assert.deepEqual(
     new Uint8Array(await echo.arrayBuffer()),
     upload,
     'large upload must keep chunk order with bounded queues',
   );
-  const socket = session.openRealtimeSocket('/api/v1/events');
+  const socket = session.openRealtimeSocket('/api/v1/terminals/test/stream');
   let replayBytes = 0,
-    messages = 0;
+    messages = 0,
+    keyboardEcho = false;
   await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('terminal relay timed out')), 10000);
     socket.onerror = () => reject(new Error('terminal socket error'));
     socket.onmessage = (event) => {
       if (typeof event.data === 'string') {
         if (event.data === 'keyboard input') {
-          clearTimeout(timer);
-          resolve();
+          keyboardEcho = true;
           return;
         }
         assert.deepEqual(JSON.parse(event.data), { t: 'small-output' });
         messages++;
         if (messages === 100) socket.send('keyboard input');
+      } else if (keyboardEcho) {
+        assert.equal(new TextDecoder().decode(event.data), 'live output');
+        clearTimeout(timer);
+        resolve();
       } else replayBytes += event.data.byteLength;
     };
   });
@@ -168,7 +177,7 @@ try {
   // relayTransport.test.mjs verifies batching in isolation; this test checks
   // complete, ordered delivery through the actual host and Hub.
   console.log(
-    `Encrypted Hub relay passed: RPC, 6 MiB upload, 2 MiB replay, 100 batched messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
+    `Encrypted Hub relay passed: 32 concurrent RPCs during 6 MiB upload, 2 MiB replay, 100 batched messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
   );
 } finally {
   session.disconnect();

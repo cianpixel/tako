@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { X } from 'lucide-react';
+import './hubPortal.css';
 
 /** Shared Hub form: the fields scroll while its heading and actions stay visible. */
 export function HubPortalDialog({
@@ -10,6 +11,7 @@ export function HubPortalDialog({
   onSubmit,
   children,
   footer,
+  variant = 'form',
 }: {
   title: string;
   description: string;
@@ -17,15 +19,40 @@ export function HubPortalDialog({
   onClose: () => void;
   onSubmit: (event: React.FormEvent) => void;
   children: React.ReactNode;
-  footer: React.ReactNode;
+  footer?: React.ReactNode;
+  variant?: 'form' | 'actions' | 'confirm';
 }) {
   const titleId = useId();
+  const descriptionId = useId();
+  const formId = useId();
   const ref = useRef<HTMLDivElement>(null);
+  const overlayRef = useRef<HTMLDivElement>(null);
+  const dragStart = useRef<number | null>(null);
   const latest = useRef({ busy, onClose });
   latest.current = { busy, onClose };
   useEffect(() => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const sync = () => {
+      if (!overlayRef.current) return;
+      overlayRef.current.style.height = `${viewport.height}px`;
+      overlayRef.current.style.top = `${viewport.offsetTop}px`;
+    };
+    sync();
+    viewport.addEventListener('resize', sync);
+    viewport.addEventListener('scroll', sync);
+    return () => {
+      viewport.removeEventListener('resize', sync);
+      viewport.removeEventListener('scroll', sync);
+    };
+  }, []);
+  useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
+    const background = document.querySelector<HTMLElement>('.hub-workspace');
+    const wasInert = background?.inert ?? false;
+    if (background) background.inert = true;
     (
+      ref.current?.querySelector<HTMLElement>('[role="switch"]') ||
       ref.current?.querySelector<HTMLElement>('input') ||
       ref.current?.querySelector<HTMLElement>('button')
     )?.focus();
@@ -38,7 +65,7 @@ export function HubPortalDialog({
       if (event.key !== 'Tab') return;
       const controls = Array.from(
         ref.current?.querySelectorAll<HTMLElement>(
-          'button:not(:disabled),input:not(:disabled),a[href]',
+          'button:not(:disabled),input:not(:disabled),select:not(:disabled),summary,a[href]',
         ) || [],
       ).filter((element) => element.getClientRects().length);
       const first = controls[0],
@@ -54,36 +81,75 @@ export function HubPortalDialog({
     document.addEventListener('keydown', handleKey, true);
     return () => {
       document.removeEventListener('keydown', handleKey, true);
-      previous?.focus();
+      if (background) background.inert = wasInert;
+      if (previous?.isConnected) previous.focus({ preventScroll: true });
     };
   }, []);
   return (
-    <div className="hub-modal-backdrop tako-backdrop">
+    <div
+      ref={overlayRef}
+      className="hub-modal-backdrop"
+      onPointerDown={(event) => {
+        if (event.target === event.currentTarget && !latest.current.busy) latest.current.onClose();
+      }}
+    >
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="hub-modal tako-dialog"
+        aria-describedby={description ? descriptionId : undefined}
+        className={`hub-modal hub-modal-${variant}`}
+        tabIndex={-1}
       >
-        <div className="hub-modal-header">
-          <div>
-            <h2 id={titleId}>{title}</h2>
-            <p>{description}</p>
-          </div>
-          <button
-            type="button"
-            className="hub-icon-button"
-            aria-label="Close dialog"
-            disabled={busy}
-            onClick={onClose}
-          >
-            <X size={17} />
-          </button>
+        <div
+          className="hub-sheet-grip"
+          aria-hidden="true"
+          onPointerDown={(event) => {
+            if (latest.current.busy || !window.matchMedia('(max-width: 699px)').matches) return;
+            dragStart.current = event.clientY;
+            event.currentTarget.setPointerCapture(event.pointerId);
+          }}
+          onPointerUp={(event) => {
+            if (
+              dragStart.current !== null &&
+              event.clientY - dragStart.current > 70 &&
+              !latest.current.busy
+            )
+              latest.current.onClose();
+            dragStart.current = null;
+          }}
+          onPointerCancel={() => {
+            dragStart.current = null;
+          }}
+        >
+          <span />
         </div>
-        <form onSubmit={onSubmit} className="hub-modal-form">
-          <div className="hub-modal-body">{children}</div>
-          <div className="hub-modal-footer">{footer}</div>
+        <form id={formId} onSubmit={onSubmit} className="hub-modal-form">
+          <div className="hub-modal-header">
+            <h2 id={titleId}>{title}</h2>
+            {variant === 'actions' && (
+              <button
+                type="button"
+                className="hub-icon-button"
+                aria-label="Close dialog"
+                disabled={busy}
+                onClick={onClose}
+              >
+                <X size={18} />
+              </button>
+            )}
+            {variant === 'form' && <div className="hub-modal-actions">{footer}</div>}
+          </div>
+          <div className="hub-modal-body">
+            {description && (
+              <p id={descriptionId} className="hub-modal-description">
+                {description}
+              </p>
+            )}
+            {children}
+          </div>
+          {variant === 'confirm' && footer && <div className="hub-modal-footer">{footer}</div>}
         </form>
       </div>
     </div>

@@ -3,7 +3,6 @@ import { HubPortalLayout } from './HubPortalLayout';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Computer, Github, KeyRound, Loader2, Lock, X } from 'lucide-react';
 import { HubPortalDialog, HubField } from './HubPortalDialog';
-import { showConfirm, showPrompt } from './AppDialog';
 import {
   clearPairOfferFromLocation,
   extractPairOfferFromLocation,
@@ -325,53 +324,50 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
     }
   };
 
-  const handleRenameHost = async (host: HubHostInfo, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const next = await showPrompt({
-      title: 'Rename Computer',
-      description: 'Enter a display name for this computer on Tako Hub:',
-      defaultValue: host.name,
-      confirmLabel: 'Save',
-    });
-    if (!next || !next.trim() || next.trim() === host.name) return;
-    try {
-      await hubApi.renameHost(hubOrigin, host.id, next.trim());
-      await refreshPortalData(true);
-    } catch (err) {
-      setPortalBanner({
-        tone: 'err',
-        text:
-          err instanceof Error ? err.message : 'Rename failed (sign into Hub account to rename)',
-      });
-    }
+  const [hostEdit, setHostEdit] = useState<{ host: HubHostInfo; kind: 'rename' | 'remove' } | null>(
+    null,
+  );
+  const [hostName, setHostName] = useState('');
+  const [hostBusy, setHostBusy] = useState(false);
+  const hostBusyRef = React.useRef(false);
+  const [hostError, setHostError] = useState('');
+  const handleRenameHost = (host: HubHostInfo, event: React.MouseEvent) => {
+    event.stopPropagation();
+    setHostError('');
+    setHostName(host.name);
+    setHostEdit({ host, kind: 'rename' });
   };
-
-  const handleRemoveHost = async (host: HubHostInfo, e: React.MouseEvent) => {
-    e.stopPropagation();
-    const viaAccount = host.access_via?.includes('account') && Boolean(user);
-    const ok = await showConfirm({
-      title: viaAccount
-        ? `Unlink "${host.name}" from Hub?`
-        : `Remove "${host.name}" from this device?`,
-      description: viaAccount
-        ? 'This removes the computer from your Hub account and revokes all QR pairings for it.'
-        : 'This removes the saved QR pairing credential from this browser.',
-      confirmLabel: viaAccount ? 'Unlink Computer' : 'Remove',
-      danger: true,
-    });
-    if (!ok) return;
-    removeQRCredential(hubOrigin, host.id);
-    if (viaAccount) {
-      try {
-        await hubApi.deleteHost(hubOrigin, host.id);
-      } catch (err) {
-        setPortalBanner({
-          tone: 'err',
-          text: err instanceof Error ? err.message : 'Failed to delete computer',
-        });
+  const handleRemoveHost = (host: HubHostInfo, event: React.MouseEvent) => {
+    event.stopPropagation();
+    setHostError('');
+    setHostEdit({ host, kind: 'remove' });
+  };
+  const handleHostSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!hostEdit || hostBusyRef.current) return;
+    hostBusyRef.current = true;
+    setHostBusy(true);
+    setHostError('');
+    try {
+      const { host, kind } = hostEdit;
+      if (kind === 'rename') {
+        if (!hostName.trim()) return;
+        await hubApi.renameHost(hubOrigin, host.id, hostName.trim());
+      } else {
+        if (host.access_via?.includes('account') && user)
+          await hubApi.deleteHost(hubOrigin, host.id);
+        removeQRCredential(hubOrigin, host.id);
       }
+      await refreshPortalData(true);
+      setHostEdit(null);
+    } catch (error) {
+      setHostError(
+        error instanceof Error ? error.message : 'Could not update computer. Try again.',
+      );
+    } finally {
+      hostBusyRef.current = false;
+      setHostBusy(false);
     }
-    await refreshPortalData(true);
   };
 
   const sortedHosts = useMemo(() => {
@@ -544,6 +540,61 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           </div>
         )}
       </HubPortalLayout>
+
+      {hostEdit && (
+        <HubPortalDialog
+          variant={hostEdit.kind === 'remove' ? 'confirm' : 'form'}
+          title={hostEdit.kind === 'rename' ? 'Rename computer' : `Remove "${hostEdit.host.name}"?`}
+          description={
+            hostEdit.kind === 'rename'
+              ? 'Choose a name for this computer.'
+              : hostEdit.host.access_via?.includes('account') && user
+                ? 'This unlinks the computer from your Hub account and revokes its QR pairings.'
+                : 'This removes the saved pairing from this browser.'
+          }
+          busy={hostBusy}
+          onClose={() => setHostEdit(null)}
+          onSubmit={handleHostSubmit}
+          footer={
+            <>
+              <button
+                type="button"
+                className="hub-button"
+                disabled={hostBusy}
+                onClick={() => setHostEdit(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className={`hub-button ${hostEdit.kind === 'remove' ? 'hub-destructive' : 'hub-primary'}`}
+                disabled={
+                  hostBusy ||
+                  (hostEdit.kind === 'rename' &&
+                    (!hostName.trim() || hostName.trim() === hostEdit.host.name))
+                }
+              >
+                {hostBusy && <Loader2 size={14} className="animate-spin" />}
+                {hostEdit.kind === 'rename' ? 'Save' : 'Remove computer'}
+              </button>
+            </>
+          }
+        >
+          {hostEdit.kind === 'rename' && (
+            <HubField
+              label="Computer name"
+              value={hostName}
+              onChange={(event) => setHostName(event.target.value)}
+              required
+            />
+          )}
+          {hostError && (
+            <p role="alert" className="hub-form-notice is-error">
+              {hostError}
+            </p>
+          )}
+        </HubPortalDialog>
+      )}
 
       {loginModalOpen && (
         <HubPortalDialog

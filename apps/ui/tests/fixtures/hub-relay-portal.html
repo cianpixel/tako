@@ -20,6 +20,8 @@
         ice_servers: [],
         relay_settings: state.settings,
       });
+      hubApi.renameHost = async (_origin, id, name) => { if (state.failRename) throw new Error('Rename failed'); state.renamed = {id, name}; };
+      hubApi.deleteHost = async (_origin, id) => { if (state.failRemove) throw new Error('Remove failed'); state.removed = id; };
       hubApi.me = async () => ({
         authenticated: true,
         user: { id: 'admin', username: 'Admin' },

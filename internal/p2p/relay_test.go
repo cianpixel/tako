@@ -77,7 +77,7 @@ func TestEncryptedRelayWithBrowserClient(t *testing.T) {
 	})
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"status":"ok"}`)) })
 	mux.HandleFunc("POST /api/v1/echo", func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) })
-	mux.HandleFunc("GET /api/v1/events", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("GET /api/v1/terminals/test/stream", func(w http.ResponseWriter, r *http.Request) {
 		socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 		if err != nil {
 			return
@@ -91,6 +91,7 @@ func TestEncryptedRelayWithBrowserClient(t *testing.T) {
 		kind, input, err := socket.Read(r.Context())
 		if err == nil {
 			_ = socket.Write(r.Context(), kind, input)
+			_ = socket.Write(r.Context(), websocket.MessageBinary, []byte("live output"))
 		}
 	})
 	handler := authMgr.GuardMiddleware(mux)

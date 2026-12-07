@@ -433,7 +433,7 @@ export const RemotePanel: React.FC = () => {
                 <dt>P2P wait</dt><dd className="text-right">{hubStatus.relay_settings.p2p_timeout_ms/1000} s</dd>
                 <dt>Output batching</dt><dd className="text-right">{hubStatus.relay_settings.batch_ms===0?'Off':`${hubStatus.relay_settings.batch_ms} ms`}</dd>
                 <dt>Queue per endpoint</dt><dd className="text-right">{hubStatus.relay_settings.queue_limit_mib} MiB</dd>
-                <dt>Unacknowledged packets</dt><dd className="text-right">{hubStatus.relay_settings.max_inflight}</dd>
+                <dt>Send window</dt><dd className="text-right">{Math.min(hubStatus.relay_settings.max_inflight * 64, hubStatus.relay_settings.queue_limit_mib * 1024)} KiB</dd>
               </dl>
             </div>}
 

@@ -14,6 +14,11 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const MAX_RECORD = 96 * 1024;
 const MAX_BATCH = 128 * 1024;
+// The legacy policy value now scales a byte budget rather than blocking after
+// eight tiny RPC fragments. ACK counters remain wire-compatible with old peers.
+const CREDIT_UNIT = 64 * 1024;
+const MIN_CREDIT_CHARGE = 1024;
+const ACK_DELAY_MS = 16;
 const AAD = encoder.encode('tako-relay-v1');
 
 function bytes(value: string): Uint8Array<ArrayBuffer> {
@@ -154,7 +159,8 @@ class RelayChannel {
         : data instanceof ArrayBuffer
           ? new Uint8Array(data)
           : new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-      /^tako-ws:\/api\/v1\/terminals\/[^/?]+\/stream(?:\?|$)/.test(this.label) &&
+      (this.label === 'tako-rpc' ||
+        /^tako-ws:\/api\/v1\/terminals\/[^/?]+\/stream(?:\?|$)/.test(this.label)) &&
         (typeof data === 'string' ? data.length : data.byteLength) <= 4096,
     );
   }
@@ -181,6 +187,8 @@ export class RelayTransport {
   private closed = false;
   private sent = 0;
   private acknowledged = 0;
+  private inflightBytes = 0;
+  private inflight: { counter: number; charge: number }[] = [];
   private creditWaiter: (() => void) | undefined;
   private lastAckSent = 0;
   private ackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -251,8 +259,19 @@ export class RelayTransport {
           batch.set(part, offset);
           offset += part.length;
         }
+        const charge = Math.max(MIN_CREDIT_CHARGE, size);
+        const windowBytes = Math.min(
+          this.policy.max_inflight * CREDIT_UNIT,
+          this.policy.queue_limit_mib * 1024 * 1024,
+        );
         const deadline = Date.now() + 8000;
-        while (this.sent - this.acknowledged >= this.policy.max_inflight && !this.closed) {
+        // Permit one record larger than the window only while no other data is
+        // outstanding. Record/envelope caps still bound that single write.
+        while (
+          this.inflightBytes > 0 &&
+          this.inflightBytes + charge > windowBytes &&
+          !this.closed
+        ) {
           if (Date.now() > deadline) throw new Error('Relay delivery timed out');
           await new Promise<void>((resolve, reject) => {
             const timer = setTimeout(
@@ -272,8 +291,11 @@ export class RelayTransport {
         if (this.closed) return;
         const envelope = await this.cipher.seal(batch);
         this.sent = envelope.counter!;
+        this.inflight.push({ counter: this.sent, charge });
+        this.inflightBytes += charge;
         if (this.closed) return;
         await this.send(envelope);
+        if (this.closed) return;
         this.bufferedAmount -= size;
       }
     } catch (error) {
@@ -288,7 +310,13 @@ export class RelayTransport {
         this.fail(new Error('Invalid relay delivery credit'));
         return;
       }
-      this.acknowledged = Math.max(this.acknowledged, frame.counter);
+      if (frame.counter <= this.acknowledged) return;
+      this.acknowledged = frame.counter;
+      let released = 0;
+      while (released < this.inflight.length && this.inflight[released].counter <= frame.counter) {
+        this.inflightBytes -= this.inflight[released++].charge;
+      }
+      if (released) this.inflight.splice(0, released);
       this.creditWaiter?.();
       return;
     }
@@ -335,7 +363,7 @@ export class RelayTransport {
           this.ackTimer = setTimeout(() => {
             this.ackTimer = undefined;
             void this.sendAcknowledgement();
-          }, 100);
+          }, ACK_DELAY_MS);
       })
       .catch((error) => this.fail(error));
   }
@@ -361,6 +389,8 @@ export class RelayTransport {
     clearTimeout(this.timer);
     clearTimeout(this.ackTimer);
     this.pending = [];
+    this.inflight = [];
+    this.inflightBytes = 0;
     this.bufferedAmount = 0;
     for (const channel of [...this.channels.values()]) channel.finish();
   }

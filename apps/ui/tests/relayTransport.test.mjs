@@ -172,63 +172,43 @@ test('terminal input bypasses batching while preserving earlier queued records',
   transport.close();
 });
 
-test('half-window acknowledgements remove repeated 100ms stalls on a simulated 20ms RTT link', async (t) => {
-  const transfer = async (legacy) => {
-    let delivered = 0,
-      ackTimer,
-      lastAck,
-      finish;
-    const done = new Promise((resolve) => (finish = resolve));
-    const sender = new RelayTransport(
-      passthroughCipher(),
-      (frame) => {
-        setTimeout(() => receiver.receive(frame), 10);
-      },
-      (error) => {
-        throw error;
-      },
-      { ...policy, batch_ms: 0 },
-    );
-    const receiver = new RelayTransport(
-      passthroughCipher(() => {
-        if (++delivered === 64) finish();
-      }),
-      (frame) => {
-        if (legacy) {
-          lastAck = frame;
-          if (!ackTimer)
-            ackTimer = setTimeout(() => {
-              ackTimer = undefined;
-              sender.receive(lastAck);
-            }, 110);
-        } else setTimeout(() => sender.receive(frame), 10);
-      },
-      (error) => {
-        throw error;
-      },
-      { ...policy, batch_ms: 0 },
-    );
+test('small RPC bursts are not stopped at eight packets on high-latency links', async (t) => {
+  for (const rtt of [20, 120, 300]) {
+    let delivered = 0, finish;
+    const timers = [];
+    const done = new Promise(resolve => finish = resolve);
+    const sender = new RelayTransport(passthroughCipher(), frame => {
+      timers.push(setTimeout(() => { if (++delivered === 64) finish(); }, rtt / 2));
+    }, error => { throw error; }, {...policy, batch_ms: 0});
     const started = performance.now();
-    for (let i = 0; i < 64; i++) sender.queue(2, 1, encode('output'));
-    const timeout = setTimeout(() => finish(), 5000);
+    for (let i = 0; i < 64; i++) sender.queue(2, 1, encode('small RPC fragment'));
+    const timeout = setTimeout(() => finish(), 1500);
     await done;
-    clearTimeout(timeout);
-    clearTimeout(ackTimer);
-    const elapsed = performance.now() - started;
-    sender.close();
-    receiver.close();
-    assert.equal(delivered, 64);
-    return elapsed;
-  };
-  const before = await transfer(true),
-    after = await transfer(false);
-  t.diagnostic(
-    `64 small packets / 20ms simulated RTT: delayed ACK ${before.toFixed(0)}ms; early ACK ${after.toFixed(0)}ms`,
-  );
-  assert.ok(
-    after < before * 0.7,
-    'early acknowledgements should remove the artificial receive timer bottleneck',
-  );
+    clearTimeout(timeout); timers.forEach(clearTimeout); sender.close();
+    assert.equal(delivered, 64, 'small burst must fit byte budget before any ACK');
+    t.diagnostic(`64 small packets, simulated RTT ${rtt}ms: ${Math.round(performance.now()-started)}ms one-way delivery, no ACK stall`);
+  }
+});
+
+test('byte budget bounds bulk traffic and cumulative ACKs release only delivered credit', async () => {
+  const packets = [];
+  let failure;
+  const transport = new RelayTransport(passthroughCipher(), frame => packets.push(frame), error => failure = error, {...policy, batch_ms: 0, max_inflight: 1});
+  for (let i=0; i<3; i++) transport.queue(3, 1, new Uint8Array(40000));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(packets.length, 1, '64KiB budget holds the second 40KiB record');
+  transport.receive({type:'relay.ack', counter:1});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(packets.length, 2);
+  transport.receive({type:'relay.ack', counter:1});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(packets.length, 2, 'duplicate ACK cannot release later data');
+  transport.receive({type:'relay.ack', counter:2});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(packets.length, 3);
+  transport.receive({type:'relay.ack', counter:99});
+  assert.match(failure.message, /Invalid relay delivery credit/);
+  assert.equal(transport.bufferedAmount, 0);
 });
 
 test('Hub policy can disable batching and reduce the queue limit', async () => {
@@ -258,4 +238,17 @@ test('Hub policy can disable batching and reduce the queue limit', async () => {
   for (let i = 0; i < 10; i++) bounded.queue(3, 1, new Uint8Array(96 * 1024));
   assert.throws(() => bounded.queue(3, 1, new Uint8Array(96 * 1024)), /queue limit/);
   bounded.close();
+});
+
+
+test('closing during an asynchronous send releases buffers without negative accounting', async () => {
+  let release;
+  const held = new Promise(resolve => release = resolve);
+  const transport = new RelayTransport(passthroughCipher(), () => held, error => { throw error; }, {...policy, batch_ms: 0});
+  transport.createChannel('tako-rpc');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  transport.close(); release();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert.equal(transport.bufferedAmount, 0);
+  assert.equal(transport.channels.size, 0);
 });

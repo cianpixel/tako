@@ -246,10 +246,9 @@ export function HubPortalLayout(props: Props) {
                                 ? 'Connecting?'
                                 : host.online
                                   ? `${host.active_terminals} active terminal${host.active_terminals === 1 ? '' : 's'}`
-                                  : `Offline ? ${lastSeen(host.last_seen_at).replace('Seen ', '')}`}
+                                  : `Offline · ${lastSeen(host.last_seen_at).replace('Seen ', '')}`}
                             </span>
                           </span>
-
                         </button>
                         <button
                           className="hub-icon-button hub-host-options"
@@ -450,8 +449,9 @@ export function HubPortalLayout(props: Props) {
       </div>
       {actionHost && (
         <HubPortalDialog
+          variant="actions"
           title={actionHost.name}
-          description={`${actionHost.os === 'darwin' ? 'macOS' : actionHost.os === 'windows' ? 'Windows' : actionHost.os} ? ${actionHost.online ? 'Online' : 'Offline'}`}
+          description={`${actionHost.os === 'darwin' ? 'macOS' : actionHost.os === 'windows' ? 'Windows' : actionHost.os} · ${actionHost.online ? 'Online' : 'Offline'}`}
           onClose={() => setActionHost(null)}
           onSubmit={(event) => event.preventDefault()}
           footer={

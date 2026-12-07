@@ -1,0 +1,71 @@
+async page => {
+  const assert = (value, message) => { if (!value) throw new Error(message); };
+  const settle = () => page.getByRole('dialog').evaluate(async element => {
+    await Promise.all(element.getAnimations().map(animation => animation.finished));
+  });
+  await page.setViewportSize({width:390,height:740});
+  await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-portal.html?hosts');
+  const actions = () => page.getByRole('button',{name:'Actions for Example-PC',exact:true}).click();
+  await actions();
+  await page.getByRole('button',{name:'Rename computer',exact:true}).click();
+  await page.getByRole('dialog',{name:'Rename computer',exact:true}).waitFor();
+  await settle();
+  let box = await page.getByRole('dialog').boundingBox();
+  assert(Math.abs(box.y + box.height - 740) < 1, 'mobile sheet anchors to viewport bottom');
+  assert(await page.locator('.hub-workspace').evaluate(element => element.inert), 'background is inert');
+  await page.getByLabel('Computer name').fill('Office PC');
+  await page.evaluate(() => window.portalForm.failRename = true);
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'Rename failed'}).waitFor();
+  assert(await page.getByLabel('Computer name').inputValue() === 'Office PC', 'failed rename preserves draft');
+  await page.evaluate(() => window.portalForm.failRename = false);
+  await page.getByRole('button',{name:'Save',exact:true}).click();
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  assert(await page.evaluate(() => window.portalForm.renamed.name === 'Office PC'), 'rename submits correct name');
+  await actions();
+  await page.getByRole('button',{name:'Remove computer',exact:true}).click();
+  await page.getByRole('dialog',{name:'Remove "Example-PC"?'}).waitFor();
+  await page.evaluate(() => window.portalForm.failRemove = true);
+  await page.getByRole('button',{name:'Remove computer',exact:true}).click();
+  await page.getByRole('alert').filter({hasText:'Remove failed'}).waitFor();
+  await page.evaluate(() => window.portalForm.failRemove = false);
+  await page.getByRole('button',{name:'Remove computer',exact:true}).click();
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  assert(await page.evaluate(() => window.portalForm.removed === 'pc'), 'confirmed removal uses correct host');
+  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'Manage Hub relay settings'}).click();
+  await settle();
+  await page.screenshot({path:'output/playwright/hub-sheet-relay-mobile.png'});
+  for (const height of [480, 320]) {
+    await page.setViewportSize({width:390,height});
+    const save = page.getByRole('button',{name:'Save settings',exact:true});
+    const before = await save.boundingBox();
+    await page.locator('.hub-modal-body').evaluate(element => element.scrollTop = element.scrollHeight);
+    const after = await save.boundingBox();
+    assert(before.y === after.y && after.y >= 0 && after.y + after.height <= height, 'save stays visible with short viewport');
+  }
+  await page.keyboard.press('Escape');
+  assert(await page.locator('.hub-workspace').evaluate(element => !element.inert), 'background reenabled on dismissal');
+  await page.setViewportSize({width:390,height:740});
+  await page.getByRole('button',{name:/Advanced network settings/}).click();
+  await settle();
+  await page.screenshot({path:'output/playwright/hub-sheet-network-mobile.png'});
+  // Escape and backdrop dismiss the same sheet; the header never leaves the viewport.
+  await page.mouse.click(5,5);
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  await page.locator('main').getByTitle('Manage Hub Account').click();
+  await settle();
+  const grip = await page.locator('.hub-sheet-grip').boundingBox();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 100, {steps:5});
+  await page.mouse.up();
+  await page.getByRole('dialog').waitFor({state:'detached'});
+  await page.setViewportSize({width:1100,height:850});
+  await page.getByRole('button',{name:/Advanced network settings/}).click();
+  await settle();
+  box = await page.getByRole('dialog').boundingBox();
+  assert(box.width <= 480 && Math.abs(box.y + box.height / 2 - 425) < 1, 'wide layout centers a 480px dialog');
+  await page.screenshot({path:'output/playwright/hub-sheet-network-desktop.png'});
+  return 'Hub sheets: bottom anchor, desktop center, drafts and errors, rename/remove, inert background, backdrop/Escape/swipe and short viewports passed.';
+}
