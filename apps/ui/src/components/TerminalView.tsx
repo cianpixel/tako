@@ -771,6 +771,14 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const el = containerRef.current;
     if (!el) return;
 
+    // This effect owns a fresh xterm buffer. A previous renderer's byte offset
+    // cannot resume that empty buffer, even when the React refs survive a
+    // terminal change, effect replay, or development refresh. Reconnects below
+    // keep their offset because they reuse this renderer instead.
+    seqRef.current = 0;
+    replayingRef.current = true;
+    lastSentSizeRef.current = { cols: 0, rows: 0 };
+
     const isMobile = window.innerWidth < 768;
     const initSettings = loadSettings();
     fontSizeRef.current = zoomPreference(terminalId, initSettings).size;
@@ -1118,6 +1126,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         };
 
         ws.onmessage = (ev) => {
+          if (cancelled || attempt !== connectAttempt || wsRef.current !== ws) return;
           if (ev.data instanceof ArrayBuffer) {
             const bytes = new Uint8Array(ev.data);
             if (receivingReplay) {
@@ -1481,7 +1490,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       ro.disconnect();
       dataDisp.dispose();
       links.dispose();
-      wsRef.current?.close();
+      retireSocket();
       termRef.current = null;
       fitRef.current = null;
       // Neutralize xterm's pending post-open setTimeout(() => viewport.syncScrollArea()) before dispose()

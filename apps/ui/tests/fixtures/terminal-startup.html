@@ -1,0 +1,30 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0"><div id="root" style="height:100dvh"></div>
+<script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {Terminal} from '@xterm/xterm';
+import {TerminalView} from '/src/components/TerminalView.tsx';
+import {p2pSession} from '/src/p2p/p2pSession.ts';
+import '/src/index.css';
+const state=window.startupTest={term:null,sockets:[],requests:[],late:null};
+const open=Terminal.prototype.open;
+Terminal.prototype.open=function(...args){state.term=this;return open.apply(this,args);};
+p2pSession.isActive=()=>true;
+p2pSession.openRealtimeSocket=path=>{
+ const url=new URL(path,location.origin),id=url.pathname.split('/')[4],after=Number(url.searchParams.get('after_seq'));
+ state.requests.push({id,after});
+ const socket={readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}};
+ state.sockets.push(socket);
+ setTimeout(()=>{
+  const full=new TextEncoder().encode(id==='first'?'Earlier Codex output\r\n'.repeat(100):'Antigravity CLI\r\nReady for input\r\n> ');
+  socket.onmessage?.({data:JSON.stringify({type:'hello',role:'controller',status:'running',cols:100,rows:30,replay_start_seq:Math.min(after,full.length)})});
+  if(after<full.length)socket.onmessage?.({data:full.slice(after).buffer});
+  socket.onmessage?.({data:JSON.stringify({type:'replay_end',seq:full.length})});
+  state.late=socket.onmessage;
+ },10);
+ return socket;
+};
+const root=createRoot(document.getElementById('root'));
+state.show=id=>root.render(React.createElement(TerminalView,{terminalId:id,active:true}));
+state.show('first');
+</script></body></html>

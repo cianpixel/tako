@@ -8,6 +8,13 @@ Browser regression uses the actual TerminalView and pinned xterm with a simulate
 terminal stream. It checks replay/query responses, deliberate typing/paste,
 controller responses and repeated desktop take-back events. No live terminal is used.
 
+`terminalStartup.browser.js` uses `fixtures/terminal-startup.html` to reproduce a
+fresh xterm renderer inheriting the previous renderer's byte offset. Before the
+fix, switching the fixture from a long Codex transcript to a short Antigravity
+startup requests `after_seq` beyond the new output and leaves the view blank.
+The test verifies full replay for a new renderer, rejection of late events from
+retired sockets, and incremental replay when reconnecting the same renderer.
+
 Start `pnpm --filter @tako/ui dev --host 127.0.0.1 --port 5184`, then from the repository root:
 
 ```powershell
