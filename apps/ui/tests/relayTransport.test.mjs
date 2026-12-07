@@ -123,7 +123,6 @@ test('transport sends every message immediately and closes bounded queues', {tim
 
 const policy = {
   enabled: true,
-  p2p_timeout_ms: 5000,
   queue_limit_mib: 4,
 };
 function passthroughCipher(onOpen = () => {}) {

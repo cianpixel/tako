@@ -50,7 +50,7 @@ func TestRelaySettingsAdminPersistenceAndValidation(t *testing.T) {
 		handler.ServeHTTP(recorder, request)
 		return recorder
 	}
-	settings := relayconfig.Settings{Enabled: false, P2PTimeoutMS: 30000, QueueLimitMiB: 2}
+	settings := relayconfig.Settings{Enabled: false, QueueLimitMiB: 2}
 	if response := call("PUT", "/api/hub/v1/relay-settings", "", settings); response.Code != 401 {
 		t.Fatalf("anonymous: %d", response.Code)
 	}
@@ -95,5 +95,25 @@ func TestRelaySettingsAdminPersistenceAndValidation(t *testing.T) {
 	_ = json.Unmarshal(recorder.Body.Bytes(), &config)
 	if recorder.Code != 200 || config.Settings != settings {
 		t.Fatalf("public settings: %d %+v", recorder.Code, config)
+	}
+}
+
+func TestRemovingDirectWaitPreservesExistingDisabledRelayPolicy(t *testing.T) {
+	store, err := OpenStore(filepath.Join(t.TempDir(), "hub.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	_, err = store.db.Exec(`INSERT INTO hub_settings(key,value) VALUES('relay',?)`, `{"enabled":false,"p2p_timeout_ms":30000,"queue_limit_mib":2}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings, err := store.RelaySettings()
+	if err != nil || settings.Enabled || settings.QueueLimitMiB != 2 {
+		t.Fatalf("existing policy changed: %+v %v", settings, err)
+	}
+	raw, _ := json.Marshal(settings)
+	if bytes.Contains(raw, []byte("p2p_timeout_ms")) {
+		t.Fatalf("removed timing leaked into policy: %s", raw)
 	}
 }

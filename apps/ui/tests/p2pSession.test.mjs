@@ -13,7 +13,7 @@ const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(sett
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3}={}) {
+function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3,network={type:'cellular',effectiveType:'4g'},offerPromise}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -62,7 +62,7 @@ function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWork
     channels = [];
     constructor(config) { this.config = config; peers.push(this); }
     createDataChannel(label) { const dc = new DC(); dc.label = label; this.channels.push(dc); return dc; }
-    async createOffer() { return { sdp: 'offer' }; }
+    async createOffer() { return offerPromise ?? { sdp: 'offer' }; }
     async setLocalDescription() {}
     async setRemoteDescription() {}
     async addIceCandidate() {}
@@ -96,7 +96,7 @@ function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWork
     MessageChannel: class {
       constructor(){this.port1={close(){},onmessage:null};this.port2={close(){},postMessage:value=>queueMicrotask(()=>this.port1.onmessage?.({data:value}))};}
     },
-    navigator: {serviceWorker:worker}, caches:{open:async()=>cache},
+    navigator: {serviceWorker:worker,connection:network}, caches:{open:async()=>cache},
     exports: {}, require: name => name === './directRoutes' ? directModule : name === './relayTransport' ? relayModule : name === './relaySettings' ? relaySettings : hubStore, window, document,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     WebSocket: WS, RTCPeerConnection: PC, Event, MessageEvent, CloseEvent: class extends Event {},
@@ -137,7 +137,9 @@ function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWork
 test('blocked direct connection falls back automatically, and relay recovery keeps the same PC', async () => {
   const f=fixture();const connecting=f.session.connect(origin,host);const ws=f.sockets[0];
   await ws.deliver({type:'signal.ready',session_id:'relay-test',relay_supported:true,ice_servers:[]});
-  await f.tick(5000);
+  await f.tick(799);
+  assert.equal(ws.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,0);
+  await f.tick(1);
   assert.equal(f.session.getState().phase,'relaying');assert.equal(f.peers[0].connectionState,'closed');
   assert.equal(ws.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1);
   await ws.deliver({type:'relay.answer',public_key:'answer',signature:'signature'});
@@ -147,8 +149,8 @@ test('blocked direct connection falls back automatically, and relay recovery kee
   assert.equal(f.session.getState().hostUIAssets?.['assets/main.js'],2048000,'relay connection must publish manifest totals to the loader');
   assert.equal(f.session.getState().routeMode,'hub');assert.equal(ws.readyState,1);assert.ok(f.session.isActive());
   ws.close();assert.equal(f.session.getState().phase,'reconnecting');assert.equal(f.session.getState().host.id,host.id);
-  await f.tick(1500);const retry=f.sockets.at(-1);
-  await retry.deliver({type:'signal.ready',session_id:'next',relay_supported:true,ice_servers:[]});
+  await f.tick(250);const retry=f.sockets.at(-1);
+  await retry.deliver({type:'signal.ready',session_id:'next',routes_supported:true,relay_supported:true,ice_servers:[]});
   await f.flush();assert.equal(f.peers.length,1,'relay recovery should not wait on blocked UDP again');
   assert.equal(retry.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1);
   f.session.disconnect();await f.flush();
@@ -161,13 +163,61 @@ test('direct success cancels relay fallback and closes signaling', async () => {
  f.session.disconnect();
 });
 
-test('Hub policy disables fallback and supports a 30-second direct wait', async () => {
+test('explicit P2P failure skips the LAN grace period and starts relay immediately',async()=>{
+ const f=fixture();const connecting=f.session.connect(origin,host);const cancelled=assert.rejects(connecting,/cancelled/);
+ await f.sockets[0].deliver({type:'signal.ready',session_id:'fast-fail',routes_supported:true,relay_supported:true});
+ f.peers[0].connectionState='failed';f.peers[0].onconnectionstatechange();await f.flush();
+ assert.equal(f.sockets[0].sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1);
+ assert.equal(f.session.getState().phase,'relaying');f.session.disconnect();await cancelled;
+});
+
+test('a delayed ICE offer cannot break relay after the fast fallback deadline',async()=>{
+ let rejectOffer;
+ const offerPromise=new Promise((_,reject)=>rejectOffer=reject);
+ const f=fixture({offerPromise});const connecting=f.session.connect(origin,host);const cancelled=assert.rejects(connecting,/cancelled/);
+ const ready=f.sockets[0].deliver({type:'signal.ready',session_id:'slow-offer',routes_supported:true,relay_supported:true});
+ await f.flush();await f.tick(800);
+ assert.equal(f.session.getState().phase,'relaying');
+ rejectOffer(new Error('peer closed during createOffer'));await ready;
+ assert.equal(f.session.getState().phase,'relaying','obsolete ICE promise must not kill the relay');
+ assert.equal(f.sockets[0].readyState,1);
+ f.session.disconnect();await cancelled;
+});
+
+test('relay preference survives a failed recovery and is reset by a network change',async()=>{
+ const network={type:'cellular',effectiveType:'4g'};
+ const f=fixture({headless:true,network});
+ const connected=f.session.connect(origin,host);
+ await f.sockets[0].deliver({type:'signal.ready',session_id:'first',routes_supported:true,relay_supported:true});
+ await f.tick(800);await f.sockets[0].deliver({type:'relay.answer'});
+ await f.relays[0].channels[0].open();await connected;
+ f.sockets[0].close();await f.tick(250);
+ const recovery=f.sockets.at(-1);
+ await recovery.deliver({type:'signal.ready',session_id:'retry',routes_supported:true,relay_supported:true});await f.flush();
+ assert.equal(recovery.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1);
+ assert.equal(f.peers.length,1,'known relay session must not restart ICE');
+ recovery.onerror();await f.flush();await f.tick(5000);
+ const retry=f.sockets.at(-1);
+ await retry.deliver({type:'signal.ready',session_id:'retry-again',routes_supported:true,relay_supported:true});await f.flush();
+ assert.equal(retry.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,1,'failed recovery must retain last verified route');
+ f.session.disconnect();
+ network.type='wifi';
+ const next=f.session.connect(origin,host);const cancelled=assert.rejects(next,/cancelled/);
+ const changed=f.sockets.at(-1);
+ await changed.deliver({type:'signal.ready',session_id:'wifi',routes_supported:true,relay_supported:true});await f.flush();
+ assert.equal(changed.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,0,'a changed network should get a fresh direct trial');
+ assert.equal(f.peers.length,2);
+ f.session.disconnect();await cancelled;await f.tick(800);
+ assert.equal(changed.sent.map(JSON.parse).filter(x=>x.type==='relay.offer').length,0,'disconnect cancels the fallback timer');
+});
+
+test('Hub policy disables relay; obsolete long waits cannot delay fast fallback', async () => {
  for(const enabled of [false,true]){
   const f=fixture();const connecting=f.session.connect(origin,host);const cancelled=assert.rejects(connecting,/cancelled/);
   await f.sockets[0].deliver({type:'signal.ready',session_id:'policy',relay_supported:true,relay_settings:{enabled,p2p_timeout_ms:30000,queue_limit_mib:4}});
-  await f.tick(enabled?29000:6000);
+  await f.tick(enabled?799:6000);
   assert.equal(f.relays.length,0);assert.ok(!f.sockets[0].sent.map(JSON.parse).some(x=>x.type==='relay.offer'));
-  if(enabled){await f.tick(1000);assert.equal(f.session.getState().phase,'relaying');}
+  if(enabled){await f.tick(1);assert.equal(f.session.getState().phase,'relaying');}
   f.session.disconnect();await cancelled;
  }
 });

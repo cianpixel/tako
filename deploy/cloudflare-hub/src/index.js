@@ -122,9 +122,9 @@ function extractToken(req, cookieName) {
   return '';
 }
 
-export const DEFAULT_RELAY_SETTINGS = {enabled:true,p2p_timeout_ms:5000,queue_limit_mib:4};
+export const DEFAULT_RELAY_SETTINGS = {enabled:true,queue_limit_mib:4};
 export function validRelaySettings(s) {
- return !!s && typeof s.enabled==='boolean' && [['p2p_timeout_ms',1000,30000],['queue_limit_mib',1,16]].every(([key,min,max])=>Number.isInteger(s[key])&&s[key]>=min&&s[key]<=max);
+ return !!s && typeof s.enabled==='boolean' && Number.isInteger(s.queue_limit_mib)&&s.queue_limit_mib>=1&&s.queue_limit_mib<=16;
 }
 let relaySchemaReady=false;
 async function relaySettings(env) {

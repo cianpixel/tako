@@ -393,7 +393,7 @@ export const RemotePanel: React.FC = () => {
               <p className="text-[11px] leading-relaxed text-[#9a9a9a]">Managed in the Hub administrator page. Applies to new connections; this PC refreshes the policy about every 25 seconds.</p>
               <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px] text-[#a3a3a3]">
                 <dt>Automatic relay</dt><dd className="text-right">{hubStatus.relay_settings.enabled?'Enabled':'Disabled'}</dd>
-                <dt>P2P wait</dt><dd className="text-right">{hubStatus.relay_settings.p2p_timeout_ms/1000} s</dd>
+                <dt>Connection setup</dt><dd className="text-right">Automatic fast fallback</dd>
                 <dt>Delivery</dt><dd className="text-right">Immediate</dd>
                 <dt>Queue per endpoint</dt><dd className="text-right">{hubStatus.relay_settings.queue_limit_mib} MiB</dd>
               </dl>

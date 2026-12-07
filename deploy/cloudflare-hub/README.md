@@ -1,13 +1,13 @@
 # Deploying Tako Hub (Portal, Signaling and Encrypted Relay)
 
-Tako automatically tries authenticated LAN / Tailscale IP routes and local WebRTC host candidates. If direct setup fails or reaches the configured timeout, it uses an encrypted WebSocket relay through the Hub. External STUN and TURN servers are not used; saved custom ICE settings are ignored. Recovery of an existing relay connection retries relay immediately.
+Tako automatically tries authenticated LAN / Tailscale IP routes and local WebRTC host candidates for up to 800 ms, then switches to an encrypted WebSocket relay through the Hub. An explicit direct failure switches immediately, without a separate LAN grace period. External STUN and TURN servers are not used. Recovery reuses the last verified relay path without another direct trial, including after a failed recovery attempt. A changed browser network hint allows a fresh direct trial; manual connections reuse a recent relay success on the same network for five minutes. Normal recovery begins after 250 ms; repeated failed attempts retain backoff. These timings exclude signaling, encryption, API verification and PC UI download.
 
 Both the Hub and PC must be updated for relay support. The browser verifies the PC's pinned Ed25519 identity over a fresh P-256 ECDH handshake, derives separate directional AES-256-GCM keys with HKDF-SHA256, and rejects modified or replayed ciphertext. Verification fails closed if the host key or required WebCrypto support is missing. The Hub sees connection metadata and ciphertext sizes, not terminal/file contents. Authorization still uses the existing account or paired-device credentials; end-to-end encryption does not replace Hub access control.
 
 The Hub administrator can open **Relay settings** on the web portal after signing in with the bootstrap/password administrator account. GitHub users and QR-paired phones cannot change global policy. Settings are stored centrally in D1/SQLite, not browser storage:
 
 - Automatic relay: on/off (default on).
-- Direct-connection wait: 1-30 seconds (default 5).
+- Connection timing: automatic; no administrator wait setting.
 - Delivery: immediate; no batching timer or application ACK window.
 - Queue limit: 1-16 MiB per endpoint/connection (default 4), shared across channels.
 

@@ -11,6 +11,7 @@ import {
 const RPC_CHUNK_MAGIC = 0x10;
 const UPLOAD_SLICE_BYTES = 48 * 1024;
 const LAST_HOST_KEY = 'tako_p2p_last_host_v1';
+const DIRECT_CONNECT_TRIAL_MS = 800;
 
 export type P2PRouteMode = 'direct' | 'hub' | 'lan' | 'tailscale';
 
@@ -306,6 +307,17 @@ export class P2PSessionController {
   private verifiedHostId: string | null = null;
   private checkingConnection = false;
   private authorizationRevoked = false;
+  private lastSuccessfulRoute?: {
+    origin: string; hostID: string; publicKey: string; network: string;
+    mode: P2PRouteMode; at: number;
+  };
+
+  private networkHint(): string {
+    const connection = (navigator as Navigator & {
+      connection?: { type?: string; effectiveType?: string };
+    }).connection;
+    return `${connection?.type || ''}:${connection?.effectiveType || ''}`;
+  }
 
   constructor(private readonly headless = false) {
     if (headless) return;
@@ -355,7 +367,7 @@ export class P2PSessionController {
     }
   }
 
-  private scheduleRecovery(delay = 1500): void {
+  private scheduleRecovery(delay = 250): void {
     if (!this.state.host) return;
     const { hubOrigin, host } = this.state;
     this.closeTransport();
@@ -650,7 +662,6 @@ export class P2PSessionController {
       this.hostUIRoot = '';
     }
     if (!recovering || this.state.host?.id !== host.id) this.verifiedHostId = null;
-    const preferRelay = recovering && this.state.routeMode === 'hub';
     this.closeTransport();
     const generation = this.generation;
     const hubOrigin = normalizeOrigin(hubOriginRaw);
@@ -675,6 +686,12 @@ export class P2PSessionController {
       this.updateState({ host });
     }
     const sessTok = getSavedHubSessionToken(hubOrigin);
+    const last = this.lastSuccessfulRoute;
+    // A failed recovery changes phase/routeMode, but must not erase the last
+    // verified working path. Retry that path without another blocked-ICE wait.
+    const preferRelay = last?.mode === 'hub' && last.origin === hubOrigin &&
+      last.hostID === host.id && last.publicKey === (host.public_key || '') &&
+      last.network === this.networkHint() && (recovering || Date.now() - last.at < 300_000);
 
     const wsProto = hubOrigin.startsWith('https://') ? 'wss://' : 'ws://';
     const wsHost = hubOrigin.replace(/^https?:\/\//, '');
@@ -694,7 +711,6 @@ export class P2PSessionController {
       let relaySupported = false;
       let relayStarted = false;
       let routesSupported = false;
-      let directGraceEnds = 0;
       let directAttempt: Awaited<ReturnType<typeof createDirectAttempt>> | undefined;
       const pendingRouteAnswers: any[] = [];
       let sessionID = '';
@@ -791,6 +807,10 @@ export class P2PSessionController {
         ready = true;
         initializing = false;
         this.verifiedHostId = host.id;
+        this.lastSuccessfulRoute = {
+          origin: hubOrigin, hostID: host.id, publicKey: host.public_key || '',
+          network: this.networkHint(), mode: routeMode, at: Date.now(),
+        };
         try {
           if (!this.headless) localStorage.setItem(LAST_HOST_KEY, JSON.stringify({ hubOrigin, host }));
         } catch {}
@@ -807,7 +827,7 @@ export class P2PSessionController {
         resolve();
       };
       const startRelay = async () => {
-        if (settled || relayStarted || generation !== this.generation) return;
+        if (settled || initializing || relayStarted || generation !== this.generation) return;
         if (!relaySupported) {
           fail('This Hub does not support automatic relay; update the Hub.');
           return;
@@ -843,12 +863,7 @@ export class P2PSessionController {
         ws.send(JSON.stringify(handshake.offer));
       };
       const fallback = (reason: string) => {
-        if (relayStarted || settled) return;
-        if (routesSupported && Date.now() < directGraceEnds) {
-          window.clearTimeout(fallbackTimer);
-          fallbackTimer = window.setTimeout(() => fallback(reason), directGraceEnds - Date.now());
-          return;
-        }
+        if (relayStarted || settled || initializing) return;
         if (relaySupported)
           void startRelay().catch((error) => fail(String(error.message || error)));
         else fail(reason);
@@ -886,8 +901,10 @@ export class P2PSessionController {
 
       ws.onmessage = async (ev) => {
         if (generation !== this.generation) return;
+        let messageType = '';
         try {
           const msg = JSON.parse(String(ev.data));
+          messageType = String(msg.type || '');
           if (msg.type === 'route.answer') {
             if (directAttempt) void directAttempt.accept(msg).catch(() => {});
             else pendingRouteAnswers.push(msg);
@@ -939,7 +956,10 @@ export class P2PSessionController {
             relaySupported = msg.relay_supported === true && relayPolicy.enabled;
             sessionID = String(msg.session_id || '');
             routesSupported = msg.routes_supported === true;
-            directGraceEnds = Date.now() + 2200;
+            if (preferRelay && relaySupported) {
+              await startRelay();
+              return;
+            }
             if (routesSupported) {
               void createDirectAttempt(
                 host.id,
@@ -990,21 +1010,17 @@ export class P2PSessionController {
                 })
                 .catch(() => {});
             }
-            if (preferRelay && relaySupported && !routesSupported) {
-              await startRelay();
-              return;
-            }
             if (relaySupported) {
               window.clearTimeout(timeoutId);
               timeoutId = window.setTimeout(
                 () => fail('Connection timed out'),
-                relayPolicy.p2p_timeout_ms + 14000,
+                DIRECT_CONNECT_TRIAL_MS + 14000,
               );
             }
             if (relaySupported)
               fallbackTimer = window.setTimeout(
                 () => fallback('Direct connection timed out'),
-                relayPolicy.p2p_timeout_ms,
+                DIRECT_CONNECT_TRIAL_MS,
               );
             this.updateState({ phase: recovering ? 'reconnecting' : 'punching' });
             try {
@@ -1060,10 +1076,11 @@ export class P2PSessionController {
               if (!relayStarted) await transportOpened('direct');
             };
 
-            const offer = await pc.createOffer();
-            if (generation !== this.generation) return;
-            await pc.setLocalDescription(offer);
-            if (generation !== this.generation) return;
+            const offeringPeer = pc;
+            const offer = await offeringPeer.createOffer();
+            if (generation !== this.generation || pc !== offeringPeer || relayStarted || settled || initializing) return;
+            await offeringPeer.setLocalDescription(offer);
+            if (generation !== this.generation || pc !== offeringPeer || relayStarted || settled || initializing) return;
             localOfferSDP = offer.sdp || '';
             ws.send(
               JSON.stringify({ type: 'signal.offer', sdp: localOfferSDP, lease: routesSupported }),
@@ -1072,22 +1089,23 @@ export class P2PSessionController {
           }
 
           if (msg.type === 'signal.answer' && pc) {
+            const answeringPeer = pc;
             const validSig = await verifyHostEd25519Signature(
               host.public_key,
               msg.signature,
               localOfferSDP,
               msg.sdp || '',
             );
-            if (generation !== this.generation) return;
+            if (generation !== this.generation || pc !== answeringPeer || relayStarted) return;
             if (!validSig) {
               fail('Cryptographic host key verification failed!');
               return;
             }
-            await pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
-            if (generation !== this.generation) return;
+            await answeringPeer.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+            if (generation !== this.generation || pc !== answeringPeer || relayStarted) return;
             remoteDescSet = true;
             for (const c of queuedCandidates.splice(0)) {
-              await pc.addIceCandidate(c).catch(() => {});
+              await answeringPeer.addIceCandidate(c).catch(() => {});
             }
             return;
           }
@@ -1100,6 +1118,9 @@ export class P2PSessionController {
             }
           }
         } catch (err) {
+          // Closing a losing ICE attempt can reject its outstanding promises.
+          // A late error from it must not tear down the new relay handshake.
+          if (relayStarted && messageType.startsWith('signal.')) return;
           fail(err instanceof Error ? err.message : String(err));
         }
       };

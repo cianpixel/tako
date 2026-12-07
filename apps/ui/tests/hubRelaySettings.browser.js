@@ -5,12 +5,14 @@ async page => {
  assert(await page.getByText('Compatibility with older apps',{exact:true}).count()===0,'compatibility controls removed');
  assert(await page.getByLabel('Output batching').count()===0,'batching controls removed');
  assert(await page.getByRole('switch').getAttribute('aria-checked')==='true','relay enabled by default');
- await page.getByRole('switch').click();assert(await page.getByLabel('P2P wait seconds').isDisabled(),'relay off disables tuning');
+ assert(await page.getByLabel('P2P wait seconds').count()===0,'connection timing is automatic');
+ await page.getByText('Fast connection setup',{exact:true}).waitFor();
+ await page.getByRole('switch').click();assert(await page.getByLabel('Queue limit MiB').isDisabled(),'relay off disables tuning');
  await page.getByRole('switch').click();
- await page.getByLabel('P2P wait seconds').fill('15');await page.getByLabel('Queue limit MiB').fill('2');
+ await page.getByLabel('Queue limit MiB').fill('2');
  await page.screenshot({path:'output/playwright/hub-relay-settings-desktop.png'});
  await page.getByRole('button',{name:'Save settings'}).click();
- assert(await page.evaluate(()=>{const s=window.relayForm.saved[0];return s.p2p_timeout_ms===15000&&s.queue_limit_mib===2;}),'save must include edited policy');
+ assert(await page.evaluate(()=>{const s=window.relayForm.saved[0];return !('p2p_timeout_ms' in s)&&s.queue_limit_mib===2;}),'save must include edited queue policy without obsolete timing');
  await page.reload();await page.getByRole('dialog').waitFor();await page.evaluate(()=>window.relayForm.error=true);await page.getByRole('button',{name:'Save settings'}).click();
  await page.getByRole('alert').filter({hasText:'Could not save settings'}).waitFor();
  await page.setViewportSize({width:390,height:740});

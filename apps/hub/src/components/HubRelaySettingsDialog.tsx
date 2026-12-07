@@ -86,29 +86,13 @@ export function HubRelaySettingsDialog({
             />
           </button>
         </div>
-        <label className="flex items-start justify-between gap-4">
-          <span>
-            <span className="block text-xs font-medium">Wait for direct P2P</span>
-            <span className="mt-1 block text-[11px] text-[#9a9a9a]">
-              Seconds before switching to relay (1–30). Direct failures can switch sooner.
-            </span>
-          </span>
-          <span className="flex items-center gap-2">
-            <input
-              aria-label="P2P wait seconds"
-              type="number"
-              min={1}
-              max={30}
-              step={1}
-              required
-              disabled={disabled}
-              value={draft.p2p_timeout_ms / 1000}
-              onChange={(e) => change('p2p_timeout_ms', Number(e.target.value) * 1000)}
-              className={field}
-            />
-            <span className="text-xs text-[#9a9a9a]">s</span>
-          </span>
-        </label>
+        <div className="hub-form-notice">
+          <strong>Fast connection setup</strong>
+          <p className="mt-1">
+            Direct connections get up to 0.8 seconds before relay starts. Clear direct failures
+            switch immediately. Reconnecting a verified relay session skips the direct trial.
+          </p>
+        </div>
         <div className="hub-form-notice">
           <strong>Send immediately</strong>
           <p className="mt-1">
