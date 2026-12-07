@@ -1,0 +1,95 @@
+@import 'tailwindcss' source(none);
+@source "./";
+@source "../../ui/src/components/TakoLogo.tsx";
+@font-face {
+  font-family: 'Geist';
+  src: url('../../ui/src/assets/fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --app-font-family: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: var(--app-font-family);
+  --font-mono:
+    'SF Mono', SFMono-Regular, ui-monospace, 'Cascadia Code', Menlo, Consolas, 'Liberation Mono',
+    'Tako Nerd Font Symbols', monospace;
+  --app-header-height: 36px;
+  --workspace-tab-row-height: 32px;
+
+  /* Tako pure neutral dark design tokens */
+  --bg-canvas: #0a0a0a;
+  --bg-sidebar: #171717;
+  --bg-worktree-sidebar: #2a2a2a;
+  --bg-worktree-sidebar-accent: #353535;
+  --bg-surface: #171717;
+  --bg-secondary: #262626;
+  --bg-elevated: #262626;
+  --bg-tab-bar: #171717;
+  --bg-tab-active: color-mix(in srgb, #f0f0f0 11%, #171717);
+  --bg-tab-inactive: #171717;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgb(255 255 255 / 0.07);
+  --border-default: rgb(255 255 255 / 0.09);
+  --border-strong: rgb(255 255 255 / 0.15);
+  --fg-primary: #f0f0f0;
+  --fg-secondary: #acacac;
+  --fg-muted: #737373;
+  --agent-working: #eab308;
+  --agent-question: #f97316;
+  --unread: #60a5fa;
+  --status-success: #86efac;
+  --destructive: #ff6568;
+  --dialog-surface: rgba(23, 23, 23, 0.96);
+  --floating-surface: #171717;
+
+  /* Exact Orca dark git decoration tokens */
+  --git-decoration-added: #81b88b;
+  --git-decoration-modified: #e2c08d;
+  --git-decoration-deleted: #c74e39;
+  --git-decoration-renamed: #73c991;
+  --git-decoration-untracked: #73c991;
+  --git-decoration-copied: #73c991;
+  --git-decoration-ignored: #808080;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--bg-canvas);
+  color: var(--fg-primary);
+  font-family: var(--app-font-family);
+}
+button,
+input,
+select {
+  font: inherit;
+}
+.hub-host-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #0a0a0a;
+}
+
+.hub-host-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.hub-host-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-canvas);
+  color: var(--fg-secondary);
+  font-size: 14px;
+}

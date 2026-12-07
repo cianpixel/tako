@@ -1,0 +1,31 @@
+# Independent Hub frontend checks
+
+From the repository root:
+
+```powershell
+pnpm build:ui
+pnpm build:hub
+node --test apps/hub/tests/build.test.mjs
+node --test apps/ui/tests/p2pSession.test.mjs apps/ui/tests/directRoutes.test.mjs apps/ui/tests/relayTransport.test.mjs apps/ui/tests/hubPairIdentity.test.mjs deploy/cloudflare-hub/relay.test.mjs
+go test -race ./internal/hub ./internal/p2p ./internal/api
+```
+
+`build:hub` builds the Hub portal and Go binary; it never rebuilds the PC workspace.
+The Hub Vite build rejects dependencies on workspace modules, xterm or Monaco.
+
+For browser checks, run the UI Vite fixture server on 127.0.0.1:5184 and the Hub
+Vite server on 127.0.0.1:5185. The `.browser.js` files export an async page function
+for the same Playwright harness used by the UI fixtures. Start pages through
+`browser.newContext()` so the host-UI check can open two tabs in one context.
+
+Run `apps/ui/tests/hubPortal.browser.js`, `hubRelaySettings.browser.js`,
+`hubSheets.browser.js`, `hubConnectionState.browser.js`, then this directory's
+`hostUI.browser.js` and `pcWorkspace.browser.js`. The latter serves the actual
+built workspace assets into a mock authenticated-PC bridge, without contacting
+the user's daemon. It requires both builds to be present. The host-UI check covers
+PC/build/tab isolation, lazy chunks, cache reuse, disconnected hosts, no fallback
+to Hub assets, page reload and Service Worker restart.
+
+The Go relay interoperability test runs the actual TypeScript connection controller
+through an authenticated Go Hub and PC, covering concurrent RPC, file upload,
+terminal replay, keyboard input, pinned identity and encrypted socket flow.

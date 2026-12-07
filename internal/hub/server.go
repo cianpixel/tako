@@ -19,8 +19,8 @@ import (
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
 	"github.com/tako-dev/tako/internal/config"
+	"github.com/tako-dev/tako/internal/hubembed"
 	"github.com/tako-dev/tako/internal/relayconfig"
-	"github.com/tako-dev/tako/internal/uiembed"
 )
 
 const HubSessionCookieName = "tako_hub_session"
@@ -146,7 +146,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hub/v1/ws/host", s.handleHostWS)
 	mux.HandleFunc("GET /api/hub/v1/ws/signal", s.handleClientSignalWS)
 
-	distFS, err := uiembed.DistFS()
+	distFS, err := hubembed.DistFS()
 	if err == nil {
 		mux.Handle("/", hubSPAHandler(distFS))
 	}

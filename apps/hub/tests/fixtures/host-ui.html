@@ -1,0 +1,40 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="tako-ui-build" content="same-build"/><style>html,body{margin:0;width:100%;height:100%;background:#0a0a0a}iframe{display:block;width:100%;height:100dvh;border:0}</style></head><body>
+<script type="module">
+import {p2pSession} from '/@tako-remote/p2pSession.ts';
+const params=new URLSearchParams(location.search);
+const real=params.has('real');
+const host=params.get('pc')||'pc-a',build=params.get('build')||'same-build';
+const requests=[];
+let failAssets=false,connected=true;
+const session=p2pSession;
+session.isActive=()=>connected;
+session.checkConnection=async()=>{};
+session.state={phase:'syncing-ui',host:{id:host,name:host},routeMode:'hub',hubOrigin:location.origin};
+session.fetchOverP2P=async path=>{
+ requests.push(path);
+ if(real && path==='/api/v1/ui-bundle/manifest') {const html=await fetch('/__test_pc_bundle/index.html').then(response=>response.text());return Response.json({build_id:build,index_html:html});}
+ if(path==='/api/v1/ui-bundle/manifest')return Response.json({build_id:build,index_html:'<!doctype html><html><head></head><body><script type="module" src="./assets/main.js"></'+'script></body></html>'});
+ const asset=new URL(path,location.origin).searchParams.get('path');
+ if(real && asset)return fetch('/__test_pc_bundle/'+asset.replace(/^\//,''));
+ if(failAssets)return new Response('missing from PC',{status:404});
+ if(asset==='/assets/main.js')return new Response(`import {build} from './lazy.js';document.body.textContent=build;`,{headers:{'Content-Type':'text/javascript'}});
+ if(asset==='/assets/lazy.js')return new Response(`export const build=${JSON.stringify(host+':'+build)};`,{headers:{'Content-Type':'text/javascript'}});
+ return new Response('not a PC asset',{status:404});
+};
+session.rawRPC=(_method,path,_headers,_body,callbacks)=>{
+ requests.push(path);
+ const payload=path==='/api/v1/health'?{status:'ok'}:{items:[],daily:[],providers:[],total_tokens:0,total_cost:0};
+ queueMicrotask(()=>{callbacks.onHead(200,{'Content-Type':'application/json'});callbacks.onChunk(new TextEncoder().encode(JSON.stringify(payload)));callbacks.onEnd();});
+ return ()=>{};
+};
+session.createRawDataChannel=()=>({readyState:'open',send(){},close(){this.readyState='closed';this.onclose?.(new Event('close'));}});
+await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
+if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
+const loaded=await session.prepareHostUIBundle();
+session.state={...session.state,...loaded,phase:'connected'};
+const frame=document.createElement('iframe');frame.id='pc';frame.src=loaded.hostUiUrl;document.body.append(frame);
+window.hostFixture={requests,url:loaded.hostUiUrl,failAssets(){failAssets=true;},
+ disconnect(){connected=false;session.hostUIRoot='';session.notifyServiceWorker(false);},
+ reannounce(){session.notifyServiceWorker(true,build);},
+};
+</script></body></html>

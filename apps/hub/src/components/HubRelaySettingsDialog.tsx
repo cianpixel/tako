@@ -5,7 +5,7 @@ import {
   DEFAULT_RELAY_SETTINGS,
   normalizeRelaySettings,
   type RelaySettings,
-} from '../p2p/relaySettings';
+} from '@tako/remote/relaySettings';
 
 export function HubRelaySettingsDialog({
   settings,

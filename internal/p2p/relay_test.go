@@ -73,7 +73,7 @@ func TestEncryptedRelayWithBrowserClient(t *testing.T) {
 	replay := bytes.Repeat([]byte("relay terminal output\r\n"), 100000)[:2<<20]
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/ui-bundle/manifest", func(w http.ResponseWriter, r *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]string{"build_id": "relay-test"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"build_id": "relay-test", "index_html": "<html><head></head><body></body></html>"})
 	})
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"status":"ok"}`)) })
 	mux.HandleFunc("POST /api/v1/echo", func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) })

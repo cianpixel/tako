@@ -1,5 +1,7 @@
 packages:
   - 'apps/ui'
+  - 'apps/hub'
+  - 'packages/*'
 
 allowBuilds:
   esbuild: true

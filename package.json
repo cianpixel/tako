@@ -22,6 +22,9 @@
     "build:clean": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-all.ps1 -Clean",
     "typecheck": "pnpm --filter @tako/ui exec tsc --noEmit",
     "check": "go vet ./... && pnpm typecheck",
-    "test": "go test ./..."
+    "test": "go test ./...",
+    "build:hub:ui": "pnpm --filter @tako/hub build",
+    "build:hub": "pnpm build:hub:ui && go build -o tako-hub.exe ./cmd/tako-hub",
+    "hub:dev": "pnpm --filter @tako/hub dev --host 127.0.0.1"
   }
 }

@@ -14,6 +14,7 @@ const window = new EventTarget(),
 document.visibilityState = 'visible';
 document.querySelector = () => ({ getAttribute: () => 'relay-test' });
 window.parent = window;
+window.isSecureContext = true;
 window.location = { origin: hubURL };
 window.setTimeout = setTimeout;
 window.clearTimeout = clearTimeout;
@@ -47,8 +48,11 @@ class Socket extends WebSocket {
   }
 }
 const globals = {
+  MessageChannel,
   window,
   document,
+  navigator: {serviceWorker:{register:async()=>({}),controller:{postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:2});}},addEventListener(){},removeEventListener(){}}},
+  caches: {open:async()=>({put:async()=>{}})},
   crypto: webcrypto,
   exports: {},
   require: () => {},
@@ -88,13 +92,13 @@ const globals = {
   clearTimeout,
 };
 const settingsContext = vm.createContext({ ...globals, exports: {} });
-vm.runInContext(compile('../src/p2p/relaySettings.ts'), settingsContext);
+vm.runInContext(compile('../../../packages/remote/src/relaySettings.ts'), settingsContext);
 const relayContext = vm.createContext({
   ...globals,
   exports: {},
   require: () => settingsContext.exports,
 });
-vm.runInContext(compile('../src/p2p/relayTransport.ts'), relayContext);
+vm.runInContext(compile('../../../packages/remote/src/relayTransport.ts'), relayContext);
 const relayPolicies = [];
 const NativeRelay = relayContext.exports.RelayTransport;
 relayContext.exports.RelayTransport = class extends NativeRelay {
@@ -104,7 +108,7 @@ relayContext.exports.RelayTransport = class extends NativeRelay {
   }
 };
 const directContext = vm.createContext({...globals,exports:{},require: name => name==='./relayTransport'?relayContext.exports:settingsContext.exports});
-vm.runInContext(compile('../src/p2p/directRoutes.ts'),directContext);
+vm.runInContext(compile('../../../packages/remote/src/directRoutes.ts'),directContext);
 const hubStore = {
   normalizeOrigin: (value) => value,
   getSavedHubSessionToken: () => token,
@@ -120,7 +124,7 @@ const context = vm.createContext({
         ? settingsContext.exports
         : hubStore,
 });
-vm.runInContext(compile('../src/p2p/p2pSession.ts'), context);
+vm.runInContext(compile('../../../packages/remote/src/p2pSession.ts'), context);
 const session = context.exports.p2pSession;
 try {
   await session.connect(hubURL, {

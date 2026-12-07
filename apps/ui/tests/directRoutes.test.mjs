@@ -5,8 +5,8 @@ import {webcrypto as crypto} from 'node:crypto';
 import ts from 'typescript';
 const url=source=>`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const compile=file=>ts.transpileModule(readFileSync(new URL(file,import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
-const settingsURL=url(compile('../src/p2p/relaySettings.ts'));
-const relayURL=url(compile('../src/p2p/relayTransport.ts').replace("'./relaySettings'",JSON.stringify(settingsURL)));
+const settingsURL=url(compile('../../../packages/remote/src/relaySettings.ts'));
+const relayURL=url(compile('../../../packages/remote/src/relayTransport.ts').replace("'./relaySettings'",JSON.stringify(settingsURL)));
 // Health RPC delivery is isolated here; the Go interoperability test exercises
 // actual encryption, framing, authentication, grant replay and revocation.
 const shimURL=url(`export {createRelayHandshake, relaySocketSender} from ${JSON.stringify(relayURL)};
@@ -18,7 +18,7 @@ export class RelayTransport {
  })};queueMicrotask(()=>rpc.onopen?.());return rpc;}
  close(){} receive(){}
 }`);
-const {createDirectAttempt,allowedDirectURL}=await import(url(compile('../src/p2p/directRoutes.ts').replace("'./relayTransport'",JSON.stringify(shimURL))));
+const {createDirectAttempt,allowedDirectURL}=await import(url(compile('../../../packages/remote/src/directRoutes.ts').replace("'./relayTransport'",JSON.stringify(shimURL))));
 const {DEFAULT_RELAY_SETTINGS:policy}=await import(settingsURL);
 const b64=value=>Buffer.from(value).toString('base64url');
 const encode=value=>new TextEncoder().encode(value);

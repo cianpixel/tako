@@ -37,7 +37,7 @@ func TestUIBundleManifestAndAssetServing(t *testing.T) {
 	}
 
 	// 2. Extract main JS bundle path from index_html and fetch gunzipped via handleUIBundleAsset
-	re := regexp.MustCompile(`src="(/assets/[^"]+\.js)"`)
+	re := regexp.MustCompile(`src="(\.?/assets/[^"]+\.js)"`)
 	m := re.FindStringSubmatch(manifest.IndexHTML)
 	if len(m) < 2 {
 		t.Fatalf("could not find /assets/*.js entry script in index_html: %s", manifest.IndexHTML)

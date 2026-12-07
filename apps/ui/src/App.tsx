@@ -91,7 +91,6 @@ import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
 import { TakoLogo } from './components/TakoLogo';
 import { PairingScreen } from './components/PairingScreen';
-import { HubPortalScreen } from './components/HubPortalScreen';
 import { p2pSession } from './p2p/p2pSession';
 import { formatCompactTokens, formatUSD, useUsagePercentMode } from './components/UsagePanel';
 import { useGlobalEvents } from './hooks/useGlobalEvents';
@@ -300,14 +299,7 @@ export default function App() {
   if(p2pState.phase === 'connected') verifiedRemoteHost.current=p2pState.host?.id ?? null;
   if(p2pState.phase === 'idle' || p2pState.phase === 'failed' || (p2pState.host?.id && p2pState.host.id!==verifiedRemoteHost.current)) verifiedRemoteHost.current=null;
   const isP2PConnected = p2pState.phase === 'connected' || (p2pState.phase === 'reconnecting' && verifiedRemoteHost.current===p2pState.host?.id);
-  const isHostingIframe = isP2PConnected && Boolean(p2pState.hostUiUrl);
-
-  const [forceHubPortal, setForceHubPortal] = useState<boolean>(() => {
-    const sp = new URLSearchParams(window.location.search);
-    return Boolean(sp.get('hub') || sp.get('link') || window.location.hash.includes('pair='));
-  });
-
-  const activeP2PHostId = isP2PConnected && !isHostingIframe ? p2pState.host?.id ?? null : null;
+  const activeP2PHostId = isP2PConnected ? p2pState.host?.id ?? null : null;
   const prevP2PHostIdRef = React.useRef<string | null>(null);
   useEffect(() => {
     if (activeP2PHostId && activeP2PHostId !== prevP2PHostIdRef.current) {
@@ -327,7 +319,6 @@ export default function App() {
 
   const handleSwitchP2PHost = useCallback(() => {
     p2pSession.disconnect();
-    setForceHubPortal(true);
     setOpenTabs([]);
     setOpenEditorTabs([]);
     setWorkspaceLayouts({});
@@ -340,7 +331,7 @@ export default function App() {
   const healthQ = useQuery({
     queryKey: ['health', activeP2PHostId ?? 'direct'],
     queryFn: api.health,
-    enabled: (!forceHubPortal || isP2PConnected) && !isHostingIframe,
+    enabled: true,
     retry: (failureCount, err) => {
       const e = err as { status?: number; code?: string } | null;
       if (e?.status === 401 || e?.status === 403 || e?.code === 'HUB_ONLY') return false;
@@ -352,7 +343,7 @@ export default function App() {
       return 20000;
     },
   });
-  const isAuthed = healthQ.isSuccess && (!forceHubPortal || isP2PConnected) && !isHostingIframe;
+  const isAuthed = healthQ.isSuccess;
 
   useEffect(() => {
     if (isAuthed) {
@@ -1487,31 +1478,6 @@ export default function App() {
 
   const healthErr = healthQ.error as { status?: number; code?: string } | null;
   const healthErrStatus = healthErr?.status;
-  const isHubPortalMode = !isP2PConnected && (Boolean(p2pState.host) || forceHubPortal || healthErr?.code === 'HUB_ONLY');
-
-  if (isHostingIframe && p2pState.hostUiUrl) {
-    return (
-      <div className="h-full w-full bg-[#0a0a0a]">
-        <iframe
-          key={p2pState.hostUiUrl}
-          src={p2pState.hostUiUrl}
-          title={p2pState.host?.name || 'Tako Remote'}
-          className="w-full h-full border-0 block bg-[#0a0a0a]"
-          allow="clipboard-read; clipboard-write"
-        />
-      </div>
-    );
-  }
-
-  if (isHubPortalMode) {
-    return (
-      <>
-        <HubPortalScreen p2pState={p2pState} />
-        <AppDialogHost />
-      </>
-    );
-  }
-
   if (healthQ.isPending && !healthQ.data) {
     return (
       <div className="h-full w-full flex items-center justify-center bg-[#0a0a0a] select-none">

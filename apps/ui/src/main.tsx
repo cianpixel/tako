@@ -4,8 +4,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
 import './index.css';
 
-if ('serviceWorker' in navigator && window.isSecureContext && !window.location.pathname.startsWith('/__tako_host_ui/')) {
-  navigator.serviceWorker.register('/sw.js').catch(() => {});
+function PCUIReady() {
+  React.useEffect(() => {
+    if (window.parent !== window)
+      window.parent.postMessage({type:'TAKO_HOST_UI_READY',path:window.location.pathname},window.location.origin);
+  }, []);
+  return null;
 }
 
 const queryClient = new QueryClient({
@@ -25,6 +29,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
       <App />
+      <PCUIReady />
     </QueryClientProvider>
   </React.StrictMode>,
 );

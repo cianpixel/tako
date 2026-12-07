@@ -12,8 +12,8 @@ import {
   type HubHostInfo,
   type HubPublicConfig,
   type HubUser,
-} from '../p2p/hubStore';
-import { p2pSession, type ActiveP2PHostState } from '../p2p/p2pSession';
+} from '@tako/remote/hubStore';
+import { p2pSession, type ActiveP2PHostState } from '@tako/remote/p2pSession';
 
 function detectDefaultDeviceLabel(): string {
   if (typeof navigator === 'undefined') return 'Remote Browser';
@@ -57,6 +57,9 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const [portalBanner, setPortalBanner] = useState<{ tone: 'ok' | 'err'; text: string } | null>(
     null,
   );
+  useEffect(() => {
+    if (p2pState.error) setPortalBanner({ tone: 'err', text: p2pState.error });
+  }, [p2pState.error]);
   const [justPairedHostId, setJustPairedHostId] = useState<string | null>(null);
 
   // Auth & Settings Modals

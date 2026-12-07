@@ -32,3 +32,6 @@ codex-hook-trust.json
 .env.local
 .dev.vars
 .wrangler/
+
+internal/hubembed/dist/*
+!internal/hubembed/dist/.gitkeep

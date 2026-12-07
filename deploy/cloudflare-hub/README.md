@@ -50,9 +50,9 @@ You can deploy Tako Hub in **either** of two ways (both implement the exact same
 
 ## Option A: Self-Hosted Go Binary on any VPS / Docker (`tako-hub`)
 
-1. Build UI + Hub binary:
+1. Build Hub UI + Hub binary:
    ```bash
-   pnpm build:ui
+   pnpm build:hub:ui
    go build -o tako-hub ./cmd/tako-hub
    ```
 2. Run on your VPS (behind Caddy / Nginx HTTPS):
@@ -65,9 +65,9 @@ You can deploy Tako Hub in **either** of two ways (both implement the exact same
 
 ## Option B: Serverless Cloudflare Worker + D1 + Durable Objects (`$0` idle cost)
 
-1. Build the Tako UI once from the repo root:
+1. Build the Hub portal UI from the repo root:
    ```bash
-   pnpm build:ui
+   pnpm build:hub:ui
    ```
 2. Create the D1 SQLite database and apply `schema.sql`:
    ```bash
@@ -90,6 +90,28 @@ You can deploy Tako Hub in **either** of two ways (both implement the exact same
    ```bash
    npx wrangler deploy
    ```
+
+### Independent Hub and PC interface builds
+
+- `apps/hub` builds only the connection portal and loader into `internal/hubembed/dist`.
+- `apps/ui` builds the workspace into `internal/uiembed/dist` with `pnpm build:ui`.
+- `packages/remote` contains the shared connection, pairing and encrypted transport code.
+- Go Hub embeds only `hubembed`; Cloudflare uploads only that same Hub output.
+- `pnpm build:hub` builds the portal and `tako-hub.exe` on Windows.
+
+After verifying the PC connection, the portal loads that PC's manifest and runs its
+entry in a same-origin iframe. PC scripts, lazy chunks, workers, fonts and media
+are fetched over the authenticated connection. The portal never ships a fallback
+workspace or requests the PC bundle before connecting. Cached hashed assets are
+scoped to PC identity and build; every Hub tab owns a separate routing namespace.
+A missing PC asset returns an error instead of falling back to a Hub asset.
+
+Only Hub needs the Service Worker. Remote Hub access requires HTTPS (localhost
+is supported for development). Insecure remote HTTP or a blocked Service Worker
+shows a connection error instead of opening a bundled workspace. The selected PC
+must remain connected even when its UI assets are cached. Updating the PC changes
+its manifest/build without requiring a Hub deployment. Pairing storage keys remain
+unchanged, so existing phones do not need to pair again.
 
 ### Pair once, automatic connection routes
 

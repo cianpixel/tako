@@ -1,11 +1,10 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
-import crypto from 'crypto';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import zlib from 'zlib';
+import {embeddedDist} from '../../scripts/vite-embedded';
 
 function readDaemonInfo(): { addr: string; local_token: string } | null {
   try {
@@ -19,54 +18,10 @@ function readDaemonInfo(): { addr: string; local_token: string } | null {
 
 const uiOutDir = path.resolve(__dirname, '../../internal/uiembed/dist');
 
-function optimizeEmbeddedDist() {
-  return {
-    name: 'optimize-embedded-dist',
-    closeBundle() {
-      fs.mkdirSync(uiOutDir, { recursive: true });
-      fs.writeFileSync(path.join(uiOutDir, '.gitkeep'), '');
-
-      // Stamp deterministic SHA-256 `tako-ui-build` ID into index.html & ui-manifest.json
-      // so remote browsers over Tako Hub P2P can detect when a PC has a newer UI bundle.
-      const indexPath = path.join(uiOutDir, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        const rawHtml = fs.readFileSync(indexPath, 'utf8');
-        const buildId = crypto.createHash('sha256').update(rawHtml).digest('hex').slice(0, 16);
-        const stampedHtml = rawHtml.includes('name="tako-ui-build"')
-          ? rawHtml
-          : rawHtml.replace(
-              '<head>',
-              `<head>\n    <meta name="tako-ui-build" content="${buildId}" />`,
-            );
-        fs.writeFileSync(indexPath, stampedHtml, 'utf8');
-        fs.writeFileSync(
-          path.join(uiOutDir, 'ui-manifest.json'),
-          JSON.stringify({ build_id: buildId }),
-          'utf8',
-        );
-      }
-
-      // Pre-gzip hashed JS/CSS/SVG assets so Go embeds compressed bytes (~1.1MB smaller binaries + faster LAN load)
-      const assetsDir = path.join(uiOutDir, 'assets');
-      if (!fs.existsSync(assetsDir)) return;
-      for (const entry of fs.readdirSync(assetsDir, { withFileTypes: true })) {
-        if (!entry.isFile()) continue;
-        if (!/\.(js|css|svg)$/i.test(entry.name)) continue;
-        const full = path.join(assetsDir, entry.name);
-        const raw = fs.readFileSync(full);
-        if (raw.length < 1024) continue;
-        const gz = zlib.gzipSync(raw, { level: 9 });
-        if (gz.length < raw.length) {
-          fs.writeFileSync(`${full}.gz`, gz);
-          fs.unlinkSync(full);
-        }
-      }
-    },
-  };
-}
-
 export default defineConfig({
-  plugins: [react(), tailwindcss(), optimizeEmbeddedDist()],
+  base: './',
+  resolve: {alias: {'/@tako-hub': path.resolve(__dirname, '../hub/src')}},
+  plugins: [react(), tailwindcss(), embeddedDist(uiOutDir)],
   build: {
     outDir: uiOutDir,
     emptyOutDir: true,

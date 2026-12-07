@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import { webcrypto as crypto } from 'node:crypto';
 import ts from 'typescript';
 const { outputText } = ts.transpileModule(
-  readFileSync(new URL('../src/p2p/relayTransport.ts', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../packages/remote/src/relayTransport.ts', import.meta.url), 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
 );
 const settingsSource = ts.transpileModule(
-  readFileSync(new URL('../src/p2p/relaySettings.ts', import.meta.url), 'utf8'),
+  readFileSync(new URL('../../../packages/remote/src/relaySettings.ts', import.meta.url), 'utf8'),
   { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } },
 ).outputText;
 const settingsURL = `data:text/javascript;base64,${Buffer.from(settingsSource).toString('base64')}`;

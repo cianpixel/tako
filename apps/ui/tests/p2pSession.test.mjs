@@ -4,16 +4,16 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-const source = readFileSync(new URL('../src/p2p/p2pSession.ts', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../../../packages/remote/src/p2pSession.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 });
-const settingsSource=ts.transpileModule(readFileSync(new URL('../src/p2p/relaySettings.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
+const settingsSource=ts.transpileModule(readFileSync(new URL('../../../packages/remote/src/relaySettings.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}}).outputText;
 const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(settingsSource).toString('base64')}`);
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture({healthReplies=true,qrCredentials=[]}={}) {
+function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -21,6 +21,10 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
   const document = new EventTarget();
   document.visibilityState = 'visible';
   document.querySelector = () => ({ getAttribute: () => 'same-build' });
+  window.isSecureContext = serviceWorker;
+  const cachedHTML=new Map();
+  const worker=new EventTarget();worker.register=async()=>({});worker.controller={postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:workerVersion});}};
+  const cache={put:async(key,value)=>cachedHTML.set(key,value),match:async key=>cachedHTML.get(key)};
   window.parent = window;
   window.location = { origin };
   window.setTimeout = (fn, delay) => { timers.set(++timerId, { fn, at: now + delay }); return timerId; };
@@ -89,6 +93,10 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
     },
   };
   const context = vm.createContext({
+    MessageChannel: class {
+      constructor(){this.port1={close(){},onmessage:null};this.port2={close(){},postMessage:value=>queueMicrotask(()=>this.port1.onmessage?.({data:value}))};}
+    },
+    navigator: {serviceWorker:worker}, caches:{open:async()=>cache},
     exports: {}, require: name => name === './directRoutes' ? directModule : name === './relayTransport' ? relayModule : name === './relaySettings' ? relaySettings : hubStore, window, document,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     WebSocket: WS, RTCPeerConnection: PC, Event, MessageEvent, CloseEvent: class extends Event {},
@@ -98,7 +106,7 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
   });
   vm.runInContext(outputText, context);
   const session = context.exports.p2pSession;
-  const flush = async () => { for (let i = 0; i < 16; i++) await Promise.resolve(); };
+  const flush = async () => { for (let i = 0; i < 32; i++) await Promise.resolve(); };
   const tick = async delay => {
     const end = now + delay;
     for (;;) {
@@ -121,7 +129,7 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
     if (promise) await promise;
     return { peer, rpc };
   };
-  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush, openDirect };
+  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush, openDirect, cachedHTML };
 }
 
 test('blocked direct connection falls back automatically, and relay recovery keeps the same PC', async () => {
@@ -133,7 +141,7 @@ test('blocked direct connection falls back automatically, and relay recovery kee
   await ws.deliver({type:'relay.answer',public_key:'answer',signature:'signature'});
   const rpc=f.relays[0].channels[0],opened=rpc.open();await f.flush();
   const request=rpc.sent.map(JSON.parse).find(x=>x.path==='/api/v1/ui-bundle/manifest');
-  rpc.respond(request.seq,{build_id:'same-build'});await opened;await f.flush();await connecting;
+  rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await opened;await f.flush();await connecting;
   assert.equal(f.session.getState().routeMode,'hub');assert.equal(ws.readyState,1);assert.ok(f.session.isActive());
   ws.close();assert.equal(f.session.getState().phase,'reconnecting');assert.equal(f.session.getState().host.id,host.id);
   await f.tick(1500);const retry=f.sockets.at(-1);
@@ -352,4 +360,39 @@ test('all routes reject a Hub host key that differs from the saved paired identi
  await assert.rejects(f.session.connect(origin,{...host,public_key:'different-key'}),/identity changed/);
  assert.equal(f.sockets.length,0,'no route is contacted with a changed identity');
  assert.equal(f.session.getState().phase,'failed');f.session.disconnect();
+});
+
+
+test('matching local build still loads the selected PC interface into its own namespace',async()=>{
+ const f=fixture();await f.establish(f.session.connect(origin,host));
+ const state=f.session.getState();
+ assert.match(state.hostUiUrl,/^\/__tako_host_ui\/[^/]+\/pc-a\/same-build\/index.html$/);
+ assert.ok(f.cachedHTML.has(state.hostUiUrl));
+ f.session.disconnect();
+});
+
+test('a Hub without a secure Service Worker fails instead of using a bundled workspace',async()=>{
+ const f=fixture({serviceWorker:false});
+ const connection=f.session.connect(origin,host);const rejected=assert.rejects(connection,/HTTPS and an active Service Worker/);
+ await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
+ const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await opened;await rejected;
+ assert.equal(f.session.getState().phase,'failed');assert.equal(f.cachedHTML.size,0);
+});
+
+test('incomplete PC UI metadata cannot become a connected workspace',async()=>{
+ const f=fixture();const connection=f.session.connect(origin,host);const rejected=assert.rejects(connection,/manifest is incomplete/);
+ await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
+ const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ rpc.respond(request.seq,{build_id:'same-build'});await opened;await rejected;
+ assert.equal(f.session.getState().phase,'failed');
+});
+
+test('an obsolete Service Worker cannot enable the PC UI loader',async()=>{
+ const f=fixture({workerVersion:1});const connection=f.session.connect(origin,host);
+ const rejected=assert.rejects(connection,/HTTPS and an active Service Worker/);
+ await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
+ const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await f.flush();await f.tick(5000);await opened;await rejected;
+ assert.equal(f.cachedHTML.size,0);
 });

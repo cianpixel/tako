@@ -3,9 +3,9 @@ main = "src/index.js"
 compatibility_date = "2025-02-01"
 workers_dev = true
 
-# Serves the built Tako Web UI (pnpm build:ui) directly from Cloudflare's edge
+# Serves the built Tako Web UI (pnpm build:hub:ui) directly from Cloudflare's edge
 [assets]
-directory = "../../internal/uiembed/dist"
+directory = "../../internal/hubembed/dist"
 binding = "ASSETS"
 run_worker_first = ["/api/*"]
 

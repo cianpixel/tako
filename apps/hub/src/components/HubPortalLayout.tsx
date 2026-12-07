@@ -20,8 +20,8 @@ import {
   X,
 } from 'lucide-react';
 import { HubPortalDialog } from './HubPortalDialog';
-import { TakoLogo } from './TakoLogo';
-import type { HubHostInfo, HubUser, HubPublicConfig } from '../p2p/hubStore';
+import { TakoLogo } from '../../../ui/src/components/TakoLogo';
+import type { HubHostInfo, HubUser, HubPublicConfig } from '@tako/remote/hubStore';
 import './hubPortal.css';
 
 type Page = 'computers' | 'pair' | 'settings';
