@@ -33,6 +33,7 @@ type Config struct {
 }
 
 type SignalEnvelope struct {
+	FlowControl      string                `json:"flow_control,omitempty"`
 	RoutesVersion    int                   `json:"routes_version,omitempty"`
 	Lease            bool                  `json:"lease,omitempty"`
 	RelaySettings    *relayconfig.Settings `json:"relay_settings,omitempty"`
@@ -758,7 +759,7 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 			if settings, err := s.Store.RelaySettings(); err == nil {
 				_ = hc.SendJSON(ctx, SignalEnvelope{Type: "relay.policy", RelaySettings: &settings})
 			}
-		case "signal.answer", "signal.candidate", "signal.error", "relay.answer", "relay.data", "relay.error", "relay.ack", "route.answer":
+		case "signal.answer", "signal.candidate", "signal.error", "relay.answer", "relay.data", "relay.error", "route.answer":
 			if env.SessionID == "" {
 				continue
 			}
@@ -855,7 +856,7 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch env.Type {
-		case "signal.offer", "signal.candidate", "relay.offer", "relay.data", "relay.close", "relay.ack", "route.offer":
+		case "signal.offer", "signal.candidate", "relay.offer", "relay.data", "relay.close", "route.offer":
 			if env.Type == "relay.offer" {
 				policy, err := s.Store.RelaySettings()
 				if err != nil || !policy.Enabled {

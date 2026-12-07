@@ -9,7 +9,7 @@ const settingsURL=url(compile('../src/p2p/relaySettings.ts'));
 const relayURL=url(compile('../src/p2p/relayTransport.ts').replace("'./relaySettings'",JSON.stringify(settingsURL)));
 // Health RPC delivery is isolated here; the Go interoperability test exercises
 // actual encryption, framing, authentication, grant replay and revocation.
-const shimURL=url(`export {createRelayHandshake} from ${JSON.stringify(relayURL)};
+const shimURL=url(`export {createRelayHandshake, relaySocketSender} from ${JSON.stringify(relayURL)};
 export class RelayTransport {
  createChannel(){const rpc={send:()=>queueMicrotask(()=>{
  rpc.onmessage({data:JSON.stringify({t:'res_head',seq:1,status:200})});
@@ -41,8 +41,8 @@ test('one paired identity verifies the signed list and races usable encrypted ro
     void (async()=>{
       const key=await crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']);
       const publicKey=b64(await crypto.subtle.exportKey('raw',key.publicKey));
-      const signature=b64(await crypto.subtle.sign('Ed25519',signing.privateKey,encode(`tako-relay-v1\npc\nsession\n${open.public_key}\n${open.nonce}\n${publicKey}`)));
-      setTimeout(()=>{if(this.readyState===1)this.onmessage?.({data:JSON.stringify({type:'relay.answer',public_key:publicKey,signature})});},this.url.includes('192.')?80:0);
+      const signature=b64(await crypto.subtle.sign('Ed25519',signing.privateKey,encode(`tako-relay-v1\npc\nsession\n${open.public_key}\n${open.nonce}\n${publicKey}\nsocket-v1`)));
+      setTimeout(()=>{if(this.readyState===1)this.onmessage?.({data:JSON.stringify({type:'relay.answer',flow_control:'socket-v1',public_key:publicKey,signature})});},this.url.includes('192.')?80:0);
     })();
   }
   close(){if(this.readyState===3)return;this.readyState=3;this.onclose?.();}

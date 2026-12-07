@@ -50,7 +50,7 @@ func TestDirectRouteGrantIsBoundOneUseAndRevocable(t *testing.T) {
 	}
 	nonce := make([]byte, 32)
 	_, _ = rand.Read(nonce)
-	offer := signalEnvelope{SessionID: "paired-phone", PublicKey: base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), Nonce: base64.RawURLEncoding.EncodeToString(nonce)}
+	offer := signalEnvelope{FlowControl: "socket-v1", SessionID: "paired-phone", PublicKey: base64.RawURLEncoding.EncodeToString(key.PublicKey().Bytes()), Nonce: base64.RawURLEncoding.EncodeToString(nonce)}
 	if !d.authorize(offer.SessionID) {
 		t.Fatal("lease rejected")
 	}
@@ -150,9 +150,6 @@ func TestDirectRouteGrantIsBoundOneUseAndRevocable(t *testing.T) {
 		var frame signalEnvelope
 		if json.Unmarshal(data, &frame) != nil {
 			t.Fatal("bad reply")
-		}
-		if frame.Type == "relay.ack" {
-			continue
 		}
 		decoded, err := client.open(frame)
 		if err != nil {

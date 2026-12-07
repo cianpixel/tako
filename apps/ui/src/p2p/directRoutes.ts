@@ -1,4 +1,4 @@
-import { createRelayHandshake, RelayTransport, type RelayEnvelope } from './relayTransport';
+import { createRelayHandshake, relaySocketSender, RelayTransport, type RelayEnvelope } from './relayTransport';
 import type { RelaySettings } from './relaySettings';
 
 export interface DirectConnection {
@@ -168,12 +168,9 @@ export async function createDirectAttempt(
           }
           transport = new RelayTransport(
             cipher,
-            (value) => {
-              if (socket.readyState !== WebSocket.OPEN) throw Error('Direct route closed');
-              socket.send(JSON.stringify(value));
-            },
+            relaySocketSender(socket, policy, () => !closed && !cancelled),
             () => stop(),
-            { ...policy, batch_ms: 0 },
+            policy,
           );
           const rpc = transport.createChannel('tako-rpc');
           connection = { socket, transport, rpc, kind: candidate.kind };

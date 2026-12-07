@@ -24,16 +24,20 @@ window.setInterval = (fn, ms) => {
 };
 const storage = new Map();
 let sentFrames = 0,
-  receivedFrames = 0;
+  receivedFrames = 0, sentAcks = 0, receivedAcks = 0;
 class Socket extends WebSocket {
   constructor(...args) {
     super(...args);
     this.addEventListener('message', (e) => {
-      if (JSON.parse(e.data).type === 'relay.data') receivedFrames++;
+      const frame=JSON.parse(e.data);
+      if (frame.type === 'relay.data') receivedFrames++;
+      if (frame.type === 'relay.ack') receivedAcks++;
+      if (frame.type === 'relay.answer') assert.equal(frame.flow_control,'socket-v1');
     });
   }
   send(value) {
     const env = JSON.parse(value);
+    if (env.type === 'relay.ack') sentAcks++;
     if (env.type === 'relay.data') {
       sentFrames++;
       assert.ok(!value.includes('small-output'));
@@ -175,11 +179,13 @@ try {
   assert.equal(messages, 100);
   socket.close();
   // Packet counts include bulk transfers and depend on scheduling/network load.
-  // relayTransport.test.mjs verifies batching in isolation; this test checks
+  // relayTransport.test.mjs verifies congestion and ordered delivery in isolation; this test checks
   // complete, ordered delivery through the actual host and Hub.
   console.log(
-    `Encrypted Hub relay passed: 32 concurrent RPCs during 6 MiB upload, 2 MiB replay, 100 batched messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
+    `Encrypted Hub relay passed: 32 concurrent RPCs during 6 MiB upload, 2 MiB replay, 100 immediate messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
   );
+  assert.equal(sentAcks,0,'updated client sends without relay ACKs');
+  assert.equal(receivedAcks,0,'updated Go host sends without relay ACKs');
 } finally {
   session.disconnect();
 }

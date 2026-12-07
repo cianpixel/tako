@@ -8,25 +8,28 @@ The Hub administrator can open **Relay settings** on the web portal after signin
 
 - Automatic relay: on/off (default on).
 - Direct-connection wait: 1-30 seconds (default 5).
-- Batching window: 0-100 ms; zero sends writes separately (default 20).
+- Delivery: immediate; no batching timer or application ACK window.
 - Queue limit: 1-16 MiB per endpoint/connection (default 4), shared across channels.
-- Send window: 1-32 units of 64 KiB (default 8 = 512 KiB); legacy endpoints use a packet count.
 
-Batching is a tradeoff between interaction delay and bulk throughput. Off removes
-the batching delay but sends each write separately; it does not guarantee the
-fastest loading. Small RPC requests and live terminal input/output bypass the batching timer at every setting,
-without overtaking earlier queued writes. Channel setup/control frames flush promptly,
-and full bulk batches flush without waiting for the timer. Both endpoints acknowledge
-during bursts (compatible with legacy packet-window peers); sparse traffic uses a
-16 ms delayed acknowledgement. The browser resumes transmission as soon as delivery
-credits arrive, without a polling delay. Network RTT and message overhead still matter.
-Start with 20 ms. A window of 16 instead of 8 can help
-when bulk transfers are waiting on delivery credits, at the cost of more data in
-flight. Raising the queue memory limit alone does not increase transfer speed.
+The encrypted handshake requires `flow_control: "socket-v1"`. Unsupported protocols are rejected.
+The selected mode is covered by the PC signature and key derivation transcript.
+Frames keep their order and are sent individually as soon as ready. The browser
+only queues behind a congested socket: the soft cap is the smaller of 8 MiB and
+`queue_limit_mib`; a 25 ms retry timer runs only while congestion lasts. A single
+frame may cross that soft cap. Go writes block on the actual WebSocket/TCP writer
+with an 8-second write deadline and a bounded producer queue. No per-frame relay
+ACKs are emitted or awaited in this mode. TCP still handles reliable ordered delivery.
 
 Changes apply to new connections. Existing relay sessions retain their negotiated policy until reconnecting; disabling relay blocks new handshakes. Both relay endpoints receive the Hub policy. The PC Remote panel displays the policy read-only and refreshes from the Hub on the approximately 25-second presence heartbeat.
 
-With default settings, relay batches output over a 20 ms window, bounds queues to 4 MiB per endpoint, and uses a 512 KiB byte budget for unacknowledged data. Cumulative delivery acknowledgements are public flow-control metadata; payload authentication remains end to end. Oversized frames, congestion, and interrupted connections fail instead of growing buffers indefinitely. The existing recovery flow reconnects to the selected PC.
+With default settings, endpoints send immediately and bound their own queues
+to 4 MiB. Oversized frames, queue overflow, congestion lasting eight seconds, and
+interrupted connections fail instead of retaining unlimited endpoint buffers.
+Cloudflare's WebSocket API manages its native server-side buffers; it does not
+expose TCP drain or delivery acknowledgements to the Worker. The browser also caps pending ciphertext awaiting decryption at 64 MiB / 4096 frames,
+independently of its send queue, to tolerate file-transfer bursts. The endpoint caps
+do not constitute an end-to-end receiver-credit bound inside Cloudflare. The existing
+recovery flow reconnects to the selected PC.
 
 Cloudflare relay uses WebSocket Hibernation. No terminal data is written to D1 or Durable Object storage. Active relay consumes message and execution quotas; it is not unlimited on Free. File transfers also use the relay when direct connectivity is unavailable.
 
@@ -39,7 +42,7 @@ node --test deploy/cloudflare-hub/relay.test.mjs
 go test ./internal/p2p
 ```
 
-The Go relay integration test runs the actual TypeScript controller against a local Hub and authenticated PC bridges, with WebRTC unavailable. It requires Node and installed UI dependencies and checks a 6 MiB upload, 2 MiB terminal replay, batched output, and keyboard echo. The Cloudflare tests cover Durable Object routing and disconnect cleanup with mocked sockets; verify a real mobile carrier after deployment as well.
+The Go relay integration test runs the actual TypeScript controller against a local Hub and authenticated PC bridges, with WebRTC unavailable. It requires Node and installed UI dependencies and checks a 6 MiB upload, 2 MiB terminal replay, immediate output, keyboard echo, and zero relay ACKs in either direction. The Cloudflare tests cover Durable Object routing and disconnect cleanup with mocked sockets; verify a real mobile carrier after deployment as well.
 
 You can deploy Tako Hub in **either** of two ways (both implement the exact same `/api/hub/v1/*` protocol):
 
@@ -87,19 +90,6 @@ You can deploy Tako Hub in **either** of two ways (both implement the exact same
    ```bash
    npx wrangler deploy
    ```
-
-### Relay delivery window
-
-Updated PC and browser endpoints use `max_inflight` as 64 KiB units of
-unacknowledged plaintext (default 8 = 512 KiB, capped by `queue_limit_mib`).
-Each envelope has a minimum 1 KiB accounting charge so metadata stays bounded.
-A single envelope larger than the window may go only when no other data is in flight.
-Cumulative counter ACKs release exactly the acknowledged charges; duplicates do not release credit.
-This is wire compatible with earlier peers, which still use a packet-count window.
-Update both PC and browser for both directions to benefit. Sparse ACK delay is now 16 ms.
-The queue is still bounded; this change does not remove overload or disconnect recovery.
-`batch_ms=0` removes intentional batching waits. Nonzero batching also coalesces
-already-queued RPC headers/body/end records without waiting when a control record is ready.
 
 ### Pair once, automatic connection routes
 

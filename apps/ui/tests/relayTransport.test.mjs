@@ -13,7 +13,7 @@ const settingsSource = ts.transpileModule(
 ).outputText;
 const settingsURL = `data:text/javascript;base64,${Buffer.from(settingsSource).toString('base64')}`;
 const resolvedSource = outputText.replace("'./relaySettings'", JSON.stringify(settingsURL));
-const { createRelayHandshake, RelayTransport } = await import(
+const { createRelayHandshake, relaySocketSender, RelayTransport } = await import(
   `data:text/javascript;base64,${Buffer.from(resolvedSource).toString('base64')}`
 );
 const encode = (value) => new TextEncoder().encode(value);
@@ -27,11 +27,11 @@ async function fixture(hostID = 'host', sessionID = 'session') {
     'deriveBits',
   ]);
   const publicKey = b64(await crypto.subtle.exportKey('raw', ephemeral.publicKey));
-  const transcript = `tako-relay-v1\n${hostID}\n${sessionID}\n${client.offer.public_key}\n${client.offer.nonce}\n${publicKey}`;
+  const transcript = `tako-relay-v1\n${hostID}\n${sessionID}\n${client.offer.public_key}\n${client.offer.nonce}\n${publicKey}\nsocket-v1`;
   const signature = b64(
     await crypto.subtle.sign('Ed25519', signing.privateKey, encode(transcript)),
   );
-  const answer = { type: 'relay.answer', public_key: publicKey, signature };
+  const answer = { type: 'relay.answer', public_key: publicKey, signature, flow_control:'socket-v1' };
   const remote = await crypto.subtle.importKey(
     'raw',
     Buffer.from(client.offer.public_key, 'base64url'),
@@ -99,22 +99,22 @@ test('cipher rejects tampering and replay without advancing the receive counter'
   await assert.rejects(cipher.open(message), /counter/);
   await assert.rejects(cipher.open({ ...message, counter: 3 }), /counter/);
 });
-test('transport batches small messages and closes bounded queues', async () => {
+test('transport sends every message immediately and closes bounded queues', {timeout:2000}, async () => {
   const f = await fixture(),
     cipher = await f.client.accept(f.answer);
-  let sends = 0,
-    failures = 0;
+  let sends = 0, failures = 0, allSent;
+  const delivered = new Promise(resolve => allSent = resolve);
   const transport = new RelayTransport(
     cipher,
     () => {
-      sends++;
+      if (++sends === 101) allSent();
     },
     () => failures++,
   );
   transport.createChannel('tako-rpc');
   for (let i = 0; i < 100; i++) transport.queue(2, 1, encode('small output'));
-  await new Promise((resolve) => setTimeout(resolve, 70));
-  assert.equal(sends, 2, 'channel setup is immediate; small writes still batch together');
+  await delivered;
+  assert.equal(sends, 101, 'each write is sent independently');
   assert.throws(() => transport.queue(2, 1, new Uint8Array(97 * 1024)), /queue limit/);
   assert.equal(failures, 1);
   assert.equal(transport.bufferedAmount, 0);
@@ -124,9 +124,7 @@ test('transport batches small messages and closes bounded queues', async () => {
 const policy = {
   enabled: true,
   p2p_timeout_ms: 5000,
-  batch_ms: 100,
   queue_limit_mib: 4,
-  max_inflight: 8,
 };
 function passthroughCipher(onOpen = () => {}) {
   let counter = 0;
@@ -143,112 +141,101 @@ function passthroughCipher(onOpen = () => {}) {
   };
 }
 
-test('terminal input bypasses batching while preserving earlier queued records', async () => {
-  const packets = [];
-  const transport = new RelayTransport(
-    passthroughCipher(),
-    (frame) => packets.push(frame),
-    (error) => {
-      throw error;
-    },
-    policy,
-  );
-  const terminal = transport.createChannel('tako-ws:/api/v1/terminals/test/stream');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  terminal.readyState = 'open';
-  transport.queue(2, terminal.id, encode('earlier'));
+test('terminal messages preserve the order of earlier queued records', async () => {
+  const packets=[];
+  const transport=new RelayTransport(passthroughCipher(),frame=>packets.push(frame),error=>{throw error;},policy);
+  const terminal=transport.createChannel('tako-ws:/api/v1/terminals/test/stream');
+  for(let i=0;i<8;i++)await Promise.resolve();
+  terminal.readyState='open';
+  transport.queue(2,terminal.id,encode('earlier'));
   terminal.send('key');
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(packets.length, 2, 'input must flush before the 100ms batching timer');
-  const batch = Buffer.from(packets[1].payload, 'base64');
-  let offset = 0;
-  const records = [];
-  while (offset < batch.length) {
-    const size = batch.readUInt32BE(offset + 5);
-    records.push(batch.subarray(offset + 9, offset + 9 + size).toString());
-    offset += 9 + size;
-  }
-  assert.deepEqual(records, ['earlier', 'key']);
+  for(let i=0;i<16;i++)await Promise.resolve();
+  assert.equal(packets.length,3);
+  assert.deepEqual(packets.slice(1).map(frame=>Buffer.from(frame.payload,'base64').subarray(9).toString()),['earlier','key']);
   transport.close();
 });
-
-test('small RPC bursts are not stopped at eight packets on high-latency links', async (t) => {
-  for (const rtt of [20, 120, 300]) {
-    let delivered = 0, finish;
-    const timers = [];
-    const done = new Promise(resolve => finish = resolve);
-    const sender = new RelayTransport(passthroughCipher(), frame => {
-      timers.push(setTimeout(() => { if (++delivered === 64) finish(); }, rtt / 2));
-    }, error => { throw error; }, {...policy, batch_ms: 0});
-    const started = performance.now();
-    for (let i = 0; i < 64; i++) sender.queue(2, 1, encode('small RPC fragment'));
-    const timeout = setTimeout(() => finish(), 1500);
-    await done;
-    clearTimeout(timeout); timers.forEach(clearTimeout); sender.close();
-    assert.equal(delivered, 64, 'small burst must fit byte budget before any ACK');
-    t.diagnostic(`64 small packets, simulated RTT ${rtt}ms: ${Math.round(performance.now()-started)}ms one-way delivery, no ACK stall`);
-  }
-});
-
-test('byte budget bounds bulk traffic and cumulative ACKs release only delivered credit', async () => {
-  const packets = [];
-  let failure;
-  const transport = new RelayTransport(passthroughCipher(), frame => packets.push(frame), error => failure = error, {...policy, batch_ms: 0, max_inflight: 1});
-  for (let i=0; i<3; i++) transport.queue(3, 1, new Uint8Array(40000));
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(packets.length, 1, '64KiB budget holds the second 40KiB record');
-  transport.receive({type:'relay.ack', counter:1});
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(packets.length, 2);
-  transport.receive({type:'relay.ack', counter:1});
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(packets.length, 2, 'duplicate ACK cannot release later data');
-  transport.receive({type:'relay.ack', counter:2});
-  await new Promise(resolve => setTimeout(resolve, 0));
-  assert.equal(packets.length, 3);
-  transport.receive({type:'relay.ack', counter:99});
-  assert.match(failure.message, /Invalid relay delivery credit/);
-  assert.equal(transport.bufferedAmount, 0);
-});
-
-test('Hub policy can disable batching and reduce the queue limit', async () => {
-  const f = await fixture(),
-    cipher = await f.client.accept(f.answer);
-  let sends = 0;
-  const transport = new RelayTransport(
-    cipher,
-    (frame) => {
-      sends++;
-      transport.receive({ type: 'relay.ack', counter: frame.counter });
-    },
-    () => {},
-    { enabled: true, p2p_timeout_ms: 5000, batch_ms: 0, queue_limit_mib: 1, max_inflight: 2 },
-  );
-  transport.createChannel('tako-rpc');
-  for (let i = 0; i < 20; i++) transport.queue(2, 1, encode('separate write'));
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  assert.equal(sends, 21);
-  transport.close();
-  const bounded = new RelayTransport(
-    await f.client.accept(f.answer),
-    () => {},
-    () => {},
-    { enabled: true, p2p_timeout_ms: 5000, batch_ms: 100, queue_limit_mib: 1, max_inflight: 2 },
-  );
-  for (let i = 0; i < 10; i++) bounded.queue(3, 1, new Uint8Array(96 * 1024));
-  assert.throws(() => bounded.queue(3, 1, new Uint8Array(96 * 1024)), /queue limit/);
-  bounded.close();
-});
-
 
 test('closing during an asynchronous send releases buffers without negative accounting', async () => {
   let release;
   const held = new Promise(resolve => release = resolve);
-  const transport = new RelayTransport(passthroughCipher(), () => held, error => { throw error; }, {...policy, batch_ms: 0});
+  const transport = new RelayTransport(passthroughCipher(), () => held, error => { throw error; }, {...policy});
   transport.createChannel('tako-rpc');
   await new Promise(resolve => setTimeout(resolve, 0));
   transport.close(); release();
   await new Promise(resolve => setTimeout(resolve, 0));
   assert.equal(transport.bufferedAmount, 0);
   assert.equal(transport.channels.size, 0);
+});
+
+
+test('relay requires the signed socket-flow protocol and rejects old handshakes', async () => {
+  const f=await fixture();
+  assert.equal(f.client.offer.flow_control,'socket-v1');
+  await f.client.accept(f.answer);
+  await assert.rejects(f.client.accept({...f.answer,flow_control:undefined}),/Unsupported relay flow control/);
+  await assert.rejects(f.client.accept({...f.answer,flow_control:'other'}),/Unsupported relay flow control/);
+});
+
+test('socket flow sends bulk without ACKs or a batching delay', async () => {
+  const packets = [], failures = [];
+  const cipher = passthroughCipher();
+  const transport = new RelayTransport(cipher, frame => packets.push(frame), error => failures.push(error), {...policy});
+  for(let i=0;i<32;i++) transport.queue(3, 1, new Uint8Array(40000).fill(i));
+  // Microtasks are enough for a writable socket; no timer or ACK is needed.
+  for(let i=0;i<150;i++) await Promise.resolve();
+  assert.equal(packets.length, 32);
+  assert.equal(transport.bufferedAmount, 0);
+  assert.equal(failures.length, 0);
+  assert.deepEqual(packets.map(frame => Buffer.from(frame.payload,'base64')[9]), Array.from({length:32},(_,i)=>i));
+  transport.close();
+});
+
+test('socket sender writes immediately and only polls when native buffer is congested', async () => {
+  const sent = [];
+  let current = true;
+  const socket = {readyState:1,bufferedAmount:0,send:value=>sent.push(JSON.parse(value))};
+  const send = relaySocketSender(socket, {...policy,queue_limit_mib:1}, () => current);
+  const first = send({type:'relay.data',counter:1});
+  assert.equal(sent.length,1,'healthy socket sends before yielding');
+  await first;
+  socket.bufferedAmount=1024*1024+1;
+  let released=false;
+  const second=send({type:'relay.data',counter:2}).then(()=>released=true);
+  await Promise.resolve();
+  assert.equal(released,false);
+  assert.equal(sent.length,1);
+  socket.bufferedAmount=0;
+  await second;
+  assert.deepEqual(sent.map(frame=>frame.counter),[1,2]);
+  socket.bufferedAmount=1024*1024+1;
+  const cancelled=assert.rejects(send({type:'relay.data',counter:3}),/disconnected/);
+  current=false;
+  await cancelled;
+  assert.equal(sent.length,2,'cancelled traffic cannot reach the wire');
+});
+
+test('congested socket flow keeps queues bounded and close discards pending frames', async () => {
+  const socket={readyState:1,bufferedAmount:2*1024*1024,send:()=>assert.fail('congested socket must not send')};
+  const failures=[];
+  let current=true;
+  const transport=new RelayTransport(passthroughCipher(),relaySocketSender(socket,{...policy,queue_limit_mib:1},()=>current),error=>failures.push(error),{...policy,queue_limit_mib:1});
+  for(let i=0;i<10;i++)transport.queue(3,1,new Uint8Array(96*1024));
+  assert.throws(()=>transport.queue(3,1,new Uint8Array(96*1024)),/queue limit/);
+  current=false;
+  await new Promise(resolve=>setTimeout(resolve,35));
+  assert.equal(transport.bufferedAmount,0);
+  assert.equal(failures.length,1);
+});
+
+
+test('incoming encrypted frames cannot build an unbounded decrypt queue', async () => {
+  const failures=[];
+  const transport=new RelayTransport(passthroughCipher(),()=>{},error=>failures.push(error),{...policy,queue_limit_mib:1});
+  const payload='A'.repeat(150000);
+  for(let i=0;i<512;i++)transport.receive({type:'relay.data',counter:i+1,payload});
+  assert.equal(failures.length,1);
+  assert.match(failures[0].message,/receive queue limit/);
+  transport.receive({type:'relay.data',counter:9,payload:'A'.repeat(150000)});
+  await Promise.resolve();
+  assert.equal(failures.length,1,'closed receiver no longer retains frames');
 });

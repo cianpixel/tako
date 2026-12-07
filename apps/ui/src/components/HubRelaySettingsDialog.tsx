@@ -109,50 +109,21 @@ export function HubRelaySettingsDialog({
             <span className="text-xs text-[#9a9a9a]">s</span>
           </span>
         </label>
-        <label className="block">
-          <span className="block text-xs font-medium">Batch relay output</span>
-          <p className="mt-1 text-[11px] leading-relaxed text-[#9a9a9a]">
-            Input responsiveness and bulk loading speed are different. Batching adds a short wait,
-            but packs more data into each message and can load terminal history and files faster. It
-            also reduces Cloudflare message usage.
+        <div className="hub-form-notice">
+          <strong>Send immediately</strong>
+          <p className="mt-1">
+            Each encrypted message is sent as soon as it is ready. There is no batching
+            timer or relay acknowledgement window. Messages queue only while the socket buffer is full,
+            and resume when it has room. Write order is preserved.
           </p>
-          <select
-            aria-label="Output batching"
-            disabled={disabled}
-            value={draft.batch_ms}
-            onChange={(e) => change('batch_ms', Number(e.target.value))}
-            className={`${field} mt-2 w-full`}
-          >
-            {[0, 10, 20, 50, 100].map((ms) => (
-              <option key={ms} value={ms}>
-                {ms === 0
-                  ? 'Off — separate writes, not necessarily faster'
-                  : `${ms} ms${ms === 20 ? ' — balanced default' : ms === 10 ? ' — shorter batching delay' : ' — longer wait, fewer messages'}`}
-              </option>
-            ))}
-          </select>
-          <p className="mt-2 text-[11px] leading-relaxed text-[#a3a3a3]">
-            Off removes the batching timer. More small packets mean more message overhead; updated
-            endpoints use a byte budget so tiny packets no longer exhaust an 8-packet window. Small
-            RPC requests and live terminal input/output bypass the batching timer. Existing write
-            order is preserved.
-          </p>
-          {draft.batch_ms === 0 && (
-            <p role="status" className="mt-2 text-[11px] leading-relaxed text-amber-300">
-              Batching is off. Data is sent without a batching timer. Confirmations are sent during
-              bursts; sparse traffic is acknowledged within 16 ms by updated endpoints. Network
-              round trips and per-message overhead still apply, so Off is not guaranteed to load
-              faster.
-            </p>
-          )}
-        </label>
+        </div>
         <label className="flex items-start justify-between gap-4">
           <span>
             <span className="block text-xs font-medium">Queue limit per endpoint</span>
             <span className="mt-1 block text-[11px] leading-relaxed text-[#9a9a9a]">
-              1–16 MiB per connection, shared by terminal tabs and file transfers. Higher limits use
-              more memory during congestion; increasing this limit alone does not increase transfer
-              speed.
+              1-16 MiB of queued data per connection, shared by terminal tabs and file transfers.
+              The browser socket pauses above the smaller of this value and 8 MiB. Higher limits
+              use more memory; they do not guarantee faster delivery.
             </span>
           </span>
           <span className="flex items-center gap-2">
@@ -171,36 +142,11 @@ export function HubRelaySettingsDialog({
             <span className="text-xs text-[#9a9a9a]">MiB</span>
           </span>
         </label>
-        <details className="text-xs">
-          <summary className="cursor-pointer text-[#a3a3a3]">Delivery flow control</summary>
-          <label className="mt-3 flex items-center justify-between gap-4">
-            <span>
-              Send window (64 KiB units){' '}
-              <span className="block mt-1 text-[11px] text-[#9a9a9a]">
-                1-32 units; default 8 = 512 KiB in flight, capped by the queue limit. Small messages
-                share this byte budget. Update the PC app too: older endpoints still interpret this
-                value as a packet count.
-              </span>
-            </span>
-            <input
-              aria-label="Send window (64 KiB units)"
-              type="number"
-              min={1}
-              max={32}
-              step={1}
-              required
-              disabled={disabled}
-              value={draft.max_inflight}
-              onChange={(e) => change('max_inflight', Number(e.target.value))}
-              className={field}
-            />
-          </label>
-        </details>
         <div className="rounded-lg bg-white/[0.04] p-3 text-[11px] leading-relaxed text-[#a3a3a3]">
           Changes apply to new connections. Existing sessions keep their settings until
           reconnecting. Disabling relay blocks new relay connections.
           <br />
-          An exhausted queue or stalled delivery closes the connection and triggers recovery;
+          A full queue or a socket stalled for 8 seconds closes the connection and triggers recovery;
           restoration uses terminal history still retained on the PC.
         </div>
         <button

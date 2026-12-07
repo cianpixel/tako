@@ -114,9 +114,7 @@ func TestEncryptedRelayWithBrowserClient(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	policy := relayconfig.Default()
-	policy.BatchMS = 10
 	policy.QueueLimitMiB = 2
-	policy.MaxInflight = 4
 	if err := store.SaveRelaySettings(policy); err != nil {
 		t.Fatal(err)
 	}

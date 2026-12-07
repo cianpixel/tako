@@ -78,6 +78,7 @@ function fixture({healthReplies=true,qrCredentials=[]}={}) {
   }};
   const openDirect=(kind='lan')=>{const rpc=new DC();rpc.readyState='open';const connection={rpc,transport:{close(){}},socket:{close(){}},kind};directReady(connection);return connection;};
   const relayModule = {
+    relaySocketSender: socket => frame => socket.send(JSON.stringify(frame)),
     createRelayHandshake: async () => ({offer:{type:'relay.offer',public_key:'test-key',nonce:'test-nonce'},accept:async()=>({})}),
     RelayTransport: class {
       channels=[];
@@ -152,7 +153,7 @@ test('direct success cancels relay fallback and closes signaling', async () => {
 test('Hub policy disables fallback and supports a 30-second direct wait', async () => {
  for(const enabled of [false,true]){
   const f=fixture();const connecting=f.session.connect(origin,host);const cancelled=assert.rejects(connecting,/cancelled/);
-  await f.sockets[0].deliver({type:'signal.ready',session_id:'policy',relay_supported:true,relay_settings:{enabled,p2p_timeout_ms:30000,batch_ms:20,queue_limit_mib:4,max_inflight:8}});
+  await f.sockets[0].deliver({type:'signal.ready',session_id:'policy',relay_supported:true,relay_settings:{enabled,p2p_timeout_ms:30000,queue_limit_mib:4}});
   await f.tick(enabled?29000:6000);
   assert.equal(f.relays.length,0);assert.ok(!f.sockets[0].sent.map(JSON.parse).some(x=>x.type==='relay.offer'));
   if(enabled){await f.tick(1000);assert.equal(f.session.getState().phase,'relaying');}

@@ -3,7 +3,7 @@ import React from 'react';import {createRoot} from 'react-dom/client';import {Qu
 import {RemotePanel} from '/src/components/RemotePanel.tsx';import {api} from '/src/api/client.ts';import '/src/index.css';
 window.remoteFixture={invites:0};
 api.listRemoteDevices=async()=>({items:[]});api.listHubDevices=async()=>({items:[]});api.getRemoteNetwork=async()=>({port:'47821',lan_enabled:false,listening_on_lan:false,lan_urls:[],tailscale_urls:[]});
-api.getHubStatus=async()=>({linked:true,connected:true,hub_url:'https://hub.example',host_id:'pc',active_p2p_peers:0,relay_settings:{enabled:true,p2p_timeout_ms:5000,batch_ms:20,queue_limit_mib:4,max_inflight:8}});
+api.getHubStatus=async()=>({linked:true,connected:true,hub_url:'https://hub.example',host_id:'pc',active_p2p_peers:0,relay_settings:{enabled:true,p2p_timeout_ms:5000,queue_limit_mib:4}});
 api.createHubQRInvite=async()=>{window.remoteFixture.invites++;return {qr_url:'https://hub.example/#pair=test-only',host_id:'pc',host_name:'My PC',public_key:'test-only',expires_at:Date.now()+60000};};
 createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient({defaultOptions:{queries:{retry:false}}})},React.createElement(RemotePanel)));
 </script></body></html>

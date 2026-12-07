@@ -56,15 +56,17 @@ test('opaque relay frames are scoped to the authenticated client session', async
   const { room, host, a, b } = fixture();
   await room.webSocketMessage(
     a,
-    JSON.stringify({ type: 'relay.offer', session_id: 'b', public_key: 'key', nonce: 'nonce' }),
+    JSON.stringify({ type: 'relay.offer', flow_control:'socket-v1', session_id: 'b', public_key: 'key', nonce: 'nonce' }),
   );
   assert.equal(host.sent[0].session_id, 'a');
+  assert.equal(host.sent[0].flow_control, 'socket-v1');
   assert.equal(host.sent[0].client_device_name, 'Phone A');
   await room.webSocketMessage(
     host,
-    JSON.stringify({ type: 'relay.answer', session_id: 'a', signature: 'sig' }),
+    JSON.stringify({ type: 'relay.answer', flow_control:'socket-v1', session_id: 'a', signature: 'sig' }),
   );
   assert.equal(a.sent.length, 1);
+  assert.equal(a.sent[0].flow_control, 'socket-v1');
   assert.equal(b.sent.length, 0);
   const payload = 'x'.repeat(100000);
   await room.webSocketMessage(
@@ -163,7 +165,7 @@ test('public config works without a host; only the Hub administrator can save pe
   const config = await result.json();
   assert.deepEqual(config.relay_settings, DEFAULT_RELAY_SETTINGS);
   assert.deepEqual(config.ice_servers, [], 'Hub never advertises external STUN/TURN servers');
-  const policy = { ...DEFAULT_RELAY_SETTINGS, enabled: false, batch_ms: 0, queue_limit_mib: 2 };
+  const policy = { ...DEFAULT_RELAY_SETTINGS, enabled: false, queue_limit_mib: 2 };
   assert.equal((await request('PUT', '/api/hub/v1/relay-settings', policy, false)).status, 401);
   userID = 'visitor';
   assert.equal((await request('PUT', '/api/hub/v1/relay-settings', policy)).status, 403);
@@ -193,7 +195,7 @@ test('client handshake advertises the actual host capability and Hub policy',asy
  globalThis.WebSocketPair=class{constructor(){return {0:{},1:{serializeAttachment(){},send(value){sent.push(JSON.parse(value));}}};}};
  globalThis.Response=class extends originalResponse{constructor(body,options){if(options?.status===101)return {status:101};super(body,options);}};
  try{
-  const policy={...DEFAULT_RELAY_SETTINGS,enabled:false,batch_ms:50};const {room,host}=fixture(policy);host.attachment.relay_version=1;room.ctx.acceptWebSocket=()=>{};
+  const policy={...DEFAULT_RELAY_SETTINGS,enabled:false,};const {room,host}=fixture(policy);host.attachment.relay_version=1;room.ctx.acceptWebSocket=()=>{};
   assert.equal((await room.fetch(new Request('https://do.internal/client'))).status,101);
   assert.equal(sent[0].relay_supported,false);assert.deepEqual(sent[0].relay_settings,policy);
  }finally{globalThis.Response=originalResponse;globalThis.WebSocketPair=originalPair;}

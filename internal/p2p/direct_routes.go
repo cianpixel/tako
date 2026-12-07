@@ -61,7 +61,6 @@ func newDirectRouteServer(ctx context.Context, host, origin string, key ed25519.
 	d := &directRouteServer{ctx: ctx, cancel: cancel, listener: listener, host: host, origin: origin, key: key, handler: handler, auth: authMgr, policy: policy, grants: map[string]routeGrant{}, sockets: map[string]map[*websocket.Conn]struct{}{}, leases: map[string]bool{}, offered: map[string]bool{}}
 	port := listener.Addr().(*net.TCPAddr).Port
 	d.offerSlots = make(chan struct{}, 32)
-	d.policy.BatchMS = 0
 	d.routes = discoverDirectRoutes(port)
 	d.httpServer = &http.Server{Handler: http.HandlerFunc(d.serve), ReadHeaderTimeout: 5 * time.Second, MaxHeaderBytes: 8192}
 	go func() { _ = d.httpServer.Serve(listener) }()
@@ -270,10 +269,6 @@ func (d *directRouteServer) serve(w http.ResponseWriter, r *http.Request) {
 		switch frame.Type {
 		case "relay.data":
 			if relay.receive(frame) != nil {
-				return
-			}
-		case "relay.ack":
-			if !relay.acknowledge(frame.Counter) {
 				return
 			}
 		default:

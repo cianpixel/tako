@@ -401,7 +401,7 @@ export function HubPortalLayout(props: Props) {
                         <strong>
                           Hub relay <span className="hub-inline-label">Admin</span>
                         </strong>
-                        <small>Fallback, output batching and delivery limits</small>
+                        <small>Immediate delivery, fallback and queue limits</small>
                       </span>
                       <span className="hub-setting-value">
                         {props.config?.relay_settings?.enabled === false ? 'Off' : 'Automatic'}

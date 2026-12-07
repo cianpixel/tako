@@ -23,7 +23,7 @@ type relayCipher struct {
 }
 
 func relayTranscript(hostID, sessionID, clientKey, nonce, hostKey string) string {
-	return "tako-relay-v1\n" + hostID + "\n" + sessionID + "\n" + clientKey + "\n" + nonce + "\n" + hostKey
+	return "tako-relay-v1\n" + hostID + "\n" + sessionID + "\n" + clientKey + "\n" + nonce + "\n" + hostKey + "\nsocket-v1"
 }
 
 func makeRelayCipher(shared []byte, transcript string) (*relayCipher, error) {
@@ -52,6 +52,9 @@ func makeRelayCipher(shared []byte, transcript string) (*relayCipher, error) {
 
 func acceptRelayHandshake(hostID string, env signalEnvelope, signingKey ed25519.PrivateKey) (*relayCipher, signalEnvelope, error) {
 	var empty signalEnvelope
+	if env.FlowControl != "socket-v1" {
+		return nil, empty, errors.New("unsupported relay flow control")
+	}
 	if len(signingKey) != ed25519.PrivateKeySize || env.SessionID == "" || len(env.SessionID) > 128 {
 		return nil, empty, errors.New("relay host key unavailable")
 	}
@@ -81,7 +84,7 @@ func acceptRelayHandshake(hostID string, env signalEnvelope, signingKey ed25519.
 	if err != nil {
 		return nil, empty, err
 	}
-	return c, signalEnvelope{Type: "relay.answer", SessionID: env.SessionID, PublicKey: hostKey, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(signingKey, []byte(transcript)))}, nil
+	return c, signalEnvelope{FlowControl: "socket-v1", Type: "relay.answer", SessionID: env.SessionID, PublicKey: hostKey, Signature: base64.RawURLEncoding.EncodeToString(ed25519.Sign(signingKey, []byte(transcript)))}, nil
 }
 
 func (c *relayCipher) seal(plain []byte) (signalEnvelope, error) {

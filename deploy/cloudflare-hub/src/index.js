@@ -122,16 +122,16 @@ function extractToken(req, cookieName) {
   return '';
 }
 
-export const DEFAULT_RELAY_SETTINGS = {enabled:true,p2p_timeout_ms:5000,batch_ms:20,queue_limit_mib:4,max_inflight:8};
+export const DEFAULT_RELAY_SETTINGS = {enabled:true,p2p_timeout_ms:5000,queue_limit_mib:4};
 export function validRelaySettings(s) {
- return !!s && typeof s.enabled==='boolean' && [['p2p_timeout_ms',1000,30000],['batch_ms',0,100],['queue_limit_mib',1,16],['max_inflight',1,32]].every(([key,min,max])=>Number.isInteger(s[key])&&s[key]>=min&&s[key]<=max);
+ return !!s && typeof s.enabled==='boolean' && [['p2p_timeout_ms',1000,30000],['queue_limit_mib',1,16]].every(([key,min,max])=>Number.isInteger(s[key])&&s[key]>=min&&s[key]<=max);
 }
 let relaySchemaReady=false;
 async function relaySettings(env) {
  if(!relaySchemaReady){await env.DB.prepare('CREATE TABLE IF NOT EXISTS hub_settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)').run();relaySchemaReady=true;}
  const row=await env.DB.prepare("SELECT value FROM hub_settings WHERE key='relay'").first();
  if(!row)return {...DEFAULT_RELAY_SETTINGS};
- try{const parsed=JSON.parse(row.value);return validRelaySettings(parsed)?parsed:{...DEFAULT_RELAY_SETTINGS};}catch{return {...DEFAULT_RELAY_SETTINGS};}
+ try{const parsed=JSON.parse(row.value);return validRelaySettings(parsed)?Object.fromEntries(Object.keys(DEFAULT_RELAY_SETTINGS).map(key=>[key,parsed[key]])):{...DEFAULT_RELAY_SETTINGS};}catch{return {...DEFAULT_RELAY_SETTINGS};}
 }
 async function isHubAdmin(env,userID) {
  const row=await env.DB.prepare("SELECT id FROM hub_users WHERE password_hash<>'' ORDER BY created_at,id LIMIT 1").first();
@@ -868,7 +868,7 @@ export class TakoHostSignalRoom {
     if (['signal.offer','signal.answer','signal.error','relay.offer','relay.answer','relay.error'].includes(env.type)) {
       console.log(JSON.stringify({event:'hub.handshake',role:att.role,type:env.type,host_socket:Boolean(this.getHostSocket())}));
     }
-    const relayTypes = ['relay.offer','relay.answer','relay.data','relay.error','relay.close','relay.ack','route.offer','route.answer'];
+    const relayTypes = ['relay.offer','relay.answer','relay.data','relay.error','relay.close','route.offer','route.answer'];
     if (!relayTypes.includes(env.type) && text.length > 65536) return;
     if (env.type === 'relay.data' && (typeof env.payload !== 'string' || env.payload.length > 175000 || !Number.isSafeInteger(env.counter) || env.counter < 1)) { ws.close(1008, 'invalid relay frame'); return; }
     if (att.role === 'host') {
@@ -882,14 +882,14 @@ export class TakoHostSignalRoom {
         });
         ws.send(JSON.stringify({type:'relay.policy',relay_settings:await relaySettings(this.env)}));
       } else if (
-        (['signal.answer','signal.candidate','signal.error','relay.answer','relay.data','relay.error','relay.ack','route.answer'].includes(env.type)) &&
+        (['signal.answer','signal.candidate','signal.error','relay.answer','relay.data','relay.error','route.answer'].includes(env.type)) &&
         env.session_id
       ) {
         const clientWs = this.getClientSocket(env.session_id);
         if (clientWs) clientWs.send(JSON.stringify(env));
       }
     } else if (att.role === 'client') {
-      if (['signal.offer','signal.candidate','relay.offer','relay.data','relay.close','relay.ack','route.offer'].includes(env.type)) {
+      if (['signal.offer','signal.candidate','relay.offer','relay.data','relay.close','route.offer'].includes(env.type)) {
         const hostWs = this.getHostSocket();
         if (!hostWs) {
           ws.send(JSON.stringify({ type: 'signal.error', session_id: att.sessionId, error: 'host went offline' }));

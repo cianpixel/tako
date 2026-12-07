@@ -7,18 +7,17 @@ export interface RelayEnvelope {
   public_key?: string;
   nonce?: string;
   signature?: string;
+  flow_control?: string;
   counter?: number;
   payload?: string;
 }
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const MAX_RECORD = 96 * 1024;
-const MAX_BATCH = 128 * 1024;
-// The legacy policy value now scales a byte budget rather than blocking after
-// eight tiny RPC fragments. ACK counters remain wire-compatible with old peers.
-const CREDIT_UNIT = 64 * 1024;
-const MIN_CREDIT_CHARGE = 1024;
-const ACK_DELAY_MS = 16;
+const MAX_FRAME_BYTES = 128 * 1024;
+// Decryption bursts are independent of the outbound queue. Allow a bounded
+// large-transfer burst without treating normal socket delivery as send congestion.
+const MAX_RECEIVE_QUEUE_BYTES = 64 * 1024 * 1024;
 const AAD = encoder.encode('tako-relay-v1');
 
 function bytes(value: string): Uint8Array<ArrayBuffer> {
@@ -59,12 +58,15 @@ export async function createRelayHandshake(hostID: string, sessionID: string, pi
   return {
     offer: {
       type: 'relay.offer',
+      flow_control: 'socket-v1',
       public_key: clientPublic,
       nonce: challenge,
     } satisfies RelayEnvelope,
     async accept(answer: RelayEnvelope) {
       if (!answer.public_key || !answer.signature) throw new Error('Relay handshake is unsigned');
-      const transcript = `tako-relay-v1\n${hostID}\n${sessionID}\n${clientPublic}\n${challenge}\n${answer.public_key}`;
+      if (answer.flow_control !== 'socket-v1')
+        throw new Error('Unsupported relay flow control');
+      const transcript = `tako-relay-v1\n${hostID}\n${sessionID}\n${clientPublic}\n${challenge}\n${answer.public_key}\nsocket-v1`;
       if (
         !(await crypto.subtle.verify(
           'Ed25519',
@@ -102,7 +104,7 @@ export async function createRelayHandshake(hostID: string, sessionID: string, pi
         rxCounter = 0;
       return {
         async seal(plain: Uint8Array): Promise<RelayEnvelope> {
-          if (plain.length > MAX_BATCH || txCounter >= Number.MAX_SAFE_INTEGER)
+          if (plain.length > MAX_FRAME_BYTES || txCounter >= Number.MAX_SAFE_INTEGER)
             throw new Error('Relay frame limit exceeded');
           const counter = ++txCounter;
           const encrypted = await crypto.subtle.encrypt(
@@ -133,6 +135,27 @@ export async function createRelayHandshake(hostID: string, sessionID: string, pi
   };
 }
 
+// Send directly while the native socket has room. The timer is armed only
+// after congestion, rather than delaying healthy traffic or waiting for an ACK.
+export function relaySocketSender(
+  socket: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send'>,
+  policy?: RelaySettings,
+  isCurrent: () => boolean = () => true,
+) {
+  const softCap = Math.min(8, normalizeRelaySettings(policy).queue_limit_mib) * 1024 * 1024;
+  return async (frame: RelayEnvelope) => {
+    const deadline = Date.now() + 8000;
+    while (true) {
+      if (!isCurrent() || socket.readyState !== 1)
+        throw new Error('Relay socket disconnected');
+      if (!(socket.bufferedAmount > softCap)) break;
+      if (Date.now() >= deadline) throw new Error('Relay socket is congested');
+      await new Promise<void>((resolve) => setTimeout(resolve, 25));
+    }
+    socket.send(JSON.stringify(frame));
+  };
+}
+
 type RelayCipher = Awaited<ReturnType<Awaited<ReturnType<typeof createRelayHandshake>>['accept']>>;
 class RelayChannel {
   readyState: RTCDataChannelState = 'connecting';
@@ -154,16 +177,12 @@ class RelayChannel {
     this.owner.queue(
       typeof data === 'string' ? 2 : 3,
       this.id,
-      typeof data === 'string'
-        ? encoder.encode(data)
-        : data instanceof ArrayBuffer
-          ? new Uint8Array(data)
-          : new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
-      (this.label === 'tako-rpc' ||
-        /^tako-ws:\/api\/v1\/terminals\/[^/?]+\/stream(?:\?|$)/.test(this.label)) &&
-        (typeof data === 'string' ? data.length : data.byteLength) <= 4096,
+      typeof data === 'string' ? encoder.encode(data)
+        : data instanceof ArrayBuffer ? new Uint8Array(data)
+        : new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
     );
   }
+
   close() {
     if (this.readyState === 'closed') return;
     this.owner.queue(4, this.id, new Uint8Array());
@@ -182,18 +201,11 @@ export class RelayTransport {
   bufferedAmount = 0;
   private nextID = 1;
   private pending: Uint8Array[] = [];
-  private timer: ReturnType<typeof setTimeout> | undefined;
   private flushing = false;
   private closed = false;
-  private sent = 0;
-  private acknowledged = 0;
-  private inflightBytes = 0;
-  private inflight: { counter: number; charge: number }[] = [];
-  private creditWaiter: (() => void) | undefined;
-  private lastAckSent = 0;
-  private ackTimer: ReturnType<typeof setTimeout> | undefined;
-  private received = 0;
   private receiving = Promise.resolve();
+  private receivingBytes = 0;
+  private receivingFrames = 0;
   private policy: RelaySettings;
   constructor(
     private cipher: RelayCipher,
@@ -210,11 +222,12 @@ export class RelayTransport {
     this.queue(1, channel.id, encoder.encode(label));
     return channel as unknown as RTCDataChannel;
   }
-  queue(kind: number, id: number, payload: Uint8Array, interactive = false) {
+  queue(kind: number, id: number, payload: Uint8Array) {
     if (this.closed) throw new Error('Relay is closed');
     if (
       payload.length > MAX_RECORD ||
-      this.bufferedAmount + payload.length + 9 > this.policy.queue_limit_mib * 1024 * 1024
+      this.bufferedAmount + payload.length + 9 > this.policy.queue_limit_mib * 1024 * 1024 ||
+      this.pending.length >= 4096
     ) {
       const error = new Error('Relay queue limit exceeded');
       this.fail(error);
@@ -228,75 +241,19 @@ export class RelayTransport {
     record.set(payload, 9);
     this.pending.push(record);
     this.bufferedAmount += record.length;
-    // Flush queued records in order, without waiting for the batching timer.
-    // Keyboard/control input must never overtake an earlier write on its channel.
-    if (interactive || kind === 1 || kind === 4 || this.bufferedAmount >= 64 * 1024) {
-      clearTimeout(this.timer);
-      this.timer = undefined;
-      void this.flush();
-      return;
-    }
-    if (!this.timer && !this.flushing)
-      this.timer = setTimeout(() => {
-        this.timer = undefined;
-        void this.flush();
-      }, this.policy.batch_ms);
+    void this.flush();
   }
   private async flush() {
     if (this.flushing || this.closed) return;
     this.flushing = true;
     try {
       while (this.pending.length && !this.closed) {
-        let size = 0,
-          count = 0;
-        while (count < this.pending.length && size + this.pending[count].length <= MAX_BATCH) {
-          size += this.pending[count++].length;
-          if (this.policy.batch_ms === 0 || size >= 64 * 1024) break;
-        }
-        const batch = new Uint8Array(size);
-        let offset = 0;
-        for (const part of this.pending.splice(0, count)) {
-          batch.set(part, offset);
-          offset += part.length;
-        }
-        const charge = Math.max(MIN_CREDIT_CHARGE, size);
-        const windowBytes = Math.min(
-          this.policy.max_inflight * CREDIT_UNIT,
-          this.policy.queue_limit_mib * 1024 * 1024,
-        );
-        const deadline = Date.now() + 8000;
-        // Permit one record larger than the window only while no other data is
-        // outstanding. Record/envelope caps still bound that single write.
-        while (
-          this.inflightBytes > 0 &&
-          this.inflightBytes + charge > windowBytes &&
-          !this.closed
-        ) {
-          if (Date.now() > deadline) throw new Error('Relay delivery timed out');
-          await new Promise<void>((resolve, reject) => {
-            const timer = setTimeout(
-              () => {
-                this.creditWaiter = undefined;
-                reject(new Error('Relay delivery timed out'));
-              },
-              Math.max(1, deadline - Date.now()),
-            );
-            this.creditWaiter = () => {
-              clearTimeout(timer);
-              this.creditWaiter = undefined;
-              resolve();
-            };
-          });
-        }
-        if (this.closed) return;
-        const envelope = await this.cipher.seal(batch);
-        this.sent = envelope.counter!;
-        this.inflight.push({ counter: this.sent, charge });
-        this.inflightBytes += charge;
+        const record = this.pending.shift()!;
+        const envelope = await this.cipher.seal(record);
         if (this.closed) return;
         await this.send(envelope);
         if (this.closed) return;
-        this.bufferedAmount -= size;
+        this.bufferedAmount -= record.length;
       }
     } catch (error) {
       this.fail(error);
@@ -305,21 +262,18 @@ export class RelayTransport {
     }
   }
   receive(frame: RelayEnvelope) {
-    if (frame.type === 'relay.ack') {
-      if (!Number.isSafeInteger(frame.counter) || !frame.counter || frame.counter > this.sent) {
-        this.fail(new Error('Invalid relay delivery credit'));
-        return;
-      }
-      if (frame.counter <= this.acknowledged) return;
-      this.acknowledged = frame.counter;
-      let released = 0;
-      while (released < this.inflight.length && this.inflight[released].counter <= frame.counter) {
-        this.inflightBytes -= this.inflight[released++].charge;
-      }
-      if (released) this.inflight.splice(0, released);
-      this.creditWaiter?.();
+    if (this.closed) return;
+    if (frame.type !== 'relay.data') {
+      this.fail(new Error('Unsupported relay frame'));
       return;
     }
+    const size = frame.payload?.length || 0;
+    if (size > 175000 || this.receivingBytes + size > MAX_RECEIVE_QUEUE_BYTES || this.receivingFrames >= 4096) {
+      this.fail(new Error('Relay receive queue limit exceeded'));
+      return;
+    }
+    this.receivingBytes += size;
+    this.receivingFrames++;
     this.receiving = this.receiving
       .then(async () => {
         if (this.closed) return;
@@ -351,31 +305,14 @@ export class RelayTransport {
             );
           else throw new Error('Invalid relay record kind');
         }
-        this.received = frame.counter!;
-        if (
-          this.received - this.lastAckSent >=
-          Math.max(1, Math.floor(this.policy.max_inflight / 2))
-        ) {
-          clearTimeout(this.ackTimer);
-          this.ackTimer = undefined;
-          void this.sendAcknowledgement();
-        } else if (!this.ackTimer)
-          this.ackTimer = setTimeout(() => {
-            this.ackTimer = undefined;
-            void this.sendAcknowledgement();
-          }, ACK_DELAY_MS);
       })
-      .catch((error) => this.fail(error));
-  }
-  private async sendAcknowledgement() {
-    if (this.closed || this.received <= this.lastAckSent) return;
-    const counter = this.received;
-    this.lastAckSent = counter;
-    try {
-      await this.send({ type: 'relay.ack', counter });
-    } catch (error) {
-      this.fail(error);
-    }
+      .catch((error) => this.fail(error))
+      .finally(() => {
+        if (!this.closed) {
+          this.receivingBytes -= size;
+          this.receivingFrames--;
+        }
+      });
   }
   private fail(value: unknown) {
     if (this.closed) return;
@@ -385,12 +322,9 @@ export class RelayTransport {
   close() {
     if (this.closed) return;
     this.closed = true;
-    this.creditWaiter?.();
-    clearTimeout(this.timer);
-    clearTimeout(this.ackTimer);
     this.pending = [];
-    this.inflight = [];
-    this.inflightBytes = 0;
+    this.receivingBytes = 0;
+    this.receivingFrames = 0;
     this.bufferedAmount = 0;
     for (const channel of [...this.channels.values()]) channel.finish();
   }

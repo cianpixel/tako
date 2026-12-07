@@ -50,7 +50,7 @@ func TestRelaySettingsAdminPersistenceAndValidation(t *testing.T) {
 		handler.ServeHTTP(recorder, request)
 		return recorder
 	}
-	settings := relayconfig.Settings{Enabled: false, P2PTimeoutMS: 30000, BatchMS: 0, QueueLimitMiB: 2, MaxInflight: 4}
+	settings := relayconfig.Settings{Enabled: false, P2PTimeoutMS: 30000, QueueLimitMiB: 2}
 	if response := call("PUT", "/api/hub/v1/relay-settings", "", settings); response.Code != 401 {
 		t.Fatalf("anonymous: %d", response.Code)
 	}

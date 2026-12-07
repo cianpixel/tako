@@ -1,6 +1,6 @@
 import { createDirectAttempt } from './directRoutes';
 import { normalizeRelaySettings, DEFAULT_RELAY_SETTINGS } from './relaySettings';
-import { createRelayHandshake, RelayTransport } from './relayTransport';
+import { createRelayHandshake, relaySocketSender, RelayTransport } from './relayTransport';
 import {
   getSavedHubSessionToken,
   loadSavedQRCredentials,
@@ -835,7 +835,7 @@ class P2PSessionController {
             fail(msg.error || 'Hub relay failed');
             return;
           }
-          if ((msg.type === 'relay.data' || msg.type === 'relay.ack') && this.relay) {
+          if (msg.type === 'relay.data' && this.relay) {
             this.relay.receive(msg);
             return;
           }
@@ -844,21 +844,7 @@ class P2PSessionController {
             if (generation !== this.generation) return;
             const relay = new RelayTransport(
               cipher,
-              async (frame) => {
-                const deadline = Date.now() + 8000;
-                while (ws.bufferedAmount > 512 * 1024) {
-                  if (
-                    generation !== this.generation ||
-                    ws.readyState !== WebSocket.OPEN ||
-                    Date.now() > deadline
-                  )
-                    throw new Error('Hub relay connection is congested');
-                  await new Promise((resolve) => window.setTimeout(resolve, 20));
-                }
-                if (generation !== this.generation || ws.readyState !== WebSocket.OPEN)
-                  throw new Error('Hub relay disconnected');
-                ws.send(JSON.stringify(frame));
-              },
+              relaySocketSender(ws, relayPolicy, () => generation === this.generation),
               (error) => {
                 if (generation !== this.generation) return;
                 if (settled) this.scheduleRecovery();

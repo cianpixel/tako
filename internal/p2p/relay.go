@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/pion/webrtc/v4"
 	"github.com/tako-dev/tako/internal/relayconfig"
@@ -28,45 +27,21 @@ type relayRecord struct {
 	id   uint32
 	data []byte
 }
-type relayQueuedFrame struct {
-	data      []byte
-	immediate bool
-}
-
-const relayCreditUnit = 64 * 1024
-const relayMinCreditCharge = 1024
-const relayAckDelay = 16 * time.Millisecond
-
-type relayCredit struct {
-	counter uint64
-	charge  int
-}
-
 type relaySession struct {
-	policy        relayconfig.Settings
-	ctx           context.Context
-	cancel        context.CancelFunc
-	id            string
-	cipher        *relayCipher
-	handler       http.Handler
-	cookie        string
-	send          func(signalEnvelope) error
-	tx            chan relayQueuedFrame
-	txBytes       atomic.Int64
-	rxBytes       atomic.Int64
-	sent          atomic.Uint64
-	acknowledged  atomic.Uint64
-	credit        chan struct{}
-	flowMu        sync.Mutex
-	inflight      []relayCredit
-	inflightBytes int
-	ackMu         sync.Mutex
-	ackTimer      *time.Timer
-	received      uint64
-	lastAckSent   uint64
-	mu            sync.Mutex
-	channels      map[uint32]*relayChannel
-	once          sync.Once
+	policy   relayconfig.Settings
+	ctx      context.Context
+	cancel   context.CancelFunc
+	id       string
+	cipher   *relayCipher
+	handler  http.Handler
+	cookie   string
+	send     func(signalEnvelope) error
+	tx       chan []byte
+	txBytes  atomic.Int64
+	rxBytes  atomic.Int64
+	mu       sync.Mutex
+	channels map[uint32]*relayChannel
+	once     sync.Once
 }
 
 func newRelaySession(ctx context.Context, id string, cipher *relayCipher, handler http.Handler, cookie string, send func(signalEnvelope) error, policies ...relayconfig.Settings) *relaySession {
@@ -75,7 +50,7 @@ func newRelaySession(ctx context.Context, id string, cipher *relayCipher, handle
 		policy = policies[0]
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	r := &relaySession{policy: policy, ctx: ctx, cancel: cancel, id: id, cipher: cipher, handler: handler, cookie: cookie, send: send, tx: make(chan relayQueuedFrame, 1024), credit: make(chan struct{}, 1), channels: make(map[uint32]*relayChannel)}
+	r := &relaySession{policy: policy, ctx: ctx, cancel: cancel, id: id, cipher: cipher, handler: handler, cookie: cookie, send: send, tx: make(chan []byte, 1024), channels: make(map[uint32]*relayChannel)}
 	go r.pump()
 	return r
 }
@@ -83,11 +58,6 @@ func newRelaySession(ctx context.Context, id string, cipher *relayCipher, handle
 func (r *relaySession) close() {
 	r.once.Do(func() {
 		r.cancel()
-		r.ackMu.Lock()
-		if r.ackTimer != nil {
-			r.ackTimer.Stop()
-		}
-		r.ackMu.Unlock()
 		r.mu.Lock()
 		channels := r.channels
 		r.channels = make(map[uint32]*relayChannel)
@@ -118,12 +88,8 @@ func (r *relaySession) queue(kind byte, id uint32, data []byte) error {
 		return io.ErrClosedPipe
 	default:
 	}
-	r.mu.Lock()
-	channel := r.channels[id]
-	interactive := channel != nil && channel.interactive && len(data) <= 4096
-	r.mu.Unlock()
 	select {
-	case r.tx <- relayQueuedFrame{data: frame, immediate: interactive || kind == relayOpen || kind == relayOpened || kind == relayClose || kind == relayText}:
+	case r.tx <- frame:
 		return nil
 	default:
 		r.txBytes.Add(-int64(len(frame)))
@@ -135,90 +101,24 @@ func (r *relaySession) queue(kind byte, id uint32, data []byte) error {
 func (r *relaySession) pump() {
 	defer r.close()
 	for {
-		var first relayQueuedFrame
 		select {
 		case <-r.ctx.Done():
 			return
-		case first = <-r.tx:
-		}
-		batch := append([]byte(nil), first.data...)
-		timer := time.NewTimer(time.Duration(r.policy.BatchMS) * time.Millisecond)
-	collect:
-		for r.policy.BatchMS > 0 && len(batch) < 64*1024 {
-			var queued relayQueuedFrame
-			if first.immediate {
-				// Immediate means no timer wait, not one envelope per record.
-				// RPC headers, bodies and endings already queued can share credit.
-				select {
-				case queued = <-r.tx:
-				default:
-					break collect
-				}
-			} else {
-				select {
-				case <-r.ctx.Done():
-					timer.Stop()
-					return
-				case queued = <-r.tx:
-				case <-timer.C:
-					break collect
-				}
+		case frame := <-r.tx:
+			envelope, err := r.cipher.seal(frame)
+			if err != nil {
+				return
 			}
-			frame := queued.data
-			// Records are at most 96 KiB; flush before combining past the envelope cap.
-			if len(batch)+len(frame) > relayMaxPlaintext {
-				if r.flush(batch) != nil {
-					timer.Stop()
-					return
-				}
-				batch = append([]byte(nil), frame...)
-			} else {
-				batch = append(batch, frame...)
-			}
-			if queued.immediate {
-				first.immediate = true
+			envelope.SessionID = r.id
+			// The WebSocket writer applies TCP backpressure and an 8-second deadline.
+			// Producers retain only the bounded queue while a write is blocked.
+			err = r.send(envelope)
+			r.txBytes.Add(-int64(len(frame)))
+			if err != nil {
+				return
 			}
 		}
-		timer.Stop()
-		if r.flush(batch) != nil {
-			return
-		}
 	}
-}
-
-func (r *relaySession) flush(batch []byte) error {
-	deadline := time.NewTimer(8 * time.Second)
-	defer deadline.Stop()
-	charge := max(relayMinCreditCharge, len(batch))
-	windowBytes := min(r.policy.MaxInflight*relayCreditUnit, r.policy.QueueLimitMiB*1024*1024)
-	for {
-		r.flowMu.Lock()
-		blocked := r.inflightBytes > 0 && r.inflightBytes+charge > windowBytes
-		r.flowMu.Unlock()
-		if !blocked {
-			break
-		}
-		select {
-		case <-r.ctx.Done():
-			return r.ctx.Err()
-		case <-deadline.C:
-			return errors.New("relay delivery timed out")
-		case <-r.credit:
-		}
-	}
-	env, err := r.cipher.seal(batch)
-	if err != nil {
-		return err
-	}
-	env.SessionID = r.id
-	r.flowMu.Lock()
-	r.inflight = append(r.inflight, relayCredit{counter: env.Counter, charge: charge})
-	r.inflightBytes += charge
-	r.sent.Store(env.Counter)
-	r.flowMu.Unlock()
-	err = r.send(env)
-	r.txBytes.Add(-int64(len(batch)))
-	return err
 }
 
 func (r *relaySession) receive(env signalEnvelope) error {
@@ -251,9 +151,7 @@ func (r *relaySession) receive(env signalEnvelope) error {
 				r.mu.Unlock()
 				return errors.New("relay channel limit")
 			}
-			path, _, _ := strings.Cut(strings.TrimPrefix(label, "tako-ws:"), "?")
-			interactive := strings.HasPrefix(path, "/api/v1/terminals/") && strings.HasSuffix(path, "/stream")
-			channel := &relayChannel{session: r, id: id, interactive: interactive, in: make(chan relayRecord, 128), done: make(chan struct{})}
+			channel := &relayChannel{session: r, id: id, in: make(chan relayRecord, 128), done: make(chan struct{})}
 			r.channels[id] = channel
 			r.mu.Unlock()
 			if label == "tako-rpc" {
@@ -286,81 +184,18 @@ func (r *relaySession) receive(env signalEnvelope) error {
 			return errors.New("relay channel queue full")
 		}
 	}
-	r.ackMu.Lock()
-	r.received = env.Counter
-	immediate := r.received-r.lastAckSent >= uint64(max(1, r.policy.MaxInflight/2))
-	if immediate {
-		if r.ackTimer != nil {
-			r.ackTimer.Stop()
-			r.ackTimer = nil
-		}
-	} else if r.ackTimer == nil {
-		r.ackTimer = time.AfterFunc(relayAckDelay, func() {
-			r.ackMu.Lock()
-			r.ackTimer = nil
-			r.ackMu.Unlock()
-			r.sendAcknowledgement()
-		})
-	}
-	r.ackMu.Unlock()
-	if immediate {
-		r.sendAcknowledgement()
-	}
-
 	return nil
 }
 
-func (r *relaySession) sendAcknowledgement() {
-	r.ackMu.Lock()
-	counter := r.received
-	if counter <= r.lastAckSent || r.ctx.Err() != nil {
-		r.ackMu.Unlock()
-		return
-	}
-	r.lastAckSent = counter
-	r.ackMu.Unlock()
-	if err := r.send(signalEnvelope{Type: "relay.ack", SessionID: r.id, Counter: counter}); err != nil {
-		r.close()
-	}
-}
-
-// Delivery credits contain only the already visible ciphertext counter. They
-// bound data buffered at the Hub; they never authorize or authenticate payloads.
-func (r *relaySession) acknowledge(counter uint64) bool {
-	if counter == 0 || counter > r.sent.Load() {
-		return false
-	}
-	r.flowMu.Lock()
-	if counter <= r.acknowledged.Load() {
-		r.flowMu.Unlock()
-		return true
-	}
-	r.acknowledged.Store(counter)
-	released := 0
-	for released < len(r.inflight) && r.inflight[released].counter <= counter {
-		r.inflightBytes -= r.inflight[released].charge
-		released++
-	}
-	r.inflight = append(r.inflight[:0], r.inflight[released:]...)
-	r.flowMu.Unlock()
-
-	select {
-	case r.credit <- struct{}{}:
-	default:
-	}
-	return true
-}
-
 type relayChannel struct {
-	interactive bool
-	session     *relaySession
-	id          uint32
-	in          chan relayRecord
-	closed      atomic.Bool
-	done        chan struct{}
-	callbackMu  sync.Mutex
-	onMessage   func(webrtc.DataChannelMessage)
-	onClose     func()
+	session    *relaySession
+	id         uint32
+	in         chan relayRecord
+	closed     atomic.Bool
+	done       chan struct{}
+	callbackMu sync.Mutex
+	onMessage  func(webrtc.DataChannelMessage)
+	onClose    func()
 }
 
 func (c *relayChannel) Send(data []byte) error {

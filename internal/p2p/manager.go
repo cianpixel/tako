@@ -63,6 +63,7 @@ type QRInviteResult struct {
 }
 
 type signalEnvelope struct {
+	FlowControl      string                `json:"flow_control,omitempty"`
 	RoutesVersion    int                   `json:"routes_version,omitempty"`
 	Lease            bool                  `json:"lease,omitempty"`
 	RelaySettings    *relayconfig.Settings `json:"relay_settings,omitempty"`
@@ -752,13 +753,6 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 			relays[env.SessionID] = relay
 			if sendWS(answer) != nil {
 				relay.close()
-			}
-		case "relay.ack":
-			if relay := relays[env.SessionID]; relay != nil {
-				if !relay.acknowledge(env.Counter) {
-					relay.close()
-					delete(relays, env.SessionID)
-				}
 			}
 		case "relay.data":
 			if relay := relays[env.SessionID]; relay != nil {
