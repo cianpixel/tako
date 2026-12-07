@@ -4,6 +4,7 @@ import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { attachTerminalImages } from '../utils/terminalImages';
 import { attachTerminalInput } from '../utils/terminalInput';
+import { terminalAttachmentPaste } from '../utils/terminalAttachmentPaste';
 import { installTerminalLinks, type ResolvedTerminalLink } from '../utils/terminalLinkProvider';
 import { TerminalLinkMenu, openTerminalURL, type TerminalFileOpen, type TerminalLinkRequest } from './TerminalLinkMenu';
 import { api, CLIENT_ID } from '../api/client';
@@ -1249,6 +1250,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                   }, () => {});
                 }
                 break;
+              case 'attachment_paste_error':
+                showAttachNotice('err', msg.message || 'Could not attach files.');
+                break;
               case 'exited':
                 window.clearTimeout(connectTimer);
                 exited = true;
@@ -1804,20 +1808,25 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
 
   const uploadFilesArray = async (files: File[]) => {
     if (files.length === 0) return;
+    const targetTerminal = termRef.current;
     setUploadingFiles(true);
     try {
       const res = await api.uploadTerminalFiles(terminalId, files);
-      const paths = (res.items ?? []).map((item) =>
-        /\s/.test(item.path) ? `"${item.path}"` : item.path,
-      );
-      if (paths.length > 0) {
+      if (!targetTerminal || termRef.current !== targetTerminal)
+        throw new Error('The terminal changed while uploading. Select the images again in the intended terminal.');
+      const items = res.items ?? [];
+      if (items.length > 0) {
         resetLiveInput();
-        const joined = paths.join(' ');
-        if (termRef.current) {
-          termRef.current.paste(joined + ' ');
-        } else {
-          sendRawSequence(joined + ' ');
+        if (roleRef.current !== 'controller') {
+          if (clientDeviceRef.current !== 'mobile') throw new Error('Take control before attaching files.');
+          await handleTakeControl(true);
         }
+        if (termRef.current !== targetTerminal || wsRef.current?.readyState !== WebSocket.OPEN)
+          throw new Error('The terminal disconnected. Reconnect and select the images again.');
+        wsRef.current.send(JSON.stringify({
+          type: 'attachment_paste',
+          chunks: terminalAttachmentPaste(items, targetTerminal.modes.bracketedPasteMode),
+        }));
         const label =
           res.items.length === 1
             ? t('terminal.attachedSingle', 'Attached {{name}}', { name: res.items[0].name })

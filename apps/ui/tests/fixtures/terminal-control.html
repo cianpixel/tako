@@ -44,6 +44,7 @@ p2pSession.openRealtimeSocket = () => {
   return socket;
 };
 api.takeControl = async () => { state.claims++; emit(event('control_changed', 'controller')); return {}; };
+api.uploadTerminalFiles=async(_id,files)=>{state.uploaded=files.map(file=>file.name);return {items:files.map((file,index)=>({name:file.name,path:`C:\\Users\\Example\\AppData\\Local\\Temp\\tako-uploads\\control-test\\${index}-${file.name}`,mime:file.type,size:file.size}))};};
 createRoot(document.getElementById('root')).render(React.createElement(TerminalView, { terminalId: 'control-test', active: true }));
 </script>
 </body></html>

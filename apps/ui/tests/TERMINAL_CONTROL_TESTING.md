@@ -27,6 +27,33 @@ The browser check also verifies the internal xterm input marker used by the adap
 Re-run it when upgrading xterm; the public onData event does not distinguish protocol
 responses from user input. Backend reconnect/reclaim cases live in mobile_driver_test.go.
 
+`terminalAttachments.browser.js` selects two images through the actual mobile
+file input and checks the upload/TerminalView path. A structured `attachment_paste`
+control message preserves individual image frames and a separate trailing space,
+with no Enter and one control claim for the entire selection. The PC consumes the
+whole batch in stream order, pacing Windows paste frames by 500 ms before the
+next image or separator; Unix retains immediate bracketed paste writes. Reclaim
+and disconnect cancel pending writes. Run the payload checks with
+`node --test apps/ui/tests/terminalAttachmentPaste.test.mjs` and host tests with
+`go test ./internal/terminal -run TestAttachmentPaste`.
+
+Actual Codex CLI 0.174.0 under bundled ConPTY reproduced the failure even with
+two distinct bracketed frames in one write: Windows console input records lose
+the framing and Codex's 60 ms idle paste detector merges both filenames. The
+host-paced path produced `[Image #1]`, `[Image #2]` and graphics previews instead.
+The opt-in `TestAttachmentCLIProbe` launches a separate installed CLI, pastes two
+generated PNGs into its draft, checks both attachment labels, and never submits
+a prompt. With Codex installed and signed in, run:
+
+```powershell
+$env:TAKO_ATTACHMENT_PROBE = '1'
+go test -tags bundled_conpty ./internal/terminal -run '^TestAttachmentCLIProbe$' -v -count=1
+Remove-Item Env:TAKO_ATTACHMENT_PROBE
+```
+
+This requires updating both the PC daemon and its embedded workspace UI; the
+Hub relay transparently forwards the control message and needs no redeployment.
+
 ## Windows phantom transcript reproduction
 
 An isolated Codex CLI 0.174.0 session under the system ConPTY on the development

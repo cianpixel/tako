@@ -768,13 +768,19 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 			_ = s.Terminals.WriteInput(id, clientID, data)
 		} else if msgType == websocket.MessageText {
 			var ctrl struct {
-				Type string `json:"type"`
-				Cols int    `json:"cols"`
-				Rows int    `json:"rows"`
-				Data string `json:"data"`
+				Type   string   `json:"type"`
+				Cols   int      `json:"cols"`
+				Rows   int      `json:"rows"`
+				Data   string   `json:"data"`
+				Chunks []string `json:"chunks"`
 			}
 			if json.Unmarshal(data, &ctrl) == nil {
 				switch ctrl.Type {
+				case "attachment_paste":
+					if err := s.Terminals.WriteAttachmentPaste(ctx, id, clientID, ctrl.Chunks); err != nil {
+						b, _ := json.Marshal(map[string]string{"type": "attachment_paste_error", "message": err.Error()})
+						_ = conn.Write(ctx, websocket.MessageText, b)
+					}
 				case "terminal_response":
 					_ = s.Terminals.WriteProtocolResponse(id, clientID, []byte(ctrl.Data))
 				case "desktop_view", "phone_view":
