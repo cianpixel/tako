@@ -2,12 +2,18 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import './index.css';
 
 function PCUIReady() {
   React.useEffect(() => {
-    if (window.parent !== window)
-      window.parent.postMessage({type:'TAKO_HOST_UI_READY',path:window.location.pathname},window.location.origin);
+    if (window.parent !== window) {
+      window.dispatchEvent(new Event('tako:ui-ready'));
+      window.parent.postMessage(
+        { type: 'TAKO_HOST_UI_READY', path: window.location.pathname },
+        window.location.origin,
+      );
+    }
   }, []);
   return null;
 }
@@ -28,8 +34,10 @@ const queryClient = new QueryClient({
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <App />
-      <PCUIReady />
+      <WorkspaceErrorBoundary>
+        <App />
+        <PCUIReady />
+      </WorkspaceErrorBoundary>
     </QueryClientProvider>
   </React.StrictMode>,
 );

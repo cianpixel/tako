@@ -1,5 +1,10 @@
 # Tako
 
+Build/deploy Hub Go: `pnpm build:hub` (current machine) or
+`pnpm build:hub:botkeep` (Linux amd64 + web upload parts below 4 MB).
+See [Botkeep / aaPanel deployment commands](deploy/botkeep/README.md) for startup,
+HTTPS and updates. Hub UI and PC workspace UI have separate builds.
+
 **Tako** là không gian làm việc **Terminal-first** gọn nhẹ cho AI coding agent — ưu tiên chạy cục bộ trên Windows (sau đó mở rộng macOS/Linux), quản lý nhiều tài khoản độc lập, lập chỉ mục lịch sử native chỉ đọc, native resume minh bạch và điều khiển từ xa qua Mobile PWA.
 
 > **Trạng thái dự án:** Hoàn tất triển khai **Phase 0 → Phase 5** trên Windows (`tako.exe` + `tako-desktop.exe`). Sẵn sàng chạy thực tế với OpenAI Codex CLI và Google Antigravity CLI.

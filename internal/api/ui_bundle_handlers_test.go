@@ -22,9 +22,10 @@ func TestUIBundleManifestAndAssetServing(t *testing.T) {
 	}
 
 	var manifest struct {
-		BuildID   string `json:"build_id"`
-		Version   string `json:"version"`
-		IndexHTML string `json:"index_html"`
+		BuildID       string           `json:"build_id"`
+		Version       string           `json:"version"`
+		IndexHTML     string           `json:"index_html"`
+		StartupAssets map[string]int64 `json:"startup_assets"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &manifest); err != nil {
 		t.Fatalf("unmarshal manifest failed: %v", err)
@@ -34,6 +35,16 @@ func TestUIBundleManifestAndAssetServing(t *testing.T) {
 	}
 	if !strings.Contains(manifest.IndexHTML, manifest.BuildID) {
 		t.Fatalf("expected index_html to embed build_id %q", manifest.BuildID)
+	}
+	if len(manifest.StartupAssets) == 0 {
+		t.Fatal("missing startup sizes for download progress")
+	}
+	for name, size := range manifest.StartupAssets {
+		asset := httptest.NewRecorder()
+		srv.handleUIBundleAsset(asset, httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/asset?path=/"+name, nil))
+		if asset.Code != http.StatusOK || int64(asset.Body.Len()) != size {
+			t.Fatalf("startup asset %s: expected %d bytes, received %d (status %d)", name, size, asset.Body.Len(), asset.Code)
+		}
 	}
 
 	// 2. Extract main JS bundle path from index_html and fetch gunzipped via handleUIBundleAsset

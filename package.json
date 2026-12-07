@@ -25,6 +25,8 @@
     "test": "go test ./...",
     "build:hub:ui": "pnpm --filter @tako/hub build",
     "build:hub": "pnpm build:hub:ui && go build -o tako-hub.exe ./cmd/tako-hub",
+    "build:hub:linux": "pnpm build:hub:ui && node scripts/build-hub-linux.mjs",
+    "build:hub:botkeep": "pnpm build:hub:linux",
     "hub:dev": "pnpm --filter @tako/hub dev --host 127.0.0.1"
   }
 }

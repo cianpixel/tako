@@ -15,7 +15,7 @@ async (page) => {
     const rootB = await open(b, 'pc-b', 'build-a');
     assert(rootA !== rootB, 'each PC/tab has its own namespace');
     assert(
-      (await a.frameLocator('#pc').locator('body').innerText()) === 'pc-a:build-a',
+      (await a.frameLocator('#pc').locator('[data-build]').innerText()) === 'pc-a:build-a',
       'other tab cannot change selected PC assets',
     );
     await a.evaluate(() => window.hostFixture.failAssets());
@@ -41,7 +41,7 @@ async (page) => {
     );
     assert(disconnected === 503, 'even cached PC HTML requires its own active connection');
     assert(
-      (await b.frameLocator('#pc').locator('body').innerText()) === 'pc-b:build-a',
+      (await b.frameLocator('#pc').locator('[data-build]').innerText()) === 'pc-b:build-a',
       'disconnecting one tab preserves the other',
     );
     await b.evaluate(() =>

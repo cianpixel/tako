@@ -50,6 +50,10 @@ You can deploy Tako Hub in **either** of two ways (both implement the exact same
 
 ## Option A: Self-Hosted Go Binary on any VPS / Docker (`tako-hub`)
 
+For Linux binaries, Botkeep uploads below 4 MB/file, startup commands, HTTPS,
+and aaPanel setup, see [the Go deployment guide](../botkeep/README.md).
+Run `pnpm build:hub:botkeep` to build the Hub UI and both Linux upload formats.
+
 1. Build Hub UI + Hub binary:
    ```bash
    pnpm build:hub:ui
@@ -105,6 +109,12 @@ are fetched over the authenticated connection. The portal never ships a fallback
 workspace or requests the PC bundle before connecting. Cached hashed assets are
 scoped to PC identity and build; every Hub tab owns a separate routing namespace.
 A missing PC asset returns an error instead of falling back to a Hub asset.
+Interface assets are downloaded completely before being handed to the module
+loader or cached, with a 16 MiB per-asset cap and up to three attempts for
+interrupted bodies or server errors. The portal tracks download progress rather
+than failing every cold load at 20 seconds: it allows 30 seconds without progress,
+up to two minutes overall. Initial and lazy UI failures expose Retry without
+requiring the user to close the mobile app. Terminal streaming remains immediate.
 
 Only Hub needs the Service Worker. Remote Hub access requires HTTPS (localhost
 is supported for development). Insecure remote HTTP or a blocked Service Worker

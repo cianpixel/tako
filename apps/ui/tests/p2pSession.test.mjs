@@ -13,7 +13,7 @@ const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(sett
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2}={}) {
+function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -23,7 +23,7 @@ function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerV
   document.querySelector = () => ({ getAttribute: () => 'same-build' });
   window.isSecureContext = serviceWorker;
   const cachedHTML=new Map();
-  const worker=new EventTarget();worker.register=async()=>({});worker.controller={postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:workerVersion});}};
+  const worker=new EventTarget();worker.register=async()=>({});worker.controller={postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:workerVersion,loader_version:workerLoaderVersion});}};
   const cache={put:async(key,value)=>cachedHTML.set(key,value),match:async key=>cachedHTML.get(key)};
   window.parent = window;
   window.location = { origin };
@@ -124,7 +124,7 @@ function fixture({healthReplies=true,qrCredentials=[],serviceWorker=true,workerV
     await flush();
     const req = rpc.sent.map(s => JSON.parse(s)).find(s => s.path === '/api/v1/ui-bundle/manifest');
     assert.ok(req, 'UI manifest must be requested over the live P2P transport');
-    rpc.respond(req.seq, { build_id: 'same-build', index_html: '<html></html>' });
+    rpc.respond(req.seq, { build_id: 'same-build', index_html: '<html></html>', startup_assets: { 'assets/main.js': 2048000, 'assets/main.css': 120000 } });
     await opened;
     if (promise) await promise;
     return { peer, rpc };
@@ -141,7 +141,8 @@ test('blocked direct connection falls back automatically, and relay recovery kee
   await ws.deliver({type:'relay.answer',public_key:'answer',signature:'signature'});
   const rpc=f.relays[0].channels[0],opened=rpc.open();await f.flush();
   const request=rpc.sent.map(JSON.parse).find(x=>x.path==='/api/v1/ui-bundle/manifest');
-  rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await opened;await f.flush();await connecting;
+  rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>',startup_assets:{'assets/main.js':2048000}});await opened;await f.flush();await connecting;
+  assert.equal(f.session.getState().hostUIAssets?.['assets/main.js'],2048000,'relay connection must publish manifest totals to the loader');
   assert.equal(f.session.getState().routeMode,'hub');assert.equal(ws.readyState,1);assert.ok(f.session.isActive());
   ws.close();assert.equal(f.session.getState().phase,'reconnecting');assert.equal(f.session.getState().host.id,host.id);
   await f.tick(1500);const retry=f.sockets.at(-1);
@@ -368,6 +369,8 @@ test('matching local build still loads the selected PC interface into its own na
  const state=f.session.getState();
  assert.match(state.hostUiUrl,/^\/__tako_host_ui\/[^/]+\/pc-a\/same-build\/index.html$/);
  assert.ok(f.cachedHTML.has(state.hostUiUrl));
+ assert.equal(state.hostUIAssets?.['assets/main.js'],2048000,'connection must preserve startup asset sizes from the PC manifest');
+ assert.equal(Object.values(state.hostUIAssets).reduce((sum,size)=>sum+size,0),2168000);
  f.session.disconnect();
 });
 
@@ -389,7 +392,7 @@ test('incomplete PC UI metadata cannot become a connected workspace',async()=>{
 });
 
 test('an obsolete Service Worker cannot enable the PC UI loader',async()=>{
- const f=fixture({workerVersion:1});const connection=f.session.connect(origin,host);
+ const f=fixture({workerLoaderVersion:2});const connection=f.session.connect(origin,host);
  const rejected=assert.rejects(connection,/HTTPS and an active Service Worker/);
  await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
  const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');

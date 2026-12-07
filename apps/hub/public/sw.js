@@ -4,6 +4,8 @@ const HTML_CACHE = 'tako-host-ui-html-v2';
 const ASSET_CACHE = 'tako-host-ui-assets-v2';
 const PREFIX = '/__tako_host_ui/';
 const sessions = new Map();
+const pendingAssets = new Map();
+const MAX_ASSET_BYTES = 16 * 1024 * 1024;
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) =>
   event.waitUntil(
@@ -19,7 +21,7 @@ self.addEventListener('activate', (event) =>
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type === 'TAKO_SW_HELLO') {
-    event.ports?.[0]?.postMessage({ version: 2 });
+    event.ports?.[0]?.postMessage({ version: 2, loader_version: 3 });
     return;
   }
   if (data?.type !== 'TAKO_P2P_STATUS' || !event.source?.id) return;
@@ -84,6 +86,7 @@ function bridge(owner, path, request) {
         try {
           stream?.error(new Error('PC stream timed out'));
         } catch {}
+        channel.port1.postMessage({ type: 'cancel' });
         channel.port1.close();
       }, 20000);
     };
@@ -99,6 +102,7 @@ function bridge(owner, path, request) {
           },
           cancel() {
             clearTimeout(timer);
+            channel.port1.postMessage({ type: 'cancel' });
             channel.port1.close();
           },
         });
@@ -140,8 +144,20 @@ function bridge(owner, path, request) {
     );
   });
 }
+async function connectedOwner(route) {
+  // Keep a lazy module request alive through a short transport recovery. Once a
+  // browser rejects an import, that document cannot retry the same module URL.
+  const deadline = Date.now() + 8000;
+  while (true) {
+    const owner = await ownerFor(route);
+    if (!owner || owner.session.active) return owner;
+    if (Date.now() >= deadline) return null;
+    owner.client.postMessage({ type: 'TAKO_SW_ASSET_PROGRESS', scope: owner.session.scope });
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
 async function pcAsset(route, event) {
-  const owner = await ownerFor(route);
+  const owner = await connectedOwner(route);
   if (!owner || !owner.session.active)
     return new Response('PC connection unavailable', { status: 503 });
   if (!route.asset || route.asset === 'index.html') {
@@ -156,11 +172,85 @@ async function pcAsset(route, event) {
     self.location.origin + `/__tako_cached/${route.host}/${route.build}${asset}`,
   );
   const cached = await cache.match(key);
-  if (cached) return cached;
-  const response = await bridge(owner, '/api/v1/ui-bundle/asset?path=' + encodeURIComponent(asset));
-  if (response.ok && asset.startsWith('/assets/'))
-    event.waitUntil(cache.put(key, response.clone()).catch(() => {}));
-  return response;
+  if (cached) {
+    owner.client.postMessage({
+      type: 'TAKO_SW_ASSET_PROGRESS',
+      scope: owner.session.scope,
+      asset: route.asset,
+      loaded: Number(cached.headers.get('X-Tako-Asset-Bytes')) || 0,
+      complete: true,
+      cached: true,
+    });
+    return cached;
+  }
+  const pendingKey = route.root + asset;
+  if (!pendingAssets.has(pendingKey)) {
+    const download = (async () => {
+      let lastError;
+      for (let attempt = 0; attempt < 3; attempt++) {
+        let reader;
+        try {
+          const current = await connectedOwner(route);
+          if (!current?.session.active) throw new Error('PC connection unavailable');
+          let lastProgress = 0;
+          let reportedBytes = 0;
+          let total = 0;
+          const progress = (complete = false) => {
+            if (!complete && reportedBytes > 0 && Date.now() - lastProgress < 100) return;
+            lastProgress = Date.now();
+            reportedBytes = total;
+            current.client.postMessage({
+              type: 'TAKO_SW_ASSET_PROGRESS',
+              scope: current.session.scope,
+              asset: route.asset,
+              loaded: total,
+              complete,
+            });
+          };
+          progress();
+          const response = await bridge(
+            current,
+            '/api/v1/ui-bundle/asset?path=' + encodeURIComponent(asset),
+          );
+          if (response.status >= 500) throw new Error('PC asset request interrupted');
+          if (!response.ok) return response;
+          reader = response.body?.getReader();
+          const chunks = [];
+          if (reader)
+            while (true) {
+              const { done, value } = await reader.read();
+              if (done) break;
+              total += value.byteLength;
+              if (total > MAX_ASSET_BYTES) throw new Error('PC interface asset exceeds size limit');
+              chunks.push(value);
+              progress();
+            }
+          const headers = new Headers(response.headers);
+          headers.delete('Content-Length');
+          headers.set('X-Tako-Asset-Bytes', String(total));
+          const complete = new Response(new Blob(chunks), { status: response.status, headers });
+          progress(true);
+          if (asset.startsWith('/assets/'))
+            event.waitUntil(cache.put(key, complete.clone()).catch(() => {}));
+          return complete;
+        } catch (error) {
+          lastError = error;
+          try {
+            await reader?.cancel();
+          } catch {}
+          if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+      throw lastError;
+    })();
+    pendingAssets.set(pendingKey, download);
+    // Attach both branches to avoid creating an unhandled rejected finally promise.
+    download.then(
+      () => pendingAssets.delete(pendingKey),
+      () => pendingAssets.delete(pendingKey),
+    );
+  }
+  return (await pendingAssets.get(pendingKey)).clone();
 }
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);

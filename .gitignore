@@ -2,6 +2,7 @@
 tako.exe
 /tako
 /dist/
+/output/
 *.exe
 *.db
 *.db-wal

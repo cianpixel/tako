@@ -93,3 +93,56 @@ select {
   color: var(--fg-secondary);
   font-size: 14px;
 }
+.hub-download {
+  width: min(320px, calc(100vw - 48px));
+  text-align: center;
+}
+.hub-download-title {
+  color: var(--fg-primary);
+  font-size: 15px;
+  margin: 0 0 24px;
+}
+.hub-download-track {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  overflow: hidden;
+  background: var(--bg-raised, #292929);
+}
+.hub-download-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--fg-secondary);
+  transform-origin: left;
+  transition: transform 100ms ease-out;
+}
+.hub-download-indeterminate {
+  animation: hub-download-wait 1.4s ease-in-out infinite;
+}
+.hub-download-caption {
+  margin: 16px 0 6px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.hub-download-detail {
+  margin: 0;
+  font-size: 12px;
+  color: var(--fg-muted, #929292);
+  font-variant-numeric: tabular-nums;
+}
+@keyframes hub-download-wait {
+  0%,
+  100% {
+    translate: 0;
+  }
+  50% {
+    translate: 230%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hub-download-fill {
+    transition: none;
+    animation: none;
+  }
+}

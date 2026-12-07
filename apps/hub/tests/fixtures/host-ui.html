@@ -1,11 +1,17 @@
 <!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="tako-ui-build" content="same-build"/><style>html,body{margin:0;width:100%;height:100%;background:#0a0a0a}iframe{display:block;width:100%;height:100dvh;border:0}</style></head><body>
 <script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {HubApp} from '/src/HubApp.tsx';
+import '/src/style.css';
 import {p2pSession} from '/@tako-remote/p2pSession.ts';
 const params=new URLSearchParams(location.search);
 const real=params.has('real');
 const host=params.get('pc')||'pc-a',build=params.get('build')||'same-build';
 const requests=[];
-let failAssets=false,connected=true;
+let failAssets=false,connected=true,releaseMain,mainAttempts=0,resumeAttempts=0;
+const code=`import {build} from './lazy.js';const label=document.createElement('p');label.dataset.build='';label.textContent=build;document.body.replaceChildren(label);const button=document.createElement('button');button.textContent='Resume session';button.onclick=()=>import('./resume.js').then(module=>{document.body.append(module.message)});document.body.append(button);window.dispatchEvent(new Event('tako:ui-ready'));`;
+const lazyCode=`export const build=${JSON.stringify(host+':'+build)};`;
 const session=p2pSession;
 session.isActive=()=>connected;
 session.checkConnection=async()=>{};
@@ -13,12 +19,23 @@ session.state={phase:'syncing-ui',host:{id:host,name:host},routeMode:'hub',hubOr
 session.fetchOverP2P=async path=>{
  requests.push(path);
  if(real && path==='/api/v1/ui-bundle/manifest') {const html=await fetch('/__test_pc_bundle/index.html').then(response=>response.text());return Response.json({build_id:build,index_html:html});}
- if(path==='/api/v1/ui-bundle/manifest')return Response.json({build_id:build,index_html:'<!doctype html><html><head></head><body><script type="module" src="./assets/main.js"></'+'script></body></html>'});
+ if(path==='/api/v1/ui-bundle/manifest')return Response.json({build_id:build,startup_assets:{'assets/main.js':new TextEncoder().encode(code).length,'assets/lazy.js':new TextEncoder().encode(lazyCode).length},index_html:'<!doctype html><html><head></head><body><script type="module" src="./assets/main.js"></'+'script></body></html>'});
  const asset=new URL(path,location.origin).searchParams.get('path');
  if(real && asset)return fetch('/__test_pc_bundle/'+asset.replace(/^\//,''));
  if(failAssets)return new Response('missing from PC',{status:404});
- if(asset==='/assets/main.js')return new Response(`import {build} from './lazy.js';document.body.textContent=build;`,{headers:{'Content-Type':'text/javascript'}});
- if(asset==='/assets/lazy.js')return new Response(`export const build=${JSON.stringify(host+':'+build)};`,{headers:{'Content-Type':'text/javascript'}});
+ if(asset==='/assets/main.js') {
+  mainAttempts++;
+  if(params.has('once') && mainAttempts===1)return new Response(new ReadableStream({start(controller){controller.enqueue(new TextEncoder().encode('partial'));controller.error(new Error('connection interrupted'));}}),{headers:{'Content-Type':'text/javascript'}});
+  if(params.has('hold') && mainAttempts===1)return new Response(new ReadableStream({start(controller){const data=new TextEncoder().encode(code),half=Math.floor(data.length/2);controller.enqueue(data.slice(0,half));releaseMain=()=>{controller.enqueue(data.slice(half));controller.close();};}}),{headers:{'Content-Type':'text/javascript'}});
+  return new Response(code,{headers:{'Content-Type':'text/javascript'}});
+ }
+ if(asset==='/assets/resume.js') {
+  resumeAttempts++;
+  if(params.has('resume-once') && resumeAttempts===1)return new Response('temporary error',{status:503});
+  if(params.has('resume-fail') && resumeAttempts===1)return new Response('missing chunk',{status:404});
+  return new Response(`export const message='Session resumed';`,{headers:{'Content-Type':'text/javascript'}});
+ }
+ if(asset==='/assets/lazy.js')return new Response(lazyCode,{headers:{'Content-Type':'text/javascript'}});
  return new Response('not a PC asset',{status:404});
 };
 session.rawRPC=(_method,path,_headers,_body,callbacks)=>{
@@ -32,8 +49,10 @@ await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.r
 if(!navigator.serviceWorker.controller)await new Promise(resolve=>navigator.serviceWorker.addEventListener('controllerchange',resolve,{once:true}));
 const loaded=await session.prepareHostUIBundle();
 session.state={...session.state,...loaded,phase:'connected'};
-const frame=document.createElement('iframe');frame.id='pc';frame.src=loaded.hostUiUrl;document.body.append(frame);
-window.hostFixture={requests,url:loaded.hostUiUrl,failAssets(){failAssets=true;},
+if(params.has('shell')) {const root=document.createElement('div');root.id='root';root.style.height='100dvh';document.body.append(root);createRoot(root).render(React.createElement(HubApp));}
+else {const frame=document.createElement('iframe');frame.id='pc';frame.src=loaded.hostUiUrl;document.body.append(frame);}
+window.hostFixture={requests,url:loaded.hostUiUrl,release(){releaseMain?.();},get mainAttempts(){return mainAttempts;},get resumeAttempts(){return resumeAttempts;},failAssets(){failAssets=true;},
+ pause(){connected=false;session.notifyServiceWorker(false);setTimeout(()=>{connected=true;session.notifyServiceWorker(true,build);},1000);},
  disconnect(){connected=false;session.hostUIRoot='';session.notifyServiceWorker(false);},
  reannounce(){session.notifyServiceWorker(true,build);},
 };

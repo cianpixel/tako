@@ -6,3 +6,4 @@ apps/ui/src/assets/fonts/*-OFL.txt text eol=lf
 # Preserve upstream license whitespace and unified-diff context verbatim.
 apps/ui/src/assets/fonts/Geist-OFL.txt whitespace=-blank-at-eol
 third_party/go-pty/tako.patch -whitespace
+deploy/botkeep/*.sh text eol=lf

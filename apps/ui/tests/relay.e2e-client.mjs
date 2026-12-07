@@ -51,7 +51,7 @@ const globals = {
   MessageChannel,
   window,
   document,
-  navigator: {serviceWorker:{register:async()=>({}),controller:{postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:2});}},addEventListener(){},removeEventListener(){}}},
+  navigator: {serviceWorker:{register:async()=>({}),controller:{postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:2,loader_version:3});}},addEventListener(){},removeEventListener(){}}},
   caches: {open:async()=>({put:async()=>{}})},
   crypto: webcrypto,
   exports: {},

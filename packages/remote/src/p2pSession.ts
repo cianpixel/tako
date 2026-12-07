@@ -31,6 +31,7 @@ export interface ActiveP2PHostState {
   routeMode: P2PRouteMode;
   hostBuildId?: string;
   hostUiUrl?: string;
+  hostUIAssets?: Record<string, number>;
   error?: string;
 }
 
@@ -110,7 +111,7 @@ async function ensureServiceWorkerControlling(timeoutMs = 5000): Promise<boolean
       const channel = new MessageChannel();
       channels.push(channel);
       channel.port1.onmessage = (event) => {
-        if (event.data?.version === 2) finish(true);
+        if (event.data?.version === 2 && event.data?.loader_version === 3) finish(true);
       };
       controller.postMessage({ type: 'TAKO_SW_HELLO' }, [channel.port2]);
     };
@@ -458,6 +459,12 @@ class P2PSessionController {
     navigator.serviceWorker.addEventListener('message', (ev) => {
       const msg = ev.data;
       const port = ev.ports?.[0];
+      if (msg?.type === 'TAKO_SW_ASSET_PROGRESS' && msg.scope === this.uiScope) {
+        window.dispatchEvent(
+          new CustomEvent('tako:host-ui-progress', { detail: { ...msg, root: this.hostUIRoot } }),
+        );
+        return;
+      }
       if (msg?.type === 'TAKO_SW_REANNOUNCE') {
         this.notifyServiceWorker(this.isActive(), this.state.hostBuildId);
         return;
@@ -471,8 +478,13 @@ class P2PSessionController {
     msg: { method?: string; path: string; headers?: Record<string, string> },
     port: MessagePort,
   ): Promise<void> {
+    const abort = new AbortController();
+    port.onmessage = (event) => {
+      if (event.data?.type === 'cancel') abort.abort();
+    };
     try {
       const res = await this.fetchOverP2P(msg.path, {
+        signal: abort.signal,
         method: msg.method || 'GET',
         headers: msg.headers,
       });
@@ -498,6 +510,9 @@ class P2PSessionController {
         type: 'error',
         error: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      port.onmessage = null;
+      port.close();
     }
   }
 
@@ -561,7 +576,11 @@ class P2PSessionController {
     }
   }
 
-  private async prepareHostUIBundle(): Promise<{ hostBuildId?: string; hostUiUrl?: string }> {
+  private async prepareHostUIBundle(): Promise<{
+    hostBuildId?: string;
+    hostUiUrl?: string;
+    hostUIAssets?: Record<string, number>;
+  }> {
     const generation = this.generation;
     const hostID = this.state.host?.id;
     const assertCurrent = () => {
@@ -575,7 +594,11 @@ class P2PSessionController {
         signal: controller.signal,
       });
       if (!res.ok) throw new Error(`PC interface request failed (HTTP ${res.status})`);
-      const manifest = (await res.json()) as { build_id?: string; index_html?: string };
+      const manifest = (await res.json()) as {
+        build_id?: string;
+        index_html?: string;
+        startup_assets?: Record<string, number>;
+      };
       const remoteBuildId = manifest.build_id?.trim() || '';
       const indexHtml = manifest.index_html || '';
       if (!remoteBuildId || !indexHtml) throw new Error('PC UI manifest is incomplete');
@@ -589,7 +612,18 @@ class P2PSessionController {
       this.hostUIRoot = root;
       this.notifyServiceWorker(true, remoteBuildId);
       // Root-relative public assets belong to this PC too. Vite chunks use ./.
-      const scopedHtml = indexHtml.replace(/((?:src|href)=["'])\/(?!\/)/g, `$1${root}`);
+      const bootstrap = `<script>(function(){
+        var ready=false;
+        function notify(type){parent.postMessage({type:type,path:location.pathname},location.origin);}
+        addEventListener('tako:ui-ready',function(){ready=true;notify('TAKO_HOST_UI_READY');});
+        addEventListener('message',function(event){if(event.source===parent && event.origin===location.origin && event.data && event.data.type==='TAKO_HOST_UI_PING' && ready)notify('TAKO_HOST_UI_READY');});
+        addEventListener('error',function(event){if(event.error || event.target && /^(SCRIPT|LINK)$/.test(event.target.tagName))notify('TAKO_HOST_UI_ERROR');},true);
+        addEventListener('unhandledrejection',function(){notify('TAKO_HOST_UI_ERROR');});
+        addEventListener('tako:ui-error',function(){notify('TAKO_HOST_UI_ERROR');});
+      })();<\/script>`;
+      const scopedHtml = indexHtml
+        .replace(/((?:src|href)=["'])\/(?!\/)/g, `$1${root}`)
+        .replace(/<head[^>]*>/i, (head) => head + bootstrap);
       const htmlCache = await caches.open(HOST_UI_HTML_CACHE);
       await htmlCache.put(
         hostUiUrl,
@@ -602,7 +636,7 @@ class P2PSessionController {
         }),
       );
       assertCurrent();
-      return { hostBuildId: remoteBuildId, hostUiUrl };
+      return { hostBuildId: remoteBuildId, hostUiUrl, hostUIAssets: manifest.startup_assets };
     } finally {
       window.clearTimeout(timer);
     }
@@ -728,7 +762,7 @@ class P2PSessionController {
           routeMode,
           error: undefined,
         });
-        let bundle: { hostBuildId?: string; hostUiUrl?: string };
+        let bundle: Pick<ActiveP2PHostState, 'hostBuildId' | 'hostUiUrl' | 'hostUIAssets'>;
         try {
           const probe = new AbortController();
           const timer = window.setTimeout(() => probe.abort(), 5000);
@@ -747,7 +781,7 @@ class P2PSessionController {
           );
           return;
         }
-        const { hostBuildId, hostUiUrl } = bundle;
+        const { hostBuildId, hostUiUrl, hostUIAssets } = bundle;
         if (generation !== this.generation) return;
         window.clearTimeout(initializationTimer);
         this.cancelConnect = null;
@@ -762,10 +796,10 @@ class P2PSessionController {
           phase: 'connected',
           routeMode,
           ...(hostBuildId
-            ? { hostBuildId, hostUiUrl }
+            ? { hostBuildId, hostUiUrl, hostUIAssets }
             : recovering
               ? {}
-              : { hostBuildId, hostUiUrl }),
+              : { hostBuildId, hostUiUrl, hostUIAssets }),
           error: undefined,
         });
         resolve();

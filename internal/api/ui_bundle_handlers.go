@@ -18,9 +18,10 @@ import (
 )
 
 type embeddedUIManifest struct {
-	BuildID   string `json:"build_id"`
-	Version   string `json:"version"`
-	IndexHTML string `json:"index_html"`
+	BuildID       string           `json:"build_id"`
+	Version       string           `json:"version"`
+	IndexHTML     string           `json:"index_html"`
+	StartupAssets map[string]int64 `json:"startup_assets,omitempty"`
 }
 
 var (
@@ -43,10 +44,12 @@ func loadEmbeddedUIManifest() embeddedUIManifest {
 
 		if rawMeta, mErr := fs.ReadFile(distFS, "ui-manifest.json"); mErr == nil {
 			var parsed struct {
-				BuildID string `json:"build_id"`
+				BuildID       string           `json:"build_id"`
+				StartupAssets map[string]int64 `json:"startup_assets"`
 			}
 			if json.Unmarshal(rawMeta, &parsed) == nil && parsed.BuildID != "" {
 				cachedUIManifest.BuildID = parsed.BuildID
+				cachedUIManifest.StartupAssets = parsed.StartupAssets
 				return
 			}
 		}

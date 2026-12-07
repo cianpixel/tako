@@ -1,0 +1,14 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0"><div id="root" style="height:100dvh"></div>
+<script type="module">
+import React,{lazy,Suspense,useState} from 'react';
+import {createRoot} from 'react-dom/client';
+import {WorkspaceErrorBoundary} from '/src/components/WorkspaceErrorBoundary.tsx';
+import '/src/index.css';
+window.workspaceErrors=0;addEventListener('tako:ui-error',()=>window.workspaceErrors++);
+const BrokenResume=lazy(()=>Promise.reject(new Error('Resume chunk download interrupted')));
+function App(){const [resume,setResume]=useState(false);return React.createElement('div',null,
+ React.createElement('button',{onClick:()=>setResume(true)},'Resume session'),
+ resume && React.createElement(Suspense,{fallback:'Loading session...'},React.createElement(BrokenResume)));
+}
+createRoot(document.getElementById('root')).render(React.createElement(WorkspaceErrorBoundary,null,React.createElement(App)));
+</script></body></html>

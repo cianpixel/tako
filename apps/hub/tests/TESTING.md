@@ -26,6 +26,19 @@ the user's daemon. It requires both builds to be present. The host-UI check cove
 PC/build/tab isolation, lazy chunks, cache reuse, disconnected hosts, no fallback
 to Hub assets, page reload and Service Worker restart.
 
+`relayLoading.browser.js` adds cold-cache relay loading beyond the former
+20-second deadline, an interrupted response body, a transient resume-chunk error,
+and retrying a failed lazy import without restarting the browser. It uses a
+separate page because it installs a Playwright clock. Run
+`apps/ui/tests/workspaceError.browser.js` to verify the real React error boundary
+keeps a failed resume import from leaving an empty workspace.
+
 The Go relay interoperability test runs the actual TypeScript connection controller
 through an authenticated Go Hub and PC, covering concurrent RPC, file upload,
 terminal replay, keyboard input, pinned identity and encrypted socket flow.
+
+`downloadProgress.browser.js` checks actual partial-body byte percentages, retry
+accounting, mobile layout and cached re-entry. Startup sizes are taken from the
+final built entry dependency graph; lazy editor files are not fetched for the
+progress bar. Build tests and the Go asset test compare these totals with the
+actual uncompressed bytes served by the PC.
