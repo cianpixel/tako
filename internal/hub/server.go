@@ -40,6 +40,8 @@ type Config struct {
 }
 
 type SignalEnvelope struct {
+	RoutesVersion    int                   `json:"routes_version,omitempty"`
+	Lease            bool                  `json:"lease,omitempty"`
 	RelaySettings    *relayconfig.Settings `json:"relay_settings,omitempty"`
 	RelayVersion     int                   `json:"relay_version,omitempty"`
 	PublicKey        string                `json:"public_key,omitempty"`
@@ -65,6 +67,7 @@ type activeHostConn struct {
 	activeTerminals int
 	version         string
 	connectedAt     int64
+	routesVersion   int
 	relayVersion    int
 }
 
@@ -81,6 +84,7 @@ func (hc *activeHostConn) SendJSON(ctx context.Context, v any) error {
 }
 
 type activeSignalClient struct {
+	deviceID  string
 	sessionID string
 	hostID    string
 	ws        *websocket.Conn
@@ -587,6 +591,7 @@ func (s *Server) handleRevokeHostDevice(w http.ResponseWriter, r *http.Request) 
 			writeHubErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 			return
 		}
+		s.closeDeviceConnections(host.ID, devID)
 		writeHubJSON(w, http.StatusOK, map[string]any{"revoked": devID})
 		return
 	}
@@ -597,6 +602,7 @@ func (s *Server) handleRevokeHostDevice(w http.ResponseWriter, r *http.Request) 
 				writeHubErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 				return
 			}
+			s.closeDeviceConnections(hostID, devID)
 			writeHubJSON(w, http.StatusOK, map[string]any{"revoked": devID})
 			return
 		}
@@ -755,6 +761,7 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 			s.mu.Lock()
 			hc.activeTerminals = env.ActiveTerminals
 			hc.relayVersion = env.RelayVersion
+			hc.routesVersion = env.RoutesVersion
 			if env.Version != "" {
 				hc.version = env.Version
 			}
@@ -763,7 +770,7 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 			if settings, err := s.Store.RelaySettings(); err == nil {
 				_ = hc.SendJSON(ctx, SignalEnvelope{Type: "relay.policy", RelaySettings: &settings})
 			}
-		case "signal.answer", "signal.candidate", "signal.error", "relay.answer", "relay.data", "relay.error", "relay.ack":
+		case "signal.answer", "signal.candidate", "signal.error", "relay.answer", "relay.data", "relay.error", "relay.ack", "route.answer":
 			if env.SessionID == "" {
 				continue
 			}
@@ -793,6 +800,7 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 	s.mu.RLock()
 	hc := s.hosts[hostID]
 	relaySupported := hc != nil && hc.relayVersion >= 1
+	routesSupported := hc != nil && hc.routesVersion >= 1
 	s.mu.RUnlock()
 	if hc == nil {
 		writeHubErr(w, http.StatusConflict, "HOST_OFFLINE", "target computer is currently offline")
@@ -806,7 +814,12 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(192 * 1024)
 
 	sessionID := "sig_" + strings.ReplaceAll(uuid.NewString(), "-", "")[:20]
+	deviceID := ""
+	if clientLabel != "Account Owner" {
+		_ = s.Store.db.QueryRow("SELECT id FROM hub_paired_devices WHERE host_id=? AND resume_token_hash=?", hostID, HashTokenSHA256(resumeToken)).Scan(&deviceID)
+	}
 	sc := &activeSignalClient{
+		deviceID:  deviceID,
 		sessionID: sessionID,
 		hostID:    hostID,
 		ws:        conn,
@@ -836,11 +849,12 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = sc.SendJSON(ctx, map[string]any{
-		"type":            "signal.ready",
-		"session_id":      sessionID,
-		"ice_servers":     s.Cfg.DefaultICEServers,
-		"relay_supported": relaySupported && settings.Enabled,
-		"relay_settings":  settings,
+		"type":             "signal.ready",
+		"session_id":       sessionID,
+		"ice_servers":      s.Cfg.DefaultICEServers,
+		"relay_supported":  relaySupported && settings.Enabled,
+		"routes_supported": routesSupported,
+		"relay_settings":   settings,
 	})
 
 	for {
@@ -853,7 +867,7 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		switch env.Type {
-		case "signal.offer", "signal.candidate", "relay.offer", "relay.data", "relay.close", "relay.ack":
+		case "signal.offer", "signal.candidate", "relay.offer", "relay.data", "relay.close", "relay.ack", "route.offer":
 			if env.Type == "relay.offer" {
 				policy, err := s.Store.RelaySettings()
 				if err != nil || !policy.Enabled {
@@ -948,4 +962,18 @@ func hubSPAHandler(distFS fs.FS) http.Handler {
 		w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+func (s *Server) closeDeviceConnections(hostID, deviceID string) {
+	s.mu.RLock()
+	var clients []*activeSignalClient
+	for _, client := range s.signalSessions {
+		if client.hostID == hostID && client.deviceID == deviceID {
+			clients = append(clients, client)
+		}
+	}
+	s.mu.RUnlock()
+	for _, client := range clients {
+		_ = client.ws.Close(websocket.StatusPolicyViolation, "device revoked")
+	}
 }

@@ -1,3 +1,4 @@
+import { createDirectAttempt } from './directRoutes';
 import { normalizeRelaySettings, DEFAULT_RELAY_SETTINGS } from './relaySettings';
 import { createRelayHandshake, RelayTransport } from './relayTransport';
 import {
@@ -13,7 +14,7 @@ const RPC_CHUNK_MAGIC = 0x10;
 const UPLOAD_SLICE_BYTES = 48 * 1024;
 const LAST_HOST_KEY = 'tako_p2p_last_host_v1';
 
-export type P2PRouteMode = 'direct' | 'turn' | 'hub';
+export type P2PRouteMode = 'direct' | 'turn' | 'hub' | 'lan' | 'tailscale';
 
 export type P2PConnectPhase =
   | 'idle'
@@ -79,11 +80,17 @@ function getParentP2PBridge(): ParentP2PBridge | null {
 
 function getLocalUIBuildId(): string {
   if (typeof document === 'undefined') return '';
-  return document.querySelector('meta[name="tako-ui-build"]')?.getAttribute('content')?.trim() || '';
+  return (
+    document.querySelector('meta[name="tako-ui-build"]')?.getAttribute('content')?.trim() || ''
+  );
 }
 
 async function ensureServiceWorkerControlling(timeoutMs = 2500): Promise<boolean> {
-  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || !window.isSecureContext) {
+  if (
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !window.isSecureContext
+  ) {
     return false;
   }
   if (navigator.serviceWorker.controller) return true;
@@ -229,7 +236,11 @@ class VirtualP2PWebSocket {
       let dataOut: unknown = ev.data;
       // Copy cross-realm ArrayBuffers into this window's own ArrayBuffer constructor
       // so `ev.data instanceof ArrayBuffer` is always true inside Host-UI iframes.
-      if (typeof dataOut !== 'string' && dataOut && typeof (dataOut as ArrayBuffer).byteLength === 'number') {
+      if (
+        typeof dataOut !== 'string' &&
+        dataOut &&
+        typeof (dataOut as ArrayBuffer).byteLength === 'number'
+      ) {
         const src = new Uint8Array(dataOut as ArrayBuffer);
         const localBuf = new ArrayBuffer(src.byteLength);
         new Uint8Array(localBuf).set(src);
@@ -298,6 +309,7 @@ class P2PSessionController {
   private relay: RelayTransport | null = null;
   private rpcChannel: RTCDataChannel | null = null;
   private signalWs: WebSocket | null = null;
+  private cancelDirectAttempt: (() => void) | null = null;
   private seqCounter = 1;
   private pendingRPC = new Map<number, PendingRPCCall>();
   private listeners = new Set<(state: ActiveP2PHostState) => void>();
@@ -308,6 +320,7 @@ class P2PSessionController {
   private recoveryTimer: number | undefined;
   private verifiedHostId: string | null = null;
   private checkingConnection = false;
+  private authorizationRevoked = false;
 
   constructor() {
     if (typeof window === 'undefined' || getParentP2PBridge()) return;
@@ -327,11 +340,13 @@ class P2PSessionController {
       if (saved?.host?.id && saved.hubOrigin) {
         void this.connect(saved.hubOrigin, saved.host).catch(() => {});
       }
-    } catch { /* Storage may be unavailable. */ }
+    } catch {
+      /* Storage may be unavailable. */
+    }
   }
 
   private async checkConnection(): Promise<void> {
-    if (!this.state.host || this.checkingConnection) return;
+    if (!this.state.host || this.checkingConnection || this.authorizationRevoked) return;
     if (this.state.phase === 'failed' || this.state.phase === 'reconnecting') {
       if (this.cancelConnect || this.recoveryTimer !== undefined) return;
       this.scheduleRecovery(0);
@@ -358,14 +373,23 @@ class P2PSessionController {
     if (!this.state.host) return;
     const { hubOrigin, host } = this.state;
     this.closeTransport();
-    this.updateState({ phase: 'reconnecting', error: undefined, ...(!this.verifiedHostId ? {hostUiUrl:undefined,hostBuildId:undefined}: {}) });
+    this.updateState({
+      phase: 'reconnecting',
+      error: undefined,
+      ...(!this.verifiedHostId ? { hostUiUrl: undefined, hostBuildId: undefined } : {}),
+    });
     if (document.visibilityState !== 'visible') return;
     this.recoveryTimer = window.setTimeout(() => {
       this.recoveryTimer = undefined;
       const attempt = this.connect(hubOrigin, host, true);
       void attempt.catch((error) => {
-        if (error?.message !== 'P2P connection cancelled' && this.state.host?.id === host.id &&
-            this.state.hubOrigin === hubOrigin && this.state.phase === 'reconnecting') this.scheduleRecovery(5000);
+        if (
+          error?.message !== 'P2P connection cancelled' &&
+          this.state.host?.id === host.id &&
+          this.state.hubOrigin === hubOrigin &&
+          this.state.phase === 'reconnecting'
+        )
+          this.scheduleRecovery(5000);
       });
     }, delay);
   }
@@ -382,7 +406,9 @@ class P2PSessionController {
     const parent = getParentP2PBridge();
     if (parent) return parent.isActive();
     return (
-      (this.state.phase === 'connected' || this.state.phase === 'syncing-ui' || this.state.phase === 'reconnecting') &&
+      (this.state.phase === 'connected' ||
+        this.state.phase === 'syncing-ui' ||
+        this.state.phase === 'reconnecting') &&
       (this.pc !== null || this.relay !== null) &&
       this.rpcChannel !== null &&
       this.rpcChannel.readyState === 'open'
@@ -407,7 +433,11 @@ class P2PSessionController {
   }
 
   private notifyServiceWorker(active: boolean, hostBuildId?: string): void {
-    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator) || getParentP2PBridge()) {
+    if (
+      typeof navigator === 'undefined' ||
+      !('serviceWorker' in navigator) ||
+      getParentP2PBridge()
+    ) {
       return;
     }
     this.ensureServiceWorkerBridge();
@@ -431,7 +461,11 @@ class P2PSessionController {
   }
 
   private ensureServiceWorkerBridge(): void {
-    if (this.swBridgeInstalled || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+    if (
+      this.swBridgeInstalled ||
+      typeof navigator === 'undefined' ||
+      !('serviceWorker' in navigator)
+    ) {
       return;
     }
     this.swBridgeInstalled = true;
@@ -483,7 +517,9 @@ class P2PSessionController {
       parent.disconnect();
       return;
     }
-    try { localStorage.removeItem(LAST_HOST_KEY); } catch {}
+    try {
+      localStorage.removeItem(LAST_HOST_KEY);
+    } catch {}
     this.closeTransport();
     this.verifiedHostId = null;
     this.updateState({
@@ -508,6 +544,8 @@ class P2PSessionController {
       } catch {}
       this.signalWs = null;
     }
+    this.cancelDirectAttempt?.();
+    this.cancelDirectAttempt = null;
     this.relay?.close();
     this.relay = null;
     if (this.rpcChannel) {
@@ -536,7 +574,9 @@ class P2PSessionController {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 10_000);
     try {
-      const res = await this.fetchOverP2P('/api/v1/ui-bundle/manifest', { signal: controller.signal });
+      const res = await this.fetchOverP2P('/api/v1/ui-bundle/manifest', {
+        signal: controller.signal,
+      });
       if (!res.ok) throw new Error(`PC interface request failed (HTTP ${res.status})`);
       const manifest = (await res.json()) as { build_id?: string; index_html?: string };
       const remoteBuildId = manifest.build_id?.trim() || '';
@@ -573,6 +613,7 @@ class P2PSessionController {
   }
 
   public async connect(hubOriginRaw: string, host: HubHostInfo, recovering = false): Promise<void> {
+    if (!recovering) this.authorizationRevoked = false;
     if (!recovering || this.state.host?.id !== host.id) this.verifiedHostId = null;
     const preferRelay = recovering && this.state.routeMode === 'hub';
     this.closeTransport();
@@ -588,6 +629,16 @@ class P2PSessionController {
     });
 
     const qrCred = loadSavedQRCredentials(hubOrigin).find((c) => c.hostId === host.id);
+    if (qrCred?.publicKey) {
+      if (host.public_key && host.public_key !== qrCred.publicKey) {
+        this.closeTransport();
+        const error = 'The PC identity changed since pairing. Verify the PC and pair again.';
+        this.updateState({ phase: 'failed', error });
+        throw new Error(error);
+      }
+      host = { ...host, public_key: qrCred.publicKey };
+      this.updateState({ host });
+    }
     const sessTok = getSavedHubSessionToken(hubOrigin);
 
     const wsProto = hubOrigin.startsWith('https://') ? 'wss://' : 'ws://';
@@ -607,6 +658,10 @@ class P2PSessionController {
       let relayPolicy = DEFAULT_RELAY_SETTINGS;
       let relaySupported = false;
       let relayStarted = false;
+      let routesSupported = false;
+      let directGraceEnds = 0;
+      let directAttempt: Awaited<ReturnType<typeof createDirectAttempt>> | undefined;
+      const pendingRouteAnswers: any[] = [];
       let sessionID = '';
       let handshake: Awaited<ReturnType<typeof createRelayHandshake>> | undefined;
       const fail = (reason: string) => {
@@ -618,13 +673,20 @@ class P2PSessionController {
         window.clearTimeout(fallbackTimer);
         this.cancelConnect = null;
         this.closeTransport();
-        this.updateState({ phase: recovering ? 'reconnecting' : 'failed', hubOrigin, host, error: reason });
+        this.updateState({
+          phase: recovering ? 'reconnecting' : 'failed',
+          hubOrigin,
+          host,
+          error: reason,
+        });
         reject(new Error(reason));
       };
 
       let timeoutId = window.setTimeout(() => {
         fail(
-          relayPolicy.enabled ? 'Direct connection timed out. Update the Hub and PC to enable automatic Hub relay.' : 'Direct connection timed out. Hub relay is disabled by the administrator.',
+          relayPolicy.enabled
+            ? 'Direct connection timed out. Update the Hub and PC to enable automatic Hub relay.'
+            : 'Direct connection timed out. Hub relay is disabled by the administrator.',
         );
       }, 14_000);
       this.cancelConnect = () => {
@@ -652,52 +714,108 @@ class P2PSessionController {
         initializationTimer = window.setTimeout(() => {
           if (generation === this.generation) this.scheduleRecovery(0);
         }, 15_000);
-        if (routeMode !== 'hub') {
-          try { ws.close(1000, 'p2p-established'); } catch {}
+        if (!routesSupported && routeMode !== 'hub') {
+          try {
+            ws.close(1000, 'p2p-established');
+          } catch {}
           this.signalWs = null;
         }
-        this.updateState({ phase: recovering ? 'reconnecting' : 'syncing-ui', routeMode, error: undefined });
-        let bundle: {hostBuildId?: string;hostUiUrl?: string};
+        if (routeMode === 'direct' || routeMode === 'turn') {
+          this.cancelDirectAttempt?.();
+          this.cancelDirectAttempt = null;
+        }
+        this.updateState({
+          phase: recovering ? 'reconnecting' : 'syncing-ui',
+          routeMode,
+          error: undefined,
+        });
+        let bundle: { hostBuildId?: string; hostUiUrl?: string };
         try {
           const probe = new AbortController();
-          const timer = window.setTimeout(()=>probe.abort(),5000);
+          const timer = window.setTimeout(() => probe.abort(), 5000);
           try {
-            const response = await this.fetchOverP2P('/api/v1/health',{signal:probe.signal});
+            const response = await this.fetchOverP2P('/api/v1/health', { signal: probe.signal });
             const health = await response.json();
-            if (!response.ok || health?.status !== 'ok') throw new Error('PC API health verification failed');
-          } finally {window.clearTimeout(timer);}
+            if (!response.ok || health?.status !== 'ok')
+              throw new Error('PC API health verification failed');
+          } finally {
+            window.clearTimeout(timer);
+          }
           bundle = await this.prepareHostUIBundle();
-        } catch (error) { fail(`Connected transport could not reach PC API: ${error instanceof Error?error.message:String(error)}`);return; }
-        const {hostBuildId,hostUiUrl}=bundle;
+        } catch (error) {
+          fail(
+            `Connected transport could not reach PC API: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          return;
+        }
+        const { hostBuildId, hostUiUrl } = bundle;
         if (generation !== this.generation) return;
         window.clearTimeout(initializationTimer);
         this.cancelConnect = null;
-        settled = true; ready = true; initializing = false; this.verifiedHostId = host.id;
-        try { localStorage.setItem(LAST_HOST_KEY, JSON.stringify({ hubOrigin, host })); } catch {}
-        this.updateState({ phase: 'connected', routeMode,
-          ...(hostBuildId ? { hostBuildId, hostUiUrl } : recovering ? {} : { hostBuildId, hostUiUrl }), error: undefined });
+        settled = true;
+        ready = true;
+        initializing = false;
+        this.verifiedHostId = host.id;
+        try {
+          localStorage.setItem(LAST_HOST_KEY, JSON.stringify({ hubOrigin, host }));
+        } catch {}
+        this.updateState({
+          phase: 'connected',
+          routeMode,
+          ...(hostBuildId
+            ? { hostBuildId, hostUiUrl }
+            : recovering
+              ? {}
+              : { hostBuildId, hostUiUrl }),
+          error: undefined,
+        });
         resolve();
       };
       const startRelay = async () => {
         if (settled || relayStarted || generation !== this.generation) return;
-        if (!relaySupported) { fail('This Hub does not support automatic relay; update the Hub.'); return; }
+        if (!relaySupported) {
+          fail('This Hub does not support automatic relay; update the Hub.');
+          return;
+        }
         relayStarted = true;
+        this.cancelDirectAttempt?.();
+        this.cancelDirectAttempt = null;
         window.clearTimeout(fallbackTimer);
         window.clearTimeout(timeoutId);
-        timeoutId = window.setTimeout(() => fail('Encrypted Hub relay handshake timed out. Update the PC app and reconnect.'), 14_000);
+        timeoutId = window.setTimeout(
+          () => fail('Encrypted Hub relay handshake timed out. Update the PC app and reconnect.'),
+          14_000,
+        );
         if (this.rpcChannel) {
           this.rpcChannel.onopen = this.rpcChannel.onclose = this.rpcChannel.onerror = null;
-          this.rpcChannel.close(); this.rpcChannel = null;
+          this.rpcChannel.close();
+          this.rpcChannel = null;
         }
-        if (pc) { pc.onconnectionstatechange = null; pc.onicecandidate = null; pc.close(); pc = null; this.pc = null; }
-        this.updateState({phase: recovering ? 'reconnecting' : 'relaying', routeMode: 'hub', error: undefined});
+        if (pc) {
+          pc.onconnectionstatechange = null;
+          pc.onicecandidate = null;
+          pc.close();
+          pc = null;
+          this.pc = null;
+        }
+        this.updateState({
+          phase: recovering ? 'reconnecting' : 'relaying',
+          routeMode: 'hub',
+          error: undefined,
+        });
         handshake = await createRelayHandshake(host.id, sessionID, host.public_key || '');
         if (generation !== this.generation) return;
         ws.send(JSON.stringify(handshake.offer));
       };
       const fallback = (reason: string) => {
         if (relayStarted || settled) return;
-        if (relaySupported) void startRelay().catch(error => fail(String(error.message || error)));
+        if (routesSupported && Date.now() < directGraceEnds) {
+          window.clearTimeout(fallbackTimer);
+          fallbackTimer = window.setTimeout(() => fallback(reason), directGraceEnds - Date.now());
+          return;
+        }
+        if (relaySupported)
+          void startRelay().catch((error) => fail(String(error.message || error)));
         else fail(reason);
       };
 
@@ -706,7 +824,26 @@ class P2PSessionController {
       };
 
       ws.onclose = (ev) => {
-        if (relayStarted && ready && generation === this.generation) { this.scheduleRecovery(); return; }
+        if (ev.code === 1008 && /revoked/i.test(ev.reason)) {
+          this.authorizationRevoked = true;
+          try {
+            localStorage.removeItem(LAST_HOST_KEY);
+          } catch {}
+          if (!ready) {
+            fail('Device access revoked. Pair this device again to reconnect.');
+            return;
+          }
+          this.closeTransport();
+          this.updateState({
+            phase: 'failed',
+            error: 'Device access revoked. Pair this device again to reconnect.',
+          });
+          return;
+        }
+        if ((relayStarted || routesSupported) && ready && generation === this.generation) {
+          this.scheduleRecovery();
+          return;
+        }
         if (!ready && (!initializing || relayStarted)) {
           fail(ev.reason || 'Signaling closed before P2P tunnel opened');
         }
@@ -716,24 +853,58 @@ class P2PSessionController {
         if (generation !== this.generation) return;
         try {
           const msg = JSON.parse(String(ev.data));
-          if (msg.type === 'relay.error') { fail(msg.error || 'Hub relay failed'); return; }
-          if ((msg.type === 'relay.data' || msg.type === 'relay.ack') && this.relay) { this.relay.receive(msg); return; }
+          if (msg.type === 'route.answer') {
+            if (directAttempt) void directAttempt.accept(msg).catch(() => {});
+            else pendingRouteAnswers.push(msg);
+            return;
+          }
+          if (msg.type === 'relay.error') {
+            fail(msg.error || 'Hub relay failed');
+            return;
+          }
+          if ((msg.type === 'relay.data' || msg.type === 'relay.ack') && this.relay) {
+            this.relay.receive(msg);
+            return;
+          }
           if (msg.type === 'relay.answer' && handshake && relayStarted && !this.relay) {
             const cipher = await handshake.accept(msg);
             if (generation !== this.generation) return;
-            const relay = new RelayTransport(cipher, async frame => {
-              const deadline = Date.now() + 8000;
-              while (ws.bufferedAmount > 512 * 1024) {
-                if (generation !== this.generation || ws.readyState !== WebSocket.OPEN || Date.now() > deadline) throw new Error('Hub relay connection is congested');
-                await new Promise(resolve => window.setTimeout(resolve,20));
-              }
-              if (generation !== this.generation || ws.readyState !== WebSocket.OPEN) throw new Error('Hub relay disconnected');
-              ws.send(JSON.stringify(frame));
-            }, error => { if (generation !== this.generation) return; if (settled) this.scheduleRecovery(); else fail(error.message); },relayPolicy);
+            const relay = new RelayTransport(
+              cipher,
+              async (frame) => {
+                const deadline = Date.now() + 8000;
+                while (ws.bufferedAmount > 512 * 1024) {
+                  if (
+                    generation !== this.generation ||
+                    ws.readyState !== WebSocket.OPEN ||
+                    Date.now() > deadline
+                  )
+                    throw new Error('Hub relay connection is congested');
+                  await new Promise((resolve) => window.setTimeout(resolve, 20));
+                }
+                if (generation !== this.generation || ws.readyState !== WebSocket.OPEN)
+                  throw new Error('Hub relay disconnected');
+                ws.send(JSON.stringify(frame));
+              },
+              (error) => {
+                if (generation !== this.generation) return;
+                if (settled) this.scheduleRecovery();
+                else fail(error.message);
+              },
+              relayPolicy,
+            );
             this.relay = relay;
-            const rpc = relay.createChannel('tako-rpc'); this.rpcChannel = rpc; this.bindRPCChannel(rpc);
-            rpc.onopen = () => { void transportOpened('hub'); };
-            rpc.onclose = rpc.onerror = () => { if (generation !== this.generation) return; if (settled) this.scheduleRecovery(); else fail('Hub relay channel closed'); };
+            const rpc = relay.createChannel('tako-rpc');
+            this.rpcChannel = rpc;
+            this.bindRPCChannel(rpc);
+            rpc.onopen = () => {
+              void transportOpened('hub');
+            };
+            rpc.onclose = rpc.onerror = () => {
+              if (generation !== this.generation) return;
+              if (settled) this.scheduleRecovery();
+              else fail('Hub relay channel closed');
+            };
             return;
           }
           if (msg.type === 'signal.error') {
@@ -746,15 +917,85 @@ class P2PSessionController {
             relayPolicy = normalizeRelaySettings(msg.relay_settings);
             relaySupported = msg.relay_supported === true && relayPolicy.enabled;
             sessionID = String(msg.session_id || '');
-            if (preferRelay && relaySupported) { await startRelay(); return; }
-            if (relaySupported) { window.clearTimeout(timeoutId); timeoutId=window.setTimeout(()=>fail('Connection timed out'),relayPolicy.p2p_timeout_ms+14000); }
-            if (relaySupported) fallbackTimer = window.setTimeout(() => fallback('Direct connection timed out'), relayPolicy.p2p_timeout_ms);
+            routesSupported = msg.routes_supported === true;
+            directGraceEnds = Date.now() + 2200;
+            if (routesSupported) {
+              void createDirectAttempt(
+                host.id,
+                sessionID,
+                host.public_key,
+                relayPolicy,
+                (connection) => {
+                  if (settled || initializing || relayStarted || generation !== this.generation) {
+                    connection.socket.close();
+                    return;
+                  }
+                  if (this.rpcChannel) {
+                    this.rpcChannel.onclose =
+                      this.rpcChannel.onerror =
+                      this.rpcChannel.onopen =
+                        null;
+                    this.rpcChannel.close();
+                  }
+                  if (pc) {
+                    pc.onconnectionstatechange = null;
+                    pc.onicecandidate = null;
+                    pc.close();
+                    pc = null;
+                    this.pc = null;
+                  }
+                  this.relay = connection.transport;
+                  this.rpcChannel = connection.rpc;
+                  this.seqCounter = Math.max(this.seqCounter, 2);
+                  this.bindRPCChannel(connection.rpc);
+                  connection.onLost = () => {
+                    if (generation !== this.generation) return;
+                    if (ready) this.scheduleRecovery(0);
+                    else fail('Direct connection closed');
+                  };
+                  void transportOpened(connection.kind);
+                },
+              )
+                .then((attempt) => {
+                  if (generation !== this.generation || settled || initializing || relayStarted) {
+                    attempt.cancel();
+                    return;
+                  }
+                  directAttempt = attempt;
+                  this.cancelDirectAttempt = attempt.cancel;
+                  ws.send(JSON.stringify(attempt.offer));
+                  for (const answer of pendingRouteAnswers.splice(0))
+                    void attempt.accept(answer).catch(() => {});
+                })
+                .catch(() => {});
+            }
+            if (preferRelay && relaySupported && !routesSupported) {
+              await startRelay();
+              return;
+            }
+            if (relaySupported) {
+              window.clearTimeout(timeoutId);
+              timeoutId = window.setTimeout(
+                () => fail('Connection timed out'),
+                relayPolicy.p2p_timeout_ms + 14000,
+              );
+            }
+            if (relaySupported)
+              fallbackTimer = window.setTimeout(
+                () => fallback('Direct connection timed out'),
+                relayPolicy.p2p_timeout_ms,
+              );
             this.updateState({ phase: recovering ? 'reconnecting' : 'punching' });
             const hubIce: HubICEServer[] = Array.isArray(msg.ice_servers) ? msg.ice_servers : [];
             const customIce = loadClientCustomICEServers();
             const iceServers: RTCIceServer[] = [...hubIce, ...customIce];
 
-            try { pc = new RTCPeerConnection({ iceServers }); } catch { fallback('WebRTC is unavailable'); return; }
+            try {
+              pc = new RTCPeerConnection({ iceServers });
+            } catch {
+              fallback('WebRTC is unavailable');
+              return;
+            }
             this.pc = pc;
 
             pc.onicecandidate = (candEv) => {
@@ -794,8 +1035,11 @@ class P2PSessionController {
 
             rpc.onopen = async () => {
               if (relayStarted || settled || generation !== this.generation) return;
-              window.clearTimeout(timeoutId); window.clearTimeout(fallbackTimer);
-              initializationTimer = window.setTimeout(() => { if (generation === this.generation) this.scheduleRecovery(0); }, 15_000);
+              window.clearTimeout(timeoutId);
+              window.clearTimeout(fallbackTimer);
+              initializationTimer = window.setTimeout(() => {
+                if (generation === this.generation) this.scheduleRecovery(0);
+              }, 15_000);
               const routeMode = pc ? await detectSelectedCandidateRoute(pc) : 'direct';
               if (!relayStarted) await transportOpened(routeMode);
             };
@@ -805,7 +1049,9 @@ class P2PSessionController {
             await pc.setLocalDescription(offer);
             if (generation !== this.generation) return;
             localOfferSDP = offer.sdp || '';
-            ws.send(JSON.stringify({ type: 'signal.offer', sdp: localOfferSDP }));
+            ws.send(
+              JSON.stringify({ type: 'signal.offer', sdp: localOfferSDP, lease: routesSupported }),
+            );
             return;
           }
 
@@ -918,68 +1164,84 @@ class P2PSessionController {
       const call = this.pendingRPC.get(seq);
       if (!call) return;
       this.pendingRPC.delete(seq);
-      try { dc.send(JSON.stringify({ t: 'req_abort', seq })); } catch {}
+      try {
+        dc.send(JSON.stringify({ t: 'req_abort', seq }));
+      } catch {}
       call.cb.onError('P2P request timed out');
     }, 120_000);
-    this.pendingRPC.set(seq, { cb: {
-      onHead: (status, headers) => { window.clearTimeout(headTimer); cb.onHead(status, headers); },
-      onChunk: cb.onChunk,
-      onEnd: () => { window.clearTimeout(headTimer); cb.onEnd(); },
-      onError: (message) => { window.clearTimeout(headTimer); cb.onError(message); },
-    } });
+    this.pendingRPC.set(seq, {
+      cb: {
+        onHead: (status, headers) => {
+          window.clearTimeout(headTimer);
+          cb.onHead(status, headers);
+        },
+        onChunk: cb.onChunk,
+        onEnd: () => {
+          window.clearTimeout(headTimer);
+          cb.onEnd();
+        },
+        onError: (message) => {
+          window.clearTimeout(headTimer);
+          cb.onError(message);
+        },
+      },
+    });
 
     void (async () => {
-    try {
-      if (bodyBytes.length <= UPLOAD_SLICE_BYTES) {
-        dc.send(
-          JSON.stringify({
-            t: 'req',
-            seq,
-            method,
-            path,
-            headers,
-            body_b64: bodyBytes.length > 0 ? bytesToBase64(bodyBytes) : '',
-            has_more: false,
-          }),
-        );
-      } else {
-        const first = bodyBytes.subarray(0, UPLOAD_SLICE_BYTES);
-        dc.send(
-          JSON.stringify({
-            t: 'req',
-            seq,
-            method,
-            path,
-            headers,
-            body_b64: bytesToBase64(first),
-            has_more: true,
-          }),
-        );
-        for (let offset = UPLOAD_SLICE_BYTES; offset < bodyBytes.length; offset += UPLOAD_SLICE_BYTES) {
-          while (dc.bufferedAmount > 512 * 1024) {
-            await new Promise(resolve => window.setTimeout(resolve, 20));
-            if (!this.pendingRPC.has(seq)) return;
-            if (dc.readyState !== 'open') throw new Error('Remote upload disconnected');
-          }
-          if (!this.pendingRPC.has(seq)) return;
-          const slice = bodyBytes.subarray(offset, offset + UPLOAD_SLICE_BYTES);
-          const hasMore = offset + UPLOAD_SLICE_BYTES < bodyBytes.length;
+      try {
+        if (bodyBytes.length <= UPLOAD_SLICE_BYTES) {
           dc.send(
             JSON.stringify({
-              t: 'req_chunk',
+              t: 'req',
               seq,
-              body_b64: bytesToBase64(slice),
-              has_more: hasMore,
+              method,
+              path,
+              headers,
+              body_b64: bodyBytes.length > 0 ? bytesToBase64(bodyBytes) : '',
+              has_more: false,
             }),
           );
+        } else {
+          const first = bodyBytes.subarray(0, UPLOAD_SLICE_BYTES);
+          dc.send(
+            JSON.stringify({
+              t: 'req',
+              seq,
+              method,
+              path,
+              headers,
+              body_b64: bytesToBase64(first),
+              has_more: true,
+            }),
+          );
+          for (
+            let offset = UPLOAD_SLICE_BYTES;
+            offset < bodyBytes.length;
+            offset += UPLOAD_SLICE_BYTES
+          ) {
+            while (dc.bufferedAmount > 512 * 1024) {
+              await new Promise((resolve) => window.setTimeout(resolve, 20));
+              if (!this.pendingRPC.has(seq)) return;
+              if (dc.readyState !== 'open') throw new Error('Remote upload disconnected');
+            }
+            if (!this.pendingRPC.has(seq)) return;
+            const slice = bodyBytes.subarray(offset, offset + UPLOAD_SLICE_BYTES);
+            const hasMore = offset + UPLOAD_SLICE_BYTES < bodyBytes.length;
+            dc.send(
+              JSON.stringify({
+                t: 'req_chunk',
+                seq,
+                body_b64: bytesToBase64(slice),
+                has_more: hasMore,
+              }),
+            );
+          }
         }
+      } catch (err) {
+        window.clearTimeout(headTimer);
+        this.pendingRPC.delete(seq);
+        cb.onError(err instanceof Error ? err.message : String(err));
       }
-    } catch (err) {
-      window.clearTimeout(headTimer);
-      this.pendingRPC.delete(seq);
-      cb.onError(err instanceof Error ? err.message : String(err));
-    }
-
     })();
 
     return () => {
@@ -1008,11 +1270,14 @@ class P2PSessionController {
       throw new Error('P2P DataChannel is not open');
     }
 
-    const normalizedReq = new Request(`http://127.0.0.1${path.startsWith('/') ? path : '/' + path}`, {
-      method: init?.method || 'GET',
-      headers: init?.headers,
-      body: init?.body,
-    });
+    const normalizedReq = new Request(
+      `http://127.0.0.1${path.startsWith('/') ? path : '/' + path}`,
+      {
+        method: init?.method || 'GET',
+        headers: init?.headers,
+        body: init?.body,
+      },
+    );
 
     const headers: Record<string, string> = {};
     normalizedReq.headers.forEach((v, k) => {
@@ -1020,7 +1285,12 @@ class P2PSessionController {
     });
 
     let bodyBytes = new Uint8Array(0);
-    if (init?.body !== undefined && init?.body !== null && normalizedReq.method !== 'GET' && normalizedReq.method !== 'HEAD') {
+    if (
+      init?.body !== undefined &&
+      init?.body !== null &&
+      normalizedReq.method !== 'GET' &&
+      normalizedReq.method !== 'HEAD'
+    ) {
       bodyBytes = new Uint8Array(await normalizedReq.arrayBuffer());
     }
 

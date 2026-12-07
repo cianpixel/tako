@@ -710,9 +710,21 @@ async function handleHubFetch(req, env) {
         return jsonResp({ ok: true }, 200, corsHeaders);
       }
       await env.DB.prepare('DELETE FROM hub_hosts WHERE id = ? AND user_id = ?').bind(hostId, auth.user.id).run();
+      await env.SIGNAL_ROOM.get(env.SIGNAL_ROOM.idFromName(hostId)).fetch(new Request('https://do.internal/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})}));
       return jsonResp({ deleted: hostId }, 200, corsHeaders);
     }
 
+    if((p==='/api/hub/v1/host/devices' && req.method==='GET') || (p.startsWith('/api/hub/v1/host/devices/') && req.method==='DELETE')) {
+      let host=await authenticateHost(req,env);
+      if(!host){const auth=await currentUser(req,env);if(auth)host=await env.DB.prepare('SELECT id FROM hub_hosts WHERE id=? AND user_id=?').bind(url.searchParams.get('host_id')||'',auth.user.id).first();}
+      if(!host)return errResp(401,'UNAUTHORIZED','Host authorization required');
+      if(req.method==='GET'){const {results}=await env.DB.prepare('SELECT id,device_name,last_seen_at,created_at FROM hub_paired_devices WHERE host_id=?').bind(host.id).all();return jsonResp({items:results||[]},200,corsHeaders);}
+      const deviceId=decodeURIComponent(p.split('/').pop());
+      if(!deviceId || deviceId.length>128)return errResp(400,'INVALID_DEVICE','Device id required');
+      await env.DB.prepare('DELETE FROM hub_paired_devices WHERE host_id=? AND id=?').bind(host.id,deviceId).run();
+      await env.SIGNAL_ROOM.get(env.SIGNAL_ROOM.idFromName(host.id)).fetch(new Request('https://do.internal/revoke',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({deviceId})}));
+      return jsonResp({revoked:deviceId},200,corsHeaders);
+    }
     if (p === '/api/hub/v1/ws/host') {
       const host = await authenticateHost(req, env);
       if (!host) return errResp(401, 'INVALID_HOST_TOKEN', 'valid host token required');
@@ -729,6 +741,7 @@ async function handleHubFetch(req, env) {
       const auth = await currentUser(req, env);
 
       let clientLabel = '';
+      let clientDeviceId = '';
       if (auth) {
         const own = await env.DB.prepare('SELECT id FROM hub_hosts WHERE id = ? AND user_id = ?')
           .bind(hostId, auth.user.id)
@@ -743,6 +756,7 @@ async function handleHubFetch(req, env) {
           .first();
         if (dev) {
           clientLabel = dev.device_name;
+          clientDeviceId = dev.id;
           await env.DB.prepare('UPDATE hub_paired_devices SET last_seen_at = ? WHERE id = ?')
             .bind(Date.now(), dev.id)
             .run();
@@ -754,6 +768,7 @@ async function handleHubFetch(req, env) {
       const stub = env.SIGNAL_ROOM.get(id);
       const doUrl = new URL('https://do.internal/client');
       doUrl.searchParams.set('label', clientLabel);
+      doUrl.searchParams.set('device',clientDeviceId);
       return stub.fetch(new Request(doUrl.toString(), req));
     }
 
@@ -779,6 +794,16 @@ export class TakoHostSignalRoom {
 
   async fetch(req) {
     const url = new URL(req.url);
+    if(url.pathname==='/revoke' && req.method==='POST') {
+      const {deviceId}=await req.json();
+      for(const socket of this.ctx.getWebSockets()) {
+        const att=socket.deserializeAttachment()||{};
+        if(att.role==='client' && (!deviceId || att.deviceId===deviceId)) {
+          try {this.getHostSocket()?.send(JSON.stringify({type:'relay.close',session_id:att.sessionId}));socket.close(1008,'device revoked');}catch{}
+        }
+      }
+      return jsonResp({ok:true});
+    }
     if (url.pathname === '/status') {
       const hostWs = this.getHostSocket();
       const att = hostWs ? hostWs.deserializeAttachment() || {} : {};
@@ -813,7 +838,7 @@ export class TakoHostSignalRoom {
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       this.ctx.acceptWebSocket(server, [`client:${sessionId}`]);
-      server.serializeAttachment({ role: 'client', sessionId, label });
+      server.serializeAttachment({ role: 'client', sessionId, label, deviceId:url.searchParams.get('device')||'' });
       server.send(
         JSON.stringify({
           type: 'signal.ready',
@@ -821,6 +846,7 @@ export class TakoHostSignalRoom {
           ice_servers: DEFAULT_ICE_SERVERS,
           relay_supported: policy.enabled && hostWs.deserializeAttachment()?.relay_version === 1,
           relay_settings: policy,
+          routes_supported: hostWs.deserializeAttachment()?.routes_version === 1,
         }),
       );
       return new Response(null, { status: 101, webSocket: client });
@@ -830,6 +856,7 @@ export class TakoHostSignalRoom {
   }
 
   async webSocketMessage(ws, message) {
+    if(ws.readyState!==1)return;
     const text = typeof message === 'string' ? message : new TextDecoder().decode(message);
     if (text.length > 196608) { ws.close(1009, "message too large"); return; }
     let env;
@@ -843,7 +870,7 @@ export class TakoHostSignalRoom {
     if (['signal.offer','signal.answer','signal.error','relay.offer','relay.answer','relay.error'].includes(env.type)) {
       console.log(JSON.stringify({event:'hub.handshake',role:att.role,type:env.type,host_socket:Boolean(this.getHostSocket())}));
     }
-    const relayTypes = ['relay.offer','relay.answer','relay.data','relay.error','relay.close','relay.ack'];
+    const relayTypes = ['relay.offer','relay.answer','relay.data','relay.error','relay.close','relay.ack','route.offer','route.answer'];
     if (!relayTypes.includes(env.type) && text.length > 65536) return;
     if (env.type === 'relay.data' && (typeof env.payload !== 'string' || env.payload.length > 175000 || !Number.isSafeInteger(env.counter) || env.counter < 1)) { ws.close(1008, 'invalid relay frame'); return; }
     if (att.role === 'host') {
@@ -852,18 +879,19 @@ export class TakoHostSignalRoom {
           ...att,
           active_terminals: env.active_terminals || 0,
           relay_version: env.relay_version === 1 ? 1 : 0,
+          routes_version: env.routes_version === 1 ? 1 : 0,
           version: env.version || att.version || '',
         });
         ws.send(JSON.stringify({type:'relay.policy',relay_settings:await relaySettings(this.env)}));
       } else if (
-        (['signal.answer','signal.candidate','signal.error','relay.answer','relay.data','relay.error','relay.ack'].includes(env.type)) &&
+        (['signal.answer','signal.candidate','signal.error','relay.answer','relay.data','relay.error','relay.ack','route.answer'].includes(env.type)) &&
         env.session_id
       ) {
         const clientWs = this.getClientSocket(env.session_id);
         if (clientWs) clientWs.send(JSON.stringify(env));
       }
     } else if (att.role === 'client') {
-      if (['signal.offer','signal.candidate','relay.offer','relay.data','relay.close','relay.ack'].includes(env.type)) {
+      if (['signal.offer','signal.candidate','relay.offer','relay.data','relay.close','relay.ack','route.offer'].includes(env.type)) {
         const hostWs = this.getHostSocket();
         if (!hostWs) {
           ws.send(JSON.stringify({ type: 'signal.error', session_id: att.sessionId, error: 'host went offline' }));

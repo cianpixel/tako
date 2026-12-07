@@ -13,7 +13,7 @@ const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(sett
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture({healthReplies=true}={}) {
+function fixture({healthReplies=true,qrCredentials=[]}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -69,9 +69,15 @@ function fixture({healthReplies=true}={}) {
     normalizeOrigin: value => value,
     getSavedHubSessionToken: () => 'test-session',
     loadClientCustomICEServers: () => [],
-    loadSavedQRCredentials: () => [],
+    loadSavedQRCredentials: () => qrCredentials,
   };
   const relays = [];
+  let directReady;
+  let directCancelled=false;
+  const directModule={createDirectAttempt:async (_host,_session,_key,_policy,onReady)=>{
+    directReady=onReady;return {offer:{type:'route.offer'},accept:async()=>{},cancel:()=>directCancelled=true};
+  }};
+  const openDirect=(kind='lan')=>{const rpc=new DC();rpc.readyState='open';const connection={rpc,transport:{close(){}},socket:{close(){}},kind};directReady(connection);return connection;};
   const relayModule = {
     createRelayHandshake: async () => ({offer:{type:'relay.offer',public_key:'test-key',nonce:'test-nonce'},accept:async()=>({})}),
     RelayTransport: class {
@@ -83,7 +89,7 @@ function fixture({healthReplies=true}={}) {
     },
   };
   const context = vm.createContext({
-    exports: {}, require: name => name === './relayTransport' ? relayModule : name === './relaySettings' ? relaySettings : hubStore, window, document,
+    exports: {}, require: name => name === './directRoutes' ? directModule : name === './relayTransport' ? relayModule : name === './relaySettings' ? relaySettings : hubStore, window, document,
     localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) },
     WebSocket: WS, RTCPeerConnection: PC, Event, MessageEvent, CloseEvent: class extends Event {},
     Request, Response, ReadableStream, AbortController, AbortSignal, DOMException,
@@ -115,7 +121,7 @@ function fixture({healthReplies=true}={}) {
     if (promise) await promise;
     return { peer, rpc };
   };
-  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush };
+  return { session, sockets, peers, relays, timers, storage, document, window, tick, establish, flush, openDirect };
 }
 
 test('blocked direct connection falls back automatically, and relay recovery keeps the same PC', async () => {
@@ -322,4 +328,30 @@ test('initialization watchdog also handles stalled WebRTC stats after the channe
   assert.equal(f.sockets.length, 2);
   await f.establish();
   assert.equal(f.session.getState().phase, 'connected');
+});
+
+
+test('a paired Hub host selects LAN and recovers onto Tailscale without changing host identity', async () => {
+ const f=fixture();const connecting=f.session.connect(origin,host);
+ await f.sockets[0].deliver({type:'signal.ready',session_id:'unified',routes_supported:true,relay_supported:true});await f.flush();
+ assert.equal(f.sockets[0].sent.map(JSON.parse).filter(frame=>frame.type==='route.offer').length,1);
+ const first=f.openDirect('lan');await f.flush();
+ const manifest=first.rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ first.rpc.respond(manifest.seq,{build_id:'same-build',index_html:'<html></html>'});await connecting;
+ assert.equal(f.session.getState().routeMode,'lan');assert.equal(f.sockets[0].readyState,1,'Hub authorization lease stays connected');
+ assert.equal(f.peers[0].connectionState,'closed','losing WebRTC transport is closed');
+ first.onLost();await f.tick(0);const retry=f.sockets.at(-1);
+ await retry.deliver({type:'signal.ready',session_id:'mobility',routes_supported:true,relay_supported:true});await f.flush();
+ const next=f.openDirect('tailscale');await f.flush();const nextManifest=next.rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ next.rpc.respond(nextManifest.seq,{build_id:'same-build',index_html:'<html></html>'});await f.flush();
+ assert.equal(f.session.getState().phase,'connected');assert.equal(f.session.getState().routeMode,'tailscale');assert.equal(f.session.getState().host.id,host.id);
+ f.session.disconnect();
+});
+
+
+test('all routes reject a Hub host key that differs from the saved paired identity',async()=>{
+ const f=fixture({qrCredentials:[{hostId:host.id,resumeToken:'paired',publicKey:'pinned-key'}]});
+ await assert.rejects(f.session.connect(origin,{...host,public_key:'different-key'}),/identity changed/);
+ assert.equal(f.sockets.length,0,'no route is contacted with a changed identity');
+ assert.equal(f.session.getState().phase,'failed');f.session.disconnect();
 });

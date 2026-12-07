@@ -100,3 +100,27 @@ Update both PC and browser for both directions to benefit. Sparse ACK delay is n
 The queue is still bounded; this change does not remove overload or disconnect recovery.
 `batch_ms=0` removes intentional batching waits. Nonzero batching also coalesces
 already-queued RPC headers/body/end records without waiting when a control record is ready.
+
+### Pair once, automatic connection routes
+
+Updated PC and browser builds reuse the existing Hub pairing for LAN, Tailscale,
+WebRTC and encrypted Hub relay. No second LAN PIN or IP entry is required.
+The Hub authorizes a short-lived, single-use direct-route grant bound to the
+phone's ephemeral encryption key. The PC signs the candidate list; the browser
+checks its pinned PC key and probes the encrypted PC API before selecting the
+first working route. Losing attempts are closed. A network change reconnects
+to the same host, preserving the existing workspace/terminal restoration state.
+
+The PC opens a separate ephemeral listener exposing only this encrypted route
+handshake, not an unauthenticated HTTP API. Hub signaling remains open as an
+authorization lease, without carrying direct-route terminal traffic. Revoking a
+paired phone closes its signaling lease and the corresponding direct, WebRTC
+and relay sessions. Fresh automatic connections require the Hub to be reachable;
+standalone LAN pairing remains available under Advanced for independent use.
+
+Tailscale is optional. If installed and logged in, Tako discovers its addresses
+and tries a bounded automatic `tailscale serve --bg --https=443
+--set-path=/tako-connect` configuration for the route listener. It never resets
+Serve, overwrites an unowned path, or configures Funnel. Without usable CLI
+permissions/HTTPS it keeps the other routes. The browser may ask once for local
+network access; denied or unsupported local WebSockets fall back automatically.

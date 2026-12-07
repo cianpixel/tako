@@ -1859,7 +1859,7 @@ export default function App() {
             {isP2PConnected && p2pState.host && (
               <TakoTooltip
                 content={
-                  p2pState.routeMode === 'hub' ? 'Encrypted Hub relay · Click to switch computer' : p2pState.routeMode === 'turn'
+                  p2pState.routeMode === 'lan' ? 'LAN connection' : p2pState.routeMode === 'tailscale' ? 'Tailscale connection' : p2pState.routeMode === 'hub' ? 'Encrypted Hub relay · Click to switch computer' : p2pState.routeMode === 'turn'
                     ? `TURN Relayed P2P · Click to switch computer`
                     : `Direct WebRTC P2P · Click to switch computer`
                 }
@@ -1868,18 +1868,18 @@ export default function App() {
                   type="button"
                   onClick={handleSwitchP2PHost}
                   className={`mr-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    p2pState.routeMode !== 'direct'
+                    (p2pState.routeMode === 'hub' || p2pState.routeMode === 'turn')
                       ? 'bg-amber-500/15 text-amber-200 border-amber-500/30 hover:bg-amber-500/25'
                       : 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      p2pState.routeMode !== 'direct' ? 'bg-amber-400' : 'bg-emerald-400'
+                      (p2pState.routeMode === 'hub' || p2pState.routeMode === 'turn') ? 'bg-amber-400' : 'bg-emerald-400'
                     }`}
                   />
                   <span className="max-w-[120px] truncate">
-                    {p2pState.routeMode === 'hub' ? 'Hub Relay' : p2pState.routeMode === 'turn' ? 'TURN' : 'P2P'} · {p2pState.host.name}
+                    {p2pState.routeMode === 'lan' ? 'LAN' : p2pState.routeMode === 'tailscale' ? 'Tailscale' : p2pState.routeMode === 'hub' ? 'Hub Relay' : p2pState.routeMode === 'turn' ? 'TURN' : 'P2P'} · {p2pState.host.name}
                   </span>
                 </button>
               </TakoTooltip>
@@ -2026,11 +2026,11 @@ export default function App() {
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                p2pState.routeMode !== 'direct' ? 'bg-amber-400' : 'bg-emerald-400'
+                (p2pState.routeMode === 'hub' || p2pState.routeMode === 'turn') ? 'bg-amber-400' : 'bg-emerald-400'
               }`}
             />
             <span className="text-[#e5e5e5] font-medium truncate">
-              {p2pState.routeMode === 'hub' ? 'Hub Relay' : p2pState.routeMode === 'turn' ? 'TURN P2P' : 'Direct P2P'} · {p2pState.host.name}
+              {p2pState.routeMode === 'lan' ? 'LAN' : p2pState.routeMode === 'tailscale' ? 'Tailscale' : p2pState.routeMode === 'hub' ? 'Hub Relay' : p2pState.routeMode === 'turn' ? 'TURN P2P' : 'Direct P2P'} · {p2pState.host.name}
             </span>
           </div>
           <button

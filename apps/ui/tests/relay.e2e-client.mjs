@@ -99,6 +99,8 @@ relayContext.exports.RelayTransport = class extends NativeRelay {
     relayPolicies.push(args[3]);
   }
 };
+const directContext = vm.createContext({...globals,exports:{},require: name => name==='./relayTransport'?relayContext.exports:settingsContext.exports});
+vm.runInContext(compile('../src/p2p/directRoutes.ts'),directContext);
 const hubStore = {
   normalizeOrigin: (value) => value,
   getSavedHubSessionToken: () => token,
@@ -109,7 +111,7 @@ const context = vm.createContext({
   ...globals,
   exports: {},
   require: (name) =>
-    name === './relayTransport'
+    name === './directRoutes' ? directContext.exports : name === './relayTransport'
       ? relayContext.exports
       : name === './relaySettings'
         ? settingsContext.exports

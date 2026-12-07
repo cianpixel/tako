@@ -70,6 +70,8 @@ type QRInviteResult struct {
 }
 
 type signalEnvelope struct {
+	RoutesVersion    int                   `json:"routes_version,omitempty"`
+	Lease            bool                  `json:"lease,omitempty"`
 	RelaySettings    *relayconfig.Settings `json:"relay_settings,omitempty"`
 	RelayVersion     int                   `json:"relay_version,omitempty"`
 	Type             string                `json:"type"`
@@ -88,6 +90,7 @@ type signalEnvelope struct {
 }
 
 type peerSession struct {
+	leased           bool
 	pc               *webrtc.PeerConnection
 	remoteDescReady  bool
 	queuedCandidates []webrtc.ICECandidateInit
@@ -111,6 +114,7 @@ type Manager struct {
 	loopCancel       context.CancelFunc
 	pollCancel       context.CancelFunc
 	peers            map[string]*peerSession
+	liveLeases       map[string]bool
 	closed           bool
 	relaySettings    relayconfig.Settings
 }
@@ -128,6 +132,7 @@ func NewManager(
 		countTerminalsFn: countTerminalsFn,
 		relaySettings:    relayconfig.Default(),
 		peers:            make(map[string]*peerSession),
+		liveLeases:       make(map[string]bool),
 	}
 	m.loadConfigLocked()
 	return m
@@ -642,11 +647,36 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 			ActiveTerminals: termCount,
 			Version:         config.AppVersion,
 			RelayVersion:    1,
+			RoutesVersion:   1,
 		})
 	}
 	sendPresence()
+	m.mu.Lock()
+	directKey := append(ed25519.PrivateKey(nil), m.privKey...)
+	directHost := m.cfg.HostID
+	directPolicy := m.relaySettings
+	m.mu.Unlock()
+	var direct *directRouteServer
+	defer func() {
+		if direct != nil {
+			direct.close()
+		}
+	}()
 	relays := make(map[string]*relaySession)
 	defer func() {
+		m.mu.Lock()
+		var leased []*peerSession
+		for id, peer := range m.peers {
+			if peer.leased {
+				leased = append(leased, peer)
+				delete(m.peers, id)
+			}
+		}
+		m.liveLeases = make(map[string]bool)
+		m.mu.Unlock()
+		for _, peer := range leased {
+			_ = peer.pc.Close()
+		}
 		for _, relay := range relays {
 			relay.close()
 		}
@@ -750,12 +780,46 @@ func (m *Manager) connectHubOnce(ctx context.Context, hubURL, hostToken string) 
 					_ = sendWS(signalEnvelope{Type: "relay.error", SessionID: env.SessionID, Error: "invalid relay stream"})
 				}
 			}
+		case "route.offer":
+			if direct == nil && m.authMgr != nil && m.getHandler != nil {
+				direct, _ = newDirectRouteServer(ctx, directHost, hubURL, directKey, m.getHandler(), m.authMgr, directPolicy, m.db)
+			}
+			if direct != nil && direct.authorize(env.SessionID) {
+				go func(router *directRouteServer, request signalEnvelope) {
+					if answer, err := router.offer(request); err == nil {
+						_ = sendWS(answer)
+					}
+				}(direct, env)
+			}
 		case "relay.close":
+			m.mu.Lock()
+			delete(m.liveLeases, env.SessionID)
+			m.mu.Unlock()
+			if direct != nil {
+				direct.revoke(env.SessionID)
+			}
+			m.mu.Lock()
+			peer := m.peers[env.SessionID]
+			if peer != nil && peer.leased {
+				delete(m.peers, env.SessionID)
+			}
+			m.mu.Unlock()
+			if peer != nil && peer.leased {
+				_ = peer.pc.Close()
+			}
 			if relay := relays[env.SessionID]; relay != nil {
 				relay.close()
 				delete(relays, env.SessionID)
 			}
 		case "signal.offer":
+			if env.Lease {
+				m.mu.Lock()
+				if m.liveLeases == nil {
+					m.liveLeases = map[string]bool{}
+				}
+				m.liveLeases[env.SessionID] = true
+				m.mu.Unlock()
+			}
 			go m.handleIncomingWebRTCOffer(ctx, env, sendWS)
 		case "signal.candidate":
 			m.handleIncomingCandidate(env)
@@ -812,8 +876,13 @@ func (m *Manager) handleIncomingWebRTCOffer(
 		return
 	}
 
-	ps := &peerSession{pc: pc}
+	ps := &peerSession{leased: env.Lease, pc: pc}
 	m.mu.Lock()
+	if env.Lease && !m.liveLeases[env.SessionID] {
+		m.mu.Unlock()
+		_ = pc.Close()
+		return
+	}
 	if prev := m.peers[env.SessionID]; prev != nil {
 		_ = prev.pc.Close()
 	}

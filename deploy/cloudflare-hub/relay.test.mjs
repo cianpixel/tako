@@ -196,3 +196,28 @@ test('client handshake advertises the actual host capability and Hub policy',asy
   assert.equal(sent[0].relay_supported,false);assert.deepEqual(sent[0].relay_settings,policy);
  }finally{globalThis.Response=originalResponse;globalThis.WebSocketPair=originalPair;}
 });
+
+
+test('direct route offers use the authenticated session and device revoke closes its lease only',async()=>{
+ const {room,host,a,b}=fixture();a.attachment.deviceId='phone-a';b.attachment.deviceId='phone-b';
+ await room.webSocketMessage(a,JSON.stringify({type:'route.offer',session_id:'b',public_key:'key',nonce:'nonce',lease:true}));
+ assert.equal(host.sent[0].session_id,'a');assert.equal(host.sent[0].lease,true);
+ await room.webSocketMessage(host,JSON.stringify({type:'route.answer',session_id:'a',payload:'[]',signature:'signed'}));
+ assert.equal(a.sent[0].type,'route.answer');assert.equal(b.sent.length,0);
+ const response=await room.fetch(new Request('https://do.internal/revoke',{method:'POST',body:JSON.stringify({deviceId:'phone-a'})}));
+ assert.equal(response.status,200);assert.equal(a.closeCode,1008);assert.equal(b.readyState,1);
+ assert.equal(host.sent.at(-1).session_id,'a');assert.equal(host.sent.at(-1).type,'relay.close');
+});
+
+
+test('paired-device management scopes listing and revocation to the authenticated PC',async()=>{
+ const {createHash}=await import('node:crypto');const tokenHash=createHash('sha256').update('thk_good').digest('hex');const deleted=[],revoked=[];
+ const env={DB:{prepare(sql){return {args:[],bind(...args){this.args=args;return this;},async first(){if(sql.includes('COUNT(*)'))return {cnt:1};if(sql.includes('WHERE token_hash'))return this.args[0]===tokenHash?{id:'pc-a',user_id:'owner'}:null;return null;},async all(){assert.equal(this.args[0],'pc-a');return {results:[{id:'phone-a',device_name:'Phone'}]};},async run(){if(sql.startsWith('DELETE FROM hub_paired_devices'))deleted.push(this.args);return {meta:{changes:1}};}};}},SIGNAL_ROOM:{idFromName:id=>id,get:id=>({fetch:async request=>{revoked.push({host:id,...await request.json()});return new Response('{}');}})}};
+ const request=(method,path,token)=>Worker.fetch(new Request('https://hub.test'+path,{method,headers:token?{Authorization:'Bearer '+token}:{}}),env);
+ assert.equal((await request('GET','/api/hub/v1/host/devices')).status,401);
+ assert.equal((await request('DELETE','/api/hub/v1/host/devices/phone-a','thk_fake')).status,401);
+ const list=await request('GET','/api/hub/v1/host/devices','thk_good');assert.equal(list.status,200);assert.equal((await list.json()).items[0].id,'phone-a');
+ assert.equal((await request('DELETE','/api/hub/v1/host/devices/phone-a','thk_good')).status,200);
+ assert.deepEqual(deleted,[['pc-a','phone-a']]);assert.deepEqual(revoked,[{host:'pc-a',deviceId:'phone-a'}]);
+ assert.equal((await request('DELETE','/api/hub/v1/host/devices/','thk_good')).status,400);
+});

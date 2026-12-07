@@ -137,6 +137,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           offer.hub || hubOrigin,
           offer.inviteToken,
           detectDefaultDeviceLabel(),
+          {hostId:offer.hostId,pubKey:offer.pubKey},
         );
         if (cancelled) return;
         setJustPairedHostId(res.host.id);

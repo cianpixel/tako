@@ -1,0 +1,9 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body><div id="root" style="height:100dvh;overflow:auto;padding:20px;max-width:560px;margin:auto"></div><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {RemotePanel} from '/src/components/RemotePanel.tsx';import {api} from '/src/api/client.ts';import '/src/index.css';
+window.remoteFixture={invites:0};
+api.listRemoteDevices=async()=>({items:[]});api.listHubDevices=async()=>({items:[]});api.getRemoteNetwork=async()=>({port:'47821',lan_enabled:false,listening_on_lan:false,lan_urls:[],tailscale_urls:[]});
+api.getHubStatus=async()=>({linked:true,connected:true,hub_url:'https://hub.example',host_id:'pc',custom_ice_servers:[],active_p2p_peers:0,relay_settings:{enabled:true,p2p_timeout_ms:5000,batch_ms:20,queue_limit_mib:4,max_inflight:8}});
+api.createHubQRInvite=async()=>{window.remoteFixture.invites++;return {qr_url:'https://hub.example/#pair=test-only',host_id:'pc',host_name:'My PC',public_key:'test-only',expires_at:Date.now()+60000};};
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient({defaultOptions:{queries:{retry:false}}})},React.createElement(RemotePanel)));
+</script></body></html>

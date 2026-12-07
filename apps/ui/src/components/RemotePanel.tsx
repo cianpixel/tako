@@ -241,7 +241,7 @@ export const RemotePanel: React.FC = () => {
         <div className="flex items-center justify-between gap-2">
           <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
             <Globe className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Tako Hub (Direct P2P)</span>
+            <span>Tako Hub - Automatic connection</span>
             {hubStatus?.linked && (
               <span
                 className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
@@ -262,7 +262,8 @@ export const RemotePanel: React.FC = () => {
         </div>
 
         <p className="text-[11px] text-[#acacac] leading-relaxed">
-          Connect from anywhere without port forwarding. Hub only brokers the 0.5s WebRTC handshake — terminal & workspace traffic streams 100% peer-to-peer.
+          Connect from anywhere without entering an IP address. Tako chooses an available direct
+          connection and falls back to encrypted Hub relay when needed.
         </p>
 
         {hubError && (
@@ -357,6 +358,7 @@ export const RemotePanel: React.FC = () => {
               </button>
             </div>
 
+            <p className="text-[11px] leading-relaxed text-[#a3a3a3]">Pair once. Tako automatically tries LAN, Tailscale and WebRTC, with encrypted Hub relay as fallback. No IP address or separate pairing is needed.</p>
             <button
               type="button"
               onClick={handleCreateQRInvite}
@@ -364,7 +366,7 @@ export const RemotePanel: React.FC = () => {
               className="w-full py-2 rounded-lg bg-[#f0f0f0] hover:bg-white disabled:opacity-40 text-[#141414] font-medium flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {hubBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <QrCode className="w-3.5 h-3.5" />}
-              Show P2P QR Code for Phone (No Login Needed)
+              Pair phone - one QR for every connection
             </button>
 
             {qrInvite && qrSvg && (
@@ -487,6 +489,7 @@ export const RemotePanel: React.FC = () => {
         )}
       </div>
 
+      <details className="space-y-3"><summary className="cursor-pointer text-xs text-[#a3a3a3]">Advanced: standalone LAN / Tailscale pairing</summary><div className="space-y-4 pt-3">
       {/* Local LAN / Tailscale Direct Pairing */}
       <div className="space-y-2.5">
         <div className="font-medium text-[#e5e5e5] flex items-center gap-1.5">
@@ -692,6 +695,7 @@ export const RemotePanel: React.FC = () => {
           );
         })}
       </div>
+      </div></details>
     </div>
   );
 };

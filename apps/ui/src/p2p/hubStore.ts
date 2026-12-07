@@ -256,7 +256,7 @@ export const hubApi = {
       body: JSON.stringify({ user_code: userCode, display_name: displayName }),
     }),
 
-  redeemQRInvite: async (hubOrigin: string, inviteToken: string, deviceName: string) => {
+  redeemQRInvite: async (hubOrigin: string, inviteToken: string, deviceName: string, expected?: {hostId:string;pubKey?:string}) => {
     const res = await hubFetch<{
       device_id: string;
       resume_token: string;
@@ -265,6 +265,9 @@ export const hubApi = {
       method: 'POST',
       body: JSON.stringify({ invite_token: inviteToken, device_name: deviceName }),
     });
+    if(expected && (res.host.id!==expected.hostId || (expected.pubKey && res.host.public_key!==expected.pubKey))) {
+      throw new Error('The PC identity does not match the scanned QR code.');
+    }
     saveQRCredential({
       hubOrigin,
       hostId: res.host.id,

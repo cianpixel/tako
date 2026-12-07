@@ -303,7 +303,7 @@ export function HubPortalLayout(props: Props) {
                     <div>
                       <h3>Show your pairing code</h3>
                       <p>
-                        Choose <strong>Show P2P QR Code</strong> in the Remote panel.
+                        Choose <strong>Pair phone</strong> in the Remote panel.
                       </p>
                     </div>
                   </li>
