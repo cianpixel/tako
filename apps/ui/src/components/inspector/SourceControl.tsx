@@ -21,6 +21,7 @@ import {
   Loader2,
   Minus,
   Plus,
+  RefreshCw,
   Trash,
   Undo2,
   X,
@@ -1270,6 +1271,10 @@ function WorkspaceSourceControl({
   const compareAhead = compareQ.data?.commits_ahead ?? 0;
   const compareBehind = compareQ.data?.commits_behind ?? 0;
   const compareBaseLabel = compareQ.data?.base_ref ? formatRefLabel(compareQ.data.base_ref) : base ? formatRefLabel(base) : '';
+  const compareUnavailable = scope !== 'commit' && compareQ.data?.status === 'no-merge-base';
+  const compareUnavailableMessage = compareUnavailable
+    ? t('sc.noMergeBase', 'This branch and {{ref}} do not share a merge base, so compare-to-base is unavailable.', { ref: compareBaseLabel })
+    : '';
 
   const isFeatureBranch = Boolean(status?.remote_url && status.branch && !['main', 'master', 'HEAD'].includes(status.branch) && !status.detached);
   const canCreatePr = isFeatureBranch && (compareAhead > 0 || (status?.ahead ?? 0) > 0);
@@ -1355,6 +1360,7 @@ function WorkspaceSourceControl({
   const showStatusLine =
     Boolean(status?.is_git) &&
     !status?.operation &&
+    !compareUnavailable &&
     (compareAhead > 0 || compareBehind > 0 || totalBranchAdded > 0 || totalBranchDeleted > 0);
 
   return (
@@ -1396,6 +1402,24 @@ function WorkspaceSourceControl({
                   </button>
                 )}
               </div>
+
+              {compareUnavailable && (
+                <div role="status" className="flex min-h-5 min-w-0 items-center gap-1.5">
+                  <span className="min-w-0 flex-1 truncate" title={compareUnavailableMessage}>
+                    {compareUnavailableMessage}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={t('sc.retryCompare', 'Retry branch comparison')}
+                    title={t('explorer.retry', 'Retry')}
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-white/[0.06] hover:text-[#f0f0f0] focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2"
+                    disabled={compareQ.isFetching}
+                    onClick={() => void compareQ.refetch()}
+                  >
+                    <RefreshCw className={`size-3.5 ${compareQ.isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  </button>
+                </div>
+              )}
 
               {showStatusLine && (
                 <div className="flex h-5 min-w-0 items-center gap-1.5">
@@ -1519,6 +1543,7 @@ function WorkspaceSourceControl({
               cwd={cwd}
               scope={scope}
               baseRef={compareQ.data?.base_ref || base}
+              noMergeBase={compareUnavailable}
               commitMeta={commitMeta}
               pickedCommit={pickedCommit}
               fileCount={displayedFileCount}
@@ -1585,7 +1610,22 @@ function WorkspaceSourceControl({
             })}
           </div>
 
-          {!rows.length && !statusQ.isPending && (
+          {compareUnavailable && scope === 'all' && allFileCount === 0 && !filter.trim() && (
+            <div className="m-3 rounded-md border border-white/[0.1] bg-white/[0.02] px-3 py-3 text-xs">
+              <div className="font-medium">{t('sc.compareUnavailable', 'Branch compare unavailable')}</div>
+              <div className="mt-1 break-words text-[#acacac]">{compareUnavailableMessage}</div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className="rounded border border-white/[0.1] px-2 py-1 hover:bg-white/[0.06]" onClick={handleChangeBase}>
+                  {t('sc.changeBaseRef', 'Change Base Ref')}
+                </button>
+                <button type="button" className="rounded px-2 py-1 hover:bg-white/[0.06]" disabled={compareQ.isFetching} onClick={() => void compareQ.refetch()}>
+                  {t('explorer.retry', 'Retry')}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {!rows.length && !statusQ.isPending && !(compareUnavailable && scope === 'all' && !filter.trim()) && (
             <div className="px-4 py-6 text-center text-xs text-[#acacac]">
               {compareQ.isFetching && (scope === 'commit' || scope === 'all') ? (
                 <span className="inline-flex items-center gap-2">

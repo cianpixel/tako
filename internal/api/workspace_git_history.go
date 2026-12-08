@@ -2,7 +2,10 @@ package api
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -219,6 +222,8 @@ func (s *Server) handleWorkspaceGitHistory(w http.ResponseWriter, r *http.Reques
 }
 
 type workspaceGitCompare struct {
+	Status         string          `json:"status"`
+	ErrorMessage   string          `json:"error_message,omitempty"`
 	Files          []gitFileChange `json:"files"`
 	BaseRef        string          `json:"base_ref"`
 	BaseOID        string          `json:"base_oid"`
@@ -231,7 +236,7 @@ type workspaceGitCompare struct {
 }
 
 func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (workspaceGitCompare, error) {
-	result := workspaceGitCompare{Files: []gitFileChange{}, BaseRef: base}
+	result := workspaceGitCompare{Files: []gitFileChange{}, BaseRef: base, Status: "ready"}
 	if commit != "" {
 		oid, err := verifyWorkspaceGitRef(ctx, cwd, commit)
 		if err != nil {
@@ -286,6 +291,12 @@ func readWorkspaceGitCompare(ctx context.Context, cwd, base, commit string) (wor
 	result.BaseRef = base
 	merge, stderr, err := runGitReadOnlyCommand(ctx, cwd, "merge-base", baseOID, head)
 	if err != nil {
+		var exitErr *exec.ExitError
+		if ctx.Err() == nil && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 && strings.TrimSpace(stderr) == "" {
+			result.Status = "no-merge-base"
+			result.ErrorMessage = fmt.Sprintf("This branch and %s do not share a merge base, so compare-to-base is unavailable.", base)
+			return result, nil
+		}
 		return result, errorsFromGit(stderr, err)
 	}
 	result.BaseOID = strings.TrimSpace(merge)

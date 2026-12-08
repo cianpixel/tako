@@ -17,9 +17,10 @@ repository visibility or establish a license or security support commitment.
   then update [SECURITY.md](../SECURITY.md) with the available reporting method.
 - [ ] Confirm repository description, screenshots, supported platforms and release
   version, and verify a clean checkout using the documented build commands.
-- [ ] Review deployment configuration for the target account. The Cloudflare D1
-  database ID is a deployment identifier, not a credential; each deployment needs
-  its own binding. Store secrets through the platform's secret manager.
+- [ ] Review deployment configuration for the target account. Copy
+  `deploy/cloudflare-hub/wrangler.example.toml` to the ignored local `wrangler.toml`
+  and configure your own D1 binding. Keep real deployment identifiers out of the
+  example and store secrets through the platform's secret manager.
 
 ## Release verification
 

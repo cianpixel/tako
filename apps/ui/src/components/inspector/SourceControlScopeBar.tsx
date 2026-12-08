@@ -42,6 +42,7 @@ export function SourceControlScopeBar({
   allFileCount,
   uncommittedFileCount,
   commitsAhead,
+  noMergeBase = false,
   filter,
   filterOpen,
   view,
@@ -65,6 +66,7 @@ export function SourceControlScopeBar({
   allFileCount: number;
   uncommittedFileCount: number;
   commitsAhead: number;
+  noMergeBase?: boolean;
   filter: string;
   filterOpen: boolean;
   view: 'list' | 'tree';
@@ -141,8 +143,9 @@ export function SourceControlScopeBar({
   })();
 
   const formattedBase = baseRef ? formatRefLabel(baseRef) : '';
-  const allDetail =
-    commitsAhead > 0
+  const allDetail = noMergeBase
+    ? t('sc.noSharedHistory', 'No shared history with {{ref}}', { ref: baseRef || '' })
+    : commitsAhead > 0
       ? `${allFileCount.toLocaleString()} ${allFileCount === 1 ? 'file' : 'files'} · ${commitsAhead} ${commitsAhead === 1 ? 'commit' : 'commits'}`
       : `${allFileCount.toLocaleString()} ${allFileCount === 1 ? 'file' : 'files'}`;
   const uncommittedDetail =

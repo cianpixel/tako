@@ -1,3 +1,6 @@
+# Copy to wrangler.toml and configure your own deployment.
+# wrangler.toml is local-only and must not be committed.
+
 name = "tako-hub"
 main = "src/index.js"
 compatibility_date = "2025-02-01"

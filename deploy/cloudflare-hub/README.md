@@ -73,13 +73,21 @@ Run `pnpm build:hub:botkeep` to build the Hub UI and both Linux upload formats.
    ```bash
    pnpm build:hub:ui
    ```
-2. Create the D1 SQLite database and apply `schema.sql`:
+2. Create your local deployment configuration, then create the D1 SQLite database
+   and apply `schema.sql`. On a fresh checkout, copy the example once; keep an
+   existing `wrangler.toml` when updating:
    ```bash
    cd deploy/cloudflare-hub
+   # Fresh checkout only:
+   cp wrangler.example.toml wrangler.toml
    npx wrangler d1 create tako-hub-db
-   # Paste the returned database_id into wrangler.toml
+   # Replace the zero database_id in wrangler.toml with the returned ID.
    npx wrangler d1 execute tako-hub-db --remote --file=./schema.sql
    ```
+   `wrangler.toml` is ignored by Git and holds your deployment's D1 binding.
+   Commit only changes to `wrangler.example.toml`, keeping its database ID as
+   `00000000-0000-0000-0000-000000000000`. Store credentials with
+   `wrangler secret put`, not in either TOML file.
 3. Set your initial admin password (or watch `npx wrangler tail` on first request to read the auto-generated 20-char password):
    ```bash
    npx wrangler secret put TAKO_HUB_ADMIN_PASSWORD

@@ -17,6 +17,13 @@ if(new URLSearchParams(location.search).has('resume')){
 }
 
 mock('workspaceTree',{root:'C:/fixture',rel:'',items:new URLSearchParams(location.search).has('files')?[{name:'image.png',path:'image.png',is_dir:false},{name:'example.ts',path:'example.ts',is_dir:false}]:[]});mock('workspaceFile',{content:'const fixture = true;',is_binary:false});mock('workspaceWatch',{});mock('workspaceHistory',{items:[]});mock('workspaceGitStatus',{is_git:false,staged:[],unstaged:[],untracked:[]});mock('workspaceGitCompare',{files:[]});
+if(new URLSearchParams(location.search).has('unrelated-history')) {
+ state.compareReady=false;
+ const empty=new URLSearchParams(location.search).has('empty');
+ mock('workspaceGitStatus', {is_git:true,branch:'main',upstream:'origin/main',remote_url:'https://github.com/example/workspace.git',ahead:199,behind:198,head_oid:'a'.repeat(40),staged:empty?[]:[{path:'staged.txt',status:'A',additions:1}],unstaged:empty?[]:[{path:'local.txt',status:'M',additions:1,deletions:1}],untracked:[],conflicts:[]});
+ mock('workspaceGitCompare',()=>({status:state.compareReady?'ready':'no-merge-base',error_message:state.compareReady?undefined:'This branch and origin/main do not share a merge base, so compare-to-base is unavailable.',base_ref:'origin/main',base_oid:state.compareReady?'a'.repeat(40):'',head_oid:'a'.repeat(40),files:[]}));
+ mock('workspaceGitBranches',{branches:[{name:'main',current:true},{name:'origin/main',remote:true}]});
+}
 p2pSession.isActive=()=>true;p2pSession.openRealtimeSocket=()=>{const socket={readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}};state.socket=socket;return socket;};
 state.queryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});
 createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:state.queryClient},React.createElement(App)));

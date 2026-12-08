@@ -14,6 +14,10 @@ export const SUPPORTED_LANGUAGES: readonly { id: UILanguage; label: string; nati
  * All code comments and internal logs use English.
  */
 const VI_DICTIONARY: Record<string, string> = {
+  'sc.noMergeBase': 'Nhánh này và {{ref}} không có commit tổ tiên chung, nên chưa thể so sánh với nhánh gốc.',
+  'sc.noSharedHistory': 'Không có lịch sử chung với {{ref}}',
+  'sc.retryCompare': 'Thử lại so sánh nhánh',
+  'sc.compareUnavailable': 'Chưa thể so sánh nhánh',
   'sc.conflicts': 'Xung đột',
   'sc.submodule': 'repo con',
   'sc.discardDescription': 'Hủy thay đổi cục bộ trong {{count}} tệp? Tệp chưa được theo dõi sẽ chuyển vào thùng rác. Một bản hoàn tác sẽ được giữ lại.',

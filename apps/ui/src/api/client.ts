@@ -445,6 +445,8 @@ export type WorkspaceDiffTarget = {
 export type GitActionResponse = { ok: boolean; output?: string; warning?: string; status: GitStatusResponse; history?: WorkspaceHistory };
 export type GitHistoryCommit = { hash: string; parents: string[]; author: string; timestamp: number; subject: string; refs: string };
 export type GitCompareResponse = {
+  status: 'ready' | 'no-merge-base';
+  error_message?: string;
   files: GitFileChange[];
   base_ref: string;
   base_oid: string;

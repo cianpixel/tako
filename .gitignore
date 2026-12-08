@@ -63,3 +63,6 @@ Desktop.ini
 
 internal/hubembed/dist/*
 !internal/hubembed/dist/.gitkeep
+
+# Cloudflare deployment configuration (contains account-specific bindings)
+/deploy/cloudflare-hub/wrangler.toml
