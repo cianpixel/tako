@@ -11,8 +11,7 @@ import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { notificationStore } from '../utils/notifications';
 import { pushSyncedPref } from '../utils/syncedPrefs';
 import type { AddProjectEntryRequest, AddProjectEntryRequestInput } from './AddProjectModal';
-import {loadAddProjectModal,loadFolderPickerModal,loadDeleteWorktreeDialog,loadSettingsModal,loadCreateWorktreeModal,sidebarModalWarmers,onCodeIntent} from '../utils/uiCodeLoaders';
-import {scheduleIdlePrewarm} from '../utils/idlePrewarm';
+import {loadAddProjectModal,loadFolderPickerModal,loadDeleteWorktreeDialog,loadSettingsModal,loadCreateWorktreeModal,onCodeIntent} from '../utils/uiCodeLoaders';
 const AddProjectModal=lazy(loadAddProjectModal);
 const FolderPickerModal=lazy(loadFolderPickerModal);
 const DeleteWorktreeDialog=lazy(loadDeleteWorktreeDialog);
@@ -2412,8 +2411,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const { t } = useTranslation();
   const visibleDocument=useDocumentVisible();
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts,enabled:visibleDocument,staleTime:30_000,refetchOnWindowFocus:true });
-  const modalWarmReady=useStartupBackground(true,true);
-  useEffect(()=>{if(modalWarmReady)return scheduleIdlePrewarm(sidebarModalWarmers);},[modalWarmReady]);
   const allSessionsQ = useQuery({
     ...useSessionListOptions(),
   });

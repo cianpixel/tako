@@ -10,7 +10,7 @@ import {
   type WorkspacePathChange,
   type WorkspaceDiffTarget,
 } from './api/client';
-import {loadResumeAccountModal,loadCommandPalette,loadCreateWorktreeModal,loadFolderPickerModal,loadSettingsModal,loadTabLauncherMenu,appModalWarmers,onCodeIntent} from './utils/uiCodeLoaders';
+import {loadResumeAccountModal,loadCommandPalette,loadCreateWorktreeModal,loadFolderPickerModal,loadSettingsModal,loadTabLauncherMenu,startupCodeWarmers,loadRightInspectorSidebar,loadCombinedDiffPane,loadGitGraphPane,onCodeIntent} from './utils/uiCodeLoaders';
 import {scheduleIdlePrewarm} from './utils/idlePrewarm';
 import { DeferredTerminalView } from './components/DeferredTerminalView';
 import { markStartup, releaseStartupBackground, useStartupBackground } from './utils/startup';
@@ -27,7 +27,7 @@ import type { WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import type { SettingsTabId } from './components/SettingsModal';
 import { QuickCommandsMenu } from './components/QuickCommandsMenu';
-const RightInspectorSidebar = lazy(() => import('./components/RightInspectorSidebar').then(module => ({default:module.RightInspectorSidebar})));
+const RightInspectorSidebar = lazy(loadRightInspectorSidebar);
 import { MobileRightDrawer } from './components/MobileRightDrawer';
 import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSessionTabBar';
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
@@ -42,12 +42,8 @@ const SettingsModal=lazy(loadSettingsModal);
 const TabLauncherMenu=lazy(loadTabLauncherMenu);
 const FileViewerPane=lazy(loadFileViewerPane);
 const DiffViewerPane=lazy(loadDiffViewerPane);
-const CombinedDiffPane = lazy(() =>
-  import('./components/editor/CombinedDiffPane').then((m) => ({ default: m.CombinedDiffPane })),
-);
-const GitGraphPane = lazy(() =>
-  import('./components/editor/GitGraphPane').then((m) => ({ default: m.GitGraphPane })),
-);
+const CombinedDiffPane = lazy(loadCombinedDiffPane);
+const GitGraphPane = lazy(loadGitGraphPane);
 
 import {
   resolveEditorTabId,
@@ -313,8 +309,8 @@ export default function App() {
   const isAuthed = healthQ.isSuccess;
 
   const backgroundReady = useStartupBackground(isAuthed);
-  const modalWarmReady=useStartupBackground(isAuthed,true);
-  useEffect(()=>{if(modalWarmReady)return scheduleIdlePrewarm(appModalWarmers);},[modalWarmReady]);
+  const codeWarmReady=useStartupBackground(isAuthed,true);
+  useEffect(()=>{if(codeWarmReady)return scheduleIdlePrewarm(startupCodeWarmers);},[codeWarmReady]);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });

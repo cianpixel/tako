@@ -1,9 +1,15 @@
 async page => {
- const assert=(ok,message)=>{if(!ok)throw Error(message);};const errors=[];page.on('pageerror',error=>errors.push(error.stack||error.message));
+ const assert=(ok,message)=>{if(!ok)throw Error(message);};const errors=[];const workers=[];page.on('worker',worker=>workers.push(worker));page.on('pageerror',error=>errors.push(error.stack||error.message));
  await page.setViewportSize({width:390,height:800});await page.goto('http://127.0.0.1:5184/tests/fixtures/app-startup-performance.html');
  await page.waitForFunction(()=>window.appStartupPerformance?.calls.includes('listProjects'));
  await page.waitForFunction(()=>window.appStartupPerformance.calls.includes('getUsage'));
- assert(!(await page.evaluate(()=>performance.getEntriesByType('resource').some(entry=>entry.name.includes('RightInspectorSidebar')))),'desktop inspector downloaded on mobile');
+ await page.waitForFunction(()=>['RightInspectorSidebar','SourceControl','PullRequestPanel','HistoryPanel','GitGraphPane','CombinedDiffPane','FileViewerPane','DiffViewerPane','TerminalView','MonacoCodeSurface'].every(name=>performance.getEntriesByType('resource').some(entry=>entry.name.includes(name))));
+ assert(await page.locator('.xterm,.monaco-editor').count()===0,'warming engines mounted a terminal/editor');
+ assert(workers.length===0,'warming code started workers');
+ assert(!(await page.evaluate(()=>window.appStartupPerformance.calls.includes('workspaceFile'))),'warming editors read a file');
+ assert(!(await page.evaluate(()=>window.appStartupPerformance.calls.includes('workspacePR'))),'warming Checks queried data');
+ const timing=await page.evaluate(()=>{const entries=performance.getEntriesByType('resource');const start=name=>Math.min(...entries.filter(entry=>entry.name.includes('/'+name)&&!entry.name.endsWith('.css')).map(entry=>entry.startTime));return {graph:start('GitGraphPane'),terminal:start('TerminalView'),monaco:start('MonacoCodeSurface')};});
+ assert(timing.graph<timing.terminal && timing.terminal<timing.monaco,'heavy engines did not warm last');
  assert(!(await page.evaluate(()=>window.appStartupPerformance.calls.includes('workspaceTree'))),'hidden desktop inspector queried the filesystem');
  await page.setViewportSize({width:1200,height:850});
  await page.waitForFunction(()=>window.appStartupPerformance.calls.includes('workspaceTree'));
@@ -17,5 +23,5 @@ async page => {
  await page.getByRole('button',{name:'Checks',exact:true}).click();
  await page.waitForFunction(()=>window.appStartupPerformance.calls.includes('workspacePR'));
  assert(errors.length===0,errors.join('\n'));
- return 'Full App: no desktop inspector module or filesystem query on mobile; idle warming downloads tab code without mounting panels or querying Checks; selecting tabs activates their queries.';
+ return 'Full App: all lazy modules warm while sidebars are closed, terminal/Monaco last, with no editor/terminal/worker/file queries; opening panels activates their data.';
 }
