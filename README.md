@@ -2,6 +2,24 @@
 
 Build/deploy Hub Go: `pnpm build:hub` (current machine) or
 `pnpm build:hub:botkeep` (Linux amd64 + web upload parts below 4 MB).
+
+Run the complete Hub on Windows (builds the Hub UI and Go server first):
+
+```powershell
+pnpm hub:start
+# Reuse the existing executable:
+pnpm hub:start -SkipBuild
+# Choose a port and database:
+pnpm hub:start -Listen 0.0.0.0:9092 -Db ./tako-hub-data/hub.sqlite
+# HTTPS with your certificate and private key:
+pnpm hub:start -Listen :8443 -TlsCert C:/certs/fullchain.pem -TlsKey C:/certs/privkey.pem
+```
+
+Default URL: `http://localhost:8088`; database: `tako-hub-data/hub.sqlite`
+relative to the repository. Stop with Ctrl+C. Existing `TAKO_HUB_LISTEN`,
+`TAKO_HUB_DB`, `TAKO_HUB_TLS_CERT` and `TAKO_HUB_TLS_KEY` environment variables
+are respected; command arguments override them. The first start prints the
+generated admin password. `hub:dev` starts only the frontend development server.
 See [Botkeep / aaPanel deployment commands](deploy/botkeep/README.md) for startup,
 HTTPS and updates. Hub UI and PC workspace UI have separate builds.
 

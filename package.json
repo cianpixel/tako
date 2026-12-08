@@ -27,7 +27,8 @@
     "build:hub": "pnpm build:hub:ui && go build -o tako-hub.exe ./cmd/tako-hub",
     "build:hub:linux": "pnpm build:hub:ui && node scripts/build-hub-linux.mjs",
     "build:hub:botkeep": "pnpm build:hub:linux",
-    "hub:dev": "pnpm --filter @tako/hub dev --host 127.0.0.1"
+    "hub:dev": "pnpm --filter @tako/hub dev --host 127.0.0.1",
+    "hub:start": "powershell -NoProfile -ExecutionPolicy Bypass -File ./scripts/start-hub.ps1"
   },
   "packageManager": "pnpm@12.26.0",
   "engines": {

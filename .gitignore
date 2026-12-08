@@ -24,6 +24,7 @@ __pycache__/
 *.tsbuildinfo
 
 # Local runtime & secrets (NEVER commit)
+/tako-hub-data/
 daemon.json
 auth.json
 codex-hook-trust.json
