@@ -5,9 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -50,7 +48,8 @@ func isPathAncestorOrEqual(ancestorCanon, candidateCanon string) bool {
 	}
 	a := strings.TrimRight(filepath.Clean(ancestorCanon), `\/`)
 	c := strings.TrimRight(filepath.Clean(candidateCanon), `\/`)
-	if runtime.GOOS == "windows" {
+	_, _, wslPath := parseWSLPath(a)
+	if runtime.GOOS == "windows" && !wslPath {
 		a = strings.ToLower(a)
 		c = strings.ToLower(c)
 	}
@@ -82,28 +81,38 @@ func isDangerousWorktreeRemovalPath(targetCanon, repoCanon string) bool {
 	return false
 }
 
-func isWithinManagedWorktreeRoot(targetCanon, repoDisplayPath string) bool {
-	wtBaseCanon := config.CanonicalizePath(defaultWorktreeBaseDir(repoDisplayPath))
-	if wtBaseCanon == "" || targetCanon == "" {
-		return false
-	}
-	a := strings.TrimRight(filepath.Clean(wtBaseCanon), `\/`)
-	c := strings.TrimRight(filepath.Clean(targetCanon), `\/`)
-	if runtime.GOOS == "windows" {
-		a = strings.ToLower(a)
-		c = strings.ToLower(c)
-	}
-	return strings.HasPrefix(c, a+string(filepath.Separator))
-}
-
 func worktreeMarkerBelongsToRepo(worktreePath, repoCanon string) bool {
 	adminDir, ok := readWorktreeGitFileAdminDir(worktreePath)
 	if !ok || adminDir == "" {
 		return false
 	}
 	adminCanon := config.CanonicalizePath(adminDir)
-	expectedPrefix := filepath.Join(repoCanon, ".git", "worktrees")
-	return isPathAncestorOrEqual(expectedPrefix, adminCanon) && !strings.EqualFold(filepath.Clean(expectedPrefix), filepath.Clean(adminCanon))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	out, err := config.HideWindow(projectGitCommand(ctx, "-C", repoCanon, "rev-parse", "--path-format=absolute", "--git-common-dir")).Output()
+	if err != nil {
+		return false
+	}
+	commonPath := strings.TrimSpace(string(out))
+	if runtime.GOOS == "windows" {
+		commonPath = wslHostPath(repoCanon, commonPath)
+	}
+	expectedPrefix := config.CanonicalizePath(filepath.Join(commonPath, "worktrees"))
+	if config.CanonicalizePath(filepath.Dir(adminCanon)) != expectedPrefix {
+		return false
+	}
+	backlink, err := os.ReadFile(filepath.Join(adminDir, "gitdir"))
+	if err != nil {
+		return false
+	}
+	backlinkPath := filepath.FromSlash(strings.TrimSpace(string(backlink)))
+	if runtime.GOOS == "windows" {
+		backlinkPath = wslHostPath(worktreePath, backlinkPath)
+	}
+	if !filepath.IsAbs(backlinkPath) {
+		backlinkPath = filepath.Join(adminDir, backlinkPath)
+	}
+	return config.CanonicalizePath(backlinkPath) == config.CanonicalizePath(filepath.Join(worktreePath, ".git"))
 }
 
 func containsSubmoduleCheckout(ctx context.Context, worktreePath string) bool {
@@ -117,7 +126,7 @@ func containsSubmoduleCheckout(ctx context.Context, worktreePath string) bool {
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	args := append(gitLongPathArgs(), "-C", worktreePath, "ls-files", "--stage", "-z")
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, args...)).Output()
 	if err != nil || len(out) == 0 {
 		return false
 	}
@@ -136,7 +145,7 @@ func containsSubmoduleCheckout(ctx context.Context, worktreePath string) bool {
 	return false
 }
 
-func countBlockingWorktreeDirty(ctx context.Context, worktreePath string, toleratedSharedDirs []string) int {
+func countBlockingWorktreeDirty(ctx context.Context, worktreePath string, toleratedSharedDirs []string) (int, error) {
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	args := append(
@@ -146,9 +155,9 @@ func countBlockingWorktreeDirty(ctx context.Context, worktreePath string, tolera
 		"--untracked-files=all",
 		"--ignore-submodules=none",
 	)
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, args...)).Output()
 	if err != nil {
-		return 0
+		return 0, fmt.Errorf("cannot verify worktree changes: %w", err)
 	}
 	tolerated := make(map[string]bool, len(toleratedSharedDirs))
 	for _, rel := range toleratedSharedDirs {
@@ -186,7 +195,7 @@ func countBlockingWorktreeDirty(ctx context.Context, worktreePath string, tolera
 		}
 		count++
 	}
-	return count
+	return count, nil
 }
 
 func unlinkConfiguredSharedLinks(worktreePath string, sharedDirs []string) {
@@ -204,72 +213,6 @@ func unlinkConfiguredSharedLinks(worktreePath string, sharedDirs []string) {
 			_ = os.Remove(cand)
 		}
 	}
-}
-
-func clearReadOnlyRecursiveNoFollow(root string) {
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		typ := d.Type()
-		if typ&os.ModeSymlink != 0 {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if info, infoErr := d.Info(); infoErr == nil {
-			mode := info.Mode()
-			if mode&os.ModeSymlink != 0 {
-				return nil
-			}
-			if mode.Perm()&0o200 == 0 {
-				if d.IsDir() {
-					_ = os.Chmod(p, 0o755)
-				} else {
-					_ = os.Chmod(p, 0o666)
-				}
-			}
-		}
-		return nil
-	})
-}
-
-func removeDirectoryWithWindowsRetry(dir string, maxWait time.Duration) error {
-	deadline := time.Now().Add(maxWait)
-	sleepDur := 40 * time.Millisecond
-	var lastErr error
-	clearedRO := false
-
-	for {
-		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		err := os.RemoveAll(dir)
-		if err == nil {
-			if _, statErr := os.Lstat(dir); errors.Is(statErr, os.ErrNotExist) {
-				return nil
-			}
-		} else {
-			lastErr = err
-		}
-		if !clearedRO {
-			clearReadOnlyRecursiveNoFollow(dir)
-			clearedRO = true
-			continue
-		}
-		if time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(sleepDur)
-		if sleepDur < 250*time.Millisecond {
-			sleepDur *= 2
-		}
-	}
-	if lastErr != nil {
-		return lastErr
-	}
-	return fmt.Errorf("directory still exists: %s", dir)
 }
 
 func removeEmptyWorktreeParentDir(wtBase string) {
@@ -290,6 +233,23 @@ func removeEmptyWorktreeParentDir(wtBase string) {
 
 // RemoveWorktreeWithResult removes a Git worktree safely on Windows/POSIX and performs Orca-style post-removal branch cleanup.
 func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, worktreePath string, force bool) (*RemoveWorktreeResult, error) {
+	return s.inspectOrRemoveWorktree(ctx, projectID, worktreePath, force, false)
+}
+
+func (s *Service) CheckWorktreeRemoval(ctx context.Context, projectID, worktreePath string, force bool) error {
+	_, err := s.inspectOrRemoveWorktree(ctx, projectID, worktreePath, force, true)
+	return err
+}
+
+func (s *Service) inspectOrRemoveWorktree(ctx context.Context, projectID, worktreePath string, force, checkOnly bool) (*RemoveWorktreeResult, error) {
+	release, lockErr := s.lockWorktreeOperations(ctx, projectID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer release()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	prj, err := s.Get(projectID)
 	if err != nil {
 		return nil, err
@@ -308,10 +268,13 @@ func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, workt
 	var mainBranch string
 	listCtx, listCancel := context.WithTimeout(ctx, 4*time.Second)
 	listArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "list", "--porcelain", "-z")
-	porcelainOut, listErr := config.HideWindow(exec.CommandContext(listCtx, "git", listArgs...)).Output()
+	porcelainOut, listErr := config.HideWindow(projectGitCommand(listCtx, listArgs...)).Output()
 	listCancel()
+	if listErr != nil {
+		return nil, fmt.Errorf("cannot verify registered worktrees: %w", listErr)
+	}
 	if listErr == nil {
-		entries := parseWorktreePorcelain(porcelainOut, true)
+		entries := parseWorktreePorcelain(porcelainOut, true, prj.DisplayPath)
 		for idx := range entries {
 			e := &entries[idx]
 			eCanon := config.CanonicalizePath(e.Path)
@@ -347,17 +310,37 @@ func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, workt
 			return nil, fmt.Errorf("refusing to remove non-directory worktree path: %s", cleanTarget)
 		}
 		targetExists = true
+	} else if !errors.Is(statErr, os.ErrNotExist) {
+		return nil, fmt.Errorf("cannot inspect worktree directory: %w", statErr)
 	}
 
 	sharedDirs := loadConfiguredSharedDirectories(prj.DisplayPath)
+	markerOwned := targetExists && worktreeMarkerBelongsToRepo(cleanTarget, prj.CanonicalPath)
+	if targetExists && !markerOwned {
+		return nil, fmt.Errorf("refusing to delete folder without a verified worktree marker: %s", cleanTarget)
+	}
+	if matchedEntry == nil && targetExists {
+		return nil, fmt.Errorf("refusing to delete unregistered worktree: %s", cleanTarget)
+	}
 
 	if targetExists && !force {
 		if containsSubmoduleCheckout(ctx, cleanTarget) {
 			return nil, ErrWorktreeSubmodule
 		}
-		if countBlockingWorktreeDirty(ctx, cleanTarget, sharedDirs) > 0 {
+		dirty, err := countBlockingWorktreeDirty(ctx, cleanTarget, sharedDirs)
+		if err != nil {
+			return nil, err
+		}
+		if dirty > 0 {
 			return nil, ErrWorktreeDirty
 		}
+		if err := verifyIgnoredWorktreeFiles(ctx, cleanTarget, prj.DisplayPath); err != nil {
+			return nil, err
+		}
+	}
+
+	if checkOnly {
+		return &RemoveWorktreeResult{Removed: cleanTarget}, nil
 	}
 
 	// Capture checked-out local branch and HEAD commit before deleting the worktree.
@@ -370,22 +353,25 @@ func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, workt
 	if targetExists && (branchName == "" || branchHead == "") {
 		probeCtx, probeCancel := context.WithTimeout(ctx, 3*time.Second)
 		if branchName == "" {
-			if bOut, bErr := config.HideWindow(exec.CommandContext(probeCtx, "git", "-C", cleanTarget, "symbolic-ref", "--quiet", "--short", "HEAD")).Output(); bErr == nil {
+			if bOut, bErr := config.HideWindow(projectGitCommand(probeCtx, "-C", cleanTarget, "symbolic-ref", "--quiet", "--short", "HEAD")).Output(); bErr == nil {
 				branchName = strings.TrimSpace(string(bOut))
 			}
 		}
 		if branchHead == "" {
-			if hOut, hErr := config.HideWindow(exec.CommandContext(probeCtx, "git", "-C", cleanTarget, "rev-parse", "--verify", "HEAD")).Output(); hErr == nil {
+			if hOut, hErr := config.HideWindow(projectGitCommand(probeCtx, "-C", cleanTarget, "rev-parse", "--verify", "HEAD")).Output(); hErr == nil {
 				branchHead = strings.TrimSpace(string(hOut))
 			}
 		}
 		probeCancel()
 	}
 
-	markerOwned := targetExists && worktreeMarkerBelongsToRepo(cleanTarget, prj.CanonicalPath)
-	managedOrphanAllowed := isWithinManagedWorktreeRoot(targetCanon, prj.DisplayPath)
-	if matchedEntry == nil && targetExists && !markerOwned && !managedOrphanAllowed {
-		return nil, fmt.Errorf("refusing to delete unregistered folder outside managed worktree root: %s", cleanTarget)
+	var detachedPreserved *PreservedBranch
+	if branchName == "" && matchedEntry != nil && matchedEntry.Detached {
+		var preserveErr error
+		detachedPreserved, preserveErr = preserveDetachedWorktreeHead(ctx, prj.DisplayPath, cleanTarget, branchHead)
+		if preserveErr != nil {
+			return nil, preserveErr
+		}
 	}
 
 	// Unlink shared junctions/symlinks first so recursive tree removal never touches shared targets.
@@ -396,7 +382,7 @@ func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, workt
 	if matchedEntry != nil && matchedEntry.Locked {
 		uCtx, uCancel := context.WithTimeout(ctx, 4*time.Second)
 		uArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "unlock", cleanTarget)
-		_ = config.HideWindow(exec.CommandContext(uCtx, "git", uArgs...)).Run()
+		_ = config.HideWindow(projectGitCommand(uCtx, uArgs...)).Run()
 		uCancel()
 	}
 
@@ -407,7 +393,7 @@ func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, workt
 	rmArgs = append(rmArgs, "--", cleanTarget)
 
 	rmCtx, rmCancel := context.WithTimeout(ctx, 12*time.Second)
-	rmOut, rmErr := config.HideWindow(exec.CommandContext(rmCtx, "git", rmArgs...)).CombinedOutput()
+	rmOut, rmErr := config.HideWindow(projectGitCommand(rmCtx, rmArgs...)).CombinedOutput()
 	rmCancel()
 
 	if rmErr != nil {
@@ -415,32 +401,22 @@ func (s *Service) RemoveWorktreeWithResult(ctx context.Context, projectID, workt
 		if !force && (strings.Contains(msgLower, "modified or untracked") || strings.Contains(msgLower, "use --force")) {
 			return nil, ErrWorktreeDirty
 		}
-		// Fallback to safe native removal + git worktree prune (handles Windows file handle release race, read-only packfiles, and prunable/orphaned checkouts).
-		if targetExists && (markerOwned || managedOrphanAllowed || matchedEntry != nil) {
-			if winErr := removeDirectoryWithWindowsRetry(cleanTarget, 1800*time.Millisecond); winErr != nil {
-				return nil, fmt.Errorf("git worktree remove failed (%s) and folder cleanup failed: %w", strings.TrimSpace(string(rmOut)), winErr)
-			}
-		} else if matchedEntry == nil && !targetExists {
-			// Already absent on disk; pruning below completes registration cleanup.
-		} else if !markerOwned && !managedOrphanAllowed {
-			return nil, fmt.Errorf("git worktree remove failed: %s", strings.TrimSpace(string(rmOut)))
-		}
-	} else if targetExists {
-		// Ensure no empty stub directory lingered on Windows.
-		if _, statErr := os.Lstat(cleanTarget); statErr == nil && (markerOwned || managedOrphanAllowed) {
-			_ = removeDirectoryWithWindowsRetry(cleanTarget, 800*time.Millisecond)
+		if targetExists {
+			return nil, fmt.Errorf("git worktree remove failed; folder was not recursively deleted: %s (%w)", strings.TrimSpace(string(rmOut)), rmErr)
 		}
 	}
 
 	// Prune stale worktree admin metadata so the branch is immediately unlocked for cleanup or reuse.
 	pruneCtx, pruneCancel := context.WithTimeout(ctx, 5*time.Second)
 	pruneArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "prune", "--expire", "now")
-	_ = config.HideWindow(exec.CommandContext(pruneCtx, "git", pruneArgs...)).Run()
+	_ = config.HideWindow(projectGitCommand(pruneCtx, pruneArgs...)).Run()
 	pruneCancel()
 
-	removeEmptyWorktreeParentDir(defaultWorktreeBaseDir(prj.DisplayPath))
+	if root, err := s.worktreeRoot(ctx, prj); err == nil {
+		removeEmptyWorktreeParentDir(root)
+	}
 
-	res := &RemoveWorktreeResult{Removed: cleanTarget}
+	res := &RemoveWorktreeResult{Removed: cleanTarget, PreservedBranch: detachedPreserved}
 	if !isProtectedDefaultBranchName(branchName, mainBranch) {
 		deleted, preserved := s.deleteBranchAfterWorktreeRemoval(ctx, prj.DisplayPath, branchName, branchHead)
 		if deleted != "" {
@@ -465,7 +441,7 @@ func (s *Service) deleteBranchAfterWorktreeRemoval(
 	}
 	// Verify branch ref still exists locally.
 	chkCtx, chkCancel := context.WithTimeout(ctx, 3*time.Second)
-	exists := config.HideWindow(exec.CommandContext(chkCtx, "git", "-C", repoPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branchName)).Run() == nil
+	exists := config.HideWindow(projectGitCommand(chkCtx, "-C", repoPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branchName)).Run() == nil
 	chkCancel()
 	if !exists {
 		return "", nil
@@ -479,7 +455,7 @@ func (s *Service) deleteBranchAfterWorktreeRemoval(
 	trySafeDelete := func() (bool, string) {
 		dCtx, dCancel := context.WithTimeout(ctx, 5*time.Second)
 		defer dCancel()
-		out, err := config.HideWindow(exec.CommandContext(dCtx, "git", "-C", repoPath, "branch", "-d", "--", branchName)).CombinedOutput()
+		out, err := config.HideWindow(projectGitCommand(dCtx, "-C", repoPath, "branch", "-d", "--", branchName)).CombinedOutput()
 		if err == nil {
 			return true, ""
 		}
@@ -491,7 +467,7 @@ func (s *Service) deleteBranchAfterWorktreeRemoval(
 	} else if strings.Contains(errText, "checked out at") || strings.Contains(errText, "used by worktree") {
 		pCtx, pCancel := context.WithTimeout(ctx, 4*time.Second)
 		pArgs := append(gitLongPathArgs(), "-C", repoPath, "worktree", "prune", "--expire", "now")
-		_ = config.HideWindow(exec.CommandContext(pCtx, "git", pArgs...)).Run()
+		_ = config.HideWindow(projectGitCommand(pCtx, pArgs...)).Run()
 		pCancel()
 		if ok2, _ := trySafeDelete(); ok2 {
 			return branchName, nil
@@ -502,11 +478,11 @@ func (s *Service) deleteBranchAfterWorktreeRemoval(
 	if branchHead != "" && localBranchHasNoUnmergedChanges(ctx, repoPath, branchName, branchHead) {
 		if !isBranchCheckedOutInAnyWorktree(ctx, repoPath, branchName) {
 			uCtx, uCancel := context.WithTimeout(ctx, 5*time.Second)
-			err := config.HideWindow(exec.CommandContext(uCtx, "git", "-C", repoPath, "update-ref", "-d", "refs/heads/"+branchName, branchHead)).Run()
+			err := config.HideWindow(projectGitCommand(uCtx, "-C", repoPath, "update-ref", "-d", "refs/heads/"+branchName, branchHead)).Run()
 			uCancel()
 			if err == nil {
 				cfgCtx, cfgCancel := context.WithTimeout(ctx, 3*time.Second)
-				_ = config.HideWindow(exec.CommandContext(cfgCtx, "git", "-C", repoPath, "config", "--remove-section", "branch."+branchName)).Run()
+				_ = config.HideWindow(projectGitCommand(cfgCtx, "-C", repoPath, "config", "--remove-section", "branch."+branchName)).Run()
 				cfgCancel()
 				return branchName, nil
 			}
@@ -523,11 +499,11 @@ func isBranchCheckedOutInAnyWorktree(ctx context.Context, repoPath, branchName s
 	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	args := append(gitLongPathArgs(), "-C", repoPath, "worktree", "list", "--porcelain", "-z")
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, args...)).Output()
 	if err != nil {
-		return false
+		return true
 	}
-	for _, e := range parseWorktreePorcelain(out, true) {
+	for _, e := range parseWorktreePorcelain(out, true, repoPath) {
 		if !e.Prunable && e.Branch == branchName {
 			return true
 		}
@@ -540,7 +516,7 @@ func localBranchHasNoUnmergedChanges(ctx context.Context, repoPath, branchName, 
 	defer cancel()
 
 	var candidates []string
-	if cfgOut, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "config", "--get", "branch."+branchName+".base")).Output(); err == nil {
+	if cfgOut, err := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "config", "--get", "branch."+branchName+".base")).Output(); err == nil {
 		if b := strings.TrimSpace(string(cfgOut)); b != "" {
 			candidates = append(candidates, b)
 		}
@@ -552,7 +528,7 @@ func localBranchHasNoUnmergedChanges(ctx context.Context, repoPath, branchName, 
 		if cand == "" || cand == branchName || cand == "refs/heads/"+branchName {
 			continue
 		}
-		if out, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "rev-parse", "--verify", "--quiet", cand+"^{commit}")).Output(); err == nil {
+		if out, err := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "rev-parse", "--verify", "--quiet", cand+"^{commit}")).Output(); err == nil {
 			if strings.TrimSpace(string(out)) != "" {
 				targetRef = cand
 				break
@@ -564,7 +540,7 @@ func localBranchHasNoUnmergedChanges(ctx context.Context, repoPath, branchName, 
 	}
 
 	// 1. Fast patch-equivalence check via `git cherry <targetRef> <branchHead>`: if no line starts with '+', every commit is patch-equivalent.
-	if cherryOut, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "cherry", targetRef, branchHead)).Output(); err == nil {
+	if cherryOut, err := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "cherry", targetRef, branchHead)).Output(); err == nil {
 		hasUnmergedPatch := false
 		for _, line := range strings.Split(strings.ReplaceAll(string(cherryOut), "\r\n", "\n"), "\n") {
 			if strings.HasPrefix(strings.TrimSpace(line), "+") {
@@ -579,11 +555,11 @@ func localBranchHasNoUnmergedChanges(ctx context.Context, repoPath, branchName, 
 
 	// 2. Squash-merge tree equivalence via `git merge-tree --write-tree <targetRef> <branchHead>`:
 	// If merging branchHead onto targetRef yields the exact same tree OID as targetRef^{tree}, branchHead introduces zero unmerged changes.
-	targetTreeOut, treeErr := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "rev-parse", "--verify", targetRef+"^{tree}")).Output()
+	targetTreeOut, treeErr := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "rev-parse", "--verify", targetRef+"^{tree}")).Output()
 	if treeErr != nil {
 		return false
 	}
-	mergeTreeOut, mtErr := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "merge-tree", "--write-tree", targetRef, branchHead)).Output()
+	mergeTreeOut, mtErr := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "merge-tree", "--write-tree", targetRef, branchHead)).Output()
 	if mtErr != nil {
 		return false
 	}

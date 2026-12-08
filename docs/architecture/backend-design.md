@@ -299,7 +299,73 @@ Mỗi `ManagedTerminal` chạy trong bộ nhớ Go daemon gồm:
 | `GET` | `/api/v1/projects/{id}/worktrees` | Liệt kê Git worktrees (`git worktree list --porcelain`) kèm `branch`, `head`, `is_main`, `dirty_count`. |
 | `POST` | `/api/v1/projects/{id}/worktrees` | Tạo Git worktree mới (`git worktree add -b <branch> <path> [base]`) dưới `.tako-worktrees/` cạnh repo. |
 | `DELETE` | `/api/v1/projects/{id}/worktrees` | Xóa worktree an toàn (`git worktree remove`, chặn `409 WORKTREE_DIRTY` nếu có file chưa commit trừ khi `force=true`). |
+| `POST` | `/api/v1/projects/{id}/worktrees/removal-check` | Kiểm tra trước khi dừng terminal/xóa; trả `requires_force` và `reason` nếu có thay đổi, file ignored cần giữ, lock hoặc submodule. Không sửa Git hay filesystem. |
 | `GET` | `/api/v1/projects/{id}/branches` | Danh sách nhánh cục bộ phục vụ chọn base branch khi tạo worktree. |
+| `GET/PUT` | `/api/v1/worktree-settings` | Host-owned directory layout, preparation limit, base refresh and cumulative copy budgets. |
+| `GET/PUT` | `/api/v1/projects/{id}/worktree-options` | Project path/layout override and resolved `workspace_root`. |
+| `POST` | `/api/v1/projects/{id}/worktrees/prepare` | Optional `{base_branch}` selects which checkout to prefetch and prepare. |
+
+Worktree mutations are serialized per canonical Git common directory, including
+prepared checkouts and project removal. Linked project entries share that gate;
+other repositories remain parallel, and cancelled requests can stop waiting.
+Removal requires both Git registration and a reciprocal `.git`/admin `gitdir`
+identity. Unregistered folders are refused even under `.tako-worktrees`; Git
+removal failures never trigger a recursive filesystem deletion fallback.
+
+Non-forced removal compares ignored files with the main project checkout before
+deleting. Identical copies and regenerable dependency/cache directories
+(`node_modules`, `.venv`, `__pycache__`) are tolerated. Unique or edited ignored
+files require explicit force confirmation. Failed Git probes, exhausted scan
+budgets (8 seconds, 2,000 entries, 64 MiB compared bytes) and unsafe paths fail
+closed. The UI performs a preflight before stopping terminals; the deletion
+endpoint repeats its checks afterward.
+
+Detached commits without a durable branch/tag/remote reference are pinned before
+removal to `tako-recovery/detached-<UUID>`, including a missing checkout whose
+HEAD still exists in Git registration. Failure to create this branch cancels
+removal. The result includes `preserved_branch` and the UI reports its name.
+
+Settings → General → Git worktrees stores global options in `worktree_settings`
+and project overrides in `worktree_paths.<projectID>` on the executing daemon.
+Remote Hub clients edit that PC's settings; paths are never interpreted on the
+phone or Hub server. New installations default to `~/tako/workspaces/<repo>/<branch>`, with folder-per-project enabled and local base fast-forward disabled. Persisted directories and existing checkouts stay in place.
+Custom roots accept absolute, repo-relative and `~/` paths, with optional repo
+nesting. Existing worktrees are not moved. Git admin markers preserve Tako
+ownership when a custom location is used, so the sidebar keeps showing them.
+
+Preparation reservations are keyed by project, root and base ref, with a
+host-wide maximum of 3 (configurable 0–3), coalesced requests, exclusive claims,
+LRU eviction and cancellation on project removal/config changes. Eviction only
+deletes verified, clean Tako preparation checkouts; unexpected edits survive.
+Background adds disable Git checkout hooks. Creating a workspace can consume
+a ready checkout at the requested root or use ordinary Git add when none is
+available. Fetch is attempted in background prefetch with a 5-second deadline
+and a 30-second request cache; foreground creation uses cached refs.
+
+Base refresh fast-forwards only when the local commit is an ancestor of its
+upstream. An unoccupied branch uses compare-and-swap `update-ref`; a clean
+checked-out base uses `merge --ff-only` without hooks/autostash or ignored-file
+overwrite. Dirty bases remain unchanged while the new checkout can use the
+cached upstream commit; diverged/local-only bases retain their local commit.
+The creation response reports `base_refresh` when a decision needs explanation.
+
+Include materialization measures entries before copying, with a cumulative
+default budget of 2 GiB / 50,000 entries / 30 seconds. Refused entries do not
+consume the copy budget, but traversal has a separate finite budget. Symlink
+copying is refused to avoid loops/escapes; explicitly shared directories use
+links. Each include entry is staged inside the new checkout before publication;
+existing destinations are preserved and failures/cancellation clean up owned
+staging files. Responses expose `copy_report` and `warnings`, shown by the UI.
+Windows junction creation uses the native reparse-point API, without a shell.
+
+For WSL UNC repositories, worktree Git commands run through the same distro's
+`wsl.exe --distribution ... --exec git`, with path translation in both directions.
+Linux absolute roots stay in that distro; Windows absolute roots mirror under
+its home directory. Shared links run `ln -s` inside WSL. This is worktree Git/path
+routing, not an SSH host implementation or an agent/account migration to WSL.
+Workspace identity preserves Linux/WSL path case and normalizes the two WSL UNC
+aliases; native Windows drive paths remain case-insensitive. Backend account
+lookup and UI workspace keys use the same separator/case rules.
 
 ### 4.4. Native History & Resume (Trọng tâm)
 
@@ -463,3 +529,6 @@ Mọi sự kiện hệ thống dùng cùng envelope:
 }
 ```
 Danh sách `type` ở P0–P1: `terminal.created`, `terminal.exited`, `terminal.control_changed`, `account.changed`, `project.updated`, `history.updated`, `daemon.status`.
+
+
+Worktree settings follow Orca's ownership and save behavior: General / Workspace folder owns the global directory and folder grouping; Project / Worktree defaults owns the project's base ref and location; Git owns Keep local main up to date. Path fields save on blur or Enter, Escape restores the saved value, and switches save immediately. Failed saves remain visible with retry. Global edits do not write project overrides. Preparation capacity and include-copy budgets remain internal controls rather than settings UI. A project `base_branch` is used when a create or preparation request omits an explicit base; explicit selections take precedence.

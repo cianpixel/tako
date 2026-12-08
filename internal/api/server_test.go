@@ -34,6 +34,15 @@ func setupTestServer(t *testing.T) (*httptest.Server, *auth.Manager, string, fun
 	}
 	events := api.NewEventBus()
 	accSvc := accounts.NewService(db.SQL, filepath.Join(tmp, "homes"))
+	worktreeSettings := projects.DefaultWorktreeSettings()
+	worktreeSettings.WorkspaceDir = filepath.Join(tmp, "workspaces")
+	worktreeJSON, err := json.Marshal(worktreeSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting("worktree_settings", worktreeJSON); err != nil {
+		t.Fatal(err)
+	}
 	prjSvc := projects.NewService(db.SQL)
 	hisSvc := history.NewService(db.SQL, accSvc, prjSvc, nil)
 	trmMgr := terminal.NewManager(db.SQL, nil)

@@ -527,6 +527,7 @@ function getWorktreeParentDir(wtPath?: string): string {
 
 function isTakoManagedWorktree(wt: Worktree, wm?: WorktreeUIMeta, terminals: TerminalInfo[] = []): boolean {
   if (wt.is_main) return true;
+  if (wt.is_managed) return true;
   if (wm?.managed) return true;
   const norm = wt.path.replace(/\\/g, '/').toLowerCase();
   if (norm.includes('/.tako-worktrees/')) return true;
@@ -1089,8 +1090,11 @@ const ProjectWorkspacesGroup: React.FC<{
     // Fast path: if user enabled "Don't ask again for clean worktrees" and this worktree is clean & idle.
     if (wt.dirty_count === 0 && wtRunning.length === 0 && shouldSkipCleanWorktreeDeleteConfirm()) {
       try {
-        await api.removeWorktree(project.id, wt.path, false);
+        const result = await api.removeWorktree(project.id, wt.path, false);
         finishWorktreeDeleted(wt);
+        if (result.preserved_branch) {
+          void showAlert({ title: t('worktree.commitsPreserved', 'Commits preserved'), description: result.preserved_branch.branch });
+        }
         return;
       } catch {
         // Fall through to full DeleteWorktreeDialog so user can inspect error / force delete.

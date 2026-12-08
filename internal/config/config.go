@@ -59,9 +59,28 @@ func CanonicalizePath(p string) string {
 	}
 	p = filepath.Clean(p)
 	if runtime.GOOS == "windows" {
-		p = strings.ToLower(p)
+		if normalized, ok := NormalizeWSLPath(p); ok {
+			p = normalized
+		} else {
+			p = strings.ToLower(p)
+		}
 	}
 	return p
+}
+
+// WSL exposes a case-sensitive Linux filesystem through either Windows UNC alias.
+func NormalizeWSLPath(p string) (string, bool) {
+	p = strings.ReplaceAll(p, `\`, "/")
+	for _, prefix := range []string{"//wsl.localhost/", "//wsl$/"} {
+		if strings.HasPrefix(strings.ToLower(p), prefix) {
+			rest := p[len(prefix):]
+			if rest == "" {
+				return "", false
+			}
+			return `\\wsl.localhost\` + strings.ReplaceAll(rest, "/", `\`), true
+		}
+	}
+	return "", false
 }
 
 // CleanDisplayPath returns a readable path preserving original casing where possible.

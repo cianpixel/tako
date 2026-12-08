@@ -1,0 +1,41 @@
+<!doctype html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body style="margin:0;background:#171717;color:#e5e5e5"><div id="root" style="max-width:740px;margin:auto;padding:20px"></div>
+<script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {WorktreeSettingsSection} from '/src/components/WorktreeSettingsSection.tsx';
+import {SettingsModal} from '/src/components/SettingsModal.tsx';
+import {CreateWorktreeModal} from '/src/components/CreateWorktreeModal.tsx';
+import {AppDialogHost} from '/src/components/AppDialog.tsx';
+import {api} from '/src/api/client.ts';
+import '/src/index.css';
+localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en'}));
+const state=window.worktreeSettingsTest={saved:[],settings:{workspace_dir:'~/tako/workspaces',nest_workspaces:true,preparation_limit:3,refresh_base:false,copy_max_bytes:2147483648,copy_max_entries:50000,copy_timeout_seconds:30},override:{workspace_dir:''}};
+const project={id:'demo',name:'Demo',display_path:'C:/fixture/demo'};
+state.preparations=[];state.created=[];
+state.projectReads=[];state.projectWrites=[];state.otherOverrides={notes:{workspace_dir:'../notes-only'}};
+api.listProjects=async()=>({items:[project,{...project,id:'notes',name:'Notes',display_path:'C:/fixture/notes'}]});
+const options=(id='demo')=>({override:structuredClone(id==='demo'?state.override:state.otherOverrides[id]||{workspace_dir:''}),workspace_root:(id==='demo'?state.override.workspace_dir:state.otherOverrides[id]?.workspace_dir)||state.settings.workspace_dir||'C:/fixture/.tako-worktrees/demo'});
+api.listSettings=async()=>({items:[]});api.health=async()=>({status:'ok'});api.capabilities=async()=>({codex:{installed:true},antigravity:{installed:true}});api.listAccounts=async()=>({items:[]});api.getSetting=async()=>({value:null});
+api.getWorktreeSettings=async()=>structuredClone(state.settings);
+api.getWorktreeOptions=async(id)=>{state.projectReads.push(id);return options(id);};
+api.putWorktreeSettings=async settings=>{if(state.failNext){state.failNext=false;throw Error('Simulated save failure');}if(settings.preparation_limit>3)throw Error('Preparation limit is 3');state.settings=structuredClone(settings);state.saved.push('global');return settings;};
+api.putWorktreeOptions=async(id,override)=>{if(id==='demo')state.override=structuredClone(override);else state.otherOverrides[id]=structuredClone(override);state.projectWrites.push(id);state.saved.push('project');return options(id);};
+api.listDirs=async()=>({current_path:'C:/fixture/workspaces',parent_path:'C:/fixture',home_path:'C:/fixture',drives:[],items:[]});
+api.listBranches=async()=>({items:['main','develop'],remote_items:[]});
+api.listWorktrees=async()=>({items:[]});
+api.prepareWorktree=async(id,base)=>{state.preparations.push({id,base});return {status:'warming'};};
+api.putSetting=async()=>({});
+api.createWorktree=async(id,body)=>({path:options().workspace_root+'/'+body.branch,name:body.branch,branch:body.branch,is_git:true,is_main:false,is_managed:true,dirty_count:0,warnings:['large-cache was skipped: copy byte limit exceeded']});
+function Fixture(){const [open,setOpen]=React.useState(false);const [mode,setMode]=React.useState('folder');const [full,setFull]=React.useState(false);return React.createElement(React.Fragment,null,
+ React.createElement('nav',null,...['folder','project','git'].map(mode=>React.createElement('button',{key:mode,onClick:()=>setMode(mode),style:{padding:12}},mode+' settings'))),
+ React.createElement('button',{onClick:()=>setOpen(true),style:{padding:12}},'New Workspace'),
+ React.createElement('button',{onClick:()=>setFull(true),style:{padding:12}},'Full settings'),
+ React.createElement(WorktreeSettingsSection,{key:mode,mode,project}),
+ React.createElement(SettingsModal,{open:full,activeProject:project,onClose:()=>setFull(false),onOpenTerminal:()=>{},onStopDaemon:()=>{}}),
+ React.createElement(CreateWorktreeModal,{projectId:open?'demo':null,projects:[project],accounts:[],onClose:()=>setOpen(false),onCreated:action=>state.created.push(action)}),
+ React.createElement(AppDialogHost));}
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient({defaultOptions:{queries:{retry:false}}})},React.createElement(Fixture)));
+</script></body></html>

@@ -7,6 +7,7 @@ import { RemotePanel } from './RemotePanel';
 import { MobileShortcutSettingsSection } from './MobileShortcutSettingsSection';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
+import { WorktreeSettingsSection } from './WorktreeSettingsSection';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import {
@@ -43,6 +44,8 @@ import {
   Check,
   ChevronRight,
   Globe,
+  FolderOpen,
+  GitBranch,
   Keyboard,
   Layers,
   Power,
@@ -59,6 +62,9 @@ import {
 
 export type SettingsTabId =
   | 'general'
+  | 'workspace-folder'
+  | 'git'
+  | 'project'
   | 'agents'
   | 'terminal'
   | 'notifications'
@@ -165,6 +171,7 @@ const SHORTCUT_ITEMS: readonly { keys: string; descKey: string; defaultDesc: str
 ];
 
 interface SettingsSearchItem {
+  projectId?: string;
   id: string;
   tab: SettingsTabId;
   title: string;
@@ -172,6 +179,9 @@ interface SettingsSearchItem {
 }
 
 const SETTINGS_SEARCH_INDEX: readonly SettingsSearchItem[] = [
+  { id: 'workspace-folder', tab: 'workspace-folder', title: 'Workspace folder', keywords: 'worktree directory folder path nest' },
+  { id: 'git-base-refresh', tab: 'git', title: 'Keep local main up to date', keywords: 'git base branch refresh update' },
+  { id: 'project-worktrees', tab: 'project', title: 'Worktree defaults', keywords: 'project repository base location directory override' },
   { id: 'lang', tab: 'general', title: 'Interface Language', keywords: 'language locale vietnamese english tiếng việt' },
   { id: 'startup', tab: 'general', title: 'Default startup action', keywords: 'workspace startup launch codex shell' },
   { id: 'shell', tab: 'general', title: 'Default Windows Shell', keywords: 'powershell pwsh cmd conpty shell' },
@@ -302,6 +312,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [tab, setTab] = useState<SettingsTabId>(initialTab);
+  const [selectedProjectId, setSelectedProjectId] = useState(activeProject?.id || '');
   const terminalFontKey = usesMobileTerminalFont() ? 'fontSizeMobile' : 'fontSize';
   const [settings, setSettings] = useState<TakoSettings>(() => loadSettings());
   const [savedToast, setSavedToast] = useState(false);
@@ -314,6 +325,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const savedTimerRef = useRef<number | null>(null);
 
+  const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: open });
+  const projects = projectsQ.data?.items ?? (activeProject ? [activeProject] : []);
+  const selectedProject = projects.find(project => project.id === selectedProjectId) ?? projects.find(project => project.id === activeProject?.id) ?? projects[0];
+
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, enabled: open });
   const capQ = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities, enabled: open });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: open });
@@ -321,6 +336,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) return;
     setTab(initialTab);
+    setSelectedProjectId(activeProject?.id || '');
     setSettings(loadSettings());
     void pullSyncedPrefs().then(() => setSettings(loadSettings()));
     setNotifPerm(getDesktopNotificationPermission());
@@ -333,6 +349,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('[role="listbox"]')) return;
       if (e.key === 'Escape') {
         if (searchQuery) {
           e.preventDefault();
@@ -354,7 +371,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (contentScrollRef.current) {
       contentScrollRef.current.scrollTop = 0;
     }
-  }, [tab]);
+  }, [tab, selectedProject?.id]);
 
   useEffect(() => {
     return () => {
@@ -366,7 +383,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     {
       id: string;
       title: string;
-      items: { id: SettingsTabId; label: string; mobileLabel: string; icon: React.ReactNode }[];
+      items: { id: SettingsTabId; projectId?: string; label: string; mobileLabel: string; icon: React.ReactNode }[];
     }[]
   >(
     () => [
@@ -379,6 +396,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             label: t('settings.navGeneralShort', 'General'),
             mobileLabel: t('settings.navGeneralShort', 'General'),
             icon: <Layers className="size-4" />,
+          },
+          {
+            id: 'workspace-folder',
+            label: t('worktree.workspaceFolder', 'Workspace folder'),
+            mobileLabel: t('worktree.workspaceFolder', 'Workspace folder'),
+            icon: <FolderOpen className="size-4" />,
+          },
+          {
+            id: 'git',
+            label: t('worktree.gitTitle', 'Git'),
+            mobileLabel: t('worktree.gitTitle', 'Git'),
+            icon: <GitBranch className="size-4" />,
           },
           {
             id: 'agents',
@@ -442,20 +471,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           },
         ],
       },
+      {id:'projects',title:t('sidebar.projectsHeader','Projects'),items:projects.map(project=>({id:'project' as SettingsTabId,projectId:project.id,label:project.name,mobileLabel:project.name,icon:<FolderOpen className="size-4" />}))},
     ],
-    [t],
+    [t, projects],
   );
 
   const flatNavItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
-  const activeNavItem = flatNavItems.find((i) => i.id === tab) ?? flatNavItems[0];
+  const activeNavItem = flatNavItems.find((i) => i.id === tab && (i.id !== 'project' || i.projectId === selectedProject?.id)) ?? flatNavItems[0];
 
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return SETTINGS_SEARCH_INDEX.filter(
+    return [...SETTINGS_SEARCH_INDEX, ...projects.map(project => ({id:`project-${project.id}`,projectId:project.id,tab:'project' as SettingsTabId,title:project.name,keywords:`project worktree ${project.display_path}`}))].filter(
+      (item) => item.tab !== 'project' || projects.length > 0,
+    ).filter(
       (entry) => entry.title.toLowerCase().includes(q) || entry.keywords.toLowerCase().includes(q),
     );
-  }, [searchQuery]);
+  }, [searchQuery, projects]);
 
   if (!open) return null;
 
@@ -596,12 +628,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               ) : (
                 searchResults.map((res) => {
-                  const targetNav = flatNavItems.find((i) => i.id === res.tab);
+                  const targetNav = flatNavItems.find((i) => i.id === res.tab && (!res.projectId || i.projectId === res.projectId));
                   return (
                     <button
                       key={res.id}
                       type="button"
                       onClick={() => {
+                        if (res.projectId) setSelectedProjectId(res.projectId);
                         setTab(res.tab);
                         setSearchQuery('');
                       }}
@@ -619,18 +652,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ) : (
             <div className="space-y-5 py-1">
               {navGroups.map((group) => (
-                <div key={group.id} className="space-y-1">
+                <div key={group.id} data-settings-nav-group={group.id} className="space-y-1">
                   <div className="px-2.5 pb-1 text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#737373]">
                     {group.title}
                   </div>
+                  {group.id === 'projects' && projectsQ.isPending && <p role="status" className="px-2.5 text-xs text-[#acacac]">{t('common.loading', 'Loading…')}</p>}
+                  {group.id === 'projects' && projectsQ.error && <div className="px-2.5 text-xs"><p role="alert" className="text-rose-400">{projectsQ.error.message}</p><button type="button" onClick={() => void projectsQ.refetch()} className="wt-outline mt-2">{t('common.retry', 'Retry')}</button></div>}
                   {group.items.map((item) => {
-                    const active = tab === item.id;
+                    const active = tab === item.id && (item.id !== 'project' || item.projectId === selectedProject?.id);
                     return (
                       <button
-                        key={item.id}
+                        key={item.projectId || item.id}
                         type="button"
+                        data-settings-project={item.projectId}
+                        title={item.projectId ? projects.find(project => project.id === item.projectId)?.display_path : undefined}
                         aria-current={active ? 'page' : undefined}
-                        onClick={() => setTab(item.id)}
+                        onClick={() => { if (item.projectId) setSelectedProjectId(item.projectId); setTab(item.id); }}
                         className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[13px] transition-colors cursor-pointer ${
                           active
                             ? 'bg-white/[0.09] text-[#f0f0f0] font-medium'
@@ -653,12 +690,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Mobile Horizontal Pill Navigation */}
         <nav className="flex md:hidden items-center gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar">
           {flatNavItems.map((item) => {
-            const active = tab === item.id;
+            const active = tab === item.id && (item.id !== 'project' || item.projectId === selectedProject?.id);
             return (
               <button
-                key={item.id}
+                key={item.projectId || item.id}
                 type="button"
-                onClick={() => setTab(item.id)}
+                data-settings-project={item.projectId}
+                title={item.projectId ? projects.find(project => project.id === item.projectId)?.display_path : undefined}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => { if (item.projectId) setSelectedProjectId(item.projectId); setTab(item.id); }}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   active
                     ? 'bg-white/[0.12] text-[#f0f0f0] border border-white/[0.14]'
@@ -715,6 +755,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               tab === 'usage' ? 'max-w-4xl' : 'max-w-[760px]'
             }`}
           >
+            {tab === 'workspace-folder' && <WorktreeSettingsSection mode="folder" />}
+            {tab === 'git' && <WorktreeSettingsSection mode="git" />}
+            {tab === 'project' && selectedProject && (
+              <>
+                <SectionHeader
+                  title={selectedProject.name}
+                  description={t(
+                    'worktree.projectSettingsHelp',
+                    'Settings for this project on this computer.',
+                  )}
+                />
+                <WorktreeSettingsSection key={selectedProject.id} mode="project" project={selectedProject} />
+              </>
+            )}
             {/* TAB: GENERAL & WORKSPACE */}
             {tab === 'general' && (
               <div className="space-y-6">
@@ -757,7 +811,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <SettingGroup label={t('settings.groupWorkspaceDefaults', 'Workspace Defaults')}>
                   <SettingRow
                     stackOnMobile
-                    title={t('settings.defaultAgentLabel', 'Default startup action for new Workspaces')}
+                    title={t(
+                      'settings.defaultAgentLabel',
+                      'Default startup action for new Workspaces',
+                    )}
                     description={t(
                       'settings.defaultAgentDesc',
                       'Pre-selected terminal option in the New Workspace dialog.',
@@ -769,9 +826,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         align="right"
                         className="w-full sm:w-auto sm:min-w-[230px] rounded-lg bg-[#141414] border-white/[0.09]"
                         options={[
-                          { value: 'codex', label: t('settings.agentOptCodex', 'Codex CLI (AI Agent)') },
-                          { value: 'shell', label: t('settings.agentOptShell', 'Blank Shell (PowerShell)') },
-                          { value: 'none', label: t('settings.agentOptNone', 'Worktree only (Open Launchpad)') },
+                          {
+                            value: 'codex',
+                            label: t('settings.agentOptCodex', 'Codex CLI (AI Agent)'),
+                          },
+                          {
+                            value: 'shell',
+                            label: t('settings.agentOptShell', 'Blank Shell (PowerShell)'),
+                          },
+                          {
+                            value: 'none',
+                            label: t('settings.agentOptNone', 'Worktree only (Open Launchpad)'),
+                          },
                         ]}
                       />
                     }
@@ -885,7 +951,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
 
                   <SettingRow
-                    title={t('settings.autoRestoreLabel', 'Automatically restore running terminals on startup')}
+                    title={t(
+                      'settings.autoRestoreLabel',
+                      'Automatically restore running terminals on startup',
+                    )}
                     description={t(
                       'settings.autoRestoreDesc',
                       'Re-attach active ConPTY processes running on the Go daemon to their respective Workspaces.',
@@ -915,8 +984,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         align="right"
                         className="w-full sm:w-auto sm:min-w-[225px] rounded-lg bg-[#141414] border-white/[0.09]"
                         options={[
-                          { value: 'tray', label: t('settings.closeToTray', 'Minimize to System Tray') },
-                          { value: 'quit', label: t('settings.closeAndQuit', 'Quit completely (Stop Daemon)') },
+                          {
+                            value: 'tray',
+                            label: t('settings.closeToTray', 'Minimize to System Tray'),
+                          },
+                          {
+                            value: 'quit',
+                            label: t('settings.closeAndQuit', 'Quit completely (Stop Daemon)'),
+                          },
                         ]}
                       />
                     }
@@ -965,7 +1040,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           onClick={() => capQ.refetch()}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.04] hover:bg-white/[0.08] px-3 py-1.5 text-xs font-medium text-[#e5e5e5] transition-colors cursor-pointer"
                         >
-                          <RefreshCw className={`size-3.5 ${capQ.isFetching ? 'animate-spin' : ''}`} />
+                          <RefreshCw
+                            className={`size-3.5 ${capQ.isFetching ? 'animate-spin' : ''}`}
+                          />
                           <span>{t('common.refresh', 'Refresh')}</span>
                         </button>
                       }
@@ -1148,15 +1225,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                       },
                                       {
                                         value: 'default',
-                                        label: t('settings.permDefault', 'Default (Ask before actions)'),
+                                        label: t(
+                                          'settings.permDefault',
+                                          'Default (Ask before actions)',
+                                        ),
                                       },
                                       {
                                         value: 'auto-edit',
-                                        label: t('settings.permAutoEdit', 'Auto-edit (Accept file edits)'),
+                                        label: t(
+                                          'settings.permAutoEdit',
+                                          'Auto-edit (Accept file edits)',
+                                        ),
                                       },
                                       {
                                         value: 'full-access',
-                                        label: t('settings.permFullAccess', 'Full access (Skip approvals)'),
+                                        label: t(
+                                          'settings.permFullAccess',
+                                          'Full access (Skip approvals)',
+                                        ),
                                       },
                                     ]}
                                   />
@@ -1220,7 +1306,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 options={[
                                   {
                                     value: 'auto',
-                                    label: t('settings.sourceControlAiAgentAuto', 'Auto (Detected CLI)'),
+                                    label: t(
+                                      'settings.sourceControlAiAgentAuto',
+                                      'Auto (Detected CLI)',
+                                    ),
                                   },
                                   { value: 'codex', label: 'Codex' },
                                   { value: 'antigravity', label: 'Antigravity (agy)' },
@@ -1245,10 +1334,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 align="right"
                                 className="w-full sm:w-auto sm:min-w-[215px] rounded-lg bg-[#141414] border-white/[0.09]"
                                 options={[
-                                  { value: '', label: t('settings.sourceControlAiDefault', 'CLI default') },
-                                  { value: 'low', label: t('settings.sourceControlAiEffortLow', 'Low (Fast)') },
-                                  { value: 'medium', label: t('settings.sourceControlAiEffortMedium', 'Medium') },
-                                  { value: 'high', label: t('settings.sourceControlAiEffortHigh', 'High') },
+                                  {
+                                    value: '',
+                                    label: t('settings.sourceControlAiDefault', 'CLI default'),
+                                  },
+                                  {
+                                    value: 'low',
+                                    label: t('settings.sourceControlAiEffortLow', 'Low (Fast)'),
+                                  },
+                                  {
+                                    value: 'medium',
+                                    label: t('settings.sourceControlAiEffortMedium', 'Medium'),
+                                  },
+                                  {
+                                    value: 'high',
+                                    label: t('settings.sourceControlAiEffortHigh', 'High'),
+                                  },
                                 ]}
                               />
                             }
@@ -1265,7 +1366,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               <input
                                 value={settings.sourceControlAi.model}
                                 onChange={(e) => updateSourceControlAi({ model: e.target.value })}
-                                placeholder={t('settings.sourceControlAiModelPlaceholder', 'Config default')}
+                                placeholder={t(
+                                  'settings.sourceControlAiModelPlaceholder',
+                                  'Config default',
+                                )}
                                 className="w-full sm:w-[215px] h-9 rounded-lg bg-[#141414] border border-white/[0.09] px-3 font-mono text-xs text-[#f0f0f0] placeholder:text-[#525252] focus:outline-none focus:border-white/25"
                               />
                             }
@@ -1284,7 +1388,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             <textarea
                               rows={3}
                               value={settings.sourceControlAi.customPrompt}
-                              onChange={(e) => updateSourceControlAi({ customPrompt: e.target.value })}
+                              onChange={(e) =>
+                                updateSourceControlAi({ customPrompt: e.target.value })
+                              }
                               placeholder={t(
                                 'settings.sourceControlAiCustomPromptPlaceholder',
                                 'e.g. Use Conventional Commits (feat:, fix:, refactor:) and keep the subject under 60 chars.',
@@ -1323,12 +1429,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <SettingGroup label={t('settings.groupTypography', 'Typography & Zoom')}>
                   <SettingRow
                     title={t('settings.fontSizeLabel', 'Terminal Font Size')}
-                    description={t('settings.fontSizeDesc', 'From 8px to 32px (supports 0.5px steps).')}
+                    description={t(
+                      'settings.fontSizeDesc',
+                      'From 8px to 32px (supports 0.5px steps).',
+                    )}
                     control={
                       <div className="inline-flex items-center rounded-lg border border-white/[0.09] bg-[#141414] overflow-hidden">
                         <button
                           type="button"
-                          onClick={() => updateField(terminalFontKey, Math.max(8, settings[terminalFontKey] - 0.5))}
+                          onClick={() =>
+                            updateField(
+                              terminalFontKey,
+                              Math.max(8, settings[terminalFontKey] - 0.5),
+                            )
+                          }
                           className="h-8 w-8 flex items-center justify-center text-[#d4d4d4] hover:bg-white/[0.07] font-mono cursor-pointer"
                         >
                           −
@@ -1338,7 +1452,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </span>
                         <button
                           type="button"
-                          onClick={() => updateField(terminalFontKey, Math.min(32, settings[terminalFontKey] + 0.5))}
+                          onClick={() =>
+                            updateField(
+                              terminalFontKey,
+                              Math.min(32, settings[terminalFontKey] + 0.5),
+                            )
+                          }
                           className="h-8 w-8 flex items-center justify-center text-[#d4d4d4] hover:bg-white/[0.07] font-mono cursor-pointer"
                         >
                           +
@@ -1382,14 +1501,49 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </SettingGroup>
 
                 <SettingGroup label={t('settings.groupTerminalLinks', 'Terminal Links')}>
-                  <SettingRow stackOnMobile title={t('settings.terminalLinkClick', 'Click a link or file path')}
-                    description={t('settings.terminalLinkClickDesc', 'Ctrl/Cmd-click always opens directly. Dragging still selects text.')}
-                    control={<TakoSelect value={settings.terminalLinkClickBehavior} onChange={v => updateField('terminalLinkClickBehavior', v as TakoSettings['terminalLinkClickBehavior'])}
-                      options={[{value:'actions',label:t('settings.linkActions','Show actions')},{value:'open',label:t('settings.linkOpen','Open directly')},{value:'none',label:t('settings.linkNone','Leave to terminal')}]} />}
+                  <SettingRow
+                    stackOnMobile
+                    title={t('settings.terminalLinkClick', 'Click a link or file path')}
+                    description={t(
+                      'settings.terminalLinkClickDesc',
+                      'Ctrl/Cmd-click always opens directly. Dragging still selects text.',
+                    )}
+                    control={
+                      <TakoSelect
+                        value={settings.terminalLinkClickBehavior}
+                        onChange={(v) =>
+                          updateField(
+                            'terminalLinkClickBehavior',
+                            v as TakoSettings['terminalLinkClickBehavior'],
+                          )
+                        }
+                        options={[
+                          { value: 'actions', label: t('settings.linkActions', 'Show actions') },
+                          { value: 'open', label: t('settings.linkOpen', 'Open directly') },
+                          { value: 'none', label: t('settings.linkNone', 'Leave to terminal') },
+                        ]}
+                      />
+                    }
                   />
-                  <SettingRow stackOnMobile title={t('settings.terminalLinkMiddleClick', 'Middle-click a link')}
-                    control={<TakoSelect value={settings.terminalUrlMiddleClickBehavior} onChange={v => updateField('terminalUrlMiddleClickBehavior', v as TakoSettings['terminalUrlMiddleClickBehavior'])}
-                      options={[{value:'actions',label:t('settings.linkActions','Show actions')},{value:'open',label:t('settings.linkOpen','Open directly')},{value:'none',label:t('settings.linkNone','Leave to terminal')}]} />}
+                  <SettingRow
+                    stackOnMobile
+                    title={t('settings.terminalLinkMiddleClick', 'Middle-click a link')}
+                    control={
+                      <TakoSelect
+                        value={settings.terminalUrlMiddleClickBehavior}
+                        onChange={(v) =>
+                          updateField(
+                            'terminalUrlMiddleClickBehavior',
+                            v as TakoSettings['terminalUrlMiddleClickBehavior'],
+                          )
+                        }
+                        options={[
+                          { value: 'actions', label: t('settings.linkActions', 'Show actions') },
+                          { value: 'open', label: t('settings.linkOpen', 'Open directly') },
+                          { value: 'none', label: t('settings.linkNone', 'Leave to terminal') },
+                        ]}
+                      />
+                    }
                   />
                 </SettingGroup>
 
@@ -1618,7 +1772,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </button>
                         )}
                         <SettingSwitch
-                          checked={settings.notifications.desktopNotifications && notifPerm !== 'denied'}
+                          checked={
+                            settings.notifications.desktopNotifications && notifPerm !== 'denied'
+                          }
                           disabled={notifPerm === 'unsupported' || notifPerm === 'denied'}
                           onChange={async (v) => {
                             if (v && notifPerm === 'default') {
@@ -1634,7 +1790,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   />
 
                   <SettingRow
-                    title={t('settings.notifSuppressFocusedLabel', 'Suppress when viewing active tab')}
+                    title={t(
+                      'settings.notifSuppressFocusedLabel',
+                      'Suppress when viewing active tab',
+                    )}
                     description={t(
                       'settings.notifSuppressFocusedDesc',
                       'Skip sound and desktop alert if you are already focused on that exact terminal.',
@@ -1678,7 +1837,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           align="right"
                           className="w-full sm:w-auto sm:min-w-[175px] rounded-lg bg-[#141414] border-white/[0.09]"
                           options={[
-                            { value: 'system', label: t('settings.soundSystem', 'System (Default)') },
+                            {
+                              value: 'system',
+                              label: t('settings.soundSystem', 'System (Default)'),
+                            },
                             { value: 'two-tone', label: t('settings.soundTwoTone', 'Two-Tone') },
                             { value: 'bong', label: t('settings.soundBong', 'Bong') },
                             { value: 'thump', label: t('settings.soundThump', 'Thump') },

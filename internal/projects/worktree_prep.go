@@ -2,35 +2,23 @@ package projects
 
 import (
 	"context"
+	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/tako-dev/tako/internal/config"
 )
 
-type preparedWorktreeSlot struct {
-	mu       sync.Mutex
-	prepPath string
-	busy     bool
-}
-
-func (s *Service) getPrepSlot(projectID string) *preparedWorktreeSlot {
-	s.prepMu.Lock()
-	defer s.prepMu.Unlock()
-	if s.prepSlots == nil {
-		s.prepSlots = make(map[string]*preparedWorktreeSlot)
-	}
-	slot := s.prepSlots[projectID]
-	if slot == nil {
-		slot = &preparedWorktreeSlot{}
-		s.prepSlots[projectID] = slot
-	}
-	return slot
+type preparedWorktreeEntry struct {
+	key, projectID, repoPath, root, baseRef, oid, prepPath string
+	state                                                  string
+	created                                                time.Time
+	ready                                                  chan struct{}
+	cancel                                                 context.CancelFunc
+	err                                                    error
 }
 
 func defaultWorktreeBaseDir(repoDisplayPath string) string {
@@ -53,185 +41,313 @@ func isHealthyPreparedCheckout(prepPath string) bool {
 	return locked && reason == WorktreePrepLockReason
 }
 
-// EnsureWorktreePreparedAsync warms a hidden, locked detached checkout in the background for projectID
-// so subsequent CreateWorktree calls can materialize a new branch nearly instantaneously (mirrors Orca).
-func (s *Service) EnsureWorktreePreparedAsync(projectID string) {
+// Explicit requests arm a host-wide bounded pool keyed by project, root and base.
+func (s *Service) EnsureWorktreePreparedAsync(projectID string, bases ...string) {
 	if strings.TrimSpace(projectID) == "" {
 		return
 	}
-	slot := s.getPrepSlot(projectID)
-	slot.mu.Lock()
-	if slot.busy {
-		slot.mu.Unlock()
-		return
+	base := ""
+	if len(bases) > 0 {
+		base = bases[0]
 	}
-	slot.busy = true
-	slot.mu.Unlock()
-
 	go func() {
-		defer func() {
-			slot.mu.Lock()
-			slot.busy = false
-			slot.mu.Unlock()
-		}()
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		_ = s.prepareWorktreeSync(ctx, projectID, slot)
+		effectiveBase, err := s.effectiveWorktreeBase(projectID, base)
+		if err != nil {
+			return
+		}
+		base = effectiveBase
+		s.prefetchWorktreeBase(ctx, projectID, base)
+		_, _ = s.prepareWorktreeSync(ctx, projectID, base)
 	}()
 }
 
-func (s *Service) prepareWorktreeSync(ctx context.Context, projectID string, slot *preparedWorktreeSlot) error {
+func (s *Service) prepareWorktreeSync(ctx context.Context, projectID, base string) (*preparedWorktreeEntry, error) {
+	base, baseErr := s.effectiveWorktreeBase(projectID, base)
+	if baseErr != nil {
+		return nil, baseErr
+	}
 	prj, err := s.Get(projectID)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := s.WorktreeSettings()
+	if err != nil {
+		return nil, err
+	}
+	if settings.PreparationLimit == 0 {
+		return nil, nil
+	}
+	root, err := s.worktreeRoot(ctx, prj)
+	if err != nil {
+		return nil, err
+	}
+	ref, oid, err := resolveWorktreeBaseCommit(ctx, prj.DisplayPath, base)
+	if err != nil {
+		return nil, err
+	}
+	key := projectID + "\x00" + config.CanonicalizePath(root) + "\x00" + ref
+	for {
+		s.prepMu.Lock()
+		if s.preparations == nil {
+			s.preparations = make(map[string]*preparedWorktreeEntry)
+		}
+		if current := s.preparations[key]; current != nil {
+			current.created = time.Now()
+			s.prepMu.Unlock()
+			select {
+			case <-current.ready:
+				return current, current.err
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}
+		if len(s.preparations) < settings.PreparationLimit {
+			break
+		}
+		var victim *preparedWorktreeEntry
+		for _, entry := range s.preparations {
+			if entry.state == "ready" && (victim == nil || entry.created.Before(victim.created)) {
+				victim = entry
+			}
+		}
+		if victim == nil {
+			s.prepMu.Unlock()
+			return nil, fmt.Errorf("preparation pool is occupied")
+		}
+		victim.state = "discarding"
+		s.prepMu.Unlock()
+		release, discardErr := s.lockWorktreeOperations(ctx, victim.projectID)
+		if discardErr == nil {
+			discardErr = discardPreparedCheckout(ctx, victim.repoPath, victim.prepPath)
+			release()
+		}
+		s.prepMu.Lock()
+		if discardErr == nil {
+			if s.preparations[victim.key] == victim {
+				delete(s.preparations, victim.key)
+			}
+		} else {
+			victim.state = "ready"
+		}
+		s.prepMu.Unlock()
+		if discardErr != nil {
+			return nil, discardErr
+		}
+	}
+	prepCtx, cancel := context.WithCancel(ctx)
+	entry := &preparedWorktreeEntry{key: key, projectID: projectID, repoPath: prj.DisplayPath, root: root, baseRef: ref, oid: oid, state: "preparing", created: time.Now(), ready: make(chan struct{}), cancel: cancel}
+	s.preparations[key] = entry
+	s.prepMu.Unlock()
+	defer cancel()
+	err = s.materializePreparation(prepCtx, entry)
+	s.prepMu.Lock()
+	entry.err = err
+	if err != nil {
+		if s.preparations[key] == entry {
+			delete(s.preparations, key)
+		}
+	} else {
+		entry.state = "ready"
+	}
+	close(entry.ready)
+	s.prepMu.Unlock()
+	return entry, err
+}
+
+func (s *Service) materializePreparation(ctx context.Context, entry *preparedWorktreeEntry) error {
+	release, err := s.lockWorktreeOperations(ctx, entry.projectID)
 	if err != nil {
 		return err
 	}
-
-	slot.mu.Lock()
-	existing := slot.prepPath
-	slot.mu.Unlock()
-	if isHealthyPreparedCheckout(existing) {
-		return nil
-	}
-
-	// Ensure repository is Git and has a valid HEAD commit.
-	baseRef, targetOID, err := resolveWorktreeBaseCommit(ctx, prj.DisplayPath, "")
-	if err != nil || targetOID == "" {
+	defer release()
+	prj, err := s.Get(entry.projectID)
+	if err != nil {
 		return err
 	}
-	_ = baseRef
-
-	wtBase := defaultWorktreeBaseDir(prj.DisplayPath)
-	if err := os.MkdirAll(wtBase, 0o755); err != nil {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
-
-	// Discover or clean up any pre-existing preparation checkouts from a previous daemon run.
-	if adopted := s.adoptOrCleanupExistingPreps(ctx, prj.DisplayPath, wtBase); adopted != "" {
-		slot.mu.Lock()
-		if slot.prepPath == "" {
-			slot.prepPath = adopted
+	root, err := s.worktreeRoot(ctx, prj)
+	if err != nil {
+		return err
+	}
+	if config.CanonicalizePath(root) != config.CanonicalizePath(entry.root) {
+		return fmt.Errorf("worktree root changed during preparation")
+	}
+	if err := os.MkdirAll(root, 0755); err != nil {
+		return err
+	}
+	listArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "list", "--porcelain", "-z")
+	out, err := config.HideWindow(projectGitCommand(ctx, listArgs...)).Output()
+	if err != nil {
+		return err
+	}
+	for _, listed := range parseWorktreePorcelain(out, true, prj.DisplayPath) {
+		if !listed.isPreparation() || listed.Prunable || config.CanonicalizePath(filepath.Dir(listed.Path)) != config.CanonicalizePath(root) {
+			continue
 		}
-		slot.mu.Unlock()
+		s.prepMu.Lock()
+		held := false
+		for _, other := range s.preparations {
+			if other != entry && other.prepPath != "" && config.CanonicalizePath(other.prepPath) == config.CanonicalizePath(listed.Path) {
+				held = true
+				break
+			}
+		}
+		s.prepMu.Unlock()
+		if held || !isHealthyPreparedCheckout(listed.Path) || !worktreeMarkerBelongsToRepo(listed.Path, prj.CanonicalPath) {
+			continue
+		}
+		if !preparedCheckoutClean(ctx, listed.Path) {
+			return fmt.Errorf("prepared checkout has unexpected edits and was preserved at %s", listed.Path)
+		}
+		if listed.Head == entry.oid && entry.prepPath == "" {
+			s.prepMu.Lock()
+			entry.prepPath = listed.Path
+			s.prepMu.Unlock()
+		} else if err := discardPreparedCheckout(ctx, prj.DisplayPath, listed.Path); err != nil {
+			return err
+		}
+	}
+	if entry.prepPath != "" {
 		return nil
 	}
-
-	prepPath := filepath.Join(wtBase, WorktreePrepDirPrefix+uuid.NewString()[:8])
-	addArgs := append(
-		gitLongPathArgs(),
-		"-c", "checkout.workers=-1",
-		"-C", prj.DisplayPath,
-		"worktree", "add",
-		"--lock", "--reason", WorktreePrepLockReason,
-		"--detach",
-		"--", prepPath, targetOID,
-	)
-	cmd := config.HideWindow(exec.CommandContext(ctx, "git", addArgs...))
-	if _, err := cmd.CombinedOutput(); err != nil {
-		discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
-		return err
+	s.prepMu.Lock()
+	entry.prepPath = filepath.Join(root, WorktreePrepDirPrefix+uuid.NewString())
+	s.prepMu.Unlock()
+	args := append(gitLongPathArgs(), "-c", "checkout.workers=-1", "-c", "core.hooksPath=/dev/null", "-C", prj.DisplayPath, "worktree", "add", "--lock", "--reason", WorktreePrepLockReason, "--detach", "--", entry.prepPath, entry.oid)
+	if out, err := config.HideWindow(projectGitCommand(ctx, args...)).CombinedOutput(); err != nil {
+		cleanup, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = discardPreparedCheckout(cleanup, prj.DisplayPath, entry.prepPath)
+		return fmt.Errorf("prepare checkout: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-
-	if !isHealthyPreparedCheckout(prepPath) {
-		discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
-		return nil
-	}
-
-	slot.mu.Lock()
-	if slot.prepPath == "" || !isHealthyPreparedCheckout(slot.prepPath) {
-		slot.prepPath = prepPath
-	} else {
-		// Another caller populated a healthy prep concurrently; discard ours.
-		slot.mu.Unlock()
-		discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
-		return nil
-	}
-	slot.mu.Unlock()
 	return nil
 }
 
-func (s *Service) adoptOrCleanupExistingPreps(ctx context.Context, repoPath, wtBase string) string {
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	args := append(gitLongPathArgs(), "-C", repoPath, "worktree", "list", "--porcelain", "-z")
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).Output()
-	var adopted string
-	if err == nil {
-		for _, entry := range parseWorktreePorcelain(out, true) {
-			if !entry.isPreparation() {
-				continue
-			}
-			clean := config.CleanDisplayPath(entry.Path)
-			if adopted == "" && !entry.Prunable && isHealthyPreparedCheckout(clean) {
-				adopted = clean
-				continue
-			}
-			discardPreparedCheckout(ctx, repoPath, clean)
-		}
-	}
-	if dirEntries, readErr := os.ReadDir(wtBase); readErr == nil {
-		for _, de := range dirEntries {
-			if !strings.HasPrefix(strings.ToLower(de.Name()), WorktreePrepDirPrefix) {
-				continue
-			}
-			cand := filepath.Join(wtBase, de.Name())
-			if adopted != "" && strings.EqualFold(filepath.Clean(cand), filepath.Clean(adopted)) {
-				continue
-			}
-			discardPreparedCheckout(ctx, repoPath, cand)
-		}
-	}
-	return adopted
+func preparedCheckoutClean(ctx context.Context, path string) bool {
+	out, err := config.HideWindow(projectGitCommand(ctx, "-C", path, "status", "--porcelain=v1", "--ignored", "--untracked-files=all")).Output()
+	return err == nil && len(out) == 0
 }
 
-func discardPreparedCheckout(ctx context.Context, repoPath, prepPath string) {
-	if prepPath == "" {
-		return
-	}
-	cleanPrep := config.CleanDisplayPath(prepPath)
-	base := filepath.Base(cleanPrep)
-	if !strings.HasPrefix(strings.ToLower(base), WorktreePrepDirPrefix) {
-		if adminDir, ok := readWorktreeGitFileAdminDir(cleanPrep); !ok {
-			return
-		} else if locked, reason := readWorktreeLockReasonFromAdmin(adminDir); !locked || reason != WorktreePrepLockReason {
+func (s *Service) trimPreparationPool(limit int) {
+	s.prepTrimMu.Lock()
+	defer s.prepTrimMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	for {
+		s.prepMu.Lock()
+		if len(s.preparations) <= limit {
+			s.prepMu.Unlock()
 			return
 		}
+		var victim *preparedWorktreeEntry
+		for _, entry := range s.preparations {
+			if (entry.state == "ready" || entry.state == "preparing") && (victim == nil || entry.created.Before(victim.created)) {
+				victim = entry
+			}
+		}
+		if victim == nil {
+			s.prepMu.Unlock()
+			return
+		}
+		if victim.state == "preparing" {
+			victim.cancel()
+			s.prepMu.Unlock()
+			select {
+			case <-victim.ready:
+				continue
+			case <-ctx.Done():
+				return
+			}
+		}
+		victim.state = "discarding"
+		s.prepMu.Unlock()
+		release, err := s.lockWorktreeOperations(ctx, victim.projectID)
+		if err == nil {
+			err = discardPreparedCheckout(ctx, victim.repoPath, victim.prepPath)
+			release()
+		}
+		s.prepMu.Lock()
+		if err == nil {
+			if s.preparations[victim.key] == victim {
+				delete(s.preparations, victim.key)
+			}
+		} else {
+			victim.state = "ready"
+		}
+		s.prepMu.Unlock()
+		if err != nil {
+			return
+		}
+	}
+}
+
+func discardPreparedCheckout(ctx context.Context, repoPath, prepPath string) error {
+	if prepPath == "" {
+		return fmt.Errorf("preparation ownership could not be verified")
+	}
+	cleanPrep := config.CleanDisplayPath(prepPath)
+	adminDir, ok := readWorktreeGitFileAdminDir(cleanPrep)
+	if !ok || !worktreeMarkerBelongsToRepo(cleanPrep, config.CanonicalizePath(repoPath)) {
+		return fmt.Errorf("preparation ownership could not be verified")
+	}
+	if locked, reason := readWorktreeLockReasonFromAdmin(adminDir); !locked || reason != WorktreePrepLockReason {
+		return fmt.Errorf("preparation ownership could not be verified")
+	}
+	if !preparedCheckoutClean(ctx, cleanPrep) {
+		return fmt.Errorf("prepared checkout has local edits; preserved at %s", cleanPrep)
 	}
 	cctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
 	unlockArgs := append(gitLongPathArgs(), "-C", repoPath, "worktree", "unlock", cleanPrep)
-	_ = config.HideWindow(exec.CommandContext(cctx, "git", unlockArgs...)).Run()
+	_ = config.HideWindow(projectGitCommand(cctx, unlockArgs...)).Run()
 	rmArgs := append(gitLongPathArgs(), "-C", repoPath, "worktree", "remove", "--force", "--force", "--", cleanPrep)
-	if config.HideWindow(exec.CommandContext(cctx, "git", rmArgs...)).Run() != nil {
-		_ = removeDirectoryWithWindowsRetry(cleanPrep, 600*time.Millisecond)
-		pruneArgs := append(gitLongPathArgs(), "-C", repoPath, "worktree", "prune", "--expire", "now")
-		_ = config.HideWindow(exec.CommandContext(cctx, "git", pruneArgs...)).Run()
+	if err := config.HideWindow(projectGitCommand(cctx, rmArgs...)).Run(); err != nil {
+		_ = config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "worktree", "lock", "--reason", WorktreePrepLockReason, cleanPrep)).Run()
+		return err
 	}
+	return nil
 }
 
 // DiscardProjectPreparations removes any background prepared worktrees owned by projectID (e.g. on project delete).
 func (s *Service) DiscardProjectPreparations(ctx context.Context, projectID string) {
+	release, err := s.lockWorktreeOperations(ctx, projectID)
+	if err != nil {
+		return
+	}
+	defer release()
+	s.discardProjectPreparations(ctx, projectID)
+}
+
+func (s *Service) discardProjectPreparations(ctx context.Context, projectID string) {
 	prj, err := s.Get(projectID)
 	if err != nil {
 		return
 	}
-	slot := s.getPrepSlot(projectID)
-	slot.mu.Lock()
-	prepPath := slot.prepPath
-	slot.prepPath = ""
-	slot.mu.Unlock()
-
-	if prepPath != "" {
-		discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
-	}
-	wtBase := defaultWorktreeBaseDir(prj.DisplayPath)
-	if entries, err := os.ReadDir(wtBase); err == nil {
-		for _, de := range entries {
-			if strings.HasPrefix(strings.ToLower(de.Name()), WorktreePrepDirPrefix) {
-				discardPreparedCheckout(ctx, prj.DisplayPath, filepath.Join(wtBase, de.Name()))
-			}
+	s.prepMu.Lock()
+	for key, entry := range s.preparations {
+		if entry.projectID == projectID {
+			entry.cancel()
+			delete(s.preparations, key)
 		}
 	}
-	removeEmptyWorktreeParentDir(wtBase)
+	s.prepMu.Unlock()
+	args := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "list", "--porcelain", "-z")
+	out, err := config.HideWindow(projectGitCommand(ctx, args...)).Output()
+	if err != nil {
+		return
+	}
+	for _, entry := range parseWorktreePorcelain(out, true, prj.DisplayPath) {
+		if entry.isPreparation() {
+			_ = discardPreparedCheckout(ctx, prj.DisplayPath, entry.Path)
+		}
+	}
+	if root, err := s.worktreeRoot(ctx, prj); err == nil {
+		removeEmptyWorktreeParentDir(root)
+	}
 }
 
 // tryConsumePreparedWorktree claims and finalizes a pre-warmed checkout into targetPath on branch.
@@ -246,32 +362,46 @@ func (s *Service) tryConsumePreparedWorktree(
 	if targetOID == "" {
 		return false
 	}
+	settings, settingsErr := s.WorktreeSettings()
+	if settingsErr != nil || settings.PreparationLimit == 0 {
+		return false
+	}
 	if _, err := os.Lstat(targetPath); err == nil {
 		return false
 	}
 
-	slot := s.getPrepSlot(prj.ID)
-	slot.mu.Lock()
-	prepPath := slot.prepPath
-	slot.prepPath = ""
-	slot.mu.Unlock()
-
-	if prepPath == "" {
-		// Check if a previous session left a healthy prepared checkout on disk.
-		wtBase := defaultWorktreeBaseDir(prj.DisplayPath)
-		if entries, err := os.ReadDir(wtBase); err == nil {
-			for _, de := range entries {
-				if strings.HasPrefix(strings.ToLower(de.Name()), WorktreePrepDirPrefix) {
-					cand := filepath.Join(wtBase, de.Name())
-					if isHealthyPreparedCheckout(cand) {
-						prepPath = cand
-						break
-					}
-				}
-			}
+	root, err := s.worktreeRoot(ctx, prj)
+	if err != nil {
+		return false
+	}
+	s.prepMu.Lock()
+	var claimed *preparedWorktreeEntry
+	for _, entry := range s.preparations {
+		if entry.projectID != prj.ID || entry.state != "ready" || config.CanonicalizePath(entry.root) != config.CanonicalizePath(root) {
+			continue
+		}
+		if claimed == nil || entry.oid == targetOID {
+			claimed = entry
+		}
+		if entry.oid == targetOID {
+			break
 		}
 	}
-	if !isHealthyPreparedCheckout(prepPath) {
+	if claimed == nil {
+		s.prepMu.Unlock()
+		return false
+	}
+	claimed.state = "claimed"
+	prepPath := claimed.prepPath
+	s.prepMu.Unlock()
+	defer func() {
+		s.prepMu.Lock()
+		if s.preparations[claimed.key] == claimed {
+			delete(s.preparations, claimed.key)
+		}
+		s.prepMu.Unlock()
+	}()
+	if !isHealthyPreparedCheckout(prepPath) || !worktreeMarkerBelongsToRepo(prepPath, prj.CanonicalPath) || !preparedCheckoutClean(ctx, prepPath) {
 		return false
 	}
 
@@ -279,14 +409,14 @@ func (s *Service) tryConsumePreparedWorktree(
 	defer cancel()
 
 	// Align HEAD to targetOID if the repo advanced or a non-default base was chosen.
-	headOut, headErr := config.HideWindow(exec.CommandContext(cctx, "git", "-C", prepPath, "rev-parse", "--verify", "HEAD")).Output()
+	headOut, headErr := config.HideWindow(projectGitCommand(cctx, "-C", prepPath, "rev-parse", "--verify", "HEAD")).Output()
 	if headErr != nil {
 		discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
 		return false
 	}
 	if strings.TrimSpace(string(headOut)) != targetOID {
 		resetArgs := append(gitLongPathArgs(), "-c", "checkout.workers=-1", "-C", prepPath, "reset", "--hard", targetOID)
-		if config.HideWindow(exec.CommandContext(cctx, "git", resetArgs...)).Run() != nil {
+		if config.HideWindow(projectGitCommand(cctx, resetArgs...)).Run() != nil {
 			discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
 			return false
 		}
@@ -299,29 +429,27 @@ func (s *Service) tryConsumePreparedWorktree(
 
 	// Git >= 2.25 requires -f -f to move a locked worktree while preserving its lock.
 	moveArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "move", "-f", "-f", prepPath, targetPath)
-	if config.HideWindow(exec.CommandContext(cctx, "git", moveArgs...)).Run() != nil {
+	if config.HideWindow(projectGitCommand(cctx, moveArgs...)).Run() != nil {
 		discardPreparedCheckout(ctx, prj.DisplayPath, prepPath)
 		return false
 	}
 
 	// Create the requested branch without tracking upstream (mirrors Orca's --no-track).
 	coArgs := append(gitLongPathArgs(), "-C", targetPath, "checkout", "--no-track", "-b", branch, targetOID)
-	if config.HideWindow(exec.CommandContext(cctx, "git", coArgs...)).Run() != nil {
+	if config.HideWindow(projectGitCommand(cctx, coArgs...)).Run() != nil {
 		// Roll back the moved checkout cleanly so fallback `git worktree add` has a clean slate.
 		unlockArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "unlock", targetPath)
-		_ = config.HideWindow(exec.CommandContext(cctx, "git", unlockArgs...)).Run()
+		_ = config.HideWindow(projectGitCommand(cctx, unlockArgs...)).Run()
 		rmArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "remove", "--force", "--force", "--", targetPath)
-		_ = config.HideWindow(exec.CommandContext(cctx, "git", rmArgs...)).Run()
-		_ = removeDirectoryWithWindowsRetry(targetPath, 500*time.Millisecond)
+		_ = config.HideWindow(projectGitCommand(cctx, rmArgs...)).Run()
 		pruneArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "prune", "--expire", "now")
-		_ = config.HideWindow(exec.CommandContext(cctx, "git", pruneArgs...)).Run()
+		_ = config.HideWindow(projectGitCommand(cctx, pruneArgs...)).Run()
 		return false
 	}
 
 	unlockArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "unlock", targetPath)
-	_ = config.HideWindow(exec.CommandContext(cctx, "git", unlockArgs...)).Run()
+	_ = config.HideWindow(projectGitCommand(cctx, unlockArgs...)).Run()
 
 	// Warm the next background checkout asynchronously.
-	s.EnsureWorktreePreparedAsync(prj.ID)
 	return true
 }

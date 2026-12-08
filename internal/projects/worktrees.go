@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -26,17 +25,21 @@ var (
 const worktreeDirtyConcurrency = 4
 
 type Worktree struct {
-	Path          string `json:"path"`
-	CanonicalPath string `json:"canonical_path"`
-	Name          string `json:"name"`
-	Branch        string `json:"branch"`
-	Head          string `json:"head,omitempty"`
-	IsMain        bool   `json:"is_main"`
-	DirtyCount    int    `json:"dirty_count"`
-	IsGit         bool   `json:"is_git"`
-	Locked        bool   `json:"locked,omitempty"`
-	LockReason    string `json:"lock_reason,omitempty"`
-	IsSparse      bool   `json:"is_sparse,omitempty"`
+	IsManaged     bool                 `json:"is_managed,omitempty"`
+	Warnings      []string             `json:"warnings,omitempty"`
+	BaseRefresh   *WorktreeBaseRefresh `json:"base_refresh,omitempty"`
+	CopyReport    *WorktreeCopyReport  `json:"copy_report,omitempty"`
+	Path          string               `json:"path"`
+	CanonicalPath string               `json:"canonical_path"`
+	Name          string               `json:"name"`
+	Branch        string               `json:"branch"`
+	Head          string               `json:"head,omitempty"`
+	IsMain        bool                 `json:"is_main"`
+	DirtyCount    int                  `json:"dirty_count"`
+	IsGit         bool                 `json:"is_git"`
+	Locked        bool                 `json:"locked,omitempty"`
+	LockReason    string               `json:"lock_reason,omitempty"`
+	IsSparse      bool                 `json:"is_sparse,omitempty"`
 }
 
 type BranchCatalog struct {
@@ -107,12 +110,12 @@ func (s *Service) scanWorktreesUncached(ctx context.Context, projectID string) (
 
 	nulDelimited := true
 	listArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "list", "--porcelain", "-z")
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", listArgs...)).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, listArgs...)).Output()
 	if err != nil {
 		// Fallback for older Git binaries without -z on `worktree list`
 		nulDelimited = false
 		fallbackArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "list", "--porcelain")
-		out, err = config.HideWindow(exec.CommandContext(cctx, "git", fallbackArgs...)).Output()
+		out, err = config.HideWindow(projectGitCommand(cctx, fallbackArgs...)).Output()
 		if err != nil {
 			// Non-git folder: return single default workspace entry
 			return []Worktree{
@@ -128,7 +131,7 @@ func (s *Service) scanWorktreesUncached(ctx context.Context, projectID string) (
 		}
 	}
 
-	rawEntries := parseWorktreePorcelain(out, nulDelimited)
+	rawEntries := parseWorktreePorcelain(out, nulDelimited, prj.DisplayPath)
 	hasPrunable := false
 	var list []Worktree
 
@@ -174,6 +177,7 @@ func (s *Service) scanWorktreesUncached(ctx context.Context, projectID string) (
 		}
 
 		wt := Worktree{
+			IsManaged:     isManagedWorktree(cleanPath),
 			Path:          cleanPath,
 			CanonicalPath: config.CanonicalizePath(cleanPath),
 			Name:          name,
@@ -194,7 +198,7 @@ func (s *Service) scanWorktreesUncached(ctx context.Context, projectID string) (
 			pCtx, pCancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer pCancel()
 			pArgs := append(gitLongPathArgs(), "-C", repoPath, "worktree", "prune")
-			_ = config.HideWindow(exec.CommandContext(pCtx, "git", pArgs...)).Run()
+			_ = config.HideWindow(projectGitCommand(pCtx, pArgs...)).Run()
 		}()
 	}
 
@@ -256,7 +260,7 @@ func (s *Service) ListBranchCatalog(ctx context.Context, projectID string) (*Bra
 		"refs/heads/",
 		"refs/remotes/",
 	)
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, args...)).Output()
 	if err != nil {
 		return &BranchCatalog{Local: []string{}, Remote: []string{}}, nil
 	}
@@ -291,7 +295,7 @@ func resolveWorktreeBaseCommit(ctx context.Context, repoPath, requestedBase stri
 		if ref == "" {
 			return "", false
 		}
-		out, vErr := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "rev-parse", "--verify", "--quiet", ref+"^{commit}")).Output()
+		out, vErr := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "rev-parse", "--verify", "--quiet", ref+"^{commit}")).Output()
 		if vErr != nil {
 			return "", false
 		}
@@ -300,6 +304,9 @@ func resolveWorktreeBaseCommit(ctx context.Context, repoPath, requestedBase stri
 	}
 
 	req := strings.TrimSpace(requestedBase)
+	if strings.HasPrefix(req, "-") || strings.IndexByte(req, 0) >= 0 {
+		return "", "", fmt.Errorf("invalid base ref")
+	}
 	if req != "" {
 		// Disambiguate local vs remote refs explicitly like Orca's resolveWorktreeAddBaseRef.
 		if oid, ok := verifyCommit("refs/heads/" + req); ok {
@@ -315,7 +322,7 @@ func resolveWorktreeBaseCommit(ctx context.Context, repoPath, requestedBase stri
 	}
 
 	// Default base: current checked-out branch name if symbolic, or HEAD.
-	if symOut, symErr := config.HideWindow(exec.CommandContext(cctx, "git", "-C", repoPath, "symbolic-ref", "--quiet", "--short", "HEAD")).Output(); symErr == nil {
+	if symOut, symErr := config.HideWindow(projectGitCommand(cctx, "-C", repoPath, "symbolic-ref", "--quiet", "--short", "HEAD")).Output(); symErr == nil {
 		if curBranch := strings.TrimSpace(string(symOut)); curBranch != "" {
 			if oid, ok := verifyCommit("refs/heads/" + curBranch); ok {
 				return curBranch, oid, nil
@@ -349,6 +356,14 @@ func validateCustomWorktreePath(customPath, repoCanon string) (string, error) {
 }
 
 func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBranch, customPath string) (*Worktree, error) {
+	release, lockErr := s.lockWorktreeOperations(ctx, projectID)
+	if lockErr != nil {
+		return nil, lockErr
+	}
+	defer release()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	prj, err := s.Get(projectID)
 	if err != nil {
 		return nil, err
@@ -357,18 +372,21 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 	if branch == "" || strings.HasPrefix(branch, "-") || !safeBranchRe.MatchString(branch) || strings.Contains(branch, "..") {
 		return nil, fmt.Errorf("invalid branch name: %q", branch)
 	}
-	baseBranch = strings.TrimSpace(baseBranch)
+	baseBranch, err = s.effectiveWorktreeBase(projectID, baseBranch)
+	if err != nil {
+		return nil, err
+	}
 	if baseBranch != "" && (strings.HasPrefix(baseBranch, "-") || !safeBranchRe.MatchString(baseBranch) || strings.Contains(baseBranch, "..")) {
 		return nil, fmt.Errorf("invalid base branch name: %q", baseBranch)
 	}
 
 	// Verify repo is Git and check ref format via Git's own rules.
 	chkCtx, chkCancel := context.WithTimeout(ctx, 5*time.Second)
-	if _, err := config.HideWindow(exec.CommandContext(chkCtx, "git", "-C", prj.DisplayPath, "rev-parse", "--git-dir")).Output(); err != nil {
+	if _, err := config.HideWindow(projectGitCommand(chkCtx, "-C", prj.DisplayPath, "rev-parse", "--git-dir")).Output(); err != nil {
 		chkCancel()
 		return nil, ErrNotGitRepo
 	}
-	if err := config.HideWindow(exec.CommandContext(chkCtx, "git", "-C", prj.DisplayPath, "check-ref-format", "--branch", branch)).Run(); err != nil {
+	if err := config.HideWindow(projectGitCommand(chkCtx, "-C", prj.DisplayPath, "check-ref-format", "--branch", branch)).Run(); err != nil {
 		chkCancel()
 		return nil, fmt.Errorf("invalid git branch name: %q", branch)
 	}
@@ -378,7 +396,10 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 	var targetPath string
 	if isDefaultLocation {
 		safeFolder := strings.NewReplacer("/", "-", `\`, "-", " ", "-").Replace(branch)
-		wtBase := defaultWorktreeBaseDir(prj.DisplayPath)
+		wtBase, rootErr := s.worktreeRoot(ctx, prj)
+		if rootErr != nil {
+			return nil, rootErr
+		}
 		if err := os.MkdirAll(wtBase, 0o755); err != nil {
 			return nil, fmt.Errorf("create worktree base dir: %w", err)
 		}
@@ -390,21 +411,34 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 		}
 		targetPath = validated
 	}
+	if _, err := validateCustomWorktreePath(targetPath, prj.CanonicalPath); err != nil {
+		return nil, err
+	}
+	if err := verifyWorktreeLocation(ctx, prj.DisplayPath, targetPath); err != nil {
+		return nil, err
+	}
+	if distro, _, ok := parseWSLPath(prj.DisplayPath); ok {
+		other, _, yes := parseWSLPath(targetPath)
+		if !yes || !strings.EqualFold(distro, other) {
+			return nil, fmt.Errorf("worktree must stay in the repository's WSL distro")
+		}
+	}
 
 	// Prune stale worktrees first if a previous folder was deleted externally.
 	pCtx, pCancel := context.WithTimeout(ctx, 4*time.Second)
 	pArgs := append(gitLongPathArgs(), "-C", prj.DisplayPath, "worktree", "prune")
-	_ = config.HideWindow(exec.CommandContext(pCtx, "git", pArgs...)).Run()
+	_ = config.HideWindow(projectGitCommand(pCtx, pArgs...)).Run()
 	pCancel()
 
 	refCtx, refCancel := context.WithTimeout(ctx, 5*time.Second)
-	branchExists := config.HideWindow(exec.CommandContext(refCtx, "git", "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)).Run() == nil
+	branchExists := config.HideWindow(projectGitCommand(refCtx, "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)).Run() == nil
 	sameNameRemoteRef := "origin/" + branch
-	hasSameNameRemote := !branchExists && config.HideWindow(exec.CommandContext(refCtx, "git", "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/remotes/"+sameNameRemoteRef)).Run() == nil
+	hasSameNameRemote := !branchExists && config.HideWindow(projectGitCommand(refCtx, "-C", prj.DisplayPath, "show-ref", "--verify", "--quiet", "refs/remotes/"+sameNameRemoteRef)).Run() == nil
 	refCancel()
 
 	var recordedBase string
 	var targetOID string
+	var baseRefresh *WorktreeBaseRefresh
 	if !branchExists {
 		effectiveReqBase := baseBranch
 		if effectiveReqBase == "" && hasSameNameRemote {
@@ -414,6 +448,13 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 		recordedBase, targetOID, bErr = resolveWorktreeBaseCommit(ctx, prj.DisplayPath, effectiveReqBase)
 		if bErr != nil {
 			return nil, bErr
+		}
+		settings, settingsErr := s.WorktreeSettings()
+		if settingsErr != nil {
+			return nil, settingsErr
+		}
+		if settings.RefreshBase {
+			targetOID, baseRefresh = refreshWorktreeBase(ctx, prj.DisplayPath, recordedBase, targetOID, branch)
 		}
 	}
 
@@ -439,45 +480,57 @@ func (s *Service) CreateWorktree(ctx context.Context, projectID, branch, baseBra
 		}
 
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		out, addErr := config.HideWindow(exec.CommandContext(cctx, "git", args...)).CombinedOutput()
+		out, addErr := config.HideWindow(projectGitCommand(cctx, args...)).CombinedOutput()
 		cancel()
 		if addErr != nil {
 			return nil, fmt.Errorf("git worktree add failed: %s", strings.TrimSpace(string(out)))
 		}
 		// Warm a background checkout for the next workspace creation!
-		s.EnsureWorktreePreparedAsync(projectID)
 	}
+	defer s.EnsureWorktreePreparedAsync(projectID, recordedBase)
 
 	// Post-creation Git metadata & working tree setup (mirrors Orca's worktree-add.ts):
+	if admin, ok := readWorktreeGitFileAdminDir(targetPath); ok {
+		if err := os.WriteFile(filepath.Join(admin, "tako-managed"), []byte(config.CanonicalizePath(targetPath)), 0600); err != nil {
+			return nil, fmt.Errorf("record workspace ownership: %w", err)
+		}
+	}
 	cfgCtx, cfgCancel := context.WithTimeout(ctx, 5*time.Second)
 	if !branchExists {
 		if recordedBase != "" && recordedBase != "HEAD" {
-			_ = config.HideWindow(exec.CommandContext(cfgCtx, "git", "-C", targetPath, "config", "branch."+branch+".base", recordedBase)).Run()
+			_ = config.HideWindow(projectGitCommand(cfgCtx, "-C", targetPath, "config", "branch."+branch+".base", recordedBase)).Run()
 		}
 		// Mark branch provenance so first-work auto-rename only renames Tako-created creature branches.
-		_ = config.HideWindow(exec.CommandContext(cfgCtx, "git", "-C", targetPath, "config", "branch."+branch+".takoManaged", "true")).Run()
+		_ = config.HideWindow(projectGitCommand(cfgCtx, "-C", targetPath, "config", "branch."+branch+".takoManaged", "true")).Run()
 		if hasSameNameRemote && (baseBranch == "" || baseBranch == sameNameRemoteRef) {
-			_ = config.HideWindow(exec.CommandContext(cfgCtx, "git", "-C", targetPath, "branch", "--set-upstream-to="+sameNameRemoteRef, branch)).Run()
+			_ = config.HideWindow(projectGitCommand(cfgCtx, "-C", targetPath, "branch", "--set-upstream-to="+sameNameRemoteRef, branch)).Run()
 		}
 	}
-	_ = config.HideWindow(exec.CommandContext(cfgCtx, "git", "-C", targetPath, "config", "push.autoSetupRemote", "true")).Run()
+	_ = config.HideWindow(projectGitCommand(cfgCtx, "-C", targetPath, "config", "push.autoSetupRemote", "true")).Run()
 	cfgCancel()
 
 	// Copy .worktreeinclude files (e.g. .env) and link configured sharedDirectories into the new worktree.
-	applyWorktreeMaterializedPaths(ctx, prj.DisplayPath, targetPath)
+	copySettings, copySettingsErr := s.WorktreeSettings()
+	if copySettingsErr != nil {
+		return nil, copySettingsErr
+	}
+	copyReport, warnings := applyWorktreeMaterializedPaths(ctx, prj.DisplayPath, targetPath, copySettings)
 
 	wts, err := s.scanWorktreesUncached(ctx, projectID)
-	if err != nil {
-		return nil, err
-	}
 	targetCanon := config.CanonicalizePath(targetPath)
 	for _, wt := range wts {
 		if wt.CanonicalPath == targetCanon {
 			cp := wt
+			cp.BaseRefresh = baseRefresh
+			cp.CopyReport = copyReport
+			cp.Warnings = warnings
 			return &cp, nil
 		}
 	}
 	return &Worktree{
+		IsManaged:   true,
+		BaseRefresh: baseRefresh,
+		CopyReport:  copyReport, Warnings: warnings,
 		Path:          targetPath,
 		CanonicalPath: targetCanon,
 		Name:          filepath.Base(targetPath),
@@ -496,7 +549,7 @@ func countGitDirty(ctx context.Context, dir string, toleratedSharedDirs []string
 	cctx, cancel := context.WithTimeout(ctx, 2500*time.Millisecond)
 	defer cancel()
 	args := append(gitLongPathArgs(), "-C", dir, "status", "--porcelain=v1", "-z")
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", args...)).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, args...)).Output()
 	if err != nil || len(out) == 0 {
 		return 0
 	}

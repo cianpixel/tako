@@ -131,7 +131,11 @@ export const TAKO_WORKSPACE_NAMES = [
 
 export function normalizePathKey(p?: string | null): string {
   if (!p) return '';
-  return p.trim().replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+  const path = p.trim().replace(/[\\/]+$/, '').replace(/\\/g, '/');
+  const wsl = path.match(/^\/\/(?:wsl\.localhost|wsl\$)\/(.+)$/i);
+  if (wsl) return `\\\\wsl.localhost\\${wsl[1].replace(/\//g, '\\')}`;
+  const normalized = path.replace(/\//g, '\\');
+  return path.startsWith('/') && !path.startsWith('//') ? normalized : normalized.toLowerCase();
 }
 
 export function pathsMatch(a?: string | null, b?: string | null): boolean {

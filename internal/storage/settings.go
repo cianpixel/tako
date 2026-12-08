@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/tako-dev/tako/internal/config"
 )
 
 // ListSettings returns all key/value JSON entries persisted in the SQLite settings table.
@@ -124,7 +126,13 @@ func NormalizePathKey(p string) string {
 	}
 	s = strings.ReplaceAll(s, "\\", "/")
 	s = strings.TrimRight(s, "/")
-	return strings.ToLower(s)
+	if wsl, ok := config.NormalizeWSLPath(s); ok {
+		return wsl
+	}
+	if strings.HasPrefix(s, "/") && !strings.HasPrefix(s, "//") {
+		return strings.ReplaceAll(s, "/", `\`)
+	}
+	return strings.ToLower(strings.ReplaceAll(s, "/", `\`))
 }
 
 // GetWorktreeCodexAccountID resolves the per-worktree Codex account override stored under
@@ -146,6 +154,11 @@ func (d *DB) GetWorktreeCodexAccountID(cwd string) string {
 	}
 	if entry, found := metaMap[key]; found && strings.TrimSpace(entry.AccountID) != "" {
 		return strings.TrimSpace(entry.AccountID)
+	}
+	for path, entry := range metaMap {
+		if NormalizePathKey(path) == key && strings.TrimSpace(entry.AccountID) != "" {
+			return strings.TrimSpace(entry.AccountID)
+		}
 	}
 	return ""
 }

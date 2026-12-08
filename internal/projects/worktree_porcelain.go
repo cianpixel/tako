@@ -2,6 +2,7 @@ package projects
 
 import (
 	"bytes"
+	"github.com/tako-dev/tako/internal/config"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -142,7 +143,7 @@ func (e porcelainWorktreeEntry) isPreparation() bool {
 }
 
 // parseWorktreePorcelain parses `git worktree list --porcelain -z` (or newline-delimited `--porcelain`).
-func parseWorktreePorcelain(raw []byte, nulDelimited bool) []porcelainWorktreeEntry {
+func parseWorktreePorcelain(raw []byte, nulDelimited bool, repoPaths ...string) []porcelainWorktreeEntry {
 	if len(raw) == 0 {
 		return nil
 	}
@@ -174,6 +175,9 @@ func parseWorktreePorcelain(raw []byte, nulDelimited bool) []porcelainWorktreeEn
 		case strings.HasPrefix(tok, "worktree "):
 			flush()
 			p := decodeGitCQuotedPath(strings.TrimPrefix(tok, "worktree "))
+			if runtime.GOOS == "windows" && len(repoPaths) > 0 {
+				p = wslHostPath(repoPaths[0], p)
+			}
 			cur = &porcelainWorktreeEntry{Path: p}
 		case cur != nil && strings.HasPrefix(tok, "HEAD "):
 			cur.Head = strings.TrimSpace(strings.TrimPrefix(tok, "HEAD "))
@@ -271,10 +275,22 @@ func readWorktreeGitFileAdminDir(worktreePath string) (string, bool) {
 		return "", false
 	}
 	target = filepath.FromSlash(target)
+	if runtime.GOOS == "windows" {
+		target = wslHostPath(worktreePath, target)
+	}
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(worktreePath, target)
 	}
 	return filepath.Clean(target), true
+}
+
+func isManagedWorktree(path string) bool {
+	admin, ok := readWorktreeGitFileAdminDir(path)
+	if !ok {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(admin, "tako-managed"))
+	return err == nil && string(raw) == config.CanonicalizePath(path)
 }
 
 func readWorktreeLockReasonFromAdmin(adminDir string) (locked bool, reason string) {

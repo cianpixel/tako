@@ -26,6 +26,7 @@ api.listAccounts = async () => ({items:[]});
 api.listSessions = async () => ({items:[]});
 api.putSetting = async () => ({});
 api.removeWorktree = async (...args) => {state.removed.push(args);return {};};
+api.checkWorktreeRemoval = async () => ({requires_force:false});
 api.workspaceGitStatus = async () => ({staged:[],unstaged:[],untracked:[],committed:[],branch:'feature',ahead:0,behind:0});
 api.openExternalTerminal = async (...args) => {state.opened.push(args);return {};};
 const client = new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});

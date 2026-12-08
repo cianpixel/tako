@@ -52,6 +52,15 @@ func TestFirstWorkBranchAutoRenameEndToEnd(t *testing.T) {
 	// Disable external AI CLI in unit test so deterministic fallback slug runs cleanly without network/CLI dependency.
 	_ = db.SetSetting("app_settings", json.RawMessage(`{"sourceControlAi":{"enabled":false}}`))
 
+	worktreeSettings := projects.DefaultWorktreeSettings()
+	worktreeSettings.WorkspaceDir = filepath.Join(tmp, "workspaces")
+	worktreeJSON, err := json.Marshal(worktreeSettings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetSetting("worktree_settings", worktreeJSON); err != nil {
+		t.Fatal(err)
+	}
 	prjSvc := projects.NewService(db.SQL)
 	srv := &Server{
 		DB:       db,

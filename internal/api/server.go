@@ -229,6 +229,11 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/projects/{id}/worktrees", s.handleListWorktrees)
 	apiMux.HandleFunc("POST /api/v1/projects/{id}/worktrees", s.handleCreateWorktree)
 	apiMux.HandleFunc("POST /api/v1/projects/{id}/worktrees/prepare", s.handlePrepareWorktree)
+	apiMux.HandleFunc("POST /api/v1/projects/{id}/worktrees/removal-check", s.handleCheckWorktreeRemoval)
+	apiMux.HandleFunc("GET /api/v1/worktree-settings", s.handleGetWorktreeSettings)
+	apiMux.HandleFunc("PUT /api/v1/worktree-settings", s.handlePutWorktreeSettings)
+	apiMux.HandleFunc("GET /api/v1/projects/{id}/worktree-options", s.handleGetWorktreeOptions)
+	apiMux.HandleFunc("PUT /api/v1/projects/{id}/worktree-options", s.handlePutWorktreeOptions)
 	apiMux.HandleFunc("DELETE /api/v1/projects/{id}/worktrees", s.handleDeleteWorktree)
 	apiMux.HandleFunc("GET /api/v1/projects/{id}/branches", s.handleListBranches)
 

@@ -4,6 +4,7 @@ import { AlertTriangle, FolderGit2, Loader2, Trash2, X } from 'lucide-react';
 import { api, Worktree } from '../api/client';
 import { useTranslation } from '../i18n';
 import { pushSyncedPref } from '../utils/syncedPrefs';
+import { showAlert } from './AppDialog';
 
 const SKIP_CLEAN_DELETE_KEY = 'tako_skip_clean_wt_delete_confirm_v1';
 
@@ -31,6 +32,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
   onDeleted,
 }) => {
   const { t } = useTranslation();
+  const titleId = React.useId();
   const [force, setForce] = useState(false);
   const [dontAskClean, setDontAskClean] = useState(() => shouldSkipCleanWorktreeDeleteConfirm());
   const [busy, setBusy] = useState(false);
@@ -41,6 +43,11 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
     queryFn: () => api.workspaceGitStatus(worktree!.path),
     enabled: Boolean(worktree?.path),
     staleTime: 0,
+  });
+  const removalQ = useQuery({
+    queryKey: ['worktree-removal-check', projectId, worktree?.path],
+    queryFn: () => api.checkWorktreeRemoval(projectId, worktree!.path),
+    enabled: Boolean(worktree?.path), staleTime: 0, retry: false,
   });
 
   useEffect(() => {
@@ -77,12 +84,18 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
   const totalDirty = st
     ? stagedCount + unstagedCount + untrackedCount
     : worktree.dirty_count;
-  const isDirty = totalDirty > 0;
+  const isDirty = totalDirty > 0 || Boolean(removalQ.data?.requires_force);
 
   const executeDelete = async (useForce: boolean) => {
     setBusy(true);
     setError(null);
     try {
+      const check = await api.checkWorktreeRemoval(projectId, worktree.path, useForce);
+      if (check.requires_force) {
+        setError(check.reason || 'This worktree requires explicit force-delete confirmation.');
+        void removalQ.refetch();
+        return;
+      }
       if (!isDirty) {
         try {
           if (dontAskClean) {
@@ -99,15 +112,16 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
       for (const tid of runningTerminalIds) {
         await api.killTerminal(tid).catch(() => {});
       }
-      await api.removeWorktree(projectId, worktree.path, useForce);
+      const result = await api.removeWorktree(projectId, worktree.path, useForce);
       onDeleted(worktree);
       onClose();
+      if (result.preserved_branch) {
+        void showAlert({ title: t('worktree.commitsPreserved', 'Commits preserved'), description: result.preserved_branch.branch });
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       setError(msg);
-      if (!useForce && /modified|untracked|dirty|locked|submodule|--force/i.test(msg)) {
-        setForce(true);
-      }
+      void removalQ.refetch();
     } finally {
       setBusy(false);
     }
@@ -119,13 +133,16 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
       onClick={() => !busy && onClose()}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
         className="w-full max-w-md rounded-xl tako-dialog overflow-hidden text-xs text-[#e5e5e5]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-3 border-b border-white/[0.08]">
           <div className="flex items-center gap-2 min-w-0">
             <Trash2 className="w-4 h-4 text-rose-400 shrink-0" />
-            <h3 className="text-sm font-semibold text-[#f0f0f0] truncate">
+            <h3 id={titleId} className="text-sm font-semibold text-[#f0f0f0] truncate">
               {t('worktree.deleteTitle', 'Delete Worktree?')}
             </h3>
           </div>
@@ -157,7 +174,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
           </div>
 
           {/* Live uncommitted changes summary */}
-          {statusQ.isLoading ? (
+          {statusQ.isLoading || removalQ.isLoading ? (
             <div className="flex items-center gap-2 text-[11px] text-[#acacac]">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
               <span>{t('worktree.checkingChanges', 'Checking uncommitted changes…')}</span>
@@ -167,7 +184,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
               <div className="flex items-center gap-1.5 font-medium text-amber-300">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>
-                  {t('worktree.dirtyWarning', 'This worktree has {{count}} uncommitted changes', {
+                  {removalQ.data?.reason || t('worktree.dirtyWarning', 'This worktree has {{count}} uncommitted changes', {
                     count: totalDirty,
                   })}
                 </span>
@@ -217,9 +234,9 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
             </label>
           </div>
 
-          {error && (
-            <p className="text-[11px] leading-4 text-[#f14c4c] break-words [overflow-wrap:anywhere]">
-              {error}
+          {(error || removalQ.error) && (
+            <p role="alert" className="text-[11px] leading-4 text-[#f14c4c] break-words [overflow-wrap:anywhere]">
+              {error || removalQ.error?.message}
             </p>
           )}
         </div>
@@ -235,7 +252,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
           </button>
           <button
             type="button"
-            disabled={busy || statusQ.isLoading || (isDirty && !force)}
+            disabled={busy || statusQ.isLoading || removalQ.isFetching || removalQ.isError || (isDirty && !force)}
             onClick={() => void executeDelete(force)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-medium cursor-pointer transition-colors"
           >

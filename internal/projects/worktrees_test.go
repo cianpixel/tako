@@ -63,6 +63,8 @@ func TestCreatureNamingHelpers(t *testing.T) {
 
 func TestWorktreeLifecycleIncludePrewarmAndBranchCleanup(t *testing.T) {
 	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 	db, err := storage.Open(filepath.Join(tmp, "tako.sqlite"))
 	if err != nil {
 		t.Fatalf("open db: %v", err)
@@ -115,8 +117,8 @@ func TestWorktreeLifecycleIncludePrewarmAndBranchCleanup(t *testing.T) {
 	}
 
 	// 1. Pre-warm a background checkout and verify ListWorktrees hides it!
-	slot := svc.getPrepSlot(prj.ID)
-	if err := svc.prepareWorktreeSync(ctx, prj.ID, slot); err != nil {
+	slot, prepErr := svc.prepareWorktreeSync(ctx, prj.ID, "")
+	if err := prepErr; err != nil {
 		t.Fatalf("prepareWorktreeSync: %v", err)
 	}
 	if slot.prepPath == "" {

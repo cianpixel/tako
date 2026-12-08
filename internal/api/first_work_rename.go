@@ -11,6 +11,7 @@ import (
 
 	"github.com/tako-dev/tako/internal/config"
 	"github.com/tako-dev/tako/internal/projects"
+	"github.com/tako-dev/tako/internal/storage"
 )
 
 const (
@@ -402,10 +403,7 @@ func resolveUniqueBranchName(ctx context.Context, cwd, slug, currentBranch strin
 }
 
 func normalizeUIMetaPathKey(p string) string {
-	s := strings.TrimSpace(p)
-	s = strings.TrimRight(s, `\/`)
-	s = strings.ReplaceAll(s, "/", `\`)
-	return strings.ToLower(s)
+	return storage.NormalizePathKey(p)
 }
 
 // syncWorktreeMetaDisplayNameOnRename updates worktree_meta[key].displayName in SQLite (and broadcasts settings.updated)

@@ -32,11 +32,15 @@ type Project struct {
 }
 
 type Service struct {
-	db        *sql.DB
-	prepMu    sync.Mutex
-	prepSlots map[string]*preparedWorktreeSlot
-	scanMu    sync.Mutex
-	inflight  map[string]*inflightWorktreeScan
+	worktreeMu    sync.Mutex
+	worktreeLocks map[string]chan struct{}
+	db            *sql.DB
+	prepMu        sync.Mutex
+	prepTrimMu    sync.Mutex
+	preparations  map[string]*preparedWorktreeEntry
+	baseFetches   map[string]time.Time
+	scanMu        sync.Mutex
+	inflight      map[string]*inflightWorktreeScan
 }
 
 func NewService(db *sql.DB) *Service {
@@ -189,7 +193,12 @@ func (s *Service) Update(id string, name *string, defaultAccID *string, clearDef
 }
 
 func (s *Service) Delete(id string) error {
-	s.DiscardProjectPreparations(context.Background(), id)
+	release, err := s.lockWorktreeOperations(context.Background(), id)
+	if err != nil {
+		return err
+	}
+	defer release()
+	s.discardProjectPreparations(context.Background(), id)
 	res, err := s.db.Exec(`DELETE FROM projects WHERE id=?`, id)
 	if err != nil {
 		return err
@@ -208,12 +217,12 @@ func detectGitInfo(ctx context.Context, dir string) (branch string, dirty bool) 
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	out, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")).Output()
+	out, err := config.HideWindow(projectGitCommand(cctx, "-C", dir, "rev-parse", "--abbrev-ref", "HEAD")).Output()
 	if err != nil {
 		return "", false
 	}
 	branch = strings.TrimSpace(string(out))
-	st, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", dir, "status", "--porcelain")).Output()
+	st, err := config.HideWindow(projectGitCommand(cctx, "-C", dir, "status", "--porcelain")).Output()
 	if err == nil && len(strings.TrimSpace(string(st))) > 0 {
 		dirty = true
 	}
@@ -245,26 +254,26 @@ func isGitRepoDir(ctx context.Context, dir string) bool {
 	}
 	cctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return config.HideWindow(exec.CommandContext(cctx, "git", "-C", dir, "rev-parse", "--git-dir")).Run() == nil
+	return config.HideWindow(projectGitCommand(cctx, "-C", dir, "rev-parse", "--git-dir")).Run() == nil
 }
 
 var ignoredNestedDirs = map[string]bool{
-	".git":         true,
-	"node_modules": true,
-	"vendor":       true,
-	"dist":         true,
-	"build":        true,
-	".next":        true,
-	".nuxt":        true,
-	".svelte-kit":  true,
-	".turbo":       true,
-	"target":       true,
-	"out":          true,
-	"bin":          true,
-	"obj":          true,
-	".venv":        true,
-	"venv":         true,
-	"__pycache__":  true,
+	".git":            true,
+	"node_modules":    true,
+	"vendor":          true,
+	"dist":            true,
+	"build":           true,
+	".next":           true,
+	".nuxt":           true,
+	".svelte-kit":     true,
+	".turbo":          true,
+	"target":          true,
+	"out":             true,
+	"bin":             true,
+	"obj":             true,
+	".venv":           true,
+	"venv":            true,
+	"__pycache__":     true,
 	".tako-worktrees": true,
 }
 
@@ -590,7 +599,7 @@ func (s *Service) CloneFromURL(ctx context.Context, rawURL, destination, customF
 
 	cctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
-	cmd := config.HideWindow(exec.CommandContext(cctx, "git", "clone", "--", rawURL, targetPath))
+	cmd := config.HideWindow(projectGitCommand(cctx, "clone", "--", rawURL, targetPath))
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return nil, fmt.Errorf("git clone failed: %s", strings.TrimSpace(string(out)))
@@ -637,14 +646,14 @@ func (s *Service) CreateNewRepo(ctx context.Context, parentPath, name string) (*
 
 	cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	if out, err := config.HideWindow(exec.CommandContext(cctx, "git", "-C", targetPath, "init")).CombinedOutput(); err != nil {
+	if out, err := config.HideWindow(projectGitCommand(cctx, "-C", targetPath, "init")).CombinedOutput(); err != nil {
 		if createdDir {
 			_ = os.RemoveAll(targetPath)
 		}
 		return nil, fmt.Errorf("git init failed: %s", strings.TrimSpace(string(out)))
 	}
 
-	commitCmd := config.HideWindow(exec.CommandContext(cctx, "git", "-C", targetPath, "commit", "--allow-empty", "-m", "Initial commit"))
+	commitCmd := config.HideWindow(projectGitCommand(cctx, "-C", targetPath, "commit", "--allow-empty", "-m", "Initial commit"))
 	if out, err := commitCmd.CombinedOutput(); err != nil {
 		msg := strings.TrimSpace(string(out))
 		if strings.Contains(strings.ToLower(msg), "please tell me who you are") || strings.Contains(strings.ToLower(msg), "user.email") {

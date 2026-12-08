@@ -61,7 +61,30 @@ export interface CloneTargetCheckResult {
   suggested_folder_name?: string;
 }
 
+export interface WorktreeSettings {
+  workspace_dir: string;
+  nest_workspaces: boolean;
+  preparation_limit: number;
+  refresh_base: boolean;
+  copy_max_bytes: number;
+  copy_max_entries: number;
+  copy_timeout_seconds: number;
+}
+export interface WorktreePathOverride {
+  base_branch?: string;
+  workspace_dir: string;
+  nest_workspaces?: boolean;
+}
+export interface WorktreeOptions {
+  override: WorktreePathOverride;
+  workspace_root: string;
+}
+
 export interface Worktree {
+  is_managed?: boolean;
+  warnings?: string[];
+  base_refresh?: { status: string; base: string; message?: string };
+  copy_report?: { copied_bytes: number; copied_entries: number; skipped?: string[] };
   path: string;
   canonical_path: string;
   name: string;
@@ -724,10 +747,18 @@ export const api = {
   listWorktrees: (projectId: string) => request<{ items: Worktree[] }>(`/api/v1/projects/${projectId}/worktrees`),
   listBranches: (projectId: string) =>
     request<{ items: string[]; remote_items?: string[] }>(`/api/v1/projects/${projectId}/branches`),
-  prepareWorktree: (projectId: string) =>
-    request<{ status: string }>(`/api/v1/projects/${projectId}/worktrees/prepare`, { method: 'POST' }),
+  prepareWorktree: (projectId: string, baseBranch = '') =>
+    request<{ status: string }>(`/api/v1/projects/${projectId}/worktrees/prepare`, { method: 'POST', body: JSON.stringify({ base_branch: baseBranch }) }),
+  getWorktreeSettings: () => request<WorktreeSettings>('/api/v1/worktree-settings'),
+  putWorktreeSettings: (settings: WorktreeSettings) => request<WorktreeSettings>('/api/v1/worktree-settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  getWorktreeOptions: (projectId: string) => request<WorktreeOptions>(`/api/v1/projects/${projectId}/worktree-options`),
+  putWorktreeOptions: (projectId: string, override: WorktreePathOverride) => request<WorktreeOptions>(`/api/v1/projects/${projectId}/worktree-options`, { method: 'PUT', body: JSON.stringify(override) }),
   createWorktree: (projectId: string, body: { branch: string; base_branch?: string; path?: string }) =>
     request<Worktree>(`/api/v1/projects/${projectId}/worktrees`, { method: 'POST', body: JSON.stringify(body) }),
+  checkWorktreeRemoval: (projectId: string, path: string, force = false) =>
+    request<{ requires_force: boolean; reason?: string }>(`/api/v1/projects/${projectId}/worktrees/removal-check`, {
+      method: 'POST', body: JSON.stringify({ path, force }),
+    }),
   removeWorktree: (projectId: string, path: string, force = false) =>
     request<RemoveWorktreeResult>(`/api/v1/projects/${projectId}/worktrees`, {
       method: 'DELETE',

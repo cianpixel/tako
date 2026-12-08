@@ -364,3 +364,27 @@ body.tako-dragging-grabbing,
 body.tako-dragging-grabbing * {
   cursor: grabbing !important;
 }
+
+/* Worktree composer and settings follow Orca's compact, neutral form hierarchy. */
+.wt-label { font-size: 12px; font-weight: 500; color: var(--fg-secondary); }
+.wt-input { min-height: 34px; border: 1px solid var(--border-default); border-radius: 6px; background: var(--bg-canvas); color: var(--fg-primary); padding: 7px 10px; font-size: 12px; }
+.wt-input::placeholder { color: var(--fg-muted); }
+.wt-picker { border-radius: 6px; border-color: var(--border-default); background: var(--bg-canvas); font-size: 12px; }
+.wt-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; color: var(--fg-secondary); cursor: pointer; }
+.wt-icon-button:hover, .wt-outline:hover, .wt-disclosure:hover { background: var(--bg-hover); color: var(--fg-primary); }
+.wt-disclosure { display: flex; align-items: center; gap: 6px; border-radius: 4px; color: var(--fg-secondary); font-size: 12px; cursor: pointer; min-height: 28px; }
+.wt-primary, .wt-outline { display: inline-flex; justify-content: center; align-items: center; gap: 7px; min-height: 32px; padding: 5px 12px; border-radius: 6px; font-size: 12px; font-weight: 500; cursor: pointer; }
+.wt-primary { background: var(--fg-primary); color: var(--bg-canvas); }
+.wt-outline { border: 1px solid var(--border-default); color: var(--fg-primary); }
+.wt-primary:disabled, .wt-outline:disabled, .wt-icon-button:disabled { opacity: .45; cursor: default; }
+.worktree-composer :focus-visible, .worktree-settings :focus-visible { outline: 2px solid var(--fg-secondary); outline-offset: 2px; }
+.wt-settings-group { border-radius: 10px; background: var(--bg-surface); padding: 0 20px; box-shadow: inset 0 0 0 1px var(--border-default); }
+.wt-settings-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 12px 0; }
+.wt-settings-row + .wt-settings-row { border-top: 1px solid var(--border-subtle); }
+.wt-settings-row > div { min-width: 0; }
+.wt-help { font-size: 12px; line-height: 1.5; color: var(--fg-secondary); }
+.wt-switch { width: 32px; height: 18px; flex-shrink: 0; border-radius: 999px; padding: 2px; background: var(--bg-secondary); border: 1px solid var(--border-strong); cursor: pointer; }
+.wt-switch > span { display: block; width: 12px; height: 12px; border-radius: 50%; background: var(--fg-secondary); transform: translateX(0); }
+.wt-switch[aria-checked="true"] { background: var(--fg-primary); }
+.wt-switch[aria-checked="true"] > span { background: var(--bg-canvas); transform: translateX(14px); }
+@media (pointer: coarse) { .wt-icon-button, .wt-outline, .wt-primary, .wt-disclosure, .wt-picker, .wt-input { min-height: 44px; } .wt-switch { position: relative; } .wt-switch::before { content: ''; position: absolute; inset: -13px -6px; } }

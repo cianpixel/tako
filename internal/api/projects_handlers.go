@@ -1,8 +1,9 @@
-﻿package api
+package api
 
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -241,7 +242,16 @@ func (s *Server) handlePrepareWorktree(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "NOT_FOUND", err.Error())
 		return
 	}
-	s.Projects.EnsureWorktreePreparedAsync(id)
+	var body struct {
+		BaseBranch string `json:"base_branch"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(io.LimitReader(r.Body, 8192)).Decode(&body); err != nil && err != io.EOF {
+			writeErr(w, 400, "INVALID_JSON", err.Error())
+			return
+		}
+	}
+	s.Projects.EnsureWorktreePreparedAsync(id, body.BaseBranch)
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "warming"})
 }
 
@@ -267,6 +277,27 @@ func (s *Server) handleCreateWorktree(w http.ResponseWriter, r *http.Request) {
 	}
 	s.Events.Publish("project.updated", map[string]string{"id": id, "worktree": wt.Path})
 	writeJSON(w, http.StatusCreated, wt)
+}
+
+func (s *Server) handleCheckWorktreeRemoval(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Path  string `json:"path"`
+		Force bool   `json:"force"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Path == "" {
+		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "path is required")
+		return
+	}
+	err := s.Projects.CheckWorktreeRemoval(r.Context(), r.PathValue("id"), body.Path, body.Force)
+	if errors.Is(err, projects.ErrWorktreeDirty) || errors.Is(err, projects.ErrWorktreeLocked) || errors.Is(err, projects.ErrWorktreeSubmodule) {
+		writeJSON(w, http.StatusOK, map[string]any{"requires_force": true, "reason": err.Error()})
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "WORKTREE_CHECK_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requires_force": false})
 }
 
 func (s *Server) handleDeleteWorktree(w http.ResponseWriter, r *http.Request) {
@@ -307,4 +338,3 @@ func (s *Server) handleDeleteWorktree(w http.ResponseWriter, r *http.Request) {
 	})
 	writeJSON(w, http.StatusOK, res)
 }
-
