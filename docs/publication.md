@@ -1,12 +1,12 @@
 # Public release checklist
 
 Repository preparation is separate from publishing. This checklist does not change
-repository visibility or establish a license or security support commitment.
+repository visibility or establish a security support commitment.
 
 ## Pending maintainer decisions
 
-- [ ] Select a source-code license and add the corresponding root `LICENSE`.
-  The maintainer has explicitly deferred this choice.
+- [x] Select MIT and add the corresponding root [LICENSE](../LICENSE), copyright
+  2026 Cian. Third-party components retain their respective licenses.
 - [ ] Review the provenance and redistribution terms of code, icons, fonts and
   assets, including the external references recorded in
   [the mobile implementation notes](architecture/hub-mobile-orca.md).

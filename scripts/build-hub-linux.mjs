@@ -10,6 +10,9 @@ const full = path.join(root, 'output/botkeep-linux-amd64');
 const web = path.join(root, 'output/botkeep-web-upload');
 fs.mkdirSync(full, { recursive: true });
 fs.mkdirSync(web, { recursive: true });
+for (const output of [full, web]) {
+  fs.copyFileSync(path.join(root, 'LICENSE'), path.join(output, 'LICENSE'));
+}
 const binary = path.join(full, 'tako-hub');
 const build = spawnSync('go', ['build', '-trimpath', '-ldflags', '-s -w', '-o', binary, './cmd/tako-hub'], {
   cwd: root,

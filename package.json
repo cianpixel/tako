@@ -1,6 +1,7 @@
 {
   "name": "tako",
   "private": true,
+  "license": "MIT",
   "version": "0.1.0",
   "scripts": {
     "dev": "node ./scripts/run-powershell.mjs ./scripts/dev-desktop.ps1",

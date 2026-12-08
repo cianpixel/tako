@@ -1,7 +1,7 @@
 # Contributing to Tako
 
-Tako is being prepared for public release. The project license is still undecided;
-check with the maintainer before contributing code intended for redistribution.
+Tako uses the [MIT License](LICENSE). Contributions should use the same license;
+preserve the applicable copyright and license notices for third-party material.
 
 ## Development
 

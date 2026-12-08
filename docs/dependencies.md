@@ -100,7 +100,9 @@ directory is safe and does not delete Go's compiler cache. Scripts never use
 `go clean -cache`. Test cache invalidation with
 `node --test scripts/build-cache.test.mjs`.
 
-The collector inventories runtime Go packages, the Go runtime, shipped fonts and pnpm production
+The collector copies Tako's root MIT `LICENSE` into the notice output, so Windows
+installers include the application license alongside third-party notices.
+It inventories runtime Go packages, the Go runtime, shipped fonts and pnpm production
 dependencies. Windows desktop dependencies are included with `--desktop`.
 Bundled releases also include Microsoft's license and manifest. Missing license
 texts fail packaging. `go-localereader v0.0.1` omits its license file; its

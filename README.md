@@ -114,7 +114,7 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) for checks and development conventions,
 Windows is the desktop build target exercised by CI; other platforms should not
 be assumed to have equivalent desktop coverage.
 
-The project is being prepared for public release. A source-code license has **not
-been selected**. Third-party licenses and notices apply to their respective
-components; they do not license Tako itself. Remaining publication decisions are
-tracked in the [publication checklist](docs/publication.md).
+Tako is licensed under the [MIT License](LICENSE), copyright 2026 Cian.
+Third-party components retain their respective licenses and notices, included
+with packaged Windows installers. Remaining publication decisions are tracked
+in the [publication checklist](docs/publication.md).

@@ -225,6 +225,13 @@ func (r repository) notices(output string, bundled, desktop bool) error {
 	if err := os.MkdirAll(output, 0o755); err != nil {
 		return err
 	}
+	projectLicense, err := os.ReadFile(r.path("LICENSE"))
+	if err != nil {
+		return fmt.Errorf("read Tako license: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(output, "LICENSE"), projectLicense, 0o644); err != nil {
+		return err
+	}
 	c := collector{repo: r, output: output, seen: make(map[string]bool)}
 	if err := c.collectGo(desktop); err != nil {
 		return err
