@@ -1,3 +1,4 @@
+import {useDocumentVisible} from '../../hooks/useDocumentVisible';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useSyncExternalStore } from 'react';
 import { api, type WorkspaceTreeEntry } from '../../api/client';
@@ -35,6 +36,7 @@ export function useExplorerState(cwd: string) {
 }
 export type ExplorerRow = { entry: WorkspaceTreeEntry; depth: number; kind: 'entry' | 'loading' | 'error' | 'empty'; message?: string };
 export function useExplorerTree(cwd: string, state: ExplorerState) {
+  const visibleDocument=useDocumentVisible();
   const qc = useQueryClient();
   const expanded = useMemo(() => new Set(state.expanded), [state.expanded]);
   const visible = (entry: WorkspaceTreeEntry) => (state.showDotfiles || !entry.hidden) && (state.showIgnored || !entry.ignored);
@@ -50,7 +52,7 @@ export function useExplorerTree(cwd: string, state: ExplorerState) {
   if (state.rootOpen && showingTree) visit('');
   const queries = useQueries({
     queries: directories.map(path => ({
-      queryKey: ['workspace-tree', cwd, path], queryFn: () => api.workspaceTree(cwd, path), enabled: !!cwd && showingTree,
+      queryKey: ['workspace-tree', cwd, path], queryFn: () => api.workspaceTree(cwd, path), enabled: visibleDocument && !!cwd && showingTree,refetchOnWindowFocus:true,
       staleTime: 15_000, gcTime: 10 * 60_000,
     }))
   });

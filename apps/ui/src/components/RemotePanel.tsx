@@ -1,3 +1,4 @@
+import {useDocumentVisible} from '../hooks/useDocumentVisible';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
@@ -24,6 +25,7 @@ import {
 } from 'lucide-react';
 
 export const RemotePanel: React.FC = () => {
+  const visible=useDocumentVisible();
   const qc = useQueryClient();
   const { t } = useTranslation();
   const isRemoteP2PViewer = p2pSession.isActive();
@@ -36,6 +38,7 @@ export const RemotePanel: React.FC = () => {
 
   const { data: hubStatus, refetch: refetchHub } = useQuery({
     queryKey: ['remote-hub-status'],
+    enabled:visible,staleTime:5_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     queryFn: api.getHubStatus,
     refetchInterval: (q) => (q.state.data?.pending_user_code ? 2200 : 10000),
   });

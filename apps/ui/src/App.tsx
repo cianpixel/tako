@@ -1,3 +1,6 @@
+import {loadFileViewerPane,loadDiffViewerPane,warmEditorOnIntent} from './utils/editorPrewarm';
+import {useVisibilityCatchUp} from './hooks/useVisibilityCatchUp';
+import {useDocumentVisible} from './hooks/useDocumentVisible';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -7,6 +10,8 @@ import {
   type WorkspacePathChange,
   type WorkspaceDiffTarget,
 } from './api/client';
+import {loadResumeAccountModal,loadCommandPalette,loadCreateWorktreeModal,loadFolderPickerModal,loadSettingsModal,loadTabLauncherMenu,appModalWarmers,onCodeIntent} from './utils/uiCodeLoaders';
+import {scheduleIdlePrewarm} from './utils/idlePrewarm';
 import { DeferredTerminalView } from './components/DeferredTerminalView';
 import { markStartup, releaseStartupBackground, useStartupBackground } from './utils/startup';
 import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
@@ -29,30 +34,14 @@ import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
 
-const ResumeAccountModal = lazy(() =>
-  import('./components/ResumeAccountModal').then((m) => ({ default: m.ResumeAccountModal })),
-);
-const CommandPalette = lazy(() =>
-  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette })),
-);
-const CreateWorktreeModal = lazy(() =>
-  import('./components/CreateWorktreeModal').then((m) => ({ default: m.CreateWorktreeModal })),
-);
-const FolderPickerModal = lazy(() =>
-  import('./components/FolderPickerModal').then((m) => ({ default: m.FolderPickerModal })),
-);
-const SettingsModal = lazy(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal })),
-);
-const TabLauncherMenu = lazy(() =>
-  import('./components/TabLauncherMenu').then((m) => ({ default: m.TabLauncherMenu })),
-);
-const FileViewerPane = lazy(() =>
-  import('./components/editor/FileViewerPane').then((m) => ({ default: m.FileViewerPane })),
-);
-const DiffViewerPane = lazy(() =>
-  import('./components/editor/DiffViewerPane').then((m) => ({ default: m.DiffViewerPane })),
-);
+const ResumeAccountModal=lazy(loadResumeAccountModal);
+const CommandPalette=lazy(loadCommandPalette);
+const CreateWorktreeModal=lazy(loadCreateWorktreeModal);
+const FolderPickerModal=lazy(loadFolderPickerModal);
+const SettingsModal=lazy(loadSettingsModal);
+const TabLauncherMenu=lazy(loadTabLauncherMenu);
+const FileViewerPane=lazy(loadFileViewerPane);
+const DiffViewerPane=lazy(loadDiffViewerPane);
 const CombinedDiffPane = lazy(() =>
   import('./components/editor/CombinedDiffPane').then((m) => ({ default: m.CombinedDiffPane })),
 );
@@ -135,6 +124,8 @@ function loadTabMeta(): Record<string, TabUIMeta> {
 }
 
 export default function App() {
+  useVisibilityCatchUp();
+  const visible=useDocumentVisible();
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
@@ -306,7 +297,8 @@ export default function App() {
   const healthQ = useQuery({
     queryKey: ['health', activeP2PHostId ?? 'direct'],
     queryFn: api.health,
-    enabled: true,
+    enabled: visible,
+    staleTime:15_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     retry: (failureCount, err) => {
       const e = err as { status?: number; code?: string } | null;
       if (e?.status === 401 || e?.status === 403 || e?.code === 'HUB_ONLY') return false;
@@ -321,13 +313,16 @@ export default function App() {
   const isAuthed = healthQ.isSuccess;
 
   const backgroundReady = useStartupBackground(isAuthed);
-  const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed });
-  const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed });
-  const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed });
+  const modalWarmReady=useStartupBackground(isAuthed,true);
+  useEffect(()=>{if(modalWarmReady)return scheduleIdlePrewarm(appModalWarmers);},[modalWarmReady]);
+  const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
+  const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
+  const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const usageQ = useQuery({
     queryKey: ['usage', '30d'],
     queryFn: () => api.getUsage('30d', false),
-    enabled: backgroundReady,
+    enabled: backgroundReady && visible,
+    refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     refetchInterval: 60000,
     staleTime: 30000,
   });
@@ -343,7 +338,8 @@ export default function App() {
   const activeWorktreesQ = useQuery({
     queryKey: ['worktrees', activeProjectId],
     queryFn: () => api.listWorktrees(activeProjectId!),
-    enabled: isAuthed && !!activeProjectId,
+    enabled: isAuthed && visible && !!activeProjectId,
+    refetchOnWindowFocus:true,
     staleTime: 15000,
   });
 
@@ -1737,6 +1733,8 @@ export default function App() {
                 <div
                   key={etab.id}
                   title={tabTooltip}
+                  onPointerEnter={() => {if(etab.mode!=='git-graph')warmEditorOnIntent(etab.filePath,etab.mode==='diff'||etab.mode==='combined-diff'?etab.mode:'file');}}
+                  onFocus={() => {if(etab.mode!=='git-graph')warmEditorOnIntent(etab.filePath,etab.mode==='diff'||etab.mode==='combined-diff'?etab.mode:'file');}}
                   onClick={() => handleSelectTab(etab.id)}
                   onDoubleClick={() => handlePromoteEditorTab(etab.id)}
                   onAuxClick={(e) => {
@@ -1899,7 +1897,7 @@ export default function App() {
               <>
                 <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
                   <button
-                    onClick={() => openSettings('general')}
+                    {...onCodeIntent(loadSettingsModal)} onClick={() => openSettings('general')}
                     className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5" />
@@ -1927,7 +1925,7 @@ export default function App() {
           >
             <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
               <button
-                onClick={() => openSettings('general')}
+                {...onCodeIntent(loadSettingsModal)} onClick={() => openSettings('general')}
                 className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
               >
                 <Settings className="w-3.5 h-3.5" />

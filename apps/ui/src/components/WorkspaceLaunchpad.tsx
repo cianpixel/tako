@@ -1,3 +1,4 @@
+import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, Project } from '../api/client';
@@ -98,13 +99,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   const effectivePath = worktreePath || project?.display_path;
   const effectiveBranch = worktreeBranch || project?.git_branch;
 
-  const recentQ = useQuery({
-    queryKey: ['sessions', 'launchpad', project?.id],
-    queryFn: () => api.listSessions({ project_id: project?.id }),
-    enabled: Boolean(project),
-    staleTime: 0,
-    refetchOnMount: 'always',
-  });
+  const recentQ = useQuery(useSessionListOptions({project_id:project?.id},Boolean(project)));
 
   const allRecent = recentQ.data?.items ?? [];
   const recent = useMemo(() => {

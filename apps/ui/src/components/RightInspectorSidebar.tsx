@@ -14,12 +14,19 @@ api,
 TerminalInfo
 } from '../api/client';
 import { useTranslation } from '../i18n';
-const HistoryPanel = lazy(() => import('./HistoryPanel').then(module => ({default:module.HistoryPanel})));
+import { useStartupBackground } from '../utils/startup';
+import { cachedModule, scheduleIdlePrewarm } from '../utils/idlePrewarm';
+const loadHistoryPanel = cachedModule(() => import('./HistoryPanel').then(module => ({default:module.HistoryPanel})));
+const HistoryPanel = lazy(loadHistoryPanel);
 import type { ExplorerPanelProps } from './inspector/ExplorerPanel';
-const ExplorerPanel = lazy(() => import('./inspector/ExplorerPanel').then(module => ({default:module.ExplorerPanel})));
-const PullRequestPanel = lazy(() => import('./inspector/PullRequestPanel').then(module => ({default:module.PullRequestPanel})));
+const loadExplorerPanel = cachedModule(() => import('./inspector/ExplorerPanel').then(module => ({default:module.ExplorerPanel})));
+const ExplorerPanel = lazy(loadExplorerPanel);
+const loadPullRequestPanel = cachedModule(() => import('./inspector/PullRequestPanel').then(module => ({default:module.PullRequestPanel})));
+const PullRequestPanel = lazy(loadPullRequestPanel);
 import type { ActiveOpenDiffInfo, SourceControlPanelProps } from './inspector/SourceControl';
-const SourceControl = lazy(() => import('./inspector/SourceControl').then(module => ({default:module.SourceControl})));
+const loadSourceControl = cachedModule(() => import('./inspector/SourceControl').then(module => ({default:module.SourceControl})));
+const SourceControl = lazy(loadSourceControl);
+const inspectorWarmers = [loadExplorerPanel, loadHistoryPanel, loadSourceControl, loadPullRequestPanel];
 import { TakoTooltip } from './TakoTooltip';
 
 export type RightInspectorTabId = 'explorer' | 'sessions' | 'source-control' | 'checks';
@@ -360,6 +367,10 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   const [terminalExplorerCwd, setTerminalExplorerCwd] = useState<string>();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<RightInspectorTabId>(() => loadSavedTab());
+  const backgroundReady = useStartupBackground(true, true);
+  React.useEffect(() => {
+    if (backgroundReady) return scheduleIdlePrewarm(inspectorWarmers);
+  }, [backgroundReady]);
   const [tabOrder, setTabOrder] = useState<RightInspectorTabId[]>(() => loadTabOrder());
   const [draggingTab, setDraggingTab] = useState<RightInspectorTabId | null>(null);
   const selectTab = (id: RightInspectorTabId) => {

@@ -6,15 +6,8 @@ import { useTranslation } from '../i18n';
 import { pushSyncedPref } from '../utils/syncedPrefs';
 import { showAlert } from './AppDialog';
 
-const SKIP_CLEAN_DELETE_KEY = 'tako_skip_clean_wt_delete_confirm_v1';
-
-export function shouldSkipCleanWorktreeDeleteConfirm(): boolean {
-  try {
-    return localStorage.getItem(SKIP_CLEAN_DELETE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
+import { SKIP_CLEAN_DELETE_KEY, shouldSkipCleanWorktreeDeleteConfirm } from '../utils/worktreeDeletion';
+export { shouldSkipCleanWorktreeDeleteConfirm } from '../utils/worktreeDeletion';
 
 interface DeleteWorktreeDialogProps {
   projectId: string;

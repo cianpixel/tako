@@ -3,11 +3,14 @@
 import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import App from '/src/App.tsx';import {api} from '/src/api/client.ts';import {p2pSession} from '/src/p2p/p2pSession.ts';import '/src/index.css';
 localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en',defaultRightSidebarOpen:true}));localStorage.setItem('tako_active_project','fixture');localStorage.setItem('tako_active_worktree_path','C:/fixture');localStorage.setItem('tako_right_inspector_tab_v1','explorer');
-const state=window.appStartupPerformance={calls:[]};const mock=(name,result)=>{api[name]=async(...args)=>{state.calls.push(name);return structuredClone(typeof result==='function'?result(...args):result);};};
+const state=window.appStartupPerformance={calls:[],requests:[]};
+state.setVisible=visible=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>!visible});Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visible?'visible':'hidden'});document.dispatchEvent(new Event('visibilitychange'));};const mock=(name,result)=>{api[name]=async(...args)=>{state.calls.push(name);state.requests.push({name,args});return structuredClone(typeof result==='function'?result(...args):result);};};
 const project={id:'fixture',name:'Fixture',display_path:'C:/fixture',canonical_path:'c:/fixture',git_branch:'main',git_dirty:false};
 mock('health',{status:'ok'});mock('listProjects',{items:[project]});mock('listAccounts',{items:[]});mock('listTerminals',{items:[]});mock('listSessions',{items:[]});mock('listSettings',{items:{}});mock('getSetting',{value:null});mock('putSetting',{});mock('prepareWorktree',{});
 mock('listWorktrees',{items:[{path:'C:/fixture',name:'main',branch:'main',is_main:true,is_git:true}]});mock('getUsage',{codex_accounts:[],antigravity_accounts:[],summary:{},daily:[],model_breakdown:[],project_breakdown:[],recent_sessions:[]});mock('capabilities',{codex:{installed:false},antigravity:{installed:false}});
-mock('workspaceTree',{root:'C:/fixture',rel:'',items:[]});mock('workspaceHistory',{items:[]});mock('workspaceGitStatus',{is_git:false,staged:[],unstaged:[],untracked:[]});mock('workspaceGitCompare',{files:[]});
-p2pSession.isActive=()=>true;p2pSession.openRealtimeSocket=()=>({readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}});
-createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient({defaultOptions:{queries:{retry:false}}})},React.createElement(App)));
+mock('workspacePR',{is_git:false,gh_installed:false});
+mock('workspaceTree',{root:'C:/fixture',rel:'',items:new URLSearchParams(location.search).has('files')?[{name:'image.png',path:'image.png',is_dir:false},{name:'example.ts',path:'example.ts',is_dir:false}]:[]});mock('workspaceFile',{content:'const fixture = true;',is_binary:false});mock('workspaceWatch',{});mock('workspaceHistory',{items:[]});mock('workspaceGitStatus',{is_git:false,staged:[],unstaged:[],untracked:[]});mock('workspaceGitCompare',{files:[]});
+p2pSession.isActive=()=>true;p2pSession.openRealtimeSocket=()=>{const socket={readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}};state.socket=socket;return socket;};
+state.queryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:state.queryClient},React.createElement(App)));
 </script></body></html>

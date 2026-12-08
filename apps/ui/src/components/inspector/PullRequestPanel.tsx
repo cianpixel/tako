@@ -1,3 +1,4 @@
+import {useDocumentVisible} from '../../hooks/useDocumentVisible';
 import React, { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
@@ -20,13 +21,14 @@ import {
 
 export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   const { t } = useTranslation();
+  const visible=useDocumentVisible();
   const qc = useQueryClient();
   const prQ = useQuery({
     queryKey: ['workspace-pr', cwd],
     queryFn: () => api.workspacePR(cwd),
-    enabled: !!cwd,
+    enabled: !!cwd && visible,
+    staleTime:15_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     refetchInterval: 15000,
-    staleTime: 10000,
   });
 
   const data = prQ.data;

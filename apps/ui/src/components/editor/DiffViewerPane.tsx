@@ -1,3 +1,4 @@
+import {loadMonacoSurface} from '../../utils/editorPrewarm';
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -32,7 +33,7 @@ import {
 } from './syntax';
 import type { DiffSourceKind } from './types';
 
-const LazyMonacoSurface = React.lazy(() => import('./MonacoCodeSurface'));
+const LazyMonacoSurface=React.lazy(loadMonacoSurface);
 
 const DIFF_VIEW_MODE_KEY = 'tako_diff_side_by_side_v1';
 const DIFF_ROW_HEIGHT = 20;

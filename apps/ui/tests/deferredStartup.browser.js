@@ -6,9 +6,12 @@ async page => {
  assert(await page.locator('.xterm').count()===0,'hidden terminals created renderers');
  assert(await page.evaluate(()=>window.deferredStartup.requests.length)===0,'hidden terminals opened sockets');
  assert(!(await page.evaluate(()=>performance.getEntriesByType('resource').some(entry=>entry.name.includes('/TerminalView.tsx')))),'renderer downloaded before needed');
+ await page.waitForFunction(()=>window.deferredStartup.background===true);
+ assert(await page.evaluate(()=>window.deferredStartup.settled)===false,'startup fallback must not allow speculative imports before terminal readiness');
  await page.evaluate(()=>window.deferredStartup.show('one'));
  await page.waitForFunction(()=>performance.getEntriesByName('tako:terminal-ready').length===1);
  await page.waitForFunction(()=>window.deferredStartup.background===true);
+ await page.waitForFunction(()=>window.deferredStartup.settled===true);
  assert(await page.locator('.xterm').count()===1,'visible terminal did not initialize alone');
  assert(JSON.stringify(await page.evaluate(()=>window.deferredStartup.requests))==='["one"]','unvisited terminals connected');
  await page.evaluate(()=>window.deferredStartup.show('two'));

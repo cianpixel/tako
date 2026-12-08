@@ -1,3 +1,4 @@
+import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, SessionSummary, TerminalInfo } from '../api/client';
@@ -386,11 +387,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [recordingShortcutId]);
 
-  const sessionsQ = useQuery({
-    queryKey: ['sessions', activeProjectId ?? 'all', 'launcher'],
-    queryFn: () => api.listSessions({ project_id: activeProjectId }),
-    staleTime: 15000,
-  });
+  const sessionsQ = useQuery(useSessionListOptions({project_id:activeProjectId}));
 
   useEffect(() => {
     searchInputRef.current?.focus();

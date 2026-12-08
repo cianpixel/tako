@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 let backgroundReleased = false;
 let terminalReady = false;
+let startupSettled = false;
 const recorded = new Set<string>();
 export function markStartup(stage: 'ui-shell' | 'data-ready' | 'terminal-ready'): void {
   if (recorded.has(stage)) return;
@@ -19,7 +20,11 @@ export function markTerminalReady(): void {
 }
 
 // Empty workspaces should not spend a grace period waiting for a nonexistent terminal.
-export function releaseStartupBackground(): void {
+export function releaseStartupBackground(settled = true): void {
+  if (settled && !startupSettled) {
+    startupSettled = true;
+    subscribers.forEach((listener) => listener());
+  }
   if (backgroundReleased) return;
   backgroundReleased = true;
   window.dispatchEvent(new Event('tako:startup-background'));
@@ -49,12 +54,17 @@ function scheduleBackground(): void {
     const complete = () => {
       idle = undefined;
       ready = true;
-      subscribers.forEach(listener => listener());
+      subscribers.forEach((listener) => listener());
     };
     idleUsesCallback = typeof window.requestIdleCallback === 'function';
-    idle = idleUsesCallback ? window.requestIdleCallback(complete, {timeout:1000}) : window.setTimeout(complete, 0);
+    idle = idleUsesCallback
+      ? window.requestIdleCallback(complete, { timeout: 1000 })
+      : window.setTimeout(complete, 0);
   } else if (fallback === undefined) {
-    fallback = window.setTimeout(() => { fallback = undefined; releaseStartupBackground(); }, 2500);
+    fallback = window.setTimeout(() => {
+      fallback = undefined;
+      releaseStartupBackground(false);
+    }, 2500);
   }
 }
 function subscribe(listener: () => void): () => void {
@@ -66,8 +76,13 @@ function subscribe(listener: () => void): () => void {
   };
 }
 const snapshot = () => ready;
+const settledSnapshot = () => ready && startupSettled;
 const inactiveSnapshot = () => false;
 const inactiveSubscribe = () => () => {};
-export function useStartupBackground(enabled: boolean): boolean {
-  return useSyncExternalStore(enabled ? subscribe : inactiveSubscribe, enabled ? snapshot : inactiveSnapshot, inactiveSnapshot);
+export function useStartupBackground(enabled: boolean, requireSettled = false): boolean {
+  return useSyncExternalStore(
+    enabled ? subscribe : inactiveSubscribe,
+    enabled ? (requireSettled ? settledSnapshot : snapshot) : inactiveSnapshot,
+    inactiveSnapshot,
+  );
 }

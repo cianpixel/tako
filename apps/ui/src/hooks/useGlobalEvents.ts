@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type InvalidateQueryFilters, type InvalidateOptions } from '@tanstack/react-query';
 import { api, GitStatusResponse, SessionSummary, TerminalInfo } from '../api/client';
 import { notificationStore } from '../utils/notifications';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
@@ -22,6 +22,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
     let retryAttempt = 0;
 
     // Coalesce bursty WebSocket invalidations to prevent redundant HTTP storms
+    const invalidate=(filters:InvalidateQueryFilters,options?:InvalidateOptions)=>qc.invalidateQueries({...filters,...(document.hidden?{refetchType:'none' as const}:{})},options);
     const pendingInvalidations = new Map<string, number>();
     const runningInvalidations = new Set<string>();
     const dirtyInvalidations = new Set<string>();
@@ -33,7 +34,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
         if (!cancelled) {
           if (qc.getQueryCache().findAll({ queryKey }).some(query => query.state.fetchStatus === 'fetching')) dirtyInvalidations.add(key);
           runningInvalidations.add(key);
-          void qc.invalidateQueries({ queryKey }, { cancelRefetch: false }).finally(() => {
+          void invalidate({ queryKey }, { cancelRefetch: false }).finally(() => {
             runningInvalidations.delete(key);
             if (!cancelled && dirtyInvalidations.delete(key)) scheduleInvalidate(key, queryKey, delayMs);
           });
@@ -78,10 +79,10 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
         }
         ws.onopen = () => {
           retryAttempt = 0;
-          void qc.invalidateQueries({ queryKey: ['workspace-tree'] });
-          void qc.invalidateQueries({ queryKey: ['workspace-file'] });
-          void qc.invalidateQueries({ queryKey: ['workspace-git-file-diff'] });
-          void qc.invalidateQueries({ queryKey: ['workspace-git-status'] });
+          void invalidate({ queryKey: ['workspace-tree'] });
+          void invalidate({ queryKey: ['workspace-file'] });
+          void invalidate({ queryKey: ['workspace-git-file-diff'] });
+          void invalidate({ queryKey: ['workspace-git-status'] });
           scheduleInvalidate('search-reconnect', ['workspace-search'], 350);
           scheduleInvalidate('find-reconnect', ['workspace-find'], 350);
           window.dispatchEvent(new CustomEvent('tako:workspace-files-changed'));
@@ -165,7 +166,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                     for (const q of treeQueries) {
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       if (qCwd && pathsMatch(qCwd, watchedCwd)) {
-                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true, refetchType: 'none' });
+                        void invalidate({ queryKey: q.queryKey, exact: true, refetchType: 'none' });
                         scheduleInvalidate(`tree:${JSON.stringify(q.queryKey)}`, q.queryKey, 80);
                       }
                     }
@@ -175,7 +176,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       const qCwd = typeof q.queryKey[1] === 'string' ? q.queryKey[1] : '';
                       const qRel = typeof q.queryKey[2] === 'string' ? q.queryKey[2].replace(/\\/g, '/').toLowerCase() : '';
                       if (qCwd && pathsMatch(qCwd, watchedCwd) && dirSet.has(qRel)) {
-                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true, refetchType: 'none' });
+                        void invalidate({ queryKey: q.queryKey, exact: true, refetchType: 'none' });
                         scheduleInvalidate(`tree:${JSON.stringify(q.queryKey)}`, q.queryKey, 80);
                       }
                     }
@@ -194,7 +195,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       let path = qPath; let modified = fileSet.has(path);
                       while (!modified && path.includes('/')) { path = path.slice(0, path.lastIndexOf('/')); modified = fileSet.has(path); }
                       if (qCwd && pathsMatch(qCwd, watchedCwd) && (payload.full || modified || pathChanged)) {
-                        void qc.invalidateQueries({ queryKey: q.queryKey, exact: true });
+                        void invalidate({ queryKey: q.queryKey, exact: true });
                       }
                     }
                   }
@@ -203,8 +204,8 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               }
               case 'settings.updated':
                 void pullSyncedPrefs();
-                void qc.invalidateQueries({ queryKey: ['launcher-account'] });
-                void qc.invalidateQueries({ queryKey: ['remote-network'] });
+                void invalidate({ queryKey: ['launcher-account'] });
+                void invalidate({ queryKey: ['remote-network'] });
                 break;
               case 'notification.clicked': {
                 const payload = msg.payload as

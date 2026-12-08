@@ -1,3 +1,5 @@
+import {warmEditorOnIntent,cancelEditorPrewarm} from '../../utils/editorPrewarm';
+import {useDocumentVisible} from '../../hooks/useDocumentVisible';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Download, Ellipsis, ExternalLink, File, FilePlus, Files, Folder, FolderOpen, FolderPlus, ListCollapse, Loader2, MoveRight, Pencil, Redo2, RefreshCw, Scissors, Search, SquareTerminal, Trash2, Undo2, Upload } from 'lucide-react';
@@ -41,6 +43,9 @@ const TreeRow = React.memo(function TreeRow({ row, selected, focused, expanded, 
   const color = status === 'D' ? '#c74e39' : status === 'M' ? '#e2c08d' : status ? '#73c991' : undefined;
   return <div role="treeitem" aria-level={row.depth} aria-selected={selected} aria-expanded={entry.is_dir || row.group ? expanded : undefined}
     data-path={entry.path} data-focused={focused || undefined} draggable={!row.match}
+    onPointerLeave={cancelEditorPrewarm}
+    onPointerEnter={() => {if(!entry.is_dir && !row.group)warmEditorOnIntent(entry.path);}}
+    onFocus={() => {if(!entry.is_dir && !row.group)warmEditorOnIntent(entry.path);}}
     onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onMenu} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
     title={row.match ? `${entry.path}:${row.match.line}` : entry.path}
     className={`group flex h-full min-w-0 cursor-default items-center gap-1.5 pr-1 text-xs ${selected ? 'bg-[#353b48]' : 'hover:bg-white/[0.045]'} ${focused ? 'outline outline-1 -outline-offset-1 outline-white/25' : ''} ${cut || entry.ignored ? 'opacity-55' : ''}`}
@@ -70,6 +75,7 @@ export function ExplorerPanel(props: ExplorerPanelProps) {
   return props.cwd ? <WorkspaceExplorer key={props.cwd} {...props} cwd={props.cwd} /> : <div className="p-4 text-xs text-[#888]">Select a workspace</div>;
 }
 function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onOpenTerminal, onAddProject, onFileOperation, focusContentsNonce, onContentsFocused }: ExplorerPanelProps & { cwd: string }) {
+  const visible=useDocumentVisible();
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [state, update] = useExplorerState(cwd);
@@ -120,15 +126,15 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
   const nameQ = useQuery({
     queryKey: ['workspace-find', cwd, nameQuery, state.showDotfiles, state.showIgnored, nameLimit],
     queryFn: ({ signal }) => api.workspaceFindFiles(cwd, nameQuery, { showDotfiles: state.showDotfiles, showIgnored: state.showIgnored, limit: nameLimit, signal }),
-    enabled: state.mode === 'names' && !!nameQuery, staleTime: 15_000
+    enabled: visible && state.mode === 'names' && !!nameQuery, staleTime: 15_000
   });
   const contentQ = useQuery({
     queryKey: ['workspace-search', cwd, contentQuery, state.caseSensitive, state.wholeWord, state.regex, state.include, state.exclude, searchLimit],
     queryFn: ({ signal }) => api.workspaceSearch(cwd, contentQuery, { caseSensitive: state.caseSensitive, wholeWord: state.wholeWord, regex: state.regex, include: state.include, exclude: state.exclude, maxResults: searchLimit, signal }),
-    enabled: state.mode === 'contents' && !!contentQuery, staleTime: 15_000
+    enabled: visible && state.mode === 'contents' && !!contentQuery, staleTime: 15_000
   });
-  const historyQ = useQuery({ queryKey: ['workspace-file-history', cwd], queryFn: () => api.workspaceHistory(cwd), staleTime: 60_000 });
-  const gitQ = useQuery({ queryKey: ['workspace-git-status', cwd], queryFn: () => api.workspaceGitStatus(cwd), staleTime: 15_000 });
+  const historyQ = useQuery({ enabled:visible,refetchOnWindowFocus:true,queryKey: ['workspace-file-history', cwd], queryFn: () => api.workspaceHistory(cwd), staleTime: 60_000 });
+  const gitQ = useQuery({ enabled:visible,refetchOnWindowFocus:true,queryKey: ['workspace-git-status', cwd], queryFn: () => api.workspaceGitStatus(cwd), staleTime: 15_000 });
   const git = useMemo(() => {
     const map = new Map<string, string>(); const priority: Record<string, number> = { M: 4, D: 3, A: 2, R: 2, U: 1 };
     const status = gitQ.data;
@@ -154,8 +160,9 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     setFocused(mapPath); setFocusKey(mapPath);
   };
   useEffect(() => {
+    if(!visible)return;
     const renew = () => { if (document.visibilityState === 'visible') void api.workspaceWatch(cwd).catch(() => { }); };
-    const catchUp = () => { renew(); if (document.visibilityState === 'visible') { void qc.invalidateQueries({ queryKey: ['workspace-tree', cwd] }); refreshSearch(); void qc.invalidateQueries({ queryKey: ['workspace-file-history', cwd] }); } };
+    const catchUp = () => { renew(); if (document.visibilityState === 'visible') { void qc.refetchQueries({ queryKey: ['workspace-tree', cwd],type:'active',stale:true },{cancelRefetch:false}); void qc.refetchQueries({ queryKey: ['workspace-find', cwd],type:'active',stale:true },{cancelRefetch:false}); void qc.refetchQueries({ queryKey: ['workspace-search', cwd],type:'active',stale:true },{cancelRefetch:false}); void qc.refetchQueries({ queryKey: ['workspace-file-history', cwd],type:'active',stale:true },{cancelRefetch:false}); } };
     const refreshSearch = () => { void qc.invalidateQueries({ queryKey: ['workspace-find', cwd], refetchType: 'active' }, { cancelRefetch: false }); void qc.invalidateQueries({ queryKey: ['workspace-search', cwd], refetchType: 'active' }, { cancelRefetch: false }); };
     const changed = (event: Event) => {
       const detail = (event as CustomEvent<{ cwd?: string; changes?: WorkspacePathChange[] }>).detail;
@@ -165,7 +172,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     renew(); const interval = setInterval(renew, 60_000);
     document.addEventListener('visibilitychange', catchUp); window.addEventListener('tako:workspace-files-changed', changed);
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', catchUp); window.removeEventListener('tako:workspace-files-changed', changed); };
-  }, [cwd, qc]);
+  }, [cwd, qc, visible]);
   useEffect(() => { setCollapsed(new Set()); setSearchLimit(2000); }, [contentQuery, state.caseSensitive, state.wholeWord, state.regex, state.include, state.exclude]);
   useEffect(() => setNameLimit(150), [nameQuery, state.showDotfiles, state.showIgnored]);
   useEffect(() => {
@@ -306,6 +313,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
   };
   const select = (event: React.MouseEvent, row: Row, index: number) => {
     const path = row.entry.path;
+    if(!row.entry.is_dir && !row.group)warmEditorOnIntent(path);
     setFocused(path); setFocusKey(rowIdentity(row));
     if (event.shiftKey && anchor.current) {
       const start = rows.findIndex(item => item.entry.path === anchor.current);
@@ -355,6 +363,10 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
       item('delete', t('explorer.delete', 'Delete'), <Trash2 />, () => remove(paths), { danger: true, shortcut: 'Del', separator: paths.length > 1 });
     }
   }
+  useEffect(()=>{
+    const row=rows.find(item=>item.kind==='entry'&&item.entry.path===focused);
+    if(row && !row.entry.is_dir && !row.group)warmEditorOnIntent(focused);
+  },[focused]);
   const selectedEntry = selected.size === 1 ? rows.find(row => row.kind === 'entry' && selected.has(row.entry.path))?.entry : undefined;
   const toolbarActions = [
     { id: 'upload', label: t('explorer.uploadFiles', 'Upload Files'), icon: <Upload />, run: () => { fileInput.current!.dataset.directory = targetDirectory(); fileInput.current?.click(); } },

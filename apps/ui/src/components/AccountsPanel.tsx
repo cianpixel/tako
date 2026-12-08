@@ -1,3 +1,4 @@
+import {useDocumentVisible} from '../hooks/useDocumentVisible';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, TerminalInfo } from '../api/client';
@@ -26,6 +27,7 @@ interface AccountsPanelProps {
 }
 
 export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) => {
+  const visible=useDocumentVisible();
   const qc = useQueryClient();
   const { t } = useTranslation();
   const { data: accData } = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
@@ -33,6 +35,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const { data: usageData } = useQuery({
     queryKey: ['usage', '30d'],
     queryFn: () => api.getUsage('30d', false),
+    enabled:visible,staleTime:30_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     refetchInterval: 60_000,
   });
   const usageMode = useUsagePercentMode();

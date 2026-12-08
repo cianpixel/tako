@@ -1,3 +1,4 @@
+import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -520,9 +521,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
 
   // Shared indexed sessions cache (also used by WorkspaceTreePanel)
   const allIndexedQ = useQuery({
-    queryKey: ['sessions', 'all'],
-    queryFn: () => api.listSessions({}),
-    staleTime: 30000,
+    ...useSessionListOptions(),
   });
   const agentIndexCounts = useMemo(() => {
     const items = allIndexedQ.data?.items ?? [];
@@ -543,16 +542,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       : scope;
 
   const projectFilter = effectiveScope === 'all' ? undefined : activeProjectId;
-  const { data, isLoading, refetch, isFetching } = useQuery({
-    queryKey: ['sessions', projectFilter, accountFilter, debouncedSearch],
-    queryFn: () =>
-      api.listSessions({
-        project_id: projectFilter,
-        account_id: accountFilter || undefined,
-        q: debouncedSearch || undefined,
-      }),
-    staleTime: 15000,
-  });
+  const { data, isLoading, refetch, isFetching } = useQuery(useSessionListOptions({project_id:projectFilter,account_id:accountFilter || undefined,q:debouncedSearch || undefined}));
 
   const rawSessions: SessionSummary[] = data?.items ?? [];
 

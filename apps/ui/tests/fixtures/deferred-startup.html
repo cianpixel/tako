@@ -16,6 +16,6 @@ p2pSession.openRealtimeSocket=path=>{
  return socket;
 };
 function BackgroundConsumer(){useStartupBackground(true);return null;}
-function Fixture(){const background=useStartupBackground(true);state.background=background;const [active,setActive]=React.useState('');state.show=id=>{state.active=id;setActive(id);};return React.createElement(React.Fragment,null,...Array.from({length:30},(_,i)=>React.createElement(BackgroundConsumer,{key:'background-'+i})),...['one','two','three'].map(id=>React.createElement('div',{key:id,style:{display:active===id?'block':'none',height:500}},React.createElement(DeferredTerminalView,{terminalId:id,active:active===id}))));}
+function Fixture(){state.settled=useStartupBackground(true,true);const background=useStartupBackground(true);state.background=background;const [active,setActive]=React.useState('');state.show=id=>{state.active=id;setActive(id);};return React.createElement(React.Fragment,null,...Array.from({length:30},(_,i)=>React.createElement(BackgroundConsumer,{key:'background-'+i})),...['one','two','three'].map(id=>React.createElement('div',{key:id,style:{display:active===id?'block':'none',height:500}},React.createElement(DeferredTerminalView,{terminalId:id,active:active===id}))));}
 createRoot(document.getElementById('root')).render(React.createElement(Fixture));
 </script></body></html>

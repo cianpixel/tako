@@ -1,20 +1,23 @@
+import {useDocumentVisible} from '../hooks/useDocumentVisible';
+import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { liveActivityTerminals, terminalActivitySession } from '../utils/terminalActivityIdentity';
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { notificationStore } from '../utils/notifications';
 import { pushSyncedPref } from '../utils/syncedPrefs';
-import { AddProjectEntryRequest, AddProjectEntryRequestInput, AddProjectModal } from './AddProjectModal';
+import type { AddProjectEntryRequest, AddProjectEntryRequestInput } from './AddProjectModal';
+import {loadAddProjectModal,loadFolderPickerModal,loadDeleteWorktreeDialog,loadSettingsModal,loadCreateWorktreeModal,sidebarModalWarmers,onCodeIntent} from '../utils/uiCodeLoaders';
+import {scheduleIdlePrewarm} from '../utils/idlePrewarm';
+const AddProjectModal=lazy(loadAddProjectModal);
+const FolderPickerModal=lazy(loadFolderPickerModal);
+const DeleteWorktreeDialog=lazy(loadDeleteWorktreeDialog);
 import { showAlert, showConfirm, showPrompt } from './AppDialog';
-import {
-  DeleteWorktreeDialog,
-  shouldSkipCleanWorktreeDeleteConfirm,
-} from './DeleteWorktreeDialog';
-import { FolderPickerModal } from './FolderPickerModal';
+import {shouldSkipCleanWorktreeDeleteConfirm} from '../utils/worktreeDeletion';
 import { TakoTooltip } from './TakoTooltip';
 import { AntigravityIcon, OpenAIIcon } from './ProviderIcons';
 import { TakoLogo } from './TakoLogo';
@@ -806,6 +809,7 @@ const ProjectWorkspacesGroup: React.FC<{
 }) => {
   const qc = useQueryClient();
   const { t } = useTranslation();
+  const visible=useDocumentVisible();
   const projectElementRef = useRef<HTMLDivElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
   const backgroundReady = useStartupBackground(true);
@@ -946,14 +950,12 @@ const ProjectWorkspacesGroup: React.FC<{
     queryKey: ['worktrees', project.id],
     queryFn: () => api.listWorktrees(project.id),
     staleTime: 15000,
-    enabled: expanded && (isActiveProject || (nearViewport && backgroundReady)),
+    enabled: visible && expanded && (isActiveProject || (nearViewport && backgroundReady)),
   });
 
   // Share the single ['sessions', 'all'] cache across all project groups to eliminate N+1 requests
   const sessionsQ = useQuery({
-    queryKey: ['sessions', 'all'],
-    queryFn: () => api.listSessions({}),
-    staleTime: 30000,
+    ...useSessionListOptions(),
     select: (res) => res.items.filter((s) => s.project_id === project.id),
   });
   const projectSessions = sessionsQ.data ?? [];
@@ -1203,7 +1205,7 @@ const ProjectWorkspacesGroup: React.FC<{
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
 
-          <button
+          <button {...onCodeIntent(loadCreateWorktreeModal)}
             onClick={async (e) => {
               e.stopPropagation();
               if (e.shiftKey) {
@@ -2303,7 +2305,7 @@ const ProjectWorkspacesGroup: React.FC<{
       )}
 
       {/* Rich Delete Worktree Dialog with live uncommitted changes summary */}
-      <DeleteWorktreeDialog
+      {deleteModalWt && <Suspense fallback={null}><DeleteWorktreeDialog
         projectId={project.id}
         worktree={deleteModalWt}
         runningTerminalIds={
@@ -2315,7 +2317,7 @@ const ProjectWorkspacesGroup: React.FC<{
         }
         onClose={() => setDeleteModalWt(null)}
         onDeleted={finishWorktreeDeleted}
-      />
+      /></Suspense>}
 
       {/* Edit Workspace Details Modal (Tako "Edit Details...") */}
       {editModalWt && (
@@ -2408,11 +2410,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 }) => {
   const qc = useQueryClient();
   const { t } = useTranslation();
-  const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
+  const visibleDocument=useDocumentVisible();
+  const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts,enabled:visibleDocument,staleTime:30_000,refetchOnWindowFocus:true });
+  const modalWarmReady=useStartupBackground(true,true);
+  useEffect(()=>{if(modalWarmReady)return scheduleIdlePrewarm(sidebarModalWarmers);},[modalWarmReady]);
   const allSessionsQ = useQuery({
-    queryKey: ['sessions', 'all'],
-    queryFn: () => api.listSessions({}),
-    staleTime: 30000,
+    ...useSessionListOptions(),
   });
   const [adding, setAdding] = useState(false);
   const [newPath, setNewPath] = useState('');
@@ -2452,14 +2455,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
   // Refresh relative timestamps (now -> 1m -> 2m) every 30s while Activity View is visible
   useEffect(() => {
-    if (!agentsViewActive) return;
+    if (!agentsViewActive || !visibleDocument) return;
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         setActivityTimeTick((n) => n + 1);
       }
     }, 30_000);
     return () => window.clearInterval(id);
-  }, [agentsViewActive]);
+  }, [agentsViewActive,visibleDocument]);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const [addProjectMenuOpen, setAddProjectMenuOpen] = useState(false);
   const [addProjectHostSubOpen, setAddProjectHostSubOpen] = useState(false);
@@ -3449,11 +3452,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             {/* 3. Tako Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
             <div ref={addProjectMenuRef} className="relative flex items-center">
               <TakoTooltip content={t('addProject.menuHeader', 'Add project')}>
-                <button
+                <button {...onCodeIntent(loadAddProjectModal)}
                   type="button"
                   onClick={() => {
                     setOptionsMenuOpen(false);
                     setAddProjectMenuOpen((v) => {
+                      void loadAddProjectModal().catch(()=>{});
                       const next = !v;
                       if (next) setAddProjectMenuPos(computeClampedPopoverPos(addProjectMenuRef.current, 240));
                       return next;
@@ -4384,7 +4388,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       <div className="mt-auto shrink-0 px-3 pt-2.5 pb-[max(24px,calc(env(safe-area-inset-bottom)+14px))] md:px-2 md:py-1.5 border-t border-white/[0.07] flex items-center justify-between text-[#acacac]">
         <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')} side="top">
           <button
-            onClick={() => onOpenSettings('general')}
+            {...onCodeIntent(loadSettingsModal)} onClick={() => onOpenSettings('general')}
             aria-label={t('settings.title', 'Settings')}
             className="p-2 md:p-1.5 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
           >
@@ -4406,7 +4410,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           )}
           <TakoTooltip content={t('settings.navAccounts', 'Accounts & Providers')} side="top">
             <button
-              onClick={() => onOpenSettings('accounts')}
+              {...onCodeIntent(loadSettingsModal)} onClick={() => onOpenSettings('accounts')}
               className="p-2 md:p-1.5 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
             >
               <Users className="w-4 h-4 md:w-3.5 md:h-3.5" />
@@ -4414,7 +4418,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           </TakoTooltip>
           <TakoTooltip content={t('settings.navRemote', 'Mobile Remote & Pairing')} side="top">
             <button
-              onClick={() => onOpenSettings('remote')}
+              {...onCodeIntent(loadSettingsModal)} onClick={() => onOpenSettings('remote')}
               className="p-2 md:p-1.5 rounded-lg md:rounded-md hover:bg-white/[0.06] active:bg-white/[0.1] hover:text-[#f0f0f0] transition-colors cursor-pointer"
             >
               <Smartphone className="w-4 h-4 md:w-3.5 md:h-3.5" />
@@ -4424,7 +4428,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       </div>
 
       {/* Tako AddProjectModal (Clone from URL, Create new project, Nested Repo Import, Open as Folder) */}
-      <AddProjectModal
+      {addProjectRequest && <Suspense fallback={null}><AddProjectModal
         request={addProjectRequest}
         onClose={() => setAddProjectRequest(null)}
         onProjectAdded={(prj, grp) => {
@@ -4448,10 +4452,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             onSelectWorktree(prjs[0].id, prjs[0].display_path, prjs[0].git_branch);
           }
         }}
-      />
+      /></Suspense>}
 
       {/* Instant In-App Folder Picker for "Browse folder…" */}
-      <FolderPickerModal
+      {browsingProjectFolder && <Suspense fallback={null}><FolderPickerModal
         open={browsingProjectFolder}
         title="Select Project Folder"
         onClose={() => setBrowsingProjectFolder(false)}
@@ -4461,7 +4465,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             openAddProjectRequest({ kind: 'picked-path', path: picked });
           }
         }}
-      />
+      /></Suspense>}
     </div>
   );
 };

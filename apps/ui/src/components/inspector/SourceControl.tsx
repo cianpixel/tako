@@ -1,3 +1,5 @@
+import {warmEditorOnIntent,cancelEditorPrewarm} from '../../utils/editorPrewarm';
+import {useDocumentVisible} from '../../hooks/useDocumentVisible';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -360,6 +362,9 @@ const ChangeRow = React.memo(function ChangeRow({
       aria-selected={selected || isOpenFile}
       data-sc-key={row.key}
       data-path={entry?.path}
+      onPointerEnter={()=>{if(entry&&!entry.submodule)warmEditorOnIntent(entry.path,'diff');}}
+      onPointerLeave={cancelEditorPrewarm}
+      onFocus={()=>{if(entry&&!entry.submodule)warmEditorOnIntent(entry.path,'diff');}}
       data-area={area}
       data-current={isOpenFile ? 'true' : undefined}
       data-focused={focused || undefined}
@@ -551,7 +556,9 @@ function WorkspaceSourceControl({
   const [fallback, setFallback] = useState<WorkspaceDiffTarget | null>(null);
   const [selectionMode, setSelectionMode] = useState(false);
 
+  const visible=useDocumentVisible();
   const statusQ = useQuery({
+    enabled:visible,
     queryKey: ['workspace-git-status', cwd],
     queryFn: () => api.workspaceGitStatus(cwd),
     staleTime: 15_000,
@@ -564,7 +571,7 @@ function WorkspaceSourceControl({
   const compareQ = useQuery({
     queryKey: ['workspace-git-compare', cwd, scope === 'commit' ? pickedCommit : base, scope === 'commit'],
     queryFn: () => api.workspaceGitCompare(cwd, scope === 'commit' ? { commit: pickedCommit } : { base }),
-    enabled: Boolean(status?.is_git) && (scope !== 'commit' || Boolean(pickedCommit)),
+    enabled: visible && Boolean(status?.is_git) && (scope !== 'commit' || Boolean(pickedCommit)),
     staleTime: 15_000,
   });
 
@@ -630,6 +637,7 @@ function WorkspaceSourceControl({
   };
 
   useEffect(() => {
+    if(!visible)return;
     const renew = () => {
       if (document.visibilityState === 'visible') {
         void api.workspaceWatch(cwd).catch(() => {});
@@ -643,7 +651,7 @@ function WorkspaceSourceControl({
       clearInterval(interval);
       document.removeEventListener('visibilitychange', renew);
     };
-  }, [cwd, modules]);
+  }, [cwd, modules, visible]);
 
   useEffect(() => {
     const measure = () => {

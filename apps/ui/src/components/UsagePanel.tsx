@@ -1,3 +1,4 @@
+import {useDocumentVisible} from '../hooks/useDocumentVisible';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AccountQuota, api, RateLimitWindow } from '../api/client';
@@ -194,6 +195,7 @@ export const AccountQuotaCard: React.FC<{
 };
 
 export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
+  const visible=useDocumentVisible();
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [range, setRange] = useState<'7d' | '30d' | '90d' | 'all'>('30d');
@@ -204,6 +206,7 @@ export const UsagePanel: React.FC<{ compact?: boolean }> = ({ compact = false })
   const usageQ = useQuery({
     queryKey: ['usage', range],
     queryFn: () => api.getUsage(range, false),
+    enabled:visible,staleTime:30_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     refetchInterval: 60_000,
   });
 
