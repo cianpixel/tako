@@ -19,6 +19,23 @@ $env:PATH = "C:\Program Files (x86)\NSIS;C:\Program Files\NSIS;" + $env:PATH
 $cacheDir = Join-Path $root 'output/build-cache'
 $ownedNotices = $null
 New-Item -ItemType Directory -Force $cacheDir | Out-Null
+$pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+if ($pkg.version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' -or
+    @($pkg.version.Split('.') | Where-Object { [double]$_ -gt 65535 }).Count) {
+  throw 'Invalid version in root package.json: expected X.Y.Z with each component 0-65535.'
+}
+# Keep the checked-in metadata free of a second application version.
+$windowsInfo = Get-Content (Join-Path $desktopDir 'build/windows/info.json') -Raw | ConvertFrom-Json
+$windowsInfo | Add-Member -NotePropertyName fixed -NotePropertyValue @{file_version=$pkg.version;product_version=$pkg.version} -Force
+foreach ($translation in $windowsInfo.info.PSObject.Properties) {
+  $translation.Value | Add-Member -NotePropertyName ProductVersion -NotePropertyValue $pkg.version -Force
+  $translation.Value | Add-Member -NotePropertyName FileVersion -NotePropertyValue $pkg.version -Force
+}
+$generatedInfo = Join-Path $cacheDir 'windows-info.json'
+$infoJson = $windowsInfo | ConvertTo-Json -Depth 10
+if (-not (Test-Path -LiteralPath $generatedInfo) -or [IO.File]::ReadAllText($generatedInfo) -ne $infoJson) {
+  [IO.File]::WriteAllText($generatedInfo, $infoJson, (New-Object Text.UTF8Encoding($false)))
+}
 function Test-BuildCache($stamp, $key, $artifact) {
   if ($Force -or -not (Test-Path -LiteralPath $stamp) -or -not (Test-Path -LiteralPath $artifact)) { return $false }
   try {
@@ -37,10 +54,10 @@ try {
   $resource = Join-Path $desktopDir "wails_windows_$arch.syso"
   $cachedResource = Join-Path $cacheDir "windows-$arch.syso"
   $resourceStamp = Join-Path $cacheDir "windows-$arch.json"
-  $resourceInputs = @('build/windows/icon.ico','build/windows/wails.exe.manifest','build/windows/info.json','go.mod','go.sum', (Join-Path $PSScriptRoot 'build-desktop.ps1'))
+  $resourceInputs = @('build/windows/icon.ico','build/windows/wails.exe.manifest',$generatedInfo,'go.mod','go.sum', (Join-Path $PSScriptRoot 'build-desktop.ps1'))
   $resourceKey = "$wailsVersion/$arch/" + (($resourceInputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '/')
   if (-not (Test-BuildCache $resourceStamp $resourceKey $cachedResource)) {
-    & go run "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion" generate syso -arch $arch -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out $cachedResource
+    & go run "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion" generate syso -arch $arch -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info $generatedInfo -out $cachedResource
     if ($LASTEXITCODE -ne 0) { throw "Wails 3 resource generation failed." }
     Save-BuildCache $resourceStamp $resourceKey $cachedResource
   } else { Write-Host '[Tako Build] Windows resources unchanged; using cache.' -ForegroundColor DarkGray }
@@ -87,7 +104,6 @@ try {
     $tools = [IO.File]::ReadAllText($template)
     # Tako currently registers no file associations or custom URL protocols.
     $tools = [regex]::Replace($tools, '(?s)\{\{range \.(FileAssociations|Protocols)\}\}.*?\{\{end\}\}', '')
-    $pkg = Get-Content (Join-Path $root "package.json") -Raw | ConvertFrom-Json
     $values = @{Name='tako';ProductCompany='Cian';ProductName='Tako';ProductVersion=$pkg.version;ProductCopyright='Copyright (c) Cian'}
     foreach ($key in $values.Keys) { $tools = $tools.Replace("{{.$key}}", [string]$values[$key]) }
     if ($tools.Contains('{{')) { throw 'Unsupported Wails 3 installer template field.' }

@@ -1,6 +1,6 @@
 # Hub mobile parity with Orca
 
-Reference checkout: `C:/Users/Example/Desktop/orca/mobile` (read 2026-12-07).
+Reference checkout: `<external-reference-checkout>/mobile` (read 2026-12-07).
 This is a behavioral port onto Tako's authenticated Go APIs and encrypted
 transports; Orca's Expo runtime and wire protocol are not interchangeable.
 

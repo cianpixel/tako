@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible problem in Tako.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For sensitive security issues, follow SECURITY.md instead of posting details here.
+        Redact credentials, pairing codes, account identifiers and private terminal contents.
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: Commit hash or release version
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Windows version, provider CLI, and mobile OS/browser if relevant.
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection
+      options:
+        - Desktop / local browser
+        - Direct remote (LAN / Tailscale / WebRTC)
+        - Hub relay
+        - Not sure / other
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Include expected behavior and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs or screenshots
+      description: Optional; remove sensitive information before attaching.

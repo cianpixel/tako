@@ -1,4 +1,8 @@
+# Consistent source line endings across Windows and CI.
+* text=auto eol=lf
+
 # These files have byte-level checksums in dependency manifests.
+third_party/** -text
 internal/conptyruntime/assets/*.nupkg -text
 internal/conptyruntime/LICENSE.microsoft -text whitespace=cr-at-eol
 third_party/licenses/*/LICENSE text eol=lf

@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/cianpixel/tako"
 )
 
-const AppVersion = "0.1.0"
+var AppVersion = tako.Version()
 
 // Paths holds all Tako runtime and data paths on the host.
 type Paths struct {

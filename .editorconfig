@@ -1,0 +1,17 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 2
+
+[*.go]
+indent_style = tab
+
+# Preserve upstream bytes and patch context.
+[{third_party/**,internal/conptyruntime/LICENSE.microsoft,apps/ui/src/assets/fonts/*-OFL.txt}]
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = false

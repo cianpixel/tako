@@ -1,121 +1,120 @@
 # Tako
 
-Build/deploy Hub Go: `pnpm build:hub` (current machine) or
-`pnpm build:hub:botkeep` (Linux amd64 + web upload parts below 4 MB).
+A terminal-first workspace for AI coding agents, built for Windows. Manage projects,
+Git worktrees, provider accounts and native session history, then connect from your
+phone through Tako Hub.
 
-Run the complete Hub on Windows (builds the Hub UI and Go server first):
+Tako runs provider CLIs in real PTYs. The Go daemon owns terminal processes; the
+desktop window and remote clients attach to those processes.
+
+## Run from source
+
+Use the Go version in [go.mod](go.mod), and the Node.js and pnpm versions pinned in
+[package.json](package.json). The build scripts resolve the Wails v3 tools from
+[apps/desktop/go.mod](apps/desktop/go.mod). Running the desktop application requires
+WebView2. Install the provider CLIs you want to use separately.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+`pnpm dev` builds and opens the desktop application with the local UI development
+server. `pnpm ui:dev` runs only that UI server.
+
+## Build
+
+| Command | Output |
+| --- | --- |
+| `pnpm build` | Desktop application, `tako.exe` |
+| `pnpm build:win` | Desktop application and Windows installer; requires NSIS |
+| `pnpm build:all` | Desktop application and optional `tako-cli.exe` |
+| `pnpm build:cli` | Headless CLI, `tako-cli.exe` |
+| `pnpm build:ui` | PC workspace UI embedded in the daemon |
+| `pnpm build:hub` | Independent Hub UI and Go server, `tako-hub.exe` |
+| `pnpm build:hub:botkeep` | Linux amd64 Hub and split upload packages |
+
+Desktop builds use cached UI, resources and installer inputs. `pnpm build:force`
+bypasses the build cache. Bundled Microsoft ConPTY is the default; see
+[runtime options](internal/conptyruntime/README.md) for system ConPTY builds.
+Dependency verification and third-party notices are part of release packaging.
+
+GitHub CI runs `pnpm build:win` and uploads one
+`Tako-<version>-<arch>-setup.exe` file with bundled ConPTY. Third-party notices
+are included inside the installer; portable binaries and CLI packages are not uploaded.
+
+Launch `tako.exe` for the desktop application. The optional CLI has separate
+commands:
+
+```powershell
+.\tako-cli.exe daemon start
+.\tako-cli.exe ui
+# Or use the terminal interface:
+.\tako-cli.exe tui
+```
+
+## Application version
+
+Change only `version` in the root [package.json](package.json), then rebuild.
+Go binaries embed that value at compile time, including direct `go build` commands.
+Desktop builds generate the Windows file metadata from the same value and use it
+for the installer version and filename. No version edits in Go or Windows metadata
+files are required.
+
+Use `X.Y.Z`, with each component between 0 and 65535, for compatibility with
+Windows resource and installer versions. Private workspace package versions are
+package metadata and do not control the application version.
+
+## Hub and mobile access
+
+The Hub portal and PC workspace are separate applications with separate builds.
+The Hub downloads the workspace UI from the selected PC after connecting; rebuilding
+the desktop UI does not require bundling it into the Hub.
+
+Pair your phone from the desktop Remote settings. Connections try authenticated
+direct routes and can fall back to an encrypted WebSocket relay through the Hub.
+See the [connection and deployment guide](deploy/cloudflare-hub/README.md) for
+transport details and limitations.
+
+Run the full Hub locally on Windows:
 
 ```powershell
 pnpm hub:start
-# Reuse the existing executable:
 pnpm hub:start -SkipBuild
-# Choose a port and database:
 pnpm hub:start -Listen 0.0.0.0:9092 -Db ./tako-hub-data/hub.sqlite
-# HTTPS with your certificate and private key:
 pnpm hub:start -Listen :8443 -TlsCert C:/certs/fullchain.pem -TlsKey C:/certs/privkey.pem
 ```
 
-Default URL: `http://localhost:8088`; database: `tako-hub-data/hub.sqlite`
-relative to the repository. Stop with Ctrl+C. Existing `TAKO_HUB_LISTEN`,
-`TAKO_HUB_DB`, `TAKO_HUB_TLS_CERT` and `TAKO_HUB_TLS_KEY` environment variables
-are respected; command arguments override them. The first start prints the
-generated admin password. `hub:dev` starts only the frontend development server.
-See [Botkeep / aaPanel deployment commands](deploy/botkeep/README.md) for startup,
-HTTPS and updates. Hub UI and PC workspace UI have separate builds.
+The default URL is `http://localhost:8088`; the default database is
+`tako-hub-data/hub.sqlite`. The first start prints the generated administrator
+password. Command arguments override `TAKO_HUB_LISTEN`, `TAKO_HUB_DB`,
+`TAKO_HUB_TLS_CERT` and `TAKO_HUB_TLS_KEY`. `pnpm hub:dev` starts only the Hub
+frontend server. See [Botkeep and aaPanel deployment](deploy/botkeep/README.md)
+for hosting, HTTPS and updates.
 
-**Tako** là không gian làm việc **Terminal-first** gọn nhẹ cho AI coding agent — ưu tiên chạy cục bộ trên Windows (sau đó mở rộng macOS/Linux), quản lý nhiều tài khoản độc lập, lập chỉ mục lịch sử native chỉ đọc, native resume minh bạch và điều khiển từ xa qua Mobile PWA.
+## Repository layout
 
-> **Trạng thái dự án:** Hoàn tất triển khai **Phase 0 → Phase 5** trên Windows (`tako.exe` + `tako-desktop.exe`). Sẵn sàng chạy thực tế với OpenAI Codex CLI và Google Antigravity CLI.
+| Directory | Responsibility |
+| --- | --- |
+| `apps/desktop` | Wails desktop shell; separate Go module |
+| `apps/ui` | React workspace UI for desktop and remote clients |
+| `apps/hub` | Independent mobile Hub portal and connection loader |
+| `cmd/tako` | Headless CLI and daemon entry point |
+| `cmd/tako-hub` | Self-hosted Hub server |
+| `internal` | Backend services and embedded frontend outputs |
+| `deploy` | Cloudflare and self-hosted deployment files |
+| `scripts` | Development, build and packaging tools |
+| `third_party` | Pinned dependency sources, licenses and patches |
 
----
+## Development and project status
 
-## Khởi chạy nhanh (Windows)
+Read [CONTRIBUTING.md](CONTRIBUTING.md) for checks and development conventions,
+[SECURITY.md](SECURITY.md) for reporting sensitive issues, and the
+[documentation index](docs/README.md) for architecture and testing guides.
+Windows is the desktop build target exercised by CI; other platforms should not
+be assumed to have equivalent desktop coverage.
 
-```powershell
-# Cách 1: Mở ứng dụng Desktop (Wails thin wrapper — tự khởi chạy daemon ngầm)
-.\tako-desktop.exe
-
-# Cách 2: Chạy Go Daemon & mở trên trình duyệt cục bộ
-.\tako.exe daemon start
-.\tako.exe ui
-
-# Cách 3: Dùng TUI ngay trong terminal hệ điều hành
-.\tako.exe tui
-
-# Cách 4: Bật Mobile Remote PWA qua Tailscale HTTPS
-.\tako.exe daemon start --trusted-origin "*.ts.net"
-tailscale serve --bg http://127.0.0.1:47821
-.\tako.exe remote pair
-```
-
-Xem hướng dẫn chi tiết remote tại [docs/security/remote-tailscale-guide.md](./docs/security/remote-tailscale-guide.md).
-
-Các lệnh `pnpm dev`, `pnpm build` và `pnpm build:win` mặc định đóng gói ConPTY
-Microsoft đi kèm để hỗ trợ preview ảnh SIXEL/Kitty. Khi cần dùng ConPTY hệ thống,
-chạy `pnpm dev:system-conpty`, `pnpm build:system-conpty` hoặc thêm `-SystemConPTY`
-vào script PowerShell. Xem [tùy chọn runtime](internal/conptyruntime/README.md).
-
----
-
-## Triết lý cốt lõi
-
-1. **Terminal nguyên bản là trung tâm:** Mở Tako hoặc mở project là vào terminal thật (PowerShell/CMD + ConPTY + xterm.js) nhanh nhất có thể. Không viết shell giả lập, không ép đi qua Chat UI.
-2. **Nguồn sự thật thuộc về Provider:** Session và credential thuộc về OpenAI Codex CLI / Google Antigravity. Tako chỉ đọc/lập chỉ mục metadata + FTS5 trong SQLite, không sửa file JSONL native để ép resume.
-3. **Cách ly & Minh bạch tài khoản:**
-   - Mỗi Codex account có `CODEX_HOME` riêng, chạy song song độc lập.
-   - Mỗi Workspace có thể gắn **Account mặc định**, History hiển thị rõ **Account cuối (Last used)**, và hộp thoại Resume luôn chỉ rõ cả hai trước khi khởi chạy.
-   - Antigravity dùng cơ chế global runtime switch có khóa và kiểm chứng theo capability thực tế.
-4. **Một Go Daemon độc lập + Một React UI duy nhất:**
-   - Go daemon sở hữu PTY (kèm Windows Job Object), history indexer và bảo mật (local token + Origin check). Đóng giao diện desktop không làm chết terminal đang chạy.
-   - Một SPA React responsive duy nhất (`apps/ui`) phục vụ cả Local Browser, Wails thin desktop wrapper và Mobile PWA (khuyến nghị qua Tailscale HTTPS).
-
-**Thứ tự ưu tiên khi có xung đột:**
-`Terminal nguyên bản > Ổn định tiến trình > Account isolation > History/Resume > Remote > Chat UI`
-
----
-
-## Stack kỹ thuật dự kiến
-
-| Lớp | Công nghệ | Vai trò |
-|---|---|---|
-| **Daemon & CLI** | Go (single binary `tako`) | Quản lý PTY, API/WS, SQLite indexer, serve UI qua `go:embed` |
-| **Database** | SQLite WAL + FTS5 (ưu tiên Pure-Go) | Metadata, history index, tìm kiếm toàn văn |
-| **Windows PTY** | Windows ConPTY + Job Object | Chạy shell/CLI thật, dọn sạch cây tiến trình con |
-| **Frontend UI** | React + TypeScript + Vite + Tailwind CSS 4 + shadcn/ui + xterm.js | Một SPA responsive duy nhất cho Desktop, Web và Mobile PWA |
-| **Desktop Shell** | Wails (thin wrapper — từ Phase 2) | WebView2, system tray, native folder picker, auto-start daemon |
-| **Remote Mobile** | Mobile PWA + Tailscale HTTPS (`tailscale serve`) | Remote client vào daemon trên host, không chạy agent trên điện thoại |
-
----
-
-## Tài liệu dự án
-
-Xem mục lục đầy đủ tại [docs/README.md](./docs/README.md):
-
-- **Đặc tả sản phẩm & kỹ thuật (chuẩn hiện hành):** [docs/spec/tako-spec-v1.1.md](./docs/spec/tako-spec-v1.1.md)
-- **Thiết kế chi tiết Backend (Go Daemon, SQLite, API, WS):** [docs/architecture/backend-design.md](./docs/architecture/backend-design.md)
-- **Thiết kế chi tiết Frontend (React SPA, UX Flows, Resume Picker):** [docs/architecture/frontend-design.md](./docs/architecture/frontend-design.md)
-- **Bằng chứng nghiên cứu Phase 0:** `docs/research/` *(sẽ cập nhật trong Phase 0)*
-- **Quyết định kiến trúc (ADR):** `docs/adr/` *(sẽ cập nhật trong Phase 0)*
-
----
-
-## Lộ trình triển khai
-
-- [x] **Phase 0 — Research & Feasibility Spike:** Probe Codex CLI (`0.171.0`), Antigravity (`1.5.14`), spike Go ConPTY + Job Object + xterm.js, benchmark Pure-Go SQLite FTS5 (`p95 = 11.51 ms` / 10k sessions), viết `docs/research/*`, ADRs và `docs/implementation-plan.md`.
-- [x] **Phase 1 — Go Daemon + Terminal-first Codex Vertical Slice (P0):** Daemon (local auth + Origin check), PTY manager, account add/import (`CODEX_HOME`), native history + FTS5 + Resume Account Picker, React UI (`go:embed`), CLI.
-- [x] **Phase 2 — Desktop Shell & UX Hoàn thiện:** Wails thin wrapper (`tako-desktop.exe`), split panes (tối đa 4 panes), Command Palette (`Ctrl+Shift+P`), keyboard shortcuts pass-through, Global Events WS, External Terminal.
-- [x] **Phase 3 — Mobile Remote Terminal (P1):** Pairing 6 số, Device Token (SHA-256) + Revocation, Tailscale HTTPS guide, Mobile PWA (`manifest.webmanifest`, `sw.js`), Mobile Key Toolbar, `Take Control / Fit`.
-- [x] **Phase 4 — Antigravity theo Capability thực tế:** Đọc chỉ đọc `history.jsonl` (tránh lock DB), `agy --conversation` native resume, mở AGY CLI trong terminal, khóa `globalAccountSwitch = unsupported` (không tạo nút giả).
-- [x] **Phase 5 — TUI, Context Handoff & Release Audit:** Bubble Tea TUI (`tako tui`), Context Handoff xuyên `CODEX_HOME` (phân biệt rõ với Native Resume), full security/integration test suite. *(Structured Chat UI giữ tùy chọn cho bản sau, đúng nguyên tắc Terminal-first.)*
-- [x] **v1.2 — Pro Workspace, Git Worktrees & UX/UI Polish:** First-class Git Worktrees (`git worktree add/list/remove` kèm dirty check), cây `Workspace → Worktrees` + **Running Terminals** re-attach 1 chạm, **Workspace Launchpad**, Pane Context Strip, bộ lọc Provider trên History, double-click đổi tên tab, và tối ưu Mobile PWA (viewport chống che bàn phím, touch-scroll cả TUI, lưu bền vững `device_token`).
-
----
-
-## Quy tắc đóng góp / Triển khai bằng AI Agent
-
-- Đọc kỹ [tako-spec-v1.1.md](./docs/spec/tako-spec-v1.1.md), [backend-design.md](./docs/architecture/backend-design.md) và [frontend-design.md](./docs/architecture/frontend-design.md) trước khi viết code.
-- **Bắt buộc hoàn thành Phase 0** và ghi bằng chứng thực nghiệm vào `docs/research/` trước khi triển khai adapter.
-- Không hardcode lời hứa với API bên thứ ba chưa kiểm chứng; dùng capability state (`supported` | `unsupported` | `unknown`).
-- Không commit `auth.json`, token, session riêng tư hoặc đường dẫn cá nhân lên repository.
-
-Dependency provenance, update commands, CI and release license packaging: [docs/dependencies.md](docs/dependencies.md).
+The project is being prepared for public release. A source-code license has **not
+been selected**. Third-party licenses and notices apply to their respective
+components; they do not license Tako itself. Remaining publication decisions are
+tracked in the [publication checklist](docs/publication.md).

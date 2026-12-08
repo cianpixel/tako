@@ -7,6 +7,15 @@ tako.exe
 *.db
 *.db-wal
 *.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.log
+*.test
+*.syso
 
 # Frontend & Node
 node_modules/
@@ -21,7 +30,11 @@ apps/desktop/build/bin/
 apps/desktop/build/windows/installer/wails_tools.nsh
 apps/desktop/build/windows/installer/notices/
 __pycache__/
+*.pyc
 *.tsbuildinfo
+.playwright-cli/
+playwright-report/
+test-results/
 
 # Local runtime & secrets (NEVER commit)
 /tako-hub-data/
@@ -32,8 +45,21 @@ codex-hook-trust.json
 *.pem
 .env
 .env.local
+.env.*
+!.env.example
+!.env.*.example
 .dev.vars
+.dev.vars.*
 .wrangler/
+
+# Local editor and operating-system files
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
+Desktop.ini
 
 internal/hubembed/dist/*
 !internal/hubembed/dist/.gitkeep

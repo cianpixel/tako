@@ -17,7 +17,7 @@ Linux and macOS use native PTYs without ConPTY assets.
 - `third_party/go-pty/tako.patch`: source changes against the pinned upstream.
 
 Bundled builds check the archive and payload hashes before loading the DLL.
-Default binaries embed neither the archive nor the runtime manifest.
+System ConPTY binaries embed neither the archive nor the runtime manifest.
 
 ## Verify and update
 

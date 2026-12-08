@@ -119,6 +119,10 @@ jobs:
           }
           pnpm --filter @tako/ui build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm build:hub:ui
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --test "apps/hub/tests/*.test.mjs" "scripts/*.test.mjs" "deploy/cloudflare-hub/*.test.mjs"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Go test and vet (system & bundled)
         shell: pwsh
@@ -145,75 +149,41 @@ jobs:
             Pop-Location
           }
 
-      - name: Build and package Windows releases (system & bundled)
+      - name: Build Windows installer
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
+          pnpm build:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
-          $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
           $arch = (& go env GOARCH).Trim()
-
-          $summary = @(
-            "### Windows Release Artifacts (v$ver / $arch)",
-            "",
-            "| Runtime | File | Size (MB) | SHA-256 |",
-            "|---|---|---:|---|"
-          )
-
-          foreach ($mode in @("system", "bundled")) {
-            Write-Host "::group::Package $mode release"
-            $outDir = "dist\release\$mode"
-            if (Test-Path $outDir) { Remove-Item $outDir -Recurse -Force }
-
-            $noticeArgs = @("run", "./tools/deps", "notices", "--output", $outDir, "--desktop")
-            if ($mode -eq "bundled") { $noticeArgs += "--bundled" }
-            & go @noticeArgs
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-            & ./scripts/build-desktop.ps1 -BundleConPTY:($mode -eq "bundled") -Installer -NoticePath (Resolve-Path $outDir).Path -OutputPath (Join-Path (Resolve-Path $outDir).Path "tako.exe")
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-            $desktopBin = "apps\desktop\build\bin\tako.exe"
-            if (-not (Test-Path $desktopBin)) { throw "Missing desktop binary: $desktopBin" }
-            Copy-Item $desktopBin (Join-Path $outDir "tako.exe") -Force
-
-            $nsisSrc = Get-ChildItem "apps\desktop\build\bin" -Filter "*-installer.exe" | Select-Object -First 1
-            if (-not $nsisSrc) { throw "Missing NSIS installer in apps\desktop\build\bin" }
-            $setupName = "Tako-$ver-$arch-$mode-setup.exe"
-            Move-Item $nsisSrc.FullName (Join-Path $outDir $setupName) -Force
-
-            $cliArgs = @("build", "-trimpath", "-ldflags", "-s -w", "-o", (Join-Path $outDir "tako-cli.exe"))
-            if ($mode -eq "bundled") { $cliArgs += @("-tags", "bundled_conpty") }
-            $cliArgs += "./cmd/tako"
-            & go @cliArgs
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-            foreach ($name in @($setupName, "tako.exe", "tako-cli.exe")) {
-              $filePath = Join-Path $outDir $name
-              $item = Get-Item $filePath
-              $mb = [math]::Round($item.Length / 1MB, 2)
-              $hash = (Get-FileHash $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
-              $summary += "| ``$mode`` | ``$name`` | $mb | ``$hash`` |"
+          $setupName = "Tako-$($pkg.version)-$arch-setup.exe"
+          $filePath = Join-Path "dist" $setupName
+          foreach ($binaryPath in @("tako.exe", $filePath)) {
+            $info = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $PWD $binaryPath))
+            if ($info.FileVersion -ne $pkg.version -or $info.ProductVersion -ne $pkg.version) {
+              throw "Version mismatch for ${binaryPath}: expected $($pkg.version), got $($info.FileVersion) / $($info.ProductVersion)"
             }
-            Write-Host "::endgroup::"
           }
-
+          $item = Get-Item -LiteralPath $filePath
+          $mb = [math]::Round($item.Length / 1MB, 2)
+          $hash = (Get-FileHash -LiteralPath $filePath -Algorithm SHA256).Hash.ToLowerInvariant()
+          $summary = @(
+            "### Windows Installer (bundled ConPTY)",
+            "",
+            "| File | Size (MB) | SHA-256 |",
+            "|---|---:|---|",
+            "| ``$setupName`` | $mb | ``$hash`` |"
+          )
           if ($env:GITHUB_STEP_SUMMARY) {
             $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
           }
 
-      - name: Upload system artifact
+      - name: Upload Windows installer
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: tako-${{ runner.os }}-${{ runner.arch }}-system
-          path: dist/release/system/
-          if-no-files-found: error
-          retention-days: 14
-
-      - name: Upload bundled artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: tako-${{ runner.os }}-${{ runner.arch }}-bundled
-          path: dist/release/bundled/
+          path: dist/Tako-*-setup.exe
+          archive: false
           if-no-files-found: error
           retention-days: 14

@@ -39,7 +39,7 @@ Validation:
 pnpm --filter @tako/ui test:p2p
 pnpm --filter @tako/ui test:relay
 node --test deploy/cloudflare-hub/relay.test.mjs
-go test ./internal/p2p
+go test -tags=p2p_network_tests ./internal/p2p
 ```
 
 The Go relay integration test runs the actual TypeScript controller against a local Hub and authenticated PC bridges, with WebRTC unavailable. It requires Node and installed UI dependencies and checks a 6 MiB upload, 2 MiB terminal replay, immediate output, keyboard echo, and zero relay ACKs in either direction. The Cloudflare tests cover Durable Object routing and disconnect cleanup with mocked sockets; verify a real mobile carrier after deployment as well.

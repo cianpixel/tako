@@ -117,7 +117,7 @@ foreach ($bin in $outputs) {
 }
 if ($Installer) {
   $pkg = Get-Content "$root\package.json" -Raw | ConvertFrom-Json
-  $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
+  $ver = $pkg.version
   $arch = (& go env GOARCH).Trim()
   $nsisDst = Join-Path $distDir "Tako-$ver-$arch-setup.exe"
   if (Test-Path -LiteralPath $nsisDst) {
