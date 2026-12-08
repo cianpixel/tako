@@ -1,3 +1,4 @@
+import { useInspectorActive } from './inspector/InspectorActivity';
 import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -437,6 +438,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   onJumpToWorkspace,
   onRequestResume,
 }) => {
+  const active = useInspectorActive();
   const qc = useQueryClient();
   const { t } = useTranslation();
 
@@ -467,7 +469,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const ctxMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!hostMenuOpen && !viewMenuOpen && !sortMenuOpen && !rowMenuSessionId && !ctxMenu) return;
+    if (!active || (!hostMenuOpen && !viewMenuOpen && !sortMenuOpen && !rowMenuSessionId && !ctxMenu)) return;
     const onMouseDown = (e: MouseEvent) => {
       const target = e.target as Node;
       if (hostMenuOpen && hostMenuRef.current && !hostMenuRef.current.contains(target)) {
@@ -501,11 +503,20 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
       window.removeEventListener('mousedown', onMouseDown);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [hostMenuOpen, viewMenuOpen, sortMenuOpen, rowMenuSessionId, ctxMenu]);
+  }, [hostMenuOpen, viewMenuOpen, sortMenuOpen, rowMenuSessionId, ctxMenu, active]);
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [logSessionId, setLogSessionId] = useState<string | null>(null);
+  useEffect(() => {
+    if (active) {
+      void qc.refetchQueries({queryKey:['sessions'],type:'active',stale:true},{cancelRefetch:false});
+    } else {
+      setHostMenuOpen(false); setViewMenuOpen(false); setSortMenuOpen(false);
+      setRowMenuSessionId(null); setCtxMenu(null); setLogSessionId(null);
+    }
+  }, [active, qc]);
+
 
   useEffect(() => {
     const tid = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
@@ -1548,7 +1559,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           })}
       </div>
 
-      {ctxMenu &&
+      {active && ctxMenu &&
         createPortal(
           <div
             ref={ctxMenuRef}
@@ -1560,7 +1571,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           document.body,
         )}
 
-      {logSessionId && <VirtualLogViewerModal sessionId={logSessionId} onClose={() => setLogSessionId(null)} />}
+      {active && logSessionId && <VirtualLogViewerModal sessionId={logSessionId} onClose={() => setLogSessionId(null)} />}
     </div>
   );
 };

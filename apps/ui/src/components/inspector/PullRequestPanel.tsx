@@ -1,5 +1,6 @@
+import { useInspectorActive } from './InspectorActivity';
 import {useDocumentVisible} from '../../hooks/useDocumentVisible';
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/client';
 import { TakoTooltip } from '../TakoTooltip';
@@ -22,15 +23,19 @@ import {
 export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   const { t } = useTranslation();
   const visible=useDocumentVisible();
+  const active = useInspectorActive();
   const qc = useQueryClient();
   const prQ = useQuery({
     queryKey: ['workspace-pr', cwd],
     queryFn: () => api.workspacePR(cwd),
     enabled: !!cwd && visible,
     staleTime:15_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
-    refetchInterval: 15000,
+    refetchInterval: active ? 15000 : false,
   });
 
+  useEffect(() => {
+    if (active && visible && cwd) void qc.refetchQueries({queryKey:['workspace-pr',cwd],exact:true,type:'active',stale:true},{cancelRefetch:false});
+  }, [active, visible, cwd, qc]);
   const data = prQ.data;
   const [prTitle, setPrTitle] = useState('');
   const [prBody, setPrBody] = useState('');

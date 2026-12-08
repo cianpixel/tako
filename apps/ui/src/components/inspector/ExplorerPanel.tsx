@@ -1,3 +1,4 @@
+import { useInspectorActive } from './InspectorActivity';
 import {warmEditorOnIntent,cancelEditorPrewarm} from '../../utils/editorPrewarm';
 import {useDocumentVisible} from '../../hooks/useDocumentVisible';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -76,6 +77,7 @@ export function ExplorerPanel(props: ExplorerPanelProps) {
 }
 function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onOpenTerminal, onAddProject, onFileOperation, focusContentsNonce, onContentsFocused }: ExplorerPanelProps & { cwd: string }) {
   const visible=useDocumentVisible();
+  const active = useInspectorActive();
   const { t } = useTranslation();
   const qc = useQueryClient();
   const [state, update] = useExplorerState(cwd);
@@ -160,7 +162,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     setFocused(mapPath); setFocusKey(mapPath);
   };
   useEffect(() => {
-    if(!visible)return;
+    if(!visible || !active)return;
     const renew = () => { if (document.visibilityState === 'visible') void api.workspaceWatch(cwd).catch(() => { }); };
     const catchUp = () => { renew(); if (document.visibilityState === 'visible') { void qc.refetchQueries({ queryKey: ['workspace-tree', cwd],type:'active',stale:true },{cancelRefetch:false}); void qc.refetchQueries({ queryKey: ['workspace-find', cwd],type:'active',stale:true },{cancelRefetch:false}); void qc.refetchQueries({ queryKey: ['workspace-search', cwd],type:'active',stale:true },{cancelRefetch:false}); void qc.refetchQueries({ queryKey: ['workspace-file-history', cwd],type:'active',stale:true },{cancelRefetch:false}); } };
     const refreshSearch = () => { void qc.invalidateQueries({ queryKey: ['workspace-find', cwd], refetchType: 'active' }, { cancelRefetch: false }); void qc.invalidateQueries({ queryKey: ['workspace-search', cwd], refetchType: 'active' }, { cancelRefetch: false }); };
@@ -169,16 +171,16 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
       if (detail?.cwd && !pathsMatch(detail.cwd, cwd)) return;
       if (detail?.changes) applyChanges(detail.changes);
     };
-    renew(); const interval = setInterval(renew, 60_000);
+    catchUp(); const interval = setInterval(renew, 60_000);
     document.addEventListener('visibilitychange', catchUp); window.addEventListener('tako:workspace-files-changed', changed);
     return () => { clearInterval(interval); document.removeEventListener('visibilitychange', catchUp); window.removeEventListener('tako:workspace-files-changed', changed); };
-  }, [cwd, qc, visible]);
+  }, [cwd, qc, visible, active]);
   useEffect(() => { setCollapsed(new Set()); setSearchLimit(2000); }, [contentQuery, state.caseSensitive, state.wholeWord, state.regex, state.include, state.exclude]);
   useEffect(() => setNameLimit(150), [nameQuery, state.showDotfiles, state.showIgnored]);
   useEffect(() => {
-    if (!focusContentsNonce) return;
+    if (!active || !focusContentsNonce) return;
     update({ mode: 'contents' }); requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); onContentsFocused?.(); });
-  }, [focusContentsNonce]);
+  }, [focusContentsNonce, active]);
   const reveal = (path: string) => {
     pendingReveal.current = path;
     const parents: string[] = []; let dir = parent(path); while (dir) { parents.push(dir); dir = parent(dir); }
@@ -365,8 +367,8 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
   }
   useEffect(()=>{
     const row=rows.find(item=>item.kind==='entry'&&item.entry.path===focused);
-    if(row && !row.entry.is_dir && !row.group)warmEditorOnIntent(focused);
-  },[focused]);
+    if(active && row && !row.entry.is_dir && !row.group)warmEditorOnIntent(focused);
+  },[focused, active]);
   const selectedEntry = selected.size === 1 ? rows.find(row => row.kind === 'entry' && selected.has(row.entry.path))?.entry : undefined;
   const toolbarActions = [
     { id: 'upload', label: t('explorer.uploadFiles', 'Upload Files'), icon: <Upload />, run: () => { fileInput.current!.dataset.directory = targetDirectory(); fileInput.current?.click(); } },

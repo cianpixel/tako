@@ -2,7 +2,7 @@
 <script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 import App from '/src/App.tsx';import {api} from '/src/api/client.ts';import {p2pSession} from '/src/p2p/p2pSession.ts';import '/src/index.css';
-localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en',defaultRightSidebarOpen:true}));localStorage.setItem('tako_active_project','fixture');localStorage.setItem('tako_active_worktree_path','C:/fixture');localStorage.setItem('tako_right_inspector_tab_v1','explorer');
+localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en',defaultRightSidebarOpen:!new URLSearchParams(location.search).has('closed-inspector')}));localStorage.setItem('tako_active_project','fixture');localStorage.setItem('tako_active_worktree_path','C:/fixture');localStorage.setItem('tako_right_inspector_tab_v1','explorer');
 const state=window.appStartupPerformance={calls:[],requests:[]};
 state.setVisible=visible=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>!visible});Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>visible?'visible':'hidden'});document.dispatchEvent(new Event('visibilitychange'));};const mock=(name,result)=>{api[name]=async(...args)=>{state.calls.push(name);state.requests.push({name,args});return structuredClone(typeof result==='function'?result(...args):result);};};
 const project={id:'fixture',name:'Fixture',display_path:'C:/fixture',canonical_path:'c:/fixture',git_branch:'main',git_dirty:false};

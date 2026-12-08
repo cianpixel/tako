@@ -320,6 +320,15 @@ export default function App() {
     }).catch(() => {}); // Optional activation must not break startup if loading fails.
     return () => { cancelled = true; };
   }, [codeWarmReady]);
+  const [inspectorReady, setInspectorReady] = useState(false);
+  useEffect(() => {
+    if (!codeWarmReady || !desktopLayout) return;
+    let cancelled = false;
+    void loadRightInspectorSidebar().then(() => {
+      if (!cancelled) setInspectorReady(true);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [codeWarmReady, desktopLayout]);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
@@ -1911,6 +1920,7 @@ export default function App() {
 
                 <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}>
                   <button
+                    aria-label={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}
                     onClick={() => setRightSidebarOpen(true)}
                     className="hidden md:inline-flex items-center justify-center px-1.5 py-1 rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#353535] transition-colors cursor-pointer"
                   >
@@ -2299,9 +2309,11 @@ export default function App() {
         </main>
 
         {/* Column 3: Tako-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
-        {rightSidebarOpen && desktopLayout && (
+        {desktopLayout && (rightSidebarOpen || inspectorReady) && (
           <aside
-            style={{ width: rightSidebarWidth }}
+            style={{ width: rightSidebarWidth, display: rightSidebarOpen ? 'flex' : 'none' }}
+            aria-hidden={!rightSidebarOpen}
+            inert={!rightSidebarOpen}
             className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#171717] flex-col min-h-0"
           >
             <div
@@ -2314,6 +2326,7 @@ export default function App() {
             />
             <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
             <RightInspectorSidebar
+              visible={rightSidebarOpen}
               activeProjectId={activeProjectId}
               onOpenTerminal={(cwd) => { void handleNewTerminal(undefined, undefined, false, cwd); }}
               onAddProject={handleAddProject}

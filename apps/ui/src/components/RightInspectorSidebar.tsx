@@ -1,3 +1,6 @@
+import { InspectorActivityContext } from './inspector/InspectorActivity';
+import { useStartupBackground } from '../utils/startup';
+import { scheduleIdlePrewarm } from '../utils/idlePrewarm';
 import { useQuery } from '@tanstack/react-query';
 import {
 Check,
@@ -309,6 +312,7 @@ const SourceControlPanel: React.FC<SourceControlPanelProps> = props => <SourceCo
  * ============================================================================ */
 
 interface RightInspectorSidebarProps {
+  visible?: boolean;
   activeProjectId?: string;
   onOpenTerminal?: (cwd: string) => void;
   onAddProject?: (path: string) => void;
@@ -338,6 +342,7 @@ interface RightInspectorSidebarProps {
 }
 
 export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
+  visible = true,
   activeProjectId,
   onOpenTerminal,
   onAddProject,
@@ -361,9 +366,23 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   const [terminalExplorerCwd, setTerminalExplorerCwd] = useState<string>();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<RightInspectorTabId>(() => loadSavedTab());
+  const [activatedTabs, setActivatedTabs] = useState(() => new Set<RightInspectorTabId>(visible ? [activeTab] : []));
+  const activationReady = useStartupBackground(true, true);
+  React.useEffect(() => {
+    if (!activationReady) return;
+    let stopped = false;
+    const loaders = { explorer: loadExplorerPanel, sessions: loadHistoryPanel, 'source-control': loadSourceControl, checks: loadPullRequestPanel };
+    const cancel = scheduleIdlePrewarm(DEFAULT_TAB_ORDER.map(id => async () => {
+      await loaders[id]();
+      if (!stopped) setActivatedTabs(previous => previous.has(id) ? previous : new Set([...previous, id]));
+    }));
+    return () => { stopped = true; cancel(); };
+  }, [activationReady]);
+
   const [tabOrder, setTabOrder] = useState<RightInspectorTabId[]>(() => loadTabOrder());
   const [draggingTab, setDraggingTab] = useState<RightInspectorTabId | null>(null);
   const selectTab = (id: RightInspectorTabId) => {
+    setActivatedTabs(previous => previous.has(id) ? previous : new Set([...previous, id]));
     setActiveTab(id);
     localStorage.setItem(TAB_STORAGE_KEY, id);
   };
@@ -383,6 +402,19 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
     if (!focusExplorerSearchNonce) return;
     selectTab('explorer');
   }, [focusExplorerSearchNonce]);
+
+  const renderPanel = (id: RightInspectorTabId, children: React.ReactNode) => {
+    const active = visible && activeTab === id;
+    if (!active && !activatedTabs.has(id)) return null;
+    return <InspectorActivityContext.Provider key={id} value={active}>
+      <div data-inspector-panel={id} aria-hidden={!active} inert={!active}
+        className="flex-1 min-h-0 flex-col" style={{display: active ? 'flex' : 'none'}}>
+        <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
+          {children}
+        </Suspense>
+      </div>
+    </InspectorActivityContext.Provider>;
+  };
 
   const reorderTabs = (sourceId: RightInspectorTabId, targetId: RightInspectorTabId) => {
     if (sourceId === targetId) return;
@@ -469,8 +501,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
       {/* Active Tab Panel */}
       <div className="flex-1 min-h-0 flex flex-col">
         {activeTab === 'explorer' && terminalExplorerCwd && <button type="button" onClick={() => setTerminalExplorerCwd(undefined)} className="px-3 py-2 text-left text-xs text-[#a1a1aa] hover:text-white">{t('inspector.backToWorkspace', 'Back to workspace')}</button>}
-        <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
-        {activeTab === 'explorer' && (
+        {renderPanel('explorer', (
           <FileExplorerPanel
             cwd={terminalExplorerCwd || activeWorktreePath}
             onOpenTerminal={onOpenTerminal}
@@ -478,12 +509,12 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             onFileOperation={onFileOperation}
             activeFilePath={activeFilePath}
             revealRequest={explorerReveal}
-            focusContentsNonce={focusExplorerSearchNonce}
+            focusContentsNonce={visible && activeTab === 'explorer' ? focusExplorerSearchNonce : 0}
             onContentsFocused={onExplorerSearchFocused}
             onOpenFile={onOpenFile}
           />
-        )}
-        {activeTab === 'sessions' && (
+        ))}
+        {renderPanel('sessions', (
           <HistoryPanel
             activeProjectId={activeProjectId}
             activeWorktreePath={activeWorktreePath}
@@ -492,8 +523,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             onJumpToWorkspace={onJumpToWorkspace}
             onRequestResume={onRequestResume}
           />
-        )}
-        {activeTab === 'source-control' && (
+        ))}
+        {renderPanel('source-control', (
           <SourceControlPanel
             cwd={activeWorktreePath}
             onOpenFile={onOpenFile}
@@ -505,9 +536,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             onRevealInExplorer={path => { setTerminalExplorerCwd(undefined); setExplorerReveal({ path, nonce: Date.now() }); selectTab('explorer'); }}
             onOpenDiff={onOpenDiff}
           />
-        )}
-        {activeTab === 'checks' && <PullRequestPanel cwd={activeWorktreePath} />}
-        </Suspense>
+        ))}
+        {renderPanel('checks', <PullRequestPanel cwd={activeWorktreePath} />)}
       </div>
     </div>
   );

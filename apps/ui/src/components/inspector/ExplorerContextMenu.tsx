@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Ellipsis } from 'lucide-react';
 import type { WorkspaceTreeEntry } from '../../api/client';
 import { useTranslation } from '../../i18n';
+import { useInspectorActive } from './InspectorActivity';
 
 export type ExplorerMenuTarget = {
   entry: WorkspaceTreeEntry | null;
@@ -54,16 +55,19 @@ export function ExplorerContextMenu({ target, items, onClose }: {
   items: ExplorerMenuItem[];
   onClose: () => void;
 }) {
+  const active = useInspectorActive();
   const ref = useRef<HTMLDivElement>(null);
   const [point, setPoint] = useState({ x: target.x, y: target.y });
   useLayoutEffect(() => {
+    if (!active) return;
     const menu = ref.current;
     if (!menu) return;
     // Measure layout size; the entrance animation temporarily scales the visual bounds.
     setPoint({ x: Math.max(8, Math.min(target.x, window.innerWidth - menu.offsetWidth - 8)), y: Math.max(8, Math.min(target.y, window.innerHeight - menu.offsetHeight - 8)) });
     ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-  }, [target]);
+  }, [target, active]);
   useEffect(() => {
+    if (!active) { onClose(); return; }
     const outside = (event: PointerEvent) => {
       if (!ref.current?.contains(event.target as Node)) onClose();
     };
@@ -78,7 +82,8 @@ export function ExplorerContextMenu({ target, items, onClose }: {
       window.removeEventListener('scroll', scroll, true);
       window.removeEventListener('resize', onClose);
     };
-  }, [onClose]);
+  }, [onClose, active]);
+  if (!active) return null;
   return createPortal(
     <div
       ref={ref}

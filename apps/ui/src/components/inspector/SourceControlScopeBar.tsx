@@ -1,3 +1,4 @@
+import { useInspectorActive } from './InspectorActivity';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -80,6 +81,7 @@ export function SourceControlScopeBar({
   onOpenPullRequests?: () => void;
 }) {
   const { t } = useTranslation();
+  const active = useInspectorActive();
   const [scopeOpen, setScopeOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [commitQuery, setCommitQuery] = useState('');
@@ -90,18 +92,18 @@ export function SourceControlScopeBar({
   const branchCommitsQ = useQuery({
     queryKey: ['workspace-git-branch-commits', cwd, baseRef || ''],
     queryFn: () => api.workspaceGitHistory(cwd, 0, { scope: 'branch', base: baseRef || undefined, limit: 40 }),
-    enabled: scopeOpen,
+    enabled: active && scopeOpen,
     staleTime: 15_000,
   });
 
   useEffect(() => {
-    if (filterOpen) {
+    if (active && filterOpen) {
       requestAnimationFrame(() => {
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
       });
     }
-  }, [filterOpen]);
+  }, [filterOpen, active]);
 
   const commits = branchCommitsQ.data?.items ?? [];
   const normalizedCommitQuery = commitQuery.trim().toLowerCase();

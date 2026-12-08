@@ -1,3 +1,4 @@
+import { useInspectorActive } from './InspectorActivity';
 import {warmEditorOnIntent,cancelEditorPrewarm} from '../../utils/editorPrewarm';
 import {useDocumentVisible} from '../../hooks/useDocumentVisible';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -557,12 +558,13 @@ function WorkspaceSourceControl({
   const [selectionMode, setSelectionMode] = useState(false);
 
   const visible=useDocumentVisible();
+  const active = useInspectorActive();
   const statusQ = useQuery({
     enabled:visible,
     queryKey: ['workspace-git-status', cwd],
     queryFn: () => api.workspaceGitStatus(cwd),
     staleTime: 15_000,
-    refetchInterval: 60_000,
+    refetchInterval: active ? 60_000 : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
@@ -637,7 +639,7 @@ function WorkspaceSourceControl({
   };
 
   useEffect(() => {
-    if(!visible)return;
+    if(!visible || !active)return;
     const renew = () => {
       if (document.visibilityState === 'visible') {
         void api.workspaceWatch(cwd).catch(() => {});
@@ -645,13 +647,15 @@ function WorkspaceSourceControl({
       }
     };
     renew();
+    void client.refetchQueries({queryKey:['workspace-git-status',cwd],exact:true,type:'active',stale:true},{cancelRefetch:false});
+    void client.refetchQueries({queryKey:['workspace-git-compare',cwd],type:'active',stale:true},{cancelRefetch:false});
     const interval = setInterval(renew, 60_000);
     document.addEventListener('visibilitychange', renew);
     return () => {
       clearInterval(interval);
       document.removeEventListener('visibilitychange', renew);
     };
-  }, [cwd, modules, visible]);
+  }, [cwd, modules, visible, active]);
 
   useEffect(() => {
     const measure = () => {

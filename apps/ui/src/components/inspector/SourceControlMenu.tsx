@@ -1,3 +1,4 @@
+import { useInspectorActive } from './InspectorActivity';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -34,11 +35,14 @@ export function SourceControlMenuPortal({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const active = useInspectorActive();
   const menuRef = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number }>({ top: -9999, left: -9999 });
 
+  useEffect(() => { if (!active && open) onClose(); }, [active, open, onClose]);
+
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || !active) return;
     const update = () => {
       const anchor = anchorRef.current;
       const menu = menuRef.current;
@@ -59,10 +63,10 @@ export function SourceControlMenuPortal({
     update();
     window.addEventListener('resize', update);
     return () => window.removeEventListener('resize', update);
-  }, [open, align, sideOffset, anchorRef]);
+  }, [open, align, sideOffset, anchorRef, active]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !active) return;
     const onOutside = (event: PointerEvent) => {
       const node = event.target as Node;
       if (menuRef.current?.contains(node) || anchorRef.current?.contains(node)) return;
@@ -87,9 +91,9 @@ export function SourceControlMenuPortal({
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('scroll', onScroll, true);
     };
-  }, [open, onClose, anchorRef]);
+  }, [open, onClose, anchorRef, active]);
 
-  if (!open) return null;
+  if (!open || !active) return null;
 
   return createPortal(
     <div
