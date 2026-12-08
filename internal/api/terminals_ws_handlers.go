@@ -16,10 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/providers"
+	"github.com/cianpixel/tako/internal/terminal"
 	"github.com/coder/websocket"
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/providers"
-	"github.com/tako-dev/tako/internal/terminal"
 )
 
 func (s *Server) handleRenameTerminal(w http.ResponseWriter, r *http.Request) {

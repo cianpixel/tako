@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 // Linked project entries share Git metadata; unrelated repositories remain parallel.

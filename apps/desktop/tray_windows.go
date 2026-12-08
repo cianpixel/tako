@@ -13,7 +13,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 	"golang.org/x/sys/windows"
 )
 
@@ -21,16 +21,16 @@ import (
 var trayIconICO []byte
 
 const (
-	wmApp            = 0x8000
-	wmTrayCallback   = wmApp + 1
-	wmClose          = 0x0010
-	wmDestroy        = 0x0002
-	wmCommand        = 0x0111
-	wmNull           = 0x0000
-	wmLButtonUp      = 0x0202
-	wmLButtonDblClk  = 0x0203
-	wmRButtonUp      = 0x0205
-	wmContextMenu    = 0x007B
+	wmApp               = 0x8000
+	wmTrayCallback      = wmApp + 1
+	wmClose             = 0x0010
+	wmDestroy           = 0x0002
+	wmCommand           = 0x0111
+	wmNull              = 0x0000
+	wmLButtonUp         = 0x0202
+	wmLButtonDblClk     = 0x0203
+	wmRButtonUp         = 0x0205
+	wmContextMenu       = 0x007B
 	nimAdd              = 0x00000000
 	nimModify           = 0x00000001
 	nimDelete           = 0x00000002
@@ -42,17 +42,17 @@ const (
 	niifNoSound         = 0x00000010
 	niifLargeIcon       = 0x00000020
 	ninBalloonUserClick = 0x0405
-	imageIcon        = 1
-	lrLoadFromFile   = 0x00000010
-	lrDefaultSize    = 0x00000040
-	mfString         = 0x00000000
-	mfSeparator      = 0x00000800
-	tpmLeftAlign     = 0x0000
-	tpmBottomAlign   = 0x0020
-	tpmRightButton   = 0x0002
-	tpmReturnCmd     = 0x0100
-	cmdTrayOpen      = 1001
-	cmdTrayQuit      = 1002
+	imageIcon           = 1
+	lrLoadFromFile      = 0x00000010
+	lrDefaultSize       = 0x00000040
+	mfString            = 0x00000000
+	mfSeparator         = 0x00000800
+	tpmLeftAlign        = 0x0000
+	tpmBottomAlign      = 0x0020
+	tpmRightButton      = 0x0002
+	tpmReturnCmd        = 0x0100
+	cmdTrayOpen         = 1001
+	cmdTrayQuit         = 1002
 )
 
 var (

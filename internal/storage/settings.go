@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 // ListSettings returns all key/value JSON entries persisted in the SQLite settings table.

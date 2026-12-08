@@ -19,7 +19,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 const (

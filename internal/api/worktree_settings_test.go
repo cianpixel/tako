@@ -9,7 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/projects"
 )
 
 func TestAuthenticatedWorktreeSettingsPersistence(t *testing.T) {
@@ -85,7 +86,7 @@ func TestAuthenticatedWorktreeSettingsPersistence(t *testing.T) {
 	}
 	code, raw = request("POST", "/api/v1/projects/"+project.ID+"/worktrees", map[string]string{"branch": "feature", "base_branch": "main"}, true)
 	var wt projects.Worktree
-	if err := json.Unmarshal(raw, &wt); err != nil || code != 201 || wt.Path != filepath.Join(tmp, "per-project", "feature") || !wt.IsManaged {
+	if err := json.Unmarshal(raw, &wt); err != nil || code != 201 || config.CanonicalizePath(wt.Path) != config.CanonicalizePath(filepath.Join(tmp, "per-project", "feature")) || !wt.IsManaged {
 		t.Fatalf("custom worktree: %d %s", code, raw)
 	}
 	if _, err := os.Stat(filepath.Join(wt.Path, ".git")); err != nil {

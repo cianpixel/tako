@@ -13,8 +13,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/uiembed"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/uiembed"
 )
 
 type embeddedUIManifest struct {

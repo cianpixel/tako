@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 var (

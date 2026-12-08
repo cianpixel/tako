@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/storage"
 )
 
 func runAPIGit(t *testing.T, dir string, args ...string) string {

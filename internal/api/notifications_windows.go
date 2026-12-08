@@ -16,7 +16,7 @@ import (
 	"unicode/utf16"
 	"unsafe"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )

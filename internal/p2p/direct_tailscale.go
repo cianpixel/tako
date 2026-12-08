@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 // Only inspect existing Serve configuration. Never enable Serve or modify it.

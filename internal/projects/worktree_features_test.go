@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"github.com/cianpixel/tako/internal/config"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -34,7 +35,7 @@ func TestWorktreeSettingsPersistenceAndManagedCustomRoot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if wt.Path != filepath.Join(want, "custom-root-feature") || !wt.IsManaged {
+	if config.CanonicalizePath(wt.Path) != config.CanonicalizePath(filepath.Join(want, "custom-root-feature")) || !wt.IsManaged {
 		t.Fatalf("custom root not managed: %+v", wt)
 	}
 	items, err := svc.ListWorktrees(ctx, prj.ID)

@@ -15,8 +15,8 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/cianpixel/tako/internal/terminal"
 	"github.com/google/uuid"
-	"github.com/tako-dev/tako/internal/terminal"
 	"github.com/teambition/rrule-go"
 )
 

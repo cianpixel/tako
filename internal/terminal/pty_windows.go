@@ -10,7 +10,7 @@ import (
 	"unsafe"
 
 	pty "github.com/aymanbagabas/go-pty"
-	"github.com/tako-dev/tako/internal/conptyruntime"
+	"github.com/cianpixel/tako/internal/conptyruntime"
 	"golang.org/x/sys/windows"
 )
 

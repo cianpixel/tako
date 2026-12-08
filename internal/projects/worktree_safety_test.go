@@ -9,7 +9,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/storage"
 )
 
 func safetyRepo(t *testing.T) (*Service, *Project, string) {

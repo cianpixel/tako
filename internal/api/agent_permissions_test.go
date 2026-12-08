@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/storage"
 )
 
 func TestAgentCommandsHonorPermissionSettings(t *testing.T) {

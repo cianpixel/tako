@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 const maxSettingPayloadBytes = 2 << 20 // 2 MiB safety cap per setting payload

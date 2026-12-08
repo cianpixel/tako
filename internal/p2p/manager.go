@@ -19,12 +19,12 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/relayconfig"
+	"github.com/cianpixel/tako/internal/storage"
 	"github.com/coder/websocket"
 	"github.com/pion/webrtc/v4"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/relayconfig"
-	"github.com/tako-dev/tako/internal/storage"
 )
 
 const hubConfigSettingKey = "tako_hub_config"

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 // RunNotifyClick handles protocol activation (`tako-notify://click?id=...`) when the user

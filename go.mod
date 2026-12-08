@@ -1,4 +1,4 @@
-module github.com/tako-dev/tako
+module github.com/cianpixel/tako
 
 go 1.27.4
 

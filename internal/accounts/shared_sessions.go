@@ -10,8 +10,8 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/providers"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/providers"
 )
 
 // EnableSharedCodexSessions configures a single shared Codex sessions directory (e.g. ~/.codex/sessions)

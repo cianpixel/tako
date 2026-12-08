@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tako-dev/tako/internal/hub"
+	"github.com/cianpixel/tako/internal/hub"
 )
 
 func envOr(key, fallback string) string {

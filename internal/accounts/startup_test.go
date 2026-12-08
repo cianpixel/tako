@@ -2,7 +2,7 @@ package accounts
 
 import (
 	"context"
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/storage"
 	"os"
 	"path/filepath"
 	"testing"

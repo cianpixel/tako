@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/tako-dev/tako/internal/p2p"
+	"github.com/cianpixel/tako/internal/p2p"
 )
 
 func (s *Server) handleHubStatus(w http.ResponseWriter, r *http.Request) {

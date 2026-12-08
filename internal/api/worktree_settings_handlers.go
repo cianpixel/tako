@@ -5,7 +5,7 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/tako-dev/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/projects"
 )
 
 func (s *Server) handleGetWorktreeSettings(w http.ResponseWriter, r *http.Request) {

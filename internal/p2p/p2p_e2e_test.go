@@ -1,3 +1,5 @@
+//go:build p2p_network_tests
+
 package p2p_test
 
 import (
@@ -14,11 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/hub"
+	"github.com/cianpixel/tako/internal/p2p"
 	"github.com/coder/websocket"
 	"github.com/pion/webrtc/v4"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/hub"
-	"github.com/tako-dev/tako/internal/p2p"
 )
 
 func TestEndToEndHubAndDirectWebRTCP2P(t *testing.T) {

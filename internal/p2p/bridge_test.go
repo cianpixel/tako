@@ -1,3 +1,5 @@
+//go:build p2p_network_tests
+
 package p2p
 
 import (

@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 func TestWorkspacePathIdentityKeepsLinuxCaseAndWSLAliases(t *testing.T) {

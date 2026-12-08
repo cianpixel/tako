@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tako-dev/tako/internal/relayconfig"
+	"github.com/cianpixel/tako/internal/relayconfig"
 )
 
 func TestRelaySettingsAdminPersistenceAndValidation(t *testing.T) {

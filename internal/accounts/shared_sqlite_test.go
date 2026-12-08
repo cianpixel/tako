@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/storage"
 	_ "modernc.org/sqlite"
 )
 

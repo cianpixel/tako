@@ -3,9 +3,9 @@ package history
 import (
 	"context"
 	"fmt"
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/storage"
 	"os"
 	"path/filepath"
 	"testing"

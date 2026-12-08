@@ -9,7 +9,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/tako-dev/tako/internal/terminal"
+	"github.com/cianpixel/tako/internal/terminal"
 )
 
 func (s *Server) handleListAccounts(w http.ResponseWriter, r *http.Request) {

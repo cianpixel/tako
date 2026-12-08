@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 type prCheckItem struct {
@@ -41,21 +41,21 @@ type prInfo struct {
 }
 
 type workspacePRResponse struct {
-	IsGit            bool               `json:"is_git"`
-	Branch           string             `json:"branch"`
-	DefaultBranch    string             `json:"default_branch"`
-	IsDefaultBranch  bool               `json:"is_default_branch"`
-	Upstream         string             `json:"upstream,omitempty"`
-	AheadOfDefault   int                `json:"ahead_of_default"`
-	BehindDefault    int                `json:"behind_default"`
-	DirtyCount       int                `json:"dirty_count"`
-	RemoteWebURL     string             `json:"remote_web_url,omitempty"`
-	CompareURL       string             `json:"compare_url,omitempty"`
-	GHInstalled      bool               `json:"gh_installed"`
-	GHAuthenticated  bool               `json:"gh_authenticated"`
-	GHError          string             `json:"gh_error,omitempty"`
-	PR               *prInfo            `json:"pr,omitempty"`
-	RecentCommits    []gitCommitSummary `json:"recent_commits"`
+	IsGit           bool               `json:"is_git"`
+	Branch          string             `json:"branch"`
+	DefaultBranch   string             `json:"default_branch"`
+	IsDefaultBranch bool               `json:"is_default_branch"`
+	Upstream        string             `json:"upstream,omitempty"`
+	AheadOfDefault  int                `json:"ahead_of_default"`
+	BehindDefault   int                `json:"behind_default"`
+	DirtyCount      int                `json:"dirty_count"`
+	RemoteWebURL    string             `json:"remote_web_url,omitempty"`
+	CompareURL      string             `json:"compare_url,omitempty"`
+	GHInstalled     bool               `json:"gh_installed"`
+	GHAuthenticated bool               `json:"gh_authenticated"`
+	GHError         string             `json:"gh_error,omitempty"`
+	PR              *prInfo            `json:"pr,omitempty"`
+	RecentCommits   []gitCommitSummary `json:"recent_commits"`
 }
 
 func runGHCommand(ctx context.Context, cwd string, args ...string) (string, string, error) {

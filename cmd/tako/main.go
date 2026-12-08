@@ -15,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/daemonrun"
-	"github.com/tako-dev/tako/internal/tui"
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/daemonrun"
+	"github.com/cianpixel/tako/internal/tui"
 )
 
 func main() {

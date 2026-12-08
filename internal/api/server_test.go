@@ -11,14 +11,14 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/api"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/history"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/remote"
-	"github.com/tako-dev/tako/internal/storage"
-	"github.com/tako-dev/tako/internal/terminal"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/api"
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/history"
+	"github.com/cianpixel/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/remote"
+	"github.com/cianpixel/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/terminal"
 )
 
 func setupTestServer(t *testing.T) (*httptest.Server, *auth.Manager, string, func()) {

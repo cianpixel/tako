@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/accounts"
 )
 
 func TestRunUninstallHooksCleansCodexAntigravityAndCache(t *testing.T) {

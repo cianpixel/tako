@@ -6,7 +6,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/tako-dev/tako/internal/relayconfig"
+	"github.com/cianpixel/tako/internal/relayconfig"
 )
 
 func (s *Store) IsAdmin(userID string) bool {

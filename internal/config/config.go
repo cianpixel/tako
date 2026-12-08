@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -54,9 +55,7 @@ func CanonicalizePath(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {
 		p = abs
 	}
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		p = resolved
-	}
+	p = resolveExistingPathPrefix(p)
 	p = filepath.Clean(p)
 	if runtime.GOOS == "windows" {
 		if normalized, ok := NormalizeWSLPath(p); ok {
@@ -66,6 +65,32 @@ func CanonicalizePath(p string) string {
 		}
 	}
 	return p
+}
+
+// Missing checkouts still need the identity of their existing parent (including
+// Windows 8.3 aliases). Resolving only the full path changes its identity as soon
+// as the leaf disappears, preventing Git's recorded worktree from being matched.
+func resolveExistingPathPrefix(p string) string {
+	original := p
+	var missing []string
+	for {
+		resolved, err := filepath.EvalSymlinks(p)
+		if err == nil {
+			for i := len(missing) - 1; i >= 0; i-- {
+				resolved = filepath.Join(resolved, missing[i])
+			}
+			return resolved
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return original
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return original
+		}
+		missing = append(missing, filepath.Base(p))
+		p = parent
+	}
 }
 
 // WSL exposes a case-sensitive Linux filesystem through either Windows UNC alias.

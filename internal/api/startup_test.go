@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tako-dev/tako/internal/providers"
+	"github.com/cianpixel/tako/internal/providers"
 )
 
 func TestStartupProviderProbesDoNotBlockCapabilities(t *testing.T) {

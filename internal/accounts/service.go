@@ -12,9 +12,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/providers"
 	"github.com/google/uuid"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/providers"
 )
 
 type Account struct {
@@ -96,11 +96,12 @@ func (s *Service) ensureDefaultCodexHome(ctx context.Context, checkLogin bool) e
 	if info, err := os.Stat(defaultCodex); err != nil || !info.IsDir() {
 		return nil
 	}
-	canon := config.CanonicalizePath(defaultCodex)
-	var existingID string
-	err = s.db.QueryRow(`SELECT id FROM accounts WHERE provider='codex' AND lower(home_path)=lower(?)`, canon).Scan(&existingID)
+	_, err = s.findCodexHome(defaultCodex)
 	if err == nil {
 		return nil
+	}
+	if err != sql.ErrNoRows {
+		return err
 	}
 	acc, err := s.importCodexHome(ctx, "Codex Default", defaultCodex, checkLogin)
 	if err != nil {
@@ -113,6 +114,35 @@ func (s *Service) ensureDefaultCodexHome(ctx context.Context, checkLogin bool) e
 		_, _ = s.db.Exec(`UPDATE accounts SET is_global_default=1 WHERE id=?`, acc.ID)
 	}
 	return nil
+}
+
+// home_path keeps the user's display path. Compare canonical identities too:
+// SQLite lower() cannot equate Windows short names, long names or symlink aliases.
+func (s *Service) findCodexHome(homePath string) (string, error) {
+	canon := config.CanonicalizePath(homePath)
+	var id string
+	err := s.db.QueryRow(`SELECT id FROM accounts WHERE provider='codex' AND home_path IN (?, ?)`, config.CleanDisplayPath(homePath), canon).Scan(&id)
+	if err != sql.ErrNoRows {
+		return id, err
+	}
+	rows, err := s.db.Query(`SELECT id, home_path FROM accounts WHERE provider='codex'`)
+	if err != nil {
+		return "", err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var storedPath string
+		if err := rows.Scan(&id, &storedPath); err != nil {
+			return "", err
+		}
+		if config.CanonicalizePath(storedPath) == canon {
+			return id, nil
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", err
+	}
+	return "", sql.ErrNoRows
 }
 
 func (s *Service) List(provider string) ([]Account, error) {
@@ -277,10 +307,10 @@ func (s *Service) importCodexHome(ctx context.Context, displayName, homePath str
 	}
 
 	// Check duplicates by canonical path
-	canon := config.CanonicalizePath(cleanPath)
-	var existingID string
-	if err := s.db.QueryRow(`SELECT id FROM accounts WHERE provider='codex' AND lower(home_path)=lower(?)`, canon).Scan(&existingID); err == nil {
+	if existingID, err := s.findCodexHome(cleanPath); err == nil {
 		return nil, fmt.Errorf("CODEX_HOME already registered (account %s)", existingID)
+	} else if err != sql.ErrNoRows {
+		return nil, err
 	}
 
 	id := "acc_" + uuid.NewString()[:8]

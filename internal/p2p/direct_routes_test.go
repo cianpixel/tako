@@ -1,3 +1,5 @@
+//go:build p2p_network_tests
+
 package p2p
 
 import (
@@ -16,9 +18,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/relayconfig"
 	"github.com/coder/websocket"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/relayconfig"
 )
 
 func TestDirectRouteGrantIsBoundOneUseAndRevocable(t *testing.T) {

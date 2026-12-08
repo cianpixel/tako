@@ -12,16 +12,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/api"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/daemon"
-	"github.com/tako-dev/tako/internal/history"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/remote"
-	"github.com/tako-dev/tako/internal/storage"
-	"github.com/tako-dev/tako/internal/terminal"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/api"
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/daemon"
+	"github.com/cianpixel/tako/internal/history"
+	"github.com/cianpixel/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/remote"
+	"github.com/cianpixel/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/terminal"
 )
 
 type Options struct {

@@ -2,7 +2,7 @@ package projects
 
 import (
 	"bytes"
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 	"os"
 	"path/filepath"
 	"regexp"

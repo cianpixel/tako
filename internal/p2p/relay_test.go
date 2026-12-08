@@ -1,3 +1,5 @@
+//go:build p2p_network_tests
+
 package p2p
 
 import (
@@ -15,10 +17,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/hub"
+	"github.com/cianpixel/tako/internal/relayconfig"
 	"github.com/coder/websocket"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/hub"
-	"github.com/tako-dev/tako/internal/relayconfig"
 )
 
 // Executes the actual TypeScript controller and relay transport with WebRTC

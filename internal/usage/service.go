@@ -17,10 +17,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/providers"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/providers"
 )
 
 const (

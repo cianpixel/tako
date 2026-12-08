@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/storage"
 )
 
 func runTestGit(t *testing.T, dir string, args ...string) string {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
+	"github.com/cianpixel/tako/internal/config"
 )
 
 func parseWSLPath(path string) (distro, linuxPath string, ok bool) {

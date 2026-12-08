@@ -10,8 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/cianpixel/tako/internal/relayconfig"
 	"github.com/pion/webrtc/v4"
-	"github.com/tako-dev/tako/internal/relayconfig"
 )
 
 const (

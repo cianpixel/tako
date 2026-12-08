@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/storage"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/storage"
 )
 
 // RunUninstallHooks performs best-effort cleanup of all Tako-managed agent hooks

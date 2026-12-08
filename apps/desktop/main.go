@@ -15,8 +15,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/daemonrun"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/daemonrun"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )

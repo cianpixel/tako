@@ -1,14 +1,14 @@
-module github.com/tako-dev/tako/apps/desktop
+module github.com/cianpixel/tako/apps/desktop
 
 go 1.27.4
 
 require (
-	github.com/tako-dev/tako v0.0.0
+	github.com/cianpixel/tako v0.0.0
 	github.com/wailsapp/wails/v3 v3.1.0
 	golang.org/x/sys v0.50.0
 )
 
-replace github.com/tako-dev/tako => ../..
+replace github.com/cianpixel/tako => ../..
 
 replace github.com/aymanbagabas/go-pty => ../../third_party/go-pty
 

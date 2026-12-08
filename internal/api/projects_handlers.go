@@ -9,8 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/projects"
 )
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {

@@ -14,9 +14,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/auth"
 	"github.com/coder/websocket"
 	"github.com/pion/webrtc/v4"
-	"github.com/tako-dev/tako/internal/auth"
 )
 
 const (

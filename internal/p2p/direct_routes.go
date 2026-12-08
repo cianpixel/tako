@@ -15,9 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/auth"
+	"github.com/cianpixel/tako/internal/relayconfig"
 	"github.com/coder/websocket"
-	"github.com/tako-dev/tako/internal/auth"
-	"github.com/tako-dev/tako/internal/relayconfig"
 )
 
 type directRoute struct {

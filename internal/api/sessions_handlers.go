@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/providers"
-	"github.com/tako-dev/tako/internal/terminal"
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/providers"
+	"github.com/cianpixel/tako/internal/terminal"
 )
 
 func (s *Server) handleListSessions(w http.ResponseWriter, r *http.Request) {

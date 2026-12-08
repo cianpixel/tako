@@ -16,11 +16,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/hubembed"
+	"github.com/cianpixel/tako/internal/relayconfig"
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
-	"github.com/tako-dev/tako/internal/config"
-	"github.com/tako-dev/tako/internal/hubembed"
-	"github.com/tako-dev/tako/internal/relayconfig"
 )
 
 const HubSessionCookieName = "tako_hub_session"

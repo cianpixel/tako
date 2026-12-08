@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/config"
 	"github.com/google/uuid"
-	"github.com/tako-dev/tako/internal/config"
 )
 
 type Project struct {

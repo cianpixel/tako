@@ -61,6 +61,13 @@ go test -tags bundled_conpty ./...
 
 ## Distribution and CI
 
+P2P network integration tests are temporarily opt-in: default `go test ./...`
+keeps the relay queue/route-parsing unit tests but excludes WebRTC, direct-route
+and browser-relay integration tests that can open sockets and trigger Windows
+Firewall prompts. Run them explicitly when needed with
+`go test -tags=p2p_network_tests ./internal/p2p`. This changes test execution only;
+the app's remote connection features remain enabled.
+
 `scripts/build-all.ps1` verifies pins before building. With `-Installer` (also
 used by `pnpm build:win`), it creates `dist/Tako-<version>-<arch>-setup.exe`.
 The installer includes `THIRD_PARTY_NOTICES.txt`, JSON inventory and license

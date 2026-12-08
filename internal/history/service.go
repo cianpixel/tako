@@ -14,11 +14,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/projects"
+	"github.com/cianpixel/tako/internal/providers"
 	"github.com/fsnotify/fsnotify"
 	"github.com/google/uuid"
-	"github.com/tako-dev/tako/internal/accounts"
-	"github.com/tako-dev/tako/internal/projects"
-	"github.com/tako-dev/tako/internal/providers"
 )
 
 type AccountBadge struct {

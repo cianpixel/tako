@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tako-dev/tako/internal/relayconfig"
+	"github.com/cianpixel/tako/internal/relayconfig"
 )
 
 // The writable transport, rather than a peer ACK, is the admission gate.

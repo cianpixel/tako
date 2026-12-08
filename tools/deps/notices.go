@@ -120,7 +120,7 @@ func (c *collector) collectGo(desktop bool) error {
 			if err != nil {
 				return err
 			}
-			if pkg.Module != nil && !pkg.Module.Main && pkg.Module.Path != "github.com/tako-dev/tako" {
+			if pkg.Module != nil && !pkg.Module.Main && pkg.Module.Path != "github.com/cianpixel/tako" {
 				modules[pkg.Module.Path] = *pkg.Module
 			}
 		}

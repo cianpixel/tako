@@ -11,8 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cianpixel/tako/internal/config"
 	"github.com/google/uuid"
-	"github.com/tako-dev/tako/internal/config"
 )
 
 // Git status omits ignored files, including copied secrets edited in a worktree.
