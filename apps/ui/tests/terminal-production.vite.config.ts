@@ -15,6 +15,7 @@ export default {
       input: [
         path.resolve(import.meta.dirname, 'fixtures/terminal-startup.html'),
         path.resolve(import.meta.dirname, 'fixtures/deferred-startup.html'),
+        path.resolve(import.meta.dirname, 'fixtures/app-startup-performance.html'),
       ],
     },
   },

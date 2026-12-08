@@ -88,10 +88,16 @@ type Service struct {
 	projects *projects.Service
 	onUpdate func(projectID, sessionID string)
 
-	mu       sync.Mutex
-	watcher  *fsnotify.Watcher
-	watched  map[string]struct{}
-	scanning bool
+	mu            sync.Mutex
+	watcher       *fsnotify.Watcher
+	watched       map[string]struct{}
+	scanning      bool
+	repairOnce    sync.Once
+	agyScanMu     sync.Mutex
+	agySourcePath string
+	agyMtime      int64
+	agySize       int64
+	agyIndexed    bool
 }
 
 func NewService(db *sql.DB, accSvc *accounts.Service, prjSvc *projects.Service, onUpdate func(projectID, sessionID string)) *Service {
@@ -186,16 +192,23 @@ func (s *Service) addWatchRecursive(root string) {
 		if err != nil || !d.IsDir() {
 			return nil
 		}
-		s.mu.Lock()
-		_, exists := s.watched[p]
-		if !exists {
-			if w.Add(p) == nil {
-				s.watched[p] = struct{}{}
-			}
-		}
-		s.mu.Unlock()
+		s.addWatchDirectory(p)
 		return nil
 	})
+}
+
+// Add directory watches during the indexing walk instead of walking the tree twice.
+func (s *Service) addWatchDirectory(path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.watcher == nil {
+		return
+	}
+	if _, exists := s.watched[path]; !exists {
+		if s.watcher.Add(path) == nil {
+			s.watched[path] = struct{}{}
+		}
+	}
 }
 
 // walkDirFollowRoot behaves like filepath.WalkDir(root, fn) except that if root itself
@@ -252,10 +265,13 @@ func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Clean and force re-parse of any sessions whose cached title or preview still contains raw system XML tags or raw rollout filenames
-	_, _ = s.db.Exec(`DELETE FROM native_sessions WHERE provider='codex' AND (turn_count <= 0 OR title LIKE '<%' OR title LIKE '# AGENTS.md%' OR title LIKE 'rollout-%' OR id IN (SELECT session_id FROM session_previews WHERE first_prompt LIKE '<%' OR first_prompt LIKE '# AGENTS.md%' OR latest_user_prompt LIKE '<%'))`)
-	_, _ = s.db.Exec(`DELETE FROM session_previews WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
-	_, _ = s.db.Exec(`DELETE FROM session_fts WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
+	s.repairOnce.Do(func() {
+		// Clean and force re-parse of any sessions whose cached title or preview still contains raw system XML tags or raw rollout filenames
+		_, _ = s.db.Exec(`DELETE FROM native_sessions WHERE provider='codex' AND (turn_count <= 0 OR title LIKE '<%' OR title LIKE '# AGENTS.md%' OR title LIKE 'rollout-%' OR id IN (SELECT session_id FROM session_previews WHERE first_prompt LIKE '<%' OR first_prompt LIKE '# AGENTS.md%' OR latest_user_prompt LIKE '<%'))`)
+		_, _ = s.db.Exec(`DELETE FROM session_previews WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
+		_, _ = s.db.Exec(`DELETE FROM session_fts WHERE session_id NOT IN (SELECT id FROM native_sessions)`)
+
+	})
 
 	var seenInfos []os.FileInfo
 	for _, acc := range accs {
@@ -276,7 +292,6 @@ func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
 					continue
 				}
 				seenInfos = append(seenInfos, info)
-				s.addWatchRecursive(dir)
 				_ = s.scanCodexDir(ctx, acc, dir, sub == "archived_sessions")
 			}
 		}
@@ -288,6 +303,11 @@ func (s *Service) ScanAllCodexAccounts(ctx context.Context) error {
 // ScanAntigravityHistory reads %USERPROFILE%\.gemini\antigravity-cli\history.jsonl read-only
 // (strictly avoiding conversation_summaries.db which is exclusively locked by AGY on Windows).
 func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
+	s.agyScanMu.Lock()
+	defer s.agyScanMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -295,6 +315,9 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 	histPath := filepath.Join(home, ".gemini", "antigravity-cli", "history.jsonl")
 	info, err := os.Stat(histPath)
 	if err != nil || info.IsDir() {
+		return nil
+	}
+	if s.agyIndexed && s.agySourcePath == histPath && s.agyMtime == info.ModTime().UnixNano() && s.agySize == info.Size() {
 		return nil
 	}
 	f, err := openWithRetry(histPath)
@@ -317,6 +340,9 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 
 	reader := bufio.NewReaderSize(f, 64*1024)
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		line, rerr := reader.ReadBytes('\n')
 		if len(line) > 0 {
 			trimmed := strings.TrimSpace(string(line))
@@ -358,6 +384,9 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 			}
 		}
 		if rerr != nil {
+			if rerr != io.EOF {
+				return rerr
+			}
 			break
 		}
 	}
@@ -365,7 +394,12 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 	mtimeNs := info.ModTime().UnixNano()
 	now := time.Now().UTC().Format(time.RFC3339)
 
+	allCommitted := true
+	anyCommitted := false
 	for _, agg := range byConv {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		var projID *string
 		if agg.workspace != "" {
 			if prj, err := s.projects.FindByPath(agg.workspace); err == nil && prj != nil {
@@ -393,6 +427,7 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 		err := s.db.QueryRow(`SELECT id FROM native_sessions WHERE provider='antigravity' AND native_session_id=?`, agg.convID).Scan(&existingID)
 		tx, txErr := s.db.Begin()
 		if txErr != nil {
+			allCommitted = false
 			continue
 		}
 		if err == sql.ErrNoRows {
@@ -408,26 +443,85 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 		}
 		if err != nil {
 			_ = tx.Rollback()
+			allCommitted = false
 			continue
 		}
-		_, _ = tx.Exec(`INSERT INTO session_previews(session_id, first_prompt, latest_user_prompt, latest_assistant_preview, updated_at)
+		_, writeErr := tx.Exec(`INSERT INTO session_previews(session_id, first_prompt, latest_user_prompt, latest_assistant_preview, updated_at)
 			VALUES (?, ?, ?, '', ?)
 			ON CONFLICT(session_id) DO UPDATE SET first_prompt=excluded.first_prompt, latest_user_prompt=excluded.latest_user_prompt, updated_at=excluded.updated_at`,
 			existingID, agg.first, agg.latest, now)
-		_, _ = tx.Exec(`DELETE FROM session_fts WHERE session_id=?`, existingID)
-		_, _ = tx.Exec(`INSERT INTO session_fts(session_id, title, first_prompt, latest_preview, searchable_text) VALUES (?, ?, ?, '', ?)`,
+		if writeErr != nil {
+			_ = tx.Rollback()
+			allCommitted = false
+			continue
+		}
+		_, writeErr = tx.Exec(`DELETE FROM session_fts WHERE session_id=?`, existingID)
+		if writeErr != nil {
+			_ = tx.Rollback()
+			allCommitted = false
+			continue
+		}
+		_, writeErr = tx.Exec(`INSERT INTO session_fts(session_id, title, first_prompt, latest_preview, searchable_text) VALUES (?, ?, ?, '', ?)`,
 			existingID, title, agg.first, strings.Join(agg.searchText, "\n"))
-		_ = tx.Commit()
+		if writeErr != nil {
+			_ = tx.Rollback()
+			allCommitted = false
+			continue
+		}
+		if err := tx.Commit(); err != nil {
+			allCommitted = false
+		} else {
+			anyCommitted = true
+		}
+	}
+	// The initial scan now happens after UI startup. Notify once per changed
+	// file so an already-open history list sees newly indexed AGY conversations.
+	if anyCommitted && s.onUpdate != nil {
+		s.onUpdate("", "")
+	}
+	if allCommitted {
+		s.agySourcePath = histPath
+		s.agyMtime = info.ModTime().UnixNano()
+		s.agySize = info.Size()
+		s.agyIndexed = true
 	}
 	return nil
 }
 
 func (s *Service) scanCodexDir(ctx context.Context, acc accounts.Account, dir string, archived bool) error {
+	// One read per account/directory rather than a SQLite round trip per file.
+	cachedMtimes := make(map[string]int64)
+	rows, queryErr := s.db.QueryContext(ctx, `SELECT source_path,COALESCE(source_mtime_ns,0) FROM native_sessions WHERE provider='codex' AND owner_account_id=? AND source_path IS NOT NULL`, acc.ID)
+	if queryErr == nil {
+		for rows.Next() {
+			var path string
+			var mtime int64
+			if err := rows.Scan(&path, &mtime); err != nil {
+				queryErr = err
+				break
+			}
+			cachedMtimes[path] = mtime
+		}
+		if err := rows.Err(); err != nil {
+			queryErr = err
+		}
+		rows.Close()
+	}
+	if queryErr != nil {
+		return queryErr
+	}
 	return walkDirFollowRoot(dir, func(p string, d fs.DirEntry, err error) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if err != nil || d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".jsonl") {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			s.addWatchDirectory(p)
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(d.Name()), ".jsonl") {
 			return nil
 		}
 		info, err := d.Info()
@@ -436,8 +530,7 @@ func (s *Service) scanCodexDir(ctx context.Context, acc accounts.Account, dir st
 		}
 		mtimeNs := info.ModTime().UnixNano()
 		// Skip unchanged files
-		var prevMtime int64
-		if err := s.db.QueryRow(`SELECT source_mtime_ns FROM native_sessions WHERE source_path=? AND owner_account_id=?`, p, acc.ID).Scan(&prevMtime); err == nil && prevMtime == mtimeNs {
+		if prevMtime, found := cachedMtimes[p]; found && prevMtime == mtimeNs {
 			return nil
 		}
 		parsed, err := parseCodexRolloutReadOnly(p)
@@ -1351,12 +1444,12 @@ func (s *Service) getAntigravityLog(convID, historyPath string, offset, limit in
 			trimmed := strings.TrimSpace(string(line))
 			if trimmed != "" {
 				var row struct {
-					ConversationID      string `json:"conversationId"`
-					LegacyConversation  string `json:"conversation_id"`
-					Display             string `json:"display"`
-					Prompt              string `json:"prompt"`
-					Text                string `json:"text"`
-					Timestamp           int64  `json:"timestamp"`
+					ConversationID     string `json:"conversationId"`
+					LegacyConversation string `json:"conversation_id"`
+					Display            string `json:"display"`
+					Prompt             string `json:"prompt"`
+					Text               string `json:"text"`
+					Timestamp          int64  `json:"timestamp"`
 				}
 				if json.Unmarshal([]byte(trimmed), &row) == nil {
 					cid := row.ConversationID

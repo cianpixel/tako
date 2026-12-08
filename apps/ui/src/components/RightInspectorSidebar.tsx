@@ -7,17 +7,19 @@ Files,
 ListChecks,
 X
 } from 'lucide-react';
-import React,{ useMemo,useState } from 'react';
+import React,{ lazy,Suspense,useMemo,useState } from 'react';
 import type { WorkspaceDiffTarget } from '../api/client';
 import {
 api,
 TerminalInfo
 } from '../api/client';
 import { useTranslation } from '../i18n';
-import { HistoryPanel } from './HistoryPanel';
-import { ExplorerPanel,type ExplorerPanelProps } from './inspector/ExplorerPanel';
-import { PullRequestPanel } from './inspector/PullRequestPanel';
-import { SourceControl, type ActiveOpenDiffInfo, type SourceControlPanelProps } from './inspector/SourceControl';
+const HistoryPanel = lazy(() => import('./HistoryPanel').then(module => ({default:module.HistoryPanel})));
+import type { ExplorerPanelProps } from './inspector/ExplorerPanel';
+const ExplorerPanel = lazy(() => import('./inspector/ExplorerPanel').then(module => ({default:module.ExplorerPanel})));
+const PullRequestPanel = lazy(() => import('./inspector/PullRequestPanel').then(module => ({default:module.PullRequestPanel})));
+import type { ActiveOpenDiffInfo, SourceControlPanelProps } from './inspector/SourceControl';
+const SourceControl = lazy(() => import('./inspector/SourceControl').then(module => ({default:module.SourceControl})));
 import { TakoTooltip } from './TakoTooltip';
 
 export type RightInspectorTabId = 'explorer' | 'sessions' | 'source-control' | 'checks';
@@ -429,6 +431,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             <TakoTooltip key={id} content={meta.label}>
               <button
                 type="button"
+                aria-label={meta.label}
+                aria-pressed={isActive}
                 draggable
                 onDragStart={() => setDraggingTab(id)}
                 onDragEnd={() => setDraggingTab(null)}
@@ -464,6 +468,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
       {/* Active Tab Panel */}
       <div className="flex-1 min-h-0 flex flex-col">
         {activeTab === 'explorer' && terminalExplorerCwd && <button type="button" onClick={() => setTerminalExplorerCwd(undefined)} className="px-3 py-2 text-left text-xs text-[#a1a1aa] hover:text-white">{t('inspector.backToWorkspace', 'Back to workspace')}</button>}
+        <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
         {activeTab === 'explorer' && (
           <FileExplorerPanel
             cwd={terminalExplorerCwd || activeWorktreePath}
@@ -501,6 +506,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
           />
         )}
         {activeTab === 'checks' && <PullRequestPanel cwd={activeWorktreePath} />}
+        </Suspense>
       </div>
     </div>
   );

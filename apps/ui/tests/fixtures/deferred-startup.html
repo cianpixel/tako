@@ -7,6 +7,7 @@ import {DeferredTerminalView} from '/src/components/DeferredTerminalView.tsx';
 import {p2pSession} from '/src/p2p/p2pSession.ts';
 import '/src/index.css';
 const state=window.deferredStartup={requests:[],sockets:[],active:'',release:releaseStartupBackground};
+state.idleCalls=0;const originalIdle=window.requestIdleCallback?.bind(window);if(originalIdle)window.requestIdleCallback=(...args)=>{state.idleCalls++;return originalIdle(...args);};
 p2pSession.isActive=()=>true;
 p2pSession.openRealtimeSocket=path=>{
  const id=new URL(path,location.origin).pathname.split('/')[4];state.requests.push(id);
@@ -14,6 +15,7 @@ p2pSession.openRealtimeSocket=path=>{
  setTimeout(()=>{socket.onmessage?.({data:JSON.stringify({type:'hello',role:'controller',status:'running',cols:100,rows:30,replay_start_seq:0})});socket.onmessage?.({data:new TextEncoder().encode('Ready '+id).buffer});socket.onmessage?.({data:JSON.stringify({type:'replay_end',seq:8})});},10);
  return socket;
 };
-function Fixture(){const background=useStartupBackground(true);state.background=background;const [active,setActive]=React.useState('');state.show=id=>{state.active=id;setActive(id);};return React.createElement(React.Fragment,null,...['one','two','three'].map(id=>React.createElement('div',{key:id,style:{display:active===id?'block':'none',height:500}},React.createElement(DeferredTerminalView,{terminalId:id,active:active===id}))));}
+function BackgroundConsumer(){useStartupBackground(true);return null;}
+function Fixture(){const background=useStartupBackground(true);state.background=background;const [active,setActive]=React.useState('');state.show=id=>{state.active=id;setActive(id);};return React.createElement(React.Fragment,null,...Array.from({length:30},(_,i)=>React.createElement(BackgroundConsumer,{key:'background-'+i})),...['one','two','three'].map(id=>React.createElement('div',{key:id,style:{display:active===id?'block':'none',height:500}},React.createElement(DeferredTerminalView,{terminalId:id,active:active===id}))));}
 createRoot(document.getElementById('root')).render(React.createElement(Fixture));
 </script></body></html>

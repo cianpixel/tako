@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 
 let backgroundReleased = false;
 let terminalReady = false;
@@ -23,43 +23,51 @@ export function releaseStartupBackground(): void {
   if (backgroundReleased) return;
   backgroundReleased = true;
   window.dispatchEvent(new Event('tako:startup-background'));
+  scheduleBackground();
 }
-// The visible terminal gets the first turn. No-terminal/offline sessions have a
-// bounded fallback; cancel all scheduled work when authentication/host changes.
+
+// One scheduler for the entire UI, rather than a fallback/idle callback per project.
+const subscribers = new Set<() => void>();
+let ready = false;
+let fallback: number | undefined;
+let idle: number | undefined;
+let idleUsesCallback = false;
+function cancelScheduled(): void {
+  if (fallback !== undefined) window.clearTimeout(fallback);
+  if (idle !== undefined) {
+    if (idleUsesCallback) window.cancelIdleCallback(idle);
+    else window.clearTimeout(idle);
+  }
+  fallback = idle = undefined;
+}
+function scheduleBackground(): void {
+  if (ready || subscribers.size === 0) return;
+  if (backgroundReleased) {
+    if (fallback !== undefined) window.clearTimeout(fallback);
+    fallback = undefined;
+    if (idle !== undefined) return;
+    const complete = () => {
+      idle = undefined;
+      ready = true;
+      subscribers.forEach(listener => listener());
+    };
+    idleUsesCallback = typeof window.requestIdleCallback === 'function';
+    idle = idleUsesCallback ? window.requestIdleCallback(complete, {timeout:1000}) : window.setTimeout(complete, 0);
+  } else if (fallback === undefined) {
+    fallback = window.setTimeout(() => { fallback = undefined; releaseStartupBackground(); }, 2500);
+  }
+}
+function subscribe(listener: () => void): () => void {
+  subscribers.add(listener);
+  scheduleBackground();
+  return () => {
+    subscribers.delete(listener);
+    if (subscribers.size === 0) cancelScheduled();
+  };
+}
+const snapshot = () => ready;
+const inactiveSnapshot = () => false;
+const inactiveSubscribe = () => () => {};
 export function useStartupBackground(enabled: boolean): boolean {
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    setReady(false);
-    if (!enabled) return;
-    let cancelled = false;
-    let idle: number | undefined;
-    const activate = () => {
-      clearTimeout(fallback);
-      window.removeEventListener('tako:startup-background', activate);
-      if (typeof window.requestIdleCallback === 'function')
-        idle = window.requestIdleCallback(
-          () => {
-            if (!cancelled) setReady(true);
-          },
-          { timeout: 1000 },
-        );
-      else
-        idle = (window as Window).setTimeout(() => {
-          if (!cancelled) setReady(true);
-        }, 0);
-    };
-    const fallback = window.setTimeout(activate, 2500);
-    window.addEventListener('tako:startup-background', activate);
-    if (backgroundReleased) activate();
-    return () => {
-      cancelled = true;
-      clearTimeout(fallback);
-      window.removeEventListener('tako:startup-background', activate);
-      if (idle !== undefined) {
-        if ('cancelIdleCallback' in window) window.cancelIdleCallback(idle);
-        else clearTimeout(idle);
-      }
-    };
-  }, [enabled]);
-  return enabled && ready;
+  return useSyncExternalStore(enabled ? subscribe : inactiveSubscribe, enabled ? snapshot : inactiveSnapshot, inactiveSnapshot);
 }

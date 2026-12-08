@@ -22,7 +22,7 @@ import type { WorkspaceCreatedAction } from './components/CreateWorktreeModal';
 import { WorkspaceLaunchpad } from './components/WorkspaceLaunchpad';
 import type { SettingsTabId } from './components/SettingsModal';
 import { QuickCommandsMenu } from './components/QuickCommandsMenu';
-import { RightInspectorSidebar } from './components/RightInspectorSidebar';
+const RightInspectorSidebar = lazy(() => import('./components/RightInspectorSidebar').then(module => ({default:module.RightInspectorSidebar})));
 import { MobileRightDrawer } from './components/MobileRightDrawer';
 import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSessionTabBar';
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
@@ -138,6 +138,13 @@ export default function App() {
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
+  const [desktopLayout, setDesktopLayout] = useState(() => window.matchMedia('(min-width: 768px)').matches);
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 768px)');
+    const update = () => setDesktopLayout(query.matches);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
   const [rightSidebarOpen, setRightSidebarOpen] = useState<boolean>(() => loadSettings().defaultRightSidebarOpen);
   const [focusExplorerSearchNonce, setFocusExplorerSearchNonce] = useState(0);
   const [terminalFolderRequest, setTerminalFolderRequest] = useState<{ cwd: string; workspaceCwd?: string; nonce: number }>();
@@ -1913,7 +1920,7 @@ export default function App() {
         </div>
 
         {/* Right Header Section matching Right Inspector Sidebar width so the vertical divider extends cleanly to the top */}
-        {rightSidebarOpen && (
+        {rightSidebarOpen && desktopLayout && (
           <div
             style={{ width: rightSidebarWidth }}
             className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
@@ -2289,7 +2296,7 @@ export default function App() {
         </main>
 
         {/* Column 3: Tako-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
-        {rightSidebarOpen && (
+        {rightSidebarOpen && desktopLayout && (
           <aside
             style={{ width: rightSidebarWidth }}
             className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#171717] flex-col min-h-0"
@@ -2302,6 +2309,7 @@ export default function App() {
                 resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
+            <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
             <RightInspectorSidebar
               activeProjectId={activeProjectId}
               onOpenTerminal={(cwd) => { void handleNewTerminal(undefined, undefined, false, cwd); }}
@@ -2328,6 +2336,7 @@ export default function App() {
               }}
               onRequestResume={(sid) => setResumeSessionId(sid)}
             />
+            </Suspense>
           </aside>
         )}
       </div>
@@ -2338,6 +2347,7 @@ export default function App() {
         onClose={() => setMobileRightDrawerOpen(false)}
         onOpenSettings={() => openSettings('general')}
       >
+        <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
         <RightInspectorSidebar
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
@@ -2380,6 +2390,7 @@ export default function App() {
             setResumeSessionId(sid);
           }}
         />
+        </Suspense>
       </MobileRightDrawer>
 
       {/* Mobile Left Slide-Over Drawer (Workspaces Sidebar — matches Desktop left sidebar) */}

@@ -111,17 +111,40 @@ func Run(opts Options) error {
 			"session_id": sessionID,
 		})
 	})
+	// One bounded reconciliation worker for bursts of completing agents.
+	historyReconcile := make(chan struct{}, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-historyReconcile:
+			}
+			timer := time.NewTimer(150 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			// Fold completions observed during the debounce into the same scan.
+			select {
+			case <-historyReconcile:
+			default:
+			}
+			_ = hisSvc.ScanAllCodexAccounts(ctx)
+		}
+	}()
 	trmMgr := terminal.NewManager(db.SQL, func(evType string, payload any) {
 		events.Publish(evType, payload)
-		// Immediately index newly written Codex/AGY sessions when an agent turn completes
 		if evType == "terminal.turn_completed" {
-			go func() {
-				time.Sleep(150 * time.Millisecond)
-				_ = hisSvc.ScanAllCodexAccounts(ctx)
-				_ = hisSvc.ScanAntigravityHistory(ctx)
-			}()
+			select {
+			case historyReconcile <- struct{}{}:
+			default:
+			}
 		}
 	})
+
 	trmMgr.SetHookEndpoint("http://"+clientAddr+"/api/v1/hooks/agent", authMgr.LocalToken())
 	remSvc := remote.NewService(db.SQL)
 
@@ -280,16 +303,18 @@ func Run(opts Options) error {
 			return
 		case <-timer.C:
 		}
-		// Only newly registered/unverified accounts need the initial CLI check.
-		if accs, err := accSvc.List("codex"); err == nil {
-			for _, acc := range accs {
-				if acc.Status == "unknown" {
-					if checked, err := accSvc.CheckStatus(ctx, acc.ID); err == nil {
-						events.Publish("account.changed", checked)
+		go func() {
+			// Only newly registered/unverified accounts need the initial CLI check.
+			if accs, err := accSvc.List("codex"); err == nil {
+				for _, acc := range accs {
+					if acc.Status == "unknown" {
+						if checked, err := accSvc.CheckStatus(ctx, acc.ID); err == nil {
+							events.Publish("account.changed", checked)
+						}
 					}
 				}
 			}
-		}
+		}()
 		if acc, err := accSvc.SyncActiveAntigravityAccount(ctx); err == nil && acc != nil {
 			events.Publish("account.changed", acc)
 		}

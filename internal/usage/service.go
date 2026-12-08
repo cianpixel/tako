@@ -170,6 +170,9 @@ type Service struct {
 	fileCache      map[string]parsedFileCacheEntry
 	quotaCache     map[string]AccountQuota
 	lastQuotaFetch time.Time
+	quotaGate      chan struct{}
+	analyticsGate  chan struct{}
+	analyticsCache map[string]analyticsCacheEntry
 }
 
 func NewService(accSvc *accounts.Service, prjSvc *projects.Service) *Service {
@@ -206,9 +209,12 @@ func (s *Service) GetSnapshot(ctx context.Context, rangeFilter string, forceRefr
 	}()
 	go func() {
 		defer wg.Done()
-		summary, daily, byModel, byProj, recent = s.computeTokenAnalytics(ctx, rangeFilter)
+		summary, daily, byModel, byProj, recent = s.cachedTokenAnalytics(ctx, rangeFilter, forceRefresh)
 	}()
 	wg.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 
 	return &UsageSnapshot{
 		CodexAccounts:       codexQuotas,
@@ -224,6 +230,18 @@ func (s *Service) GetSnapshot(ctx context.Context, rangeFilter string, forceRefr
 }
 
 func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota, *AccountQuota, []AccountQuota) {
+	requestedAt := time.Now()
+	release, err := s.acquireWork(ctx, &s.quotaGate)
+	if err != nil {
+		return nil, nil, nil
+	}
+	defer release()
+	// A refresh completed while this caller waited already satisfies its force request.
+	s.mu.Lock()
+	if force && s.lastQuotaFetch.After(requestedAt) {
+		force = false
+	}
+	s.mu.Unlock()
 	accs, _ := s.accounts.List("codex")
 	if force {
 		_, _ = s.accounts.SyncActiveAntigravityAccount(ctx)
@@ -326,6 +344,9 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 		agyResults = []AccountQuota{*agyResult}
 	}
 
+	if ctx.Err() != nil {
+		return codexResults, agyResult, agyResults
+	}
 	s.mu.Lock()
 	for _, q := range codexResults {
 		s.quotaCache[q.AccountID] = q

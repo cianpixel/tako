@@ -22,6 +22,7 @@ async page => {
  await page.evaluate(()=>window.deferredStartup.release());
  await page.waitForFunction(()=>window.deferredStartup.background===true);
  assert(await page.evaluate(()=>window.deferredStartup.requests.length)===0,'empty workspace should release background without opening a terminal');
+ assert(await page.evaluate(()=>window.deferredStartup.idleCalls)<=1,'each project scheduled its own idle callback');
  assert(errors.length===0,errors.join('\n'));
  return 'Deferred startup: no hidden renderer/download/socket, visible pane first, visited buffers preserved.';
 }
