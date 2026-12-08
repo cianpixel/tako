@@ -1,0 +1,12 @@
+<!doctype html><html><body style="margin:0"><div id="root" style="height:100vh;display:flex"></div>
+<script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import MonacoCodeSurface from '/src/components/editor/MonacoCodeSurface.tsx';import '/src/index.css';
+const state=window.diffPaint={computed:false,earlyFrames:[],visibleFrames:[]};
+const original=Array.from({length:400},(_,i)=>i===0?'TOP_UNCHANGED':i===200?'OLD_CHANGE':`unchanged line ${i}`).join('\n');
+const modified=original.replace('OLD_CHANGE','NEW_CHANGE');
+const params=new URLSearchParams(location.search);const root=document.getElementById('root');if(params.has('hidden'))root.style.display='none';state.show=()=>{root.style.display='flex';};
+function sample(){const host=document.querySelector('.monaco-diff-editor');const surface=host?.closest('[data-tako-diff-surface]') || host?.parentElement;
+if(host && surface && host.getBoundingClientRect().height>0 && getComputedStyle(surface).visibility!=='hidden' && Number(getComputedStyle(surface).opacity)>0){const text=[...host.querySelectorAll('.view-line')].map(line=>line.textContent).join('\n');if(text.trim()){state.visibleFrames.push(text);if(!state.computed)state.earlyFrames.push(text.slice(0,120));}}
+requestAnimationFrame(sample);}requestAnimationFrame(sample);
+createRoot(document.getElementById('root')).render(React.createElement(MonacoCodeSurface,{kind:'diff',cwd:'C:/fixture',filePath:'modified.txt',original,modified,sideBySide:!new URLSearchParams(location.search).has('inline'),wordWrap:false,showWhitespace:false,collapseUnchanged:true,onHunkStatsChange:count=>{if(count>0)state.computed=true;}}));
+</script></body></html>

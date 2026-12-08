@@ -110,6 +110,8 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
   const containerRef = useRef<HTMLDivElement | null>(null);
   const codeEditorRef = useRef<MonacoNS.editor.IStandaloneCodeEditor | null>(null);
   const diffEditorRef = useRef<MonacoNS.editor.IStandaloneDiffEditor | null>(null);
+  const diffRevealFrameRef = useRef<number | null>(null);
+  const diffNeedsRevealRef = useRef(true);
   const suppressChangeRef = useRef(false);
   const activeCodeKeyRef = useRef<string>('');
   const revealDecorationsRef = useRef<MonacoNS.editor.IEditorDecorationsCollection | null>(null);
@@ -401,15 +403,53 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
     );
     diffEditor.setModel({ original: origModel, modified: modModel });
 
-    let revealedFirst = false;
+    // Computing the diff and laying out its hidden regions/view zones are
+    // separate tasks. Keep the whole surface transparent until geometry settles.
+    host.style.opacity = '0';
+    diffNeedsRevealRef.current = true;
+    let computedVersions: [number, number] | undefined;
+    const versionsMatch = () => computedVersions && !origModel.isDisposed() && !modModel.isDisposed() &&
+      origModel.getVersionId() === computedVersions[0] && modModel.getVersionId() === computedVersions[1];
+    const scheduleReveal = () => {
+      if (!versionsMatch() || host.style.opacity === '1') return;
+      if (diffRevealFrameRef.current !== null) cancelAnimationFrame(diffRevealFrameRef.current);
+      let lastGeometry = '';
+      let stableFrames = 0;
+      const settle = () => {
+        diffRevealFrameRef.current = null;
+        if (!versionsMatch()) return;
+        // Inactive tabs have no usable viewport. ResizeObserver resumes this
+        // when the tab actually becomes visible instead of revealing a 0px layout.
+        if (!host.clientWidth || !host.clientHeight) return;
+        diffEditor.layout({ width: host.clientWidth, height: host.clientHeight });
+        const editors = [diffEditor.getOriginalEditor(), diffEditor.getModifiedEditor()];
+        editors.forEach(editor => editor.render(true));
+        const geometry = JSON.stringify(editors.map(editor => [
+          editor.getLayoutInfo().width, editor.getLayoutInfo().height,
+          editor.getContentHeight(), editor.getScrollTop(), editor.getScrollLeft(),
+        ]));
+        stableFrames = geometry === lastGeometry ? stableFrames + 1 : 0;
+        lastGeometry = geometry;
+        if (stableFrames >= 2) host.style.opacity = '1';
+        else diffRevealFrameRef.current = requestAnimationFrame(settle);
+      };
+      diffRevealFrameRef.current = requestAnimationFrame(settle);
+    };
     const updateSub = diffEditor.onDidUpdateDiff(() => {
       const { count, idx } = computeCurrentDiffIndex(diffEditor);
       callbacksRef.current.onHunkStatsChange?.(count, idx);
-      if (!revealedFirst && count > 0) {
-        revealedFirst = true;
-        diffEditor.revealFirstDiff();
+      if (diffNeedsRevealRef.current && count > 0) {
+        diffNeedsRevealRef.current = false;
+        const change = diffEditor.getLineChanges()?.[0];
+        if (change) diffEditor.getModifiedEditor().revealLineInCenter(
+          Math.max(1, change.modifiedStartLineNumber), monaco.editor.ScrollType.Immediate,
+        );
       }
+      computedVersions = [origModel.getVersionId(), modModel.getVersionId()];
+      scheduleReveal();
     });
+    const resizeObserver = new ResizeObserver(scheduleReveal);
+    resizeObserver.observe(host);
 
     const cursorSub = diffEditor.getModifiedEditor().onDidChangeCursorPosition(() => {
       const { count, idx } = computeCurrentDiffIndex(diffEditor);
@@ -417,6 +457,9 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
     });
 
     return () => {
+      if (diffRevealFrameRef.current !== null) cancelAnimationFrame(diffRevealFrameRef.current);
+      diffRevealFrameRef.current = null;
+      resizeObserver.disconnect();
       updateSub.dispose();
       cursorSub.dispose();
       diffEditor.setModel(null);
@@ -429,12 +472,19 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
   }, [props.kind]);
 
   // Sync diff models when file or diff text updates
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (props.kind !== 'diff') return;
     const de = diffEditorRef.current;
     const model = de?.getModel();
     if (!de || !model) return;
     const monaco = ensureMonacoSetup();
+    const changed = model.original.getValue() !== diffOriginal || model.modified.getValue() !== diffModified;
+    if (changed) {
+      if (containerRef.current) containerRef.current.style.opacity = '0';
+      if (diffRevealFrameRef.current !== null) cancelAnimationFrame(diffRevealFrameRef.current);
+      diffRevealFrameRef.current = null;
+      diffNeedsRevealRef.current = true;
+    }
 
     const origLang = resolveMonacoLanguage(diffOriginalPath || diffFilePath);
     const modLang = resolveMonacoLanguage(diffFilePath);
@@ -486,7 +536,7 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
           box-shadow: inset 2px 0 0 #f59e0b;
         }
       `}</style>
-      <div ref={containerRef} className="h-full w-full" />
+      <div ref={containerRef} data-tako-diff-surface={props.kind === 'diff' || undefined} className="h-full w-full" style={{ opacity: props.kind === 'diff' ? 0 : 1 }} />
     </div>
   );
 });

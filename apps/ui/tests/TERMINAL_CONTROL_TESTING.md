@@ -130,6 +130,8 @@ References for the tested CLI version:
 
 Startup scheduling regression: `deferredStartup.browser.js` uses the real lazy terminal wrapper and xterm with simulated transport. It checks that hidden unvisited tabs load no renderer or socket, the first visible replay produces a startup Performance mark, background work becomes eligible, and revisiting a tab preserves its renderer/socket. Run against the UI dev server on 5184, or replace that port with 5186 after `pnpm --filter @tako/ui test:terminal-production:build` and `test:terminal-production:serve`. Both this fixture and the AGY startup parser regression are included in the release-minified fixture build.
 
+`diffFirstPaint.browser.js` exercises a full-height modified file with a long unchanged prefix and a delayed Monaco worker. It samples every visible animation frame, including frames after computation, and requires the change to be visible without the unchanged file header. It covers split/inline mode and editors initially mounted in a hidden tab. The surface waits for usable dimensions and two consecutive stable geometry samples before presentation. Run on 5184 (or replace with the running dev server port), or 5186 after the release-minified fixture build.
+
 Host regressions: `go test ./internal/api -run TestStartup -race` checks parallel nonblocking capability probes; `go test ./internal/accounts -run TestStartup` checks default home registration without executing login status. Desktop `go test ./...` checks a warm bootstrap uses one health request and the one-time authenticated code exchange. `go test ./internal/api -run '^$' -bench BenchmarkAPIServerStartup` measures constructor overhead only.
 
 

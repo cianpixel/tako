@@ -55,7 +55,8 @@ try {
   $previousDevUI = $env:TAKO_DEV_UI
   try {
     $env:TAKO_DEV_UI = '1'
-    $desktopProcess = Start-Process -FilePath "$root\tako.exe" -WorkingDirectory $root -PassThru -WindowStyle Hidden
+    # This is the interactive GUI; only the headless daemon above starts hidden.
+    $desktopProcess = Start-Process -FilePath "$root\tako.exe" -WorkingDirectory $root -PassThru -WindowStyle Normal
   } finally {
     $env:TAKO_DEV_UI = $previousDevUI
   }
