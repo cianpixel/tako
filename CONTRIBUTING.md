@@ -10,6 +10,10 @@ Use the toolchain versions pinned in `go.mod`, `apps/desktop/go.mod` and
 run `pnpm dev` on Windows. Provider CLIs are separate installations. Use test
 accounts and temporary projects when exercising account or terminal workflows.
 
+Windows pnpm scripts use `scripts/run-powershell.mjs` to launch Windows PowerShell
+with its own module search paths. This also supports pnpm launched from PowerShell
+7 in CI without changing the calling shell's environment.
+
 The PC UI (`apps/ui`) and Hub portal (`apps/hub`) are independent. Build both
 before testing changes to the connection loader or embedded assets:
 
@@ -32,8 +36,8 @@ Push-Location apps/desktop
 try { go test ./... } finally { Pop-Location }
 ```
 
-CI also checks system and bundled ConPTY configurations and builds Windows
-installers. See the [testing guides](docs/README.md) for browser and manual checks.
+CI checks bundled ConPTY and builds one Windows installer, matching `pnpm build:win`.
+See the [testing guides](docs/README.md) for browser and manual checks.
 Tests ending in `.browser.js` need their documented browser harness; the Node test
 commands above do not run them.
 

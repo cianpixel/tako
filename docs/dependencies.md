@@ -115,12 +115,12 @@ for CLI-only builds. Direct `go build` does not package notices; distribute the
 whole generated directory alongside the executable. For direct packaging, pass a fresh generated notice directory to
 `scripts/build-desktop.ps1 -Installer -NoticePath <directory>`.
 
-GitHub Actions verifies dependency pins, tests the frontend and Go packages,
-and builds Windows releases for both `system` and `bundled` ConPTY modes in a
-single `windows-latest` job. Each artifact bundles the Wails desktop binary
-(with Windows icon, metadata, and DPI manifest), NSIS installer
-(`Tako-<version>-<arch>-<mode>-setup.exe`), headless CLI (`tako-cli.exe`), and
-generated third-party notices. CI needs a push or PR to run.
+GitHub Actions verifies dependency pins, tests the frontend and Go packages with
+bundled ConPTY, and runs `pnpm build:win` in a single `windows-latest` job.
+It uploads one NSIS installer (`Tako-<version>-<arch>-setup.exe`) directly,
+with the Wails desktop binary and third-party notices included inside.
+System ConPTY checks are left to explicit local validation. CI can run on a push,
+pull request, or manual dispatch.
 
 ## Desktop and frontend toolchain
 

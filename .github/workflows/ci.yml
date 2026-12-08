@@ -124,24 +124,18 @@ jobs:
           node --test "apps/hub/tests/*.test.mjs" "scripts/*.test.mjs" "deploy/cloudflare-hub/*.test.mjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Go test and vet (system & bundled)
+      - name: Go test and vet (bundled ConPTY)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
-          go test ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test -tags bundled_conpty ./...
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          go vet ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go vet -tags bundled_conpty ./...
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
           Push-Location "apps\desktop"
           try {
-            go test ./...
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            go vet -tags "production" ./...
+            go test -tags "production,bundled_conpty" ./...
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
             go vet -tags "production,bundled_conpty" ./...
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
