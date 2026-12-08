@@ -34,6 +34,9 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   useEffect(() => {
     if (!sessionId) {
       initializedSessionRef.current = null;
+      setSelectedAccountId('');
+      setCwd('');
+      setSubmitErr(null);
       return;
     }
     if (!data) return;

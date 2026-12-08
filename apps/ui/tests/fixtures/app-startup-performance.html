@@ -9,6 +9,13 @@ const project={id:'fixture',name:'Fixture',display_path:'C:/fixture',canonical_p
 mock('health',{status:'ok'});mock('listProjects',{items:[project]});mock('listAccounts',{items:[]});mock('listTerminals',{items:[]});mock('listSessions',{items:[]});mock('listSettings',{items:{}});mock('getSetting',{value:null});mock('putSetting',{});mock('prepareWorktree',{});
 mock('listWorktrees',{items:[{path:'C:/fixture',name:'main',branch:'main',is_main:true,is_git:true}]});mock('getUsage',{codex_accounts:[],antigravity_accounts:[],summary:{},daily:[],model_breakdown:[],project_breakdown:[],recent_sessions:[]});mock('capabilities',{codex:{installed:false},antigravity:{installed:false}});
 mock('workspacePR',{is_git:false,gh_installed:false});
+if(new URLSearchParams(location.search).has('resume')){
+ const session={id:'resume-fixture',provider:'codex',title:'Resume fixture session',native_session_id:'native-fixture',raw_cwd:'C:/fixture',project_id:'fixture',turn_count:3,availability:'available',last_active_at:new Date().toISOString()};
+ mock('listSessions',{items:[session]});
+ api.getResumeOptions=(id,project)=>{state.calls.push('getResumeOptions');state.requests.push({name:'getResumeOptions',args:[id,project]});return new Promise(resolve=>{state.resolveResume=()=>resolve({session:{...session,cwd:session.raw_cwd},candidates:[{account:{id:'fixture-account',display_name:'Fixture account',status:'active'},mode:'native_resume',reason:'Ready',recommended:true,is_last_used:true}]});});};
+ mock('resumeSession',{});mock('handoffSession',{});
+}
+
 mock('workspaceTree',{root:'C:/fixture',rel:'',items:new URLSearchParams(location.search).has('files')?[{name:'image.png',path:'image.png',is_dir:false},{name:'example.ts',path:'example.ts',is_dir:false}]:[]});mock('workspaceFile',{content:'const fixture = true;',is_binary:false});mock('workspaceWatch',{});mock('workspaceHistory',{items:[]});mock('workspaceGitStatus',{is_git:false,staged:[],unstaged:[],untracked:[]});mock('workspaceGitCompare',{files:[]});
 p2pSession.isActive=()=>true;p2pSession.openRealtimeSocket=()=>{const socket={readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}};state.socket=socket;return socket;};
 state.queryClient=new QueryClient({defaultOptions:{queries:{retry:false}}});

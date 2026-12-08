@@ -52,8 +52,9 @@ export const loadTerminalView = cachedModule(() =>
 // One ordered list for App, independent of which sidebars happen to be open.
 // Editor and terminal engines follow all smaller UI modules.
 export const startupCodeWarmers = [
-  loadCommandPalette,
+  // Resume is the first likely action after launch; warm its picker first.
   loadResumeAccountModal,
+  loadCommandPalette,
   loadFolderPickerModal,
   loadDeleteWorktreeDialog,
   loadCreateWorktreeModal,

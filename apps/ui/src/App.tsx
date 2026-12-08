@@ -311,6 +311,15 @@ export default function App() {
   const backgroundReady = useStartupBackground(isAuthed);
   const codeWarmReady=useStartupBackground(isAuthed,true);
   useEffect(()=>{if(codeWarmReady)return scheduleIdlePrewarm(startupCodeWarmers);},[codeWarmReady]);
+  const [resumePickerReady, setResumePickerReady] = useState(false);
+  useEffect(() => {
+    if (!codeWarmReady) return;
+    let cancelled = false;
+    void loadResumeAccountModal().then(() => {
+      if (!cancelled) setResumePickerReady(true);
+    }).catch(() => {}); // Optional activation must not break startup if loading fails.
+    return () => { cancelled = true; };
+  }, [codeWarmReady]);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
@@ -3096,8 +3105,8 @@ export default function App() {
         </Suspense>
       )}
 
-      {/* Resume Account Picker Modal */}
-      {resumeSessionId && (
+      {/* Initialize the picker once startup settles; retain its closed instance. */}
+      {(resumePickerReady || resumeSessionId) && (
         <Suspense fallback={null}>
           <ResumeAccountModal
             sessionId={resumeSessionId}
