@@ -3,6 +3,8 @@ param(
   [switch]$SystemConPTY,
   [switch]$Dev,
   [switch]$Installer,
+  [switch]$Force,
+  [string]$InstallerOutputPath,
   [string]$NoticePath,
   [string]$OutputPath
 )
@@ -14,14 +16,35 @@ if (-not $OutputPath) { $OutputPath = Join-Path $root "tako.exe" }
 $OutputPath = [IO.Path]::GetFullPath($OutputPath)
 $env:CGO_ENABLED = "0"
 $env:PATH = "C:\Program Files (x86)\NSIS;C:\Program Files\NSIS;" + $env:PATH
+$cacheDir = Join-Path $root 'output/build-cache'
+$ownedNotices = $null
+New-Item -ItemType Directory -Force $cacheDir | Out-Null
+function Test-BuildCache($stamp, $key, $artifact) {
+  if ($Force -or -not (Test-Path -LiteralPath $stamp) -or -not (Test-Path -LiteralPath $artifact)) { return $false }
+  try {
+    $saved = Get-Content -LiteralPath $stamp -Raw | ConvertFrom-Json
+    return $saved.key -eq $key -and $saved.hash -eq (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash
+  } catch { return $false }
+}
+function Save-BuildCache($stamp, $key, $artifact) {
+  @{key=$key;hash=(Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash} | ConvertTo-Json -Compress | Set-Content -LiteralPath $stamp
+}
 Push-Location $desktopDir
 try {
   $wailsVersion = (& go list -m -f '{{.Version}}' github.com/wailsapp/wails/v3).Trim()
   if ($LASTEXITCODE -ne 0 -or -not $wailsVersion) { throw "Cannot resolve pinned Wails 3 version." }
   $arch = (& go env GOARCH).Trim()
   $resource = Join-Path $desktopDir "wails_windows_$arch.syso"
-  & go run "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion" generate syso -arch $arch -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out $resource
-  if ($LASTEXITCODE -ne 0) { throw "Wails 3 resource generation failed." }
+  $cachedResource = Join-Path $cacheDir "windows-$arch.syso"
+  $resourceStamp = Join-Path $cacheDir "windows-$arch.json"
+  $resourceInputs = @('build/windows/icon.ico','build/windows/wails.exe.manifest','build/windows/info.json','go.mod','go.sum', (Join-Path $PSScriptRoot 'build-desktop.ps1'))
+  $resourceKey = "$wailsVersion/$arch/" + (($resourceInputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '/')
+  if (-not (Test-BuildCache $resourceStamp $resourceKey $cachedResource)) {
+    & go run "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion" generate syso -arch $arch -icon build/windows/icon.ico -manifest build/windows/wails.exe.manifest -info build/windows/info.json -out $cachedResource
+    if ($LASTEXITCODE -ne 0) { throw "Wails 3 resource generation failed." }
+    Save-BuildCache $resourceStamp $resourceKey $cachedResource
+  } else { Write-Host '[Tako Build] Windows resources unchanged; using cache.' -ForegroundColor DarkGray }
+  Copy-Item -LiteralPath $cachedResource -Destination $resource -Force
   try {
     $tags = if ($Dev) { "dev" } else { "production" }
     if ($BundleConPTY) { $tags += ",bundled_conpty" }
@@ -29,13 +52,28 @@ try {
     New-Item -ItemType Directory -Force (Split-Path $binary) | Out-Null
     & go build -tags $tags -trimpath -ldflags "-s -w -H windowsgui" -o $binary .
     if ($LASTEXITCODE -ne 0) { throw "Wails 3 desktop build failed." }
-    if ($binary -ne $OutputPath) { Copy-Item -LiteralPath $binary -Destination $OutputPath -Force }
+    if ($binary -ne $OutputPath) {
+      New-Item -ItemType Directory -Force (Split-Path $OutputPath) | Out-Null
+      if (-not (Test-Path -LiteralPath $OutputPath) -or (Get-FileHash -LiteralPath $binary).Hash -ne (Get-FileHash -LiteralPath $OutputPath).Hash) {
+        # Release locks only at publication, after a successful build. An
+        # unchanged build keeps the running app and its daemon/PTYs alive.
+        $outputName = [IO.Path]::GetFileNameWithoutExtension($OutputPath)
+        $lockedOutput = Get-Process -Name $outputName -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path -eq $OutputPath }
+        if ($lockedOutput) {
+          Write-Host "[Tako Build] Releasing output lock: $OutputPath" -ForegroundColor Yellow
+          $lockedOutput | Stop-Process -Force -ErrorAction Stop
+          Start-Sleep -Milliseconds 200
+        }
+        Copy-Item -LiteralPath $binary -Destination $OutputPath -Force
+      }
+    }
   } finally {
     Remove-Item -LiteralPath $resource -Force -ErrorAction SilentlyContinue
   }
   if ($Installer) {
     if (-not $NoticePath) {
       $NoticePath = Join-Path $root ("dist/.notices-" + [guid]::NewGuid().ToString('N'))
+      $ownedNotices = $NoticePath
       Push-Location $root
       try {
         $noticeArgs = @('run','./tools/deps','notices','--output',$NoticePath,'--desktop')
@@ -55,11 +93,37 @@ try {
     if ($tools.Contains('{{')) { throw 'Unsupported Wails 3 installer template field.' }
     $installerDir = Join-Path $desktopDir "build/windows/installer"
     [IO.File]::WriteAllText((Join-Path $installerDir "wails_tools.nsh"), $tools)
-    & go run "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion" generate webview2bootstrapper -dir $installerDir
-    if ($LASTEXITCODE -ne 0) { throw "WebView2 bootstrapper generation failed." }
-    & makensis "/DARG_WAILS_$($arch.ToUpper())_BINARY=$binary" "/DNOTICE_DIR=$NoticePath" (Join-Path $installerDir "project.nsi")
-    if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed." }
+    $bootstrapper = Join-Path $installerDir 'MicrosoftEdgeWebview2Setup.exe'
+    $bootstrapStamp = Join-Path $cacheDir 'webview2-bootstrapper.json'
+    if (-not (Test-BuildCache $bootstrapStamp $wailsVersion $bootstrapper)) {
+      & go run "github.com/wailsapp/wails/v3/cmd/wails3@$wailsVersion" generate webview2bootstrapper -dir $installerDir
+      if ($LASTEXITCODE -ne 0) { throw "WebView2 bootstrapper generation failed." }
+      Save-BuildCache $bootstrapStamp $wailsVersion $bootstrapper
+    } else { Write-Host '[Tako Build] Reusing verified WebView2 bootstrapper.' -ForegroundColor DarkGray }
+    if (-not $InstallerOutputPath) { $InstallerOutputPath = Join-Path $desktopDir "build/bin/tako-$arch-installer.exe" }
+    $InstallerOutputPath = [IO.Path]::GetFullPath($InstallerOutputPath)
+    New-Item -ItemType Directory -Force (Split-Path $InstallerOutputPath) | Out-Null
+    $nsisVersion = (& makensis /VERSION | Out-String).Trim()
+    if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve NSIS version.' }
+    $installerInputs = @($binary, $bootstrapper, (Join-Path $installerDir 'project.nsi'), (Join-Path $installerDir 'wails_tools.nsh'), (Join-Path $desktopDir 'build/windows/icon.ico'))
+    $installerKey = "$wailsVersion/$arch/$nsisVersion/" + (($installerInputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '/')
+    $noticeFiles = Get-ChildItem -LiteralPath $NoticePath -Recurse -File | Sort-Object FullName
+    foreach ($file in $noticeFiles) {
+      $installerKey += '/' + $file.FullName.Substring(([IO.Path]::GetFullPath($NoticePath)).Length) + ':' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+    }
+    $installerStamp = Join-Path $cacheDir "installer-$arch.json"
+    if (-not (Test-BuildCache $installerStamp $installerKey $InstallerOutputPath)) {
+      & makensis "/DARG_WAILS_$($arch.ToUpper())_BINARY=$binary" "/DNOTICE_DIR=$NoticePath" "/DTAKO_INSTALLER_OUTPUT=$InstallerOutputPath" (Join-Path $installerDir "project.nsi")
+      if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed." }
+      Save-BuildCache $installerStamp $installerKey $InstallerOutputPath
+    } else { Write-Host '[Tako Build] Installer unchanged; reusing verified package.' -ForegroundColor DarkGray }
   }
 } finally {
   Pop-Location
+  if ($ownedNotices -and (Test-Path -LiteralPath $ownedNotices)) {
+    $resolvedNotices = [IO.Path]::GetFullPath($ownedNotices)
+    $noticePrefix = [IO.Path]::GetFullPath((Join-Path $root 'dist')) + [IO.Path]::DirectorySeparatorChar + '.notices-'
+    if (-not $resolvedNotices.StartsWith($noticePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected notice staging path.' }
+    Remove-Item -LiteralPath $resolvedNotices -Recurse -Force
+  }
 }

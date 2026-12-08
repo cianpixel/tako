@@ -68,6 +68,31 @@ texts under `notices/`. The build does not create a portable ZIP.
 The build log reports the selected runtime mode. Both modes use the same
 installer filename; a later build replaces the previous file.
 
+Builds are incremental by default. `pnpm build:ui` and `pnpm ui:build` hash UI
+sources, shared imports, lockfiles, production env files and Vite environment
+variables, then verify the existing output before reusing it. Missing or modified
+output forces a rebuild. Concurrent input edits never produce a reusable cache
+entry. `pnpm build` and `pnpm build:win` use the same UI cache; raw
+`pnpm --filter @tako/ui build` always runs TypeScript and Vite.
+
+Windows icon/manifest resources and the WebView2 bootstrapper are cached with
+SHA-256 integrity checks. Installer reuse additionally checks the binary, NSIS
+version, installer scripts/icon and the freshly collected notice contents.
+Dependency verification and notice collection still run on release builds.
+The installer is written directly to its final distribution path, and temporary
+notice copies are removed after successful packaging. Gzip runs with two bounded
+asynchronous compression tasks; release compression levels and app features stay
+the same. Existing desktop processes are stopped only if a changed executable must be
+published, after compilation succeeds; an unchanged build keeps them running.
+
+Use `pnpm build:force` to bypass the UI/resource caches, or pass `-Force` to
+`scripts/build-all.ps1` / `scripts/build-desktop.ps1` (including installer and
+bootstrapper refresh). `pnpm build:clean` also forces regeneration. Build cache
+metadata/resources live under ignored `output/build-cache/`; deleting that
+directory is safe and does not delete Go's compiler cache. Scripts never use
+`go clean -cache`. Test cache invalidation with
+`node --test scripts/build-cache.test.mjs`.
+
 The collector inventories runtime Go packages, the Go runtime, shipped fonts and pnpm production
 dependencies. Windows desktop dependencies are included with `--desktop`.
 Bundled releases also include Microsoft's license and manifest. Missing license

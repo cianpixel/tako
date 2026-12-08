@@ -5,6 +5,7 @@
   [switch]$Installer,
   [switch]$BundleConPTY = $true,
   [switch]$SystemConPTY,
+  [switch]$Force,
   [switch]$Clean
 )
 
@@ -43,7 +44,7 @@ if ($Installer) {
 $buildOutputs = @("$root\tako.exe", "$root\tako-desktop.exe", "$root\tako-cli.exe", "$root\apps\desktop\build\bin\tako.exe")
 $running = Get-Process -Name tako,tako-desktop,tako-cli -ErrorAction SilentlyContinue |
   Where-Object { $_.Path -and $buildOutputs -contains $_.Path }
-if ($running) {
+if ($Clean -and $running) {
   Write-Host "[Tako Build] Stopping running Tako processes..." -ForegroundColor Yellow
   $running | Stop-Process -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 350
@@ -52,7 +53,12 @@ if ($running) {
 if ($Clean) {
   Write-Host "[Tako Build] Cleaning previous build outputs..." -ForegroundColor Yellow
   Remove-Item "$root\tako.exe", "$root\tako-desktop.exe", "$root\tako-cli.exe" -Force -ErrorAction SilentlyContinue
-  Remove-Item "$root\apps\desktop\build\bin" -Recurse -Force -ErrorAction SilentlyContinue
+  $cleanBin = [IO.Path]::GetFullPath((Join-Path $root 'apps/desktop/build/bin'))
+  $cleanUI = [IO.Path]::GetFullPath((Join-Path $root 'internal/uiembed/dist'))
+  foreach ($target in @($cleanBin, $cleanUI)) {
+    if (-not $target.StartsWith($root + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw "Clean target outside checkout: $target" }
+  }
+  Remove-Item -LiteralPath $cleanBin -Recurse -Force -ErrorAction SilentlyContinue
   Get-ChildItem "$root\internal\uiembed\dist" -Force -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -ne '.gitkeep' } |
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
@@ -67,20 +73,29 @@ $step = 0
 if (-not $SkipUI) {
   $step++
   Write-Host "[$step/$totalSteps] Building @tako/ui frontend -> internal/uiembed/dist..." -ForegroundColor Cyan
-  pnpm --filter @tako/ui build
+  $uiBuildArgs = @((Join-Path $PSScriptRoot 'build-ui.mjs'))
+  if ($Force -or $Clean) { $uiBuildArgs += '--force' }
+  & node @uiBuildArgs
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
 if (-not $SkipDesktop) {
   $step++
   Write-Host "[$step/$totalSteps] Building Wails 3 desktop..." -ForegroundColor Cyan
-  & (Join-Path $PSScriptRoot "build-desktop.ps1") -BundleConPTY:$BundleConPTY -Installer:$Installer -NoticePath $noticeStage -OutputPath (Join-Path $root "tako.exe")
+  $installerOutput = ''
+  if ($Installer) {
+    $pkg = Get-Content (Join-Path $root 'package.json') -Raw | ConvertFrom-Json
+    $arch = (& go env GOARCH).Trim()
+    $installerOutput = Join-Path $distDir "Tako-$($pkg.version)-$arch-setup.exe"
+  }
+  & (Join-Path $PSScriptRoot "build-desktop.ps1") -BundleConPTY:$BundleConPTY -Installer:$Installer -Force:($Force -or $Clean) -NoticePath $noticeStage -InstallerOutputPath $installerOutput -OutputPath (Join-Path $root "tako.exe")
 
 }
 
 if ($IncludeCLI) {
   $step++
   Write-Host "[$step/$totalSteps] Building tako-cli.exe headless CLI..." -ForegroundColor Cyan
+  Get-Process -Name tako-cli -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$root\tako-cli.exe" } | Stop-Process -Force
   $cliBuildArgs = @("build", "-trimpath", "-ldflags", "-s -w", "-o", "$root\tako-cli.exe")
   if ($BundleConPTY) { $cliBuildArgs += @("-tags", "bundled_conpty") }
   $cliBuildArgs += "./cmd/tako"
@@ -104,13 +119,17 @@ if ($Installer) {
   $pkg = Get-Content "$root\package.json" -Raw | ConvertFrom-Json
   $ver = if ($pkg.version) { $pkg.version } else { "0.1.0" }
   $arch = (& go env GOARCH).Trim()
-  $nsisSrc = Get-ChildItem "$root\apps\desktop\build\bin" -Filter "*-installer.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($nsisSrc) {
-    $nsisDst = Join-Path $distDir "Tako-$ver-$arch-setup.exe"
-    Move-Item -Path $nsisSrc.FullName -Destination $nsisDst -Force
+  $nsisDst = Join-Path $distDir "Tako-$ver-$arch-setup.exe"
+  if (Test-Path -LiteralPath $nsisDst) {
     $mb = [math]::Round((Get-Item $nsisDst).Length / 1MB, 2)
     Write-Host ("  - {0} ({1} MB)" -f $nsisDst, $mb) -ForegroundColor Green
   }
-
+  # The installer contains these notices; do not accumulate per-build copies.
+  if ($noticeStage -and (Test-Path -LiteralPath $noticeStage)) {
+    $resolvedNotices = [IO.Path]::GetFullPath($noticeStage)
+    $noticePrefix = [IO.Path]::GetFullPath($distDir) + [IO.Path]::DirectorySeparatorChar + '.notices-'
+    if (-not $resolvedNotices.StartsWith($noticePrefix, [StringComparison]::OrdinalIgnoreCase)) { throw 'Unexpected notice staging path.' }
+    Remove-Item -LiteralPath $resolvedNotices -Recurse -Force
+  }
 }
 Write-Host "Run .\tako.exe or 'pnpm dev' for live dev mode." -ForegroundColor DarkGray

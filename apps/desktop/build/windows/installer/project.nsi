@@ -81,7 +81,11 @@ ManifestDPIAware true
 #!finalize 'signtool --file "%1"'
 
 Name "${INFO_PRODUCTNAME}"
-OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the installer's file.
+!ifdef TAKO_INSTALLER_OUTPUT
+OutFile "${TAKO_INSTALLER_OUTPUT}"
+!else
+OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe"
+!endif
 !ifdef WAILS_INSTALL_SCOPE
   !if "${WAILS_INSTALL_SCOPE}" == "user"
     InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
