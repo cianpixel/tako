@@ -7,7 +7,8 @@ import {
   type WorkspacePathChange,
   type WorkspaceDiffTarget,
 } from './api/client';
-import { TerminalView } from './components/TerminalView';
+import { DeferredTerminalView } from './components/DeferredTerminalView';
+import { markStartup, releaseStartupBackground, useStartupBackground } from './utils/startup';
 import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
 import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
 import {
@@ -59,28 +60,6 @@ const GitGraphPane = lazy(() =>
   import('./components/editor/GitGraphPane').then((m) => ({ default: m.GitGraphPane })),
 );
 
-// Quietly warm up editor & Monaco chunks during browser idle time after initial render
-let editorPrewarmScheduled = false;
-function scheduleEditorIdlePrewarm(): void {
-  if (editorPrewarmScheduled || typeof window === 'undefined') return;
-  editorPrewarmScheduled = true;
-  const run = () => {
-    void import('./components/editor/FileViewerPane');
-    void import('./components/editor/DiffViewerPane');
-    void import('./components/editor/MonacoCodeSurface');
-    void import('./components/editor/monacoSetup').then((m) => m.ensureMonacoSetup());
-  };
-  window.setTimeout(() => {
-    const w = window as Window & {
-      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
-    };
-    if (typeof w.requestIdleCallback === 'function') {
-      w.requestIdleCallback(run, { timeout: 2500 });
-    } else {
-      run();
-    }
-  }, 1500);
-}
 import {
   resolveEditorTabId,
   type DiffSourceKind,
@@ -334,22 +313,22 @@ export default function App() {
   });
   const isAuthed = healthQ.isSuccess;
 
-  useEffect(() => {
-    if (isAuthed) {
-      scheduleEditorIdlePrewarm();
-    }
-  }, [isAuthed]);
+  const backgroundReady = useStartupBackground(isAuthed);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed });
   const usageQ = useQuery({
     queryKey: ['usage', '30d'],
     queryFn: () => api.getUsage('30d', false),
-    enabled: isAuthed,
+    enabled: backgroundReady,
     refetchInterval: 60000,
     staleTime: 30000,
   });
 
+  useEffect(() => {
+    if (projectsQ.isSuccess && terminalsQ.isSuccess) markStartup('data-ready');
+    if (terminalsQ.isSuccess && (!loadSettings().restoreRunningTerminalsOnLoad || !terminalsQ.data.items.some(terminal => terminal.status === 'running' && !terminal.workload_id))) releaseStartupBackground();
+  }, [projectsQ.isSuccess, terminalsQ.isSuccess, terminalsQ.data]);
   const activeTabIdRef = React.useRef<string | null>(null);
   useGlobalEvents(isAuthed, () => activeTabIdRef.current);
 
@@ -379,13 +358,13 @@ export default function App() {
   useEffect(() => {
     if (activeProjectId) {
       localStorage.setItem('tako_active_project', activeProjectId);
-      if (isAuthed) {
+      if (backgroundReady) {
         void api.prepareWorktree(activeProjectId).catch(() => {});
       }
     } else {
       localStorage.removeItem('tako_active_project');
     }
-  }, [activeProjectId, isAuthed]);
+  }, [activeProjectId, backgroundReady]);
 
   const startResizeLeft = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
@@ -2212,7 +2191,7 @@ export default function App() {
                       visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
                     }`}
                   >
-                    <TerminalView
+                    <DeferredTerminalView
                       terminalId={tab.id}
                       cwd={tab.cwd}
                       accountName={tab.account_name}

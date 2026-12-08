@@ -1,4 +1,5 @@
 export interface DesktopBridge {
+  StartupMark?(stage: string): Promise<void>;
   PickFolder(): Promise<string>;
   OpenURL(url: string): Promise<void>;
   ShowNotification(title: string, body: string, silent: boolean, id?: string): Promise<void>;
@@ -59,6 +60,7 @@ export function installDesktopBridge(): void {
     else request.resolve(message.value);
   });
   window.takoDesktop = {
+    StartupMark: stage => call('StartupMark', [stage]) as Promise<void>,
     PickFolder: () => call('PickFolder') as Promise<string>,
     OpenURL: (url) => call('OpenURL', [url]) as Promise<void>,
     ShowNotification: (title, body, silent, id = '') =>

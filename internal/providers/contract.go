@@ -44,7 +44,12 @@ type ProviderProbe struct {
 	Notes        string       `json:"notes,omitempty"`
 }
 
-func ProbeCodex(ctx context.Context) ProviderProbe {
+func ProbeCodex(ctx context.Context) ProviderProbe { return probeCodex(ctx, true) }
+
+// DetectCodex resolves installation and supported features without spawning a CLI.
+func DetectCodex() ProviderProbe { return probeCodex(context.Background(), false) }
+
+func probeCodex(ctx context.Context, version bool) ProviderProbe {
 	probe := ProviderProbe{
 		ID:       "codex",
 		ProbedAt: time.Now().UTC().Format(time.RFC3339),
@@ -69,11 +74,13 @@ func ProbeCodex(ctx context.Context) ProviderProbe {
 	probe.Installed = true
 	probe.CLIPath = path
 
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := config.HideWindow(exec.CommandContext(cctx, path, "--version")).CombinedOutput()
-	if err == nil {
-		probe.Version = strings.TrimSpace(string(out))
+	if version {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		out, err := config.HideWindow(exec.CommandContext(cctx, path, "--version")).CombinedOutput()
+		if err == nil {
+			probe.Version = strings.TrimSpace(string(out))
+		}
 	}
 
 	probe.Capabilities = Capabilities{
@@ -92,7 +99,12 @@ func ProbeCodex(ctx context.Context) ProviderProbe {
 
 // ProbeAntigravity verifies agy CLI and read-only history.jsonl availability.
 // Keeps multi-account/global switch strictly unsupported until an official CLI mechanism exists.
-func ProbeAntigravity(ctx context.Context) ProviderProbe {
+func ProbeAntigravity(ctx context.Context) ProviderProbe { return probeAntigravity(ctx, true) }
+
+// DetectAntigravity resolves installation and supported features without spawning a CLI.
+func DetectAntigravity() ProviderProbe { return probeAntigravity(context.Background(), false) }
+
+func probeAntigravity(ctx context.Context, version bool) ProviderProbe {
 	probe := ProviderProbe{
 		ID:       "antigravity",
 		ProbedAt: time.Now().UTC().Format(time.RFC3339),
@@ -117,11 +129,13 @@ func ProbeAntigravity(ctx context.Context) ProviderProbe {
 	probe.Installed = true
 	probe.CLIPath = path
 
-	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := config.HideWindow(exec.CommandContext(cctx, path, "--version")).CombinedOutput()
-	if err == nil {
-		probe.Version = strings.TrimSpace(string(out))
+	if version {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		out, err := config.HideWindow(exec.CommandContext(cctx, path, "--version")).CombinedOutput()
+		if err == nil {
+			probe.Version = strings.TrimSpace(string(out))
+		}
 	}
 
 	probe.Capabilities.NativeResume = CapSupported

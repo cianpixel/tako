@@ -33,6 +33,7 @@ type Options struct {
 // Run starts the full Tako ConPTY + HTTP/WS + SQLite daemon and blocks until shutdown.
 // Used by both `tako daemon start` (CLI) and `tako-desktop.exe --daemon` (standalone desktop self-daemon).
 func Run(opts Options) error {
+	config.TraceStartup("daemon", "start")
 	listenAddr := opts.ListenAddr
 	if listenAddr == "" {
 		listenAddr = "127.0.0.1:47821"
@@ -53,6 +54,7 @@ func Run(opts Options) error {
 		return err
 	}
 	defer db.Close()
+	config.TraceStartup("daemon", "database-ready")
 
 	ln, err := net.Listen("tcp", listenAddr)
 	if err != nil {
@@ -91,7 +93,7 @@ func Run(opts Options) error {
 
 	events := api.NewEventBus()
 	accSvc := accounts.NewService(db.SQL, paths.CodexHomesDir)
-	_ = accSvc.EnsureDefaultCodexHome(ctx)
+	_ = accSvc.RegisterDefaultCodexHome(ctx)
 	if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
 		_ = accSvc.EnableSharedCodexSessions(filepath.Join(homeDir, ".codex", "sessions"))
 	}
@@ -102,7 +104,6 @@ func Run(opts Options) error {
 		}
 		_ = accounts.InstallAntigravityHooks(paths.DataDir)
 	}
-	_, _ = accSvc.SyncActiveAntigravityAccount(ctx)
 	prjSvc := projects.NewService(db.SQL)
 	hisSvc := history.NewService(db.SQL, accSvc, prjSvc, func(projectID, sessionID string) {
 		events.Publish("history.updated", map[string]string{
@@ -123,11 +124,6 @@ func Run(opts Options) error {
 	})
 	trmMgr.SetHookEndpoint("http://"+clientAddr+"/api/v1/hooks/agent", authMgr.LocalToken())
 	remSvc := remote.NewService(db.SQL)
-
-	// Start read-only history watcher in background
-	go func() {
-		_ = hisSvc.StartWatcher(ctx)
-	}()
 
 	var httpSrv *http.Server
 	var lanMu sync.Mutex
@@ -238,6 +234,8 @@ func Run(opts Options) error {
 		Handler:           apiSrv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 	}
+	config.TraceStartup("daemon", "api-initialized")
+	apiSrv.StartProviderProbes()
 	if apiSrv.P2P != nil {
 		apiSrv.P2P.Start()
 	}
@@ -273,6 +271,31 @@ func Run(opts Options) error {
 		fmt.Printf("Tako daemon v%s listening on http://%s\n", config.AppVersion, actualAddr)
 		fmt.Printf("Run 'tako ui' to open the terminal workspace in your browser.\n")
 	}
+	// Let initial project/terminal requests use the disk before history reconciliation.
+	go func() {
+		timer := time.NewTimer(2 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+		}
+		// Only newly registered/unverified accounts need the initial CLI check.
+		if accs, err := accSvc.List("codex"); err == nil {
+			for _, acc := range accs {
+				if acc.Status == "unknown" {
+					if checked, err := accSvc.CheckStatus(ctx, acc.ID); err == nil {
+						events.Publish("account.changed", checked)
+					}
+				}
+			}
+		}
+		if acc, err := accSvc.SyncActiveAntigravityAccount(ctx); err == nil && acc != nil {
+			events.Publish("account.changed", acc)
+		}
+		_ = hisSvc.StartWatcher(ctx)
+	}()
+	config.TraceStartup("daemon", "http-serving")
 	if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
 		return err
 	}

@@ -52,7 +52,13 @@ if (-not $daemonReady) {
 $desktopProcess = $null
 try {
   Write-Host "[Tako Dev] Starting Vite HMR Server (http://127.0.0.1:5173) & opening tako.exe..." -ForegroundColor Green
-  $desktopProcess = Start-Process -FilePath "$root\tako.exe" -WorkingDirectory $root -PassThru
+  $previousDevUI = $env:TAKO_DEV_UI
+  try {
+    $env:TAKO_DEV_UI = '1'
+    $desktopProcess = Start-Process -FilePath "$root\tako.exe" -WorkingDirectory $root -PassThru -WindowStyle Hidden
+  } finally {
+    $env:TAKO_DEV_UI = $previousDevUI
+  }
 
   # Run Vite directly so Ctrl+C reaches Node without another pnpm.cmd batch prompt.
   Push-Location (Join-Path $root "apps\ui")

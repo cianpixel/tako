@@ -1,0 +1,19 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0"><div id="root"></div>
+<script type="module">
+import React from 'react';
+import {createRoot} from 'react-dom/client';
+import {useStartupBackground,releaseStartupBackground} from '/src/utils/startup.ts';
+import {DeferredTerminalView} from '/src/components/DeferredTerminalView.tsx';
+import {p2pSession} from '/src/p2p/p2pSession.ts';
+import '/src/index.css';
+const state=window.deferredStartup={requests:[],sockets:[],active:'',release:releaseStartupBackground};
+p2pSession.isActive=()=>true;
+p2pSession.openRealtimeSocket=path=>{
+ const id=new URL(path,location.origin).pathname.split('/')[4];state.requests.push(id);
+ const socket={readyState:WebSocket.OPEN,send(){},close(){this.readyState=WebSocket.CLOSED;}};state.sockets.push(socket);
+ setTimeout(()=>{socket.onmessage?.({data:JSON.stringify({type:'hello',role:'controller',status:'running',cols:100,rows:30,replay_start_seq:0})});socket.onmessage?.({data:new TextEncoder().encode('Ready '+id).buffer});socket.onmessage?.({data:JSON.stringify({type:'replay_end',seq:8})});},10);
+ return socket;
+};
+function Fixture(){const background=useStartupBackground(true);state.background=background;const [active,setActive]=React.useState('');state.show=id=>{state.active=id;setActive(id);};return React.createElement(React.Fragment,null,...['one','two','three'].map(id=>React.createElement('div',{key:id,style:{display:active===id?'block':'none',height:500}},React.createElement(DeferredTerminalView,{terminalId:id,active:active===id}))));}
+createRoot(document.getElementById('root')).render(React.createElement(Fixture));
+</script></body></html>

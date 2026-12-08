@@ -78,6 +78,16 @@ func (s *Service) ensureCodexHooksForHome(homePath string) {
 
 // EnsureDefaultCodexHome auto-registers ~/.codex if it exists and is not yet imported.
 func (s *Service) EnsureDefaultCodexHome(ctx context.Context) error {
+	return s.ensureDefaultCodexHome(ctx, true)
+}
+
+// RegisterDefaultCodexHome makes the account available before the API starts,
+// without running login status on the critical startup path.
+func (s *Service) RegisterDefaultCodexHome(ctx context.Context) error {
+	return s.ensureDefaultCodexHome(ctx, false)
+}
+
+func (s *Service) ensureDefaultCodexHome(ctx context.Context, checkLogin bool) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return nil
@@ -92,7 +102,7 @@ func (s *Service) EnsureDefaultCodexHome(ctx context.Context) error {
 	if err == nil {
 		return nil
 	}
-	acc, err := s.ImportCodexHome(ctx, "Codex Default", defaultCodex)
+	acc, err := s.importCodexHome(ctx, "Codex Default", defaultCodex, checkLogin)
 	if err != nil {
 		return err
 	}
@@ -255,6 +265,10 @@ func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName str
 }
 
 func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath string) (*Account, error) {
+	return s.importCodexHome(ctx, displayName, homePath, true)
+}
+
+func (s *Service) importCodexHome(ctx context.Context, displayName, homePath string, checkLogin bool) (*Account, error) {
 	displayName = strings.TrimSpace(displayName)
 	cleanPath := config.CleanDisplayPath(homePath)
 	info, err := os.Stat(cleanPath)
@@ -271,7 +285,10 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 
 	id := "acc_" + uuid.NewString()[:8]
 	now := time.Now().UTC().Format(time.RFC3339)
-	status, reason := providers.CheckCodexLoginStatus(ctx, cleanPath)
+	status, reason := "unknown", "Login status is being checked in the background"
+	if checkLogin {
+		status, reason = providers.CheckCodexLoginStatus(ctx, cleanPath)
+	}
 	meta := providers.ReadCodexIdentity(cleanPath)
 	if isRawHexFolderName(displayName) && meta.Email != "" {
 		displayName = meta.Email

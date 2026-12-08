@@ -126,3 +126,8 @@ go test ./internal/terminal -run TestProtocolResponsesCannotBecomeConPTYKeysOrPr
 References for the tested CLI version:
 - [F3 transcript search binding](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/keymap.rs)
 - [Transcript and Escape routing](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/tui/src/app_backtrack/legacy_input.rs)
+
+
+Startup scheduling regression: `deferredStartup.browser.js` uses the real lazy terminal wrapper and xterm with simulated transport. It checks that hidden unvisited tabs load no renderer or socket, the first visible replay produces a startup Performance mark, background work becomes eligible, and revisiting a tab preserves its renderer/socket. Run against the UI dev server on 5184, or replace that port with 5186 after `pnpm --filter @tako/ui test:terminal-production:build` and `test:terminal-production:serve`. Both this fixture and the AGY startup parser regression are included in the release-minified fixture build.
+
+Host regressions: `go test ./internal/api -run TestStartup -race` checks parallel nonblocking capability probes; `go test ./internal/accounts -run TestStartup` checks default home registration without executing login status. Desktop `go test ./...` checks a warm bootstrap uses one health request and the one-time authenticated code exchange. `go test ./internal/api -run '^$' -bench BenchmarkAPIServerStartup` measures constructor overhead only.

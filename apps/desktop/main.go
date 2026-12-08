@@ -107,6 +107,15 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 		var result any
 		var err error
 		switch request.Method {
+		case "StartupMark":
+			var stage string
+			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &stage) != nil {
+				return
+			}
+			switch stage {
+			case "ui-shell", "data-ready", "terminal-ready":
+				config.TraceStartup("ui", stage)
+			}
 		case "PickFolder":
 			result, err = a.PickFolder()
 		case "OpenURL":
@@ -146,27 +155,34 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 // obtains a one-time bootstrap code using daemon.json, and returns the authenticated UI URL.
 func (a *App) EnsureDaemonAndBootstrapURL() (string, error) {
 	info, err := readDaemonInfo()
-	if err != nil || !isDaemonHealthy(info) {
+	config.TraceStartup("desktop", "bootstrap-start")
+	ready := err == nil && isDaemonHealthy(info)
+	if !ready {
 		if err := startDetachedDaemon(); err != nil {
 			return "", err
 		}
-		deadline := time.Now().Add(8 * time.Second)
+		deadline := time.Now().Add(12 * time.Second)
+		delay := 20 * time.Millisecond
 		for time.Now().Before(deadline) {
-			time.Sleep(250 * time.Millisecond)
 			if inf, rerr := readDaemonInfo(); rerr == nil && isDaemonHealthy(inf) {
 				info = inf
+				ready = true
 				break
+			}
+			time.Sleep(delay)
+			if delay < 100*time.Millisecond {
+				delay *= 2
 			}
 		}
 	}
-	if info == nil || !isDaemonHealthy(info) {
+	if !ready {
 		return "", fmt.Errorf("Tako daemon did not become ready in time")
 	}
 
-	// If Vite Dev Server (http://127.0.0.1:5173) is running (or starting up within 5s),
-	// connect the native desktop window directly to Vite HMR unless TAKO_NO_DEV=1 is set!
-	if os.Getenv("TAKO_NO_DEV") != "1" {
-		if isViteDevServerRunning(800 * time.Millisecond) {
+	config.TraceStartup("desktop", "daemon-ready")
+	// Installed builds never wait for a development server; the dev launcher opts in.
+	if os.Getenv("TAKO_DEV_UI") == "1" && os.Getenv("TAKO_NO_DEV") != "1" {
+		if isViteDevServerRunning(3 * time.Second) {
 			return "http://127.0.0.1:5173/", nil
 		}
 	}
@@ -320,6 +336,7 @@ func isFlagPresent(args []string, flagName string) bool {
 }
 
 func main() {
+	config.TraceStartup("desktop", "process-start")
 	if isFlagPresent(os.Args[1:], "--uninstall-remove-agent-hooks") || (len(os.Args) >= 2 && os.Args[1] == "uninstall-hooks") {
 		_ = daemonrun.RunUninstallHooks()
 		return
@@ -363,15 +380,22 @@ func main() {
 		},
 	})
 	a.app = desktop
-	var target string
-	var err error
+	type bootstrapResult struct {
+		target string
+		err    error
+	}
+	targetReady := make(chan bootstrapResult, 1)
 	if smoke {
-		target = os.Getenv("TAKO_DESKTOP_SMOKE_URL")
+		target := os.Getenv("TAKO_DESKTOP_SMOKE_URL")
 		if nativeOrigin(target) == "" {
 			log.Fatal("smoke URL must be an allowed loopback origin")
 		}
+		targetReady <- bootstrapResult{target: target}
 	} else {
-		target, err = a.EnsureDaemonAndBootstrapURL()
+		go func() {
+			target, err := a.EnsureDaemonAndBootstrapURL()
+			targetReady <- bootstrapResult{target: target, err: err}
+		}()
 	}
 	windowOptions := application.WebviewWindowOptions{
 		Name: "main", Title: "Tako \u2014 Terminal-first AI Workspace", Width: 1440, Height: 900, MinWidth: 880, MinHeight: 540,
@@ -380,12 +404,9 @@ func main() {
 		Windows:         application.WindowsWindow{Theme: application.Dark},
 		Hidden:          smoke,
 	}
-	if err != nil {
-		windowOptions.HTML = "<html><body style='background:#141416;color:#eee;font-family:system-ui'>Unable to start Tako: " + html.EscapeString(err.Error()) + "</body></html>"
-	} else {
-		windowOptions.URL = target
-	}
+	windowOptions.HTML = "<html><meta name='color-scheme' content='dark'><body style='margin:0;background:#0a0a0a;color:#acacac;font:13px system-ui;display:grid;place-items:center;height:100vh'><div role='status'>Starting Tako...</div></body></html>"
 	a.window = desktop.Window.NewWithOptions(windowOptions)
+	config.TraceStartup("desktop", "window-created")
 	a.window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		if a.forceQuit.Load() {
 			return
@@ -406,6 +427,16 @@ func main() {
 		a.window.ExecJS(fmt.Sprintf("window.dispatchEvent(new CustomEvent('tako:native-file-drop',{detail:%s}));", payload))
 	})
 	desktop.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(_ *application.ApplicationEvent) {
+		config.TraceStartup("desktop", "application-started")
+		go func() {
+			result := <-targetReady
+			if result.err != nil {
+				a.window.SetHTML("<html><body style='background:#141416;color:#eee;font-family:system-ui'>Unable to start Tako: " + html.EscapeString(result.err.Error()) + "</body></html>")
+				return
+			}
+			config.TraceStartup("desktop", "ui-navigate")
+			a.window.SetURL(result.target)
+		}()
 		if !smoke {
 			a.tray = startWindowsTray(a.showWindow, a.handleNotificationClick, a.quitAll)
 		}

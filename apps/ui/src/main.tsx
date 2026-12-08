@@ -2,6 +2,7 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from './App';
+import { markStartup } from './utils/startup';
 import { WorkspaceErrorBoundary } from './components/WorkspaceErrorBoundary';
 import './index.css';
 import { installDesktopBridge } from './utils/desktopBridge';
@@ -10,6 +11,7 @@ installDesktopBridge();
 
 function PCUIReady() {
   React.useEffect(() => {
+    requestAnimationFrame(() => markStartup('ui-shell'));
     if (window.parent !== window) {
       window.dispatchEvent(new Event('tako:ui-ready'));
       window.parent.postMessage(

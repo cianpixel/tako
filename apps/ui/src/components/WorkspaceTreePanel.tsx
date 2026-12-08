@@ -1,3 +1,4 @@
+import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { liveActivityTerminals, terminalActivitySession } from '../utils/terminalActivityIdentity';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -805,6 +806,17 @@ const ProjectWorkspacesGroup: React.FC<{
 }) => {
   const qc = useQueryClient();
   const { t } = useTranslation();
+  const projectElementRef = useRef<HTMLDivElement>(null);
+  const [nearViewport, setNearViewport] = useState(false);
+  const backgroundReady = useStartupBackground(true);
+  useEffect(() => {
+    const element = projectElementRef.current;
+    if (!element) return;
+    if (typeof IntersectionObserver === 'undefined') { setNearViewport(true); return; }
+    const observer = new IntersectionObserver(entries => setNearViewport(entries.some(entry=>entry.isIntersecting)), {rootMargin:'160px'});
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const [expanded, setExpanded] = useState(true);
   const [quickBusy, setQuickBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -934,6 +946,7 @@ const ProjectWorkspacesGroup: React.FC<{
     queryKey: ['worktrees', project.id],
     queryFn: () => api.listWorktrees(project.id),
     staleTime: 15000,
+    enabled: expanded && (isActiveProject || (nearViewport && backgroundReady)),
   });
 
   // Share the single ['sessions', 'all'] cache across all project groups to eliminate N+1 requests
@@ -1115,7 +1128,7 @@ const ProjectWorkspacesGroup: React.FC<{
   const agyAccounts = accounts.filter((a) => a.provider === 'antigravity');
 
   return (
-    <div className="space-y-1 relative">
+    <div ref={projectElementRef} className="space-y-1 relative">
       {/* Tako-Style Project Section Header */}
       <div
         data-project-header="true"

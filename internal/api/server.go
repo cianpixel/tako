@@ -49,6 +49,10 @@ type Server struct {
 	Events          *EventBus
 	Shutdown        func()
 
+	probeMu          sync.RWMutex
+	probeOnce        sync.Once
+	probeContext     context.Context
+	probeCancel      context.CancelFunc
 	codexProbe       providers.ProviderProbe
 	agyProbe         providers.ProviderProbe
 	gitWatcher       *gitWatchManager
@@ -79,6 +83,9 @@ func (s *Server) SetLANController(applyFn func(enabled bool) bool, statusFn func
 }
 
 func (s *Server) Close() {
+	if s.probeCancel != nil {
+		s.probeCancel()
+	}
 	if s.mobileWorkloads != nil {
 		s.mobileWorkloads.close()
 	}
@@ -118,22 +125,24 @@ func NewServer(
 			}
 		}
 	}
-	ctx := context.Background()
+	probeCtx, probeCancel := context.WithCancel(context.Background())
 	srv := &Server{
-		StartedAt:  time.Now(),
-		DB:         db,
-		Auth:       authMgr,
-		Accounts:   accSvc,
-		Projects:   prjSvc,
-		History:    hisSvc,
-		Terminals:  trmMgr,
-		Remote:     remSvc,
-		Usage:      usage.NewService(accSvc, prjSvc),
-		Events:     events,
-		Shutdown:   shutdown,
-		codexProbe: providers.ProbeCodex(ctx),
-		agyProbe:   providers.ProbeAntigravity(ctx),
-		gitWatcher: newGitWatchManager(events),
+		StartedAt:    time.Now(),
+		DB:           db,
+		Auth:         authMgr,
+		Accounts:     accSvc,
+		Projects:     prjSvc,
+		History:      hisSvc,
+		Terminals:    trmMgr,
+		Remote:       remSvc,
+		Usage:        usage.NewService(accSvc, prjSvc),
+		Events:       events,
+		Shutdown:     shutdown,
+		codexProbe:   providers.DetectCodex(),
+		agyProbe:     providers.DetectAntigravity(),
+		probeCancel:  probeCancel,
+		probeContext: probeCtx,
+		gitWatcher:   newGitWatchManager(events),
 	}
 	srv.P2P = p2p.NewManager(db, authMgr, srv.Handler, func() int {
 		if srv.Terminals == nil {
@@ -426,9 +435,10 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCapabilities(w http.ResponseWriter, r *http.Request) {
+	codex, agy := s.providerProbes()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"codex":       s.codexProbe,
-		"antigravity": s.agyProbe,
+		"codex":       codex,
+		"antigravity": agy,
 	})
 }
 
@@ -824,4 +834,42 @@ func detectTailscaleURLs(port string) []string {
 		out = append(out, fmt.Sprintf("http://%s:%s", ip, port))
 	}
 	return out
+}
+
+func (s *Server) providerProbes() (providers.ProviderProbe, providers.ProviderProbe) {
+	s.probeMu.RLock()
+	defer s.probeMu.RUnlock()
+	return s.codexProbe, s.agyProbe
+}
+
+// StartProviderProbes enriches cheap installation detection after API initialization.
+func (s *Server) StartProviderProbes() {
+	s.startProviderProbesWith(providers.ProbeCodex, providers.ProbeAntigravity)
+}
+
+func (s *Server) startProviderProbesWith(probes ...func(context.Context) providers.ProviderProbe) {
+	s.probeOnce.Do(func() {
+		ctx := s.probeContext
+		if ctx == nil {
+			return
+		}
+		for _, probe := range probes {
+			go func(probe func(context.Context) providers.ProviderProbe) {
+				result := probe(ctx)
+				if ctx.Err() != nil {
+					return
+				}
+				s.probeMu.Lock()
+				if result.ID == "codex" {
+					s.codexProbe = result
+				} else {
+					s.agyProbe = result
+				}
+				s.probeMu.Unlock()
+				if s.Events != nil {
+					s.Events.Publish("capabilities.updated", map[string]string{"provider": result.ID})
+				}
+			}(probe)
+		}
+	})
 }

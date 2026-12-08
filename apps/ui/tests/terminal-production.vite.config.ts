@@ -12,7 +12,10 @@ export default {
     emptyOutDir: true,
     rolldownOptions: {
       ...original.build.rolldownOptions,
-      input: path.resolve(import.meta.dirname, 'fixtures/terminal-startup.html'),
+      input: [
+        path.resolve(import.meta.dirname, 'fixtures/terminal-startup.html'),
+        path.resolve(import.meta.dirname, 'fixtures/deferred-startup.html'),
+      ],
     },
   },
 };

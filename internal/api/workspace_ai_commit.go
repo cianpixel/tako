@@ -21,10 +21,10 @@ import (
 )
 
 const (
-	stagedDiffByteBudget     = 200_000
-	stagedSummaryCharLimit   = 6_000
-	customPromptCharLimit    = 4_000
-	aiCommitGenerateTimeout  = 90 * time.Second
+	stagedDiffByteBudget    = 200_000
+	stagedSummaryCharLimit  = 6_000
+	customPromptCharLimit   = 4_000
+	aiCommitGenerateTimeout = 90 * time.Second
 )
 
 type gitGenerateCommitMessageRequest struct {
@@ -178,6 +178,7 @@ func (s *Server) handleWorkspaceGitGenerateCommitMessage(w http.ResponseWriter, 
 }
 
 func (s *Server) resolveCommitMessageAgent(requested, preferred string) (string, string, error) {
+	codexProbe, agyProbe := s.providerProbes()
 	req := strings.ToLower(strings.TrimSpace(requested))
 	pref := strings.ToLower(strings.TrimSpace(preferred))
 	findBinary := func(name, cached string) string {
@@ -194,28 +195,28 @@ func (s *Server) resolveCommitMessageAgent(requested, preferred string) (string,
 
 	switch req {
 	case "codex":
-		if p := findBinary("codex", s.codexProbe.CLIPath); p != "" {
+		if p := findBinary("codex", codexProbe.CLIPath); p != "" {
 			return "codex", p, nil
 		}
 		return "", "", errors.New("Codex CLI is not installed or not found in PATH.")
 	case "antigravity", "agy":
-		if p := findBinary("agy", s.agyProbe.CLIPath); p != "" {
+		if p := findBinary("agy", agyProbe.CLIPath); p != "" {
 			return "antigravity", p, nil
 		}
 		return "", "", errors.New("Antigravity CLI (agy) is not installed or not found in PATH.")
 	default:
 		if pref == "antigravity" || pref == "agy" {
-			if p := findBinary("agy", s.agyProbe.CLIPath); p != "" {
+			if p := findBinary("agy", agyProbe.CLIPath); p != "" {
 				return "antigravity", p, nil
 			}
-			if p := findBinary("codex", s.codexProbe.CLIPath); p != "" {
+			if p := findBinary("codex", codexProbe.CLIPath); p != "" {
 				return "codex", p, nil
 			}
 		} else {
-			if p := findBinary("codex", s.codexProbe.CLIPath); p != "" {
+			if p := findBinary("codex", codexProbe.CLIPath); p != "" {
 				return "codex", p, nil
 			}
-			if p := findBinary("agy", s.agyProbe.CLIPath); p != "" {
+			if p := findBinary("agy", agyProbe.CLIPath); p != "" {
 				return "antigravity", p, nil
 			}
 		}
@@ -241,13 +242,13 @@ func attachCancelProcessTree(cmd *exec.Cmd) {
 
 func stripBackgroundHookEnv(env []string) []string {
 	blocked := map[string]bool{
-		"TAKO_SESSION_ID":       true,
-		"TAKO_TERMINAL_ID":      true,
-		"TAKO_DAEMON_URL":       true,
-		"TAKO_HOOK_TOKEN":       true,
-		"TAKO_HOOKS_DISABLED":   true,
-		"CODEX_THREAD_ID":       true,
-		"ANTIGRAVITY_SESSION":   true,
+		"TAKO_SESSION_ID":     true,
+		"TAKO_TERMINAL_ID":    true,
+		"TAKO_DAEMON_URL":     true,
+		"TAKO_HOOK_TOKEN":     true,
+		"TAKO_HOOKS_DISABLED": true,
+		"CODEX_THREAD_ID":     true,
+		"ANTIGRAVITY_SESSION": true,
 	}
 	out := make([]string, 0, len(env)+1)
 	for _, kv := range env {

@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { markTerminalReady } from '../utils/startup';
 import { Terminal, type IMarker } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
@@ -1228,6 +1229,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 rafWriter.afterPendingWrites(() => {
                   if (cancelled || attempt !== connectAttempt) return;
                   if (!exited) setConnState('connected');
+                  markTerminalReady();
                   replayingRef.current = false;
                   if (roleRef.current === 'controller' || geometryHostRef.current) {
                     if (mobileDisplayModeRef.current === 'desktop') requestDisplayMode('desktop');

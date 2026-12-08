@@ -94,6 +94,9 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
             const msgTs = typeof msg.timestamp === 'string' ? Date.parse(msg.timestamp) : NaN;
             const isFreshLiveEvent = !Number.isFinite(msgTs) || Date.now() - msgTs < 15_000;
             switch (msg.type) {
+              case 'capabilities.updated':
+                scheduleInvalidate('capabilities', ['capabilities'], 100);
+                break;
               case 'history.updated':
                 scheduleInvalidate('sessions', ['sessions'], 500);
                 scheduleInvalidate('projects', ['projects'], 500);
