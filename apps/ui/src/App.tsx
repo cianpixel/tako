@@ -63,6 +63,7 @@ import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/set
 import { resolveTerminalProvider } from './utils/terminalProvider';
 import { loadTerminalLayouts, restoreTerminalLayouts, saveTerminalLayouts, type WorkspaceLayoutState } from './utils/terminalLayouts';
 import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
+import { registerAddedProjects } from './utils/registerAddedProjects';
 import {
   loadProjectSetupScript,
   normalizePathKey,
@@ -1238,6 +1239,7 @@ export default function App() {
     if (!p) return;
     try {
       const prj = await api.createProject(p);
+      registerAddedProjects(qc, [prj]);
       selectWorkspace(prj.id, prj.display_path, prj.git_branch);
       qc.invalidateQueries({ queryKey: ['projects'] });
     } catch (err) {

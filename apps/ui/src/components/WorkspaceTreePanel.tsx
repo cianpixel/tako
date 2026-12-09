@@ -10,6 +10,7 @@ import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktr
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { notificationStore } from '../utils/notifications';
 import { pushSyncedPref } from '../utils/syncedPrefs';
+import { registerAddedProjects } from '../utils/registerAddedProjects';
 import type { AddProjectEntryRequest, AddProjectEntryRequestInput } from './AddProjectModal';
 import {loadAddProjectModal,loadFolderPickerModal,loadDeleteWorktreeDialog,loadSettingsModal,loadCreateWorktreeModal,onCodeIntent} from '../utils/uiCodeLoaders';
 const AddProjectModal=lazy(loadAddProjectModal);
@@ -2423,7 +2424,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   useEffect(() => {
     const onProjectMeta = () => setMetaMap(loadProjectMetaMap());
     const onWtMeta = () => setWtMetaMap(loadWorktreeMetaMap());
-    const onOrder = () => {
+    const onOrder = (event: Event) => {
+      if ((event as CustomEvent<{ added?: boolean }>).detail?.added) setProjectOrderBy('default');
       try {
         const raw = localStorage.getItem('tako_project_order_v1');
         const parsed = raw ? JSON.parse(raw) : [];
@@ -4429,12 +4431,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         request={addProjectRequest}
         onClose={() => setAddProjectRequest(null)}
         onProjectAdded={(prj, grp) => {
+          registerAddedProjects(qc, [prj]);
           if (grp) {
             updateProjectMeta(prj.id, { group: grp });
           }
           onSelectWorktree(prj.id, prj.display_path, prj.git_branch);
         }}
         onProjectsBatchAdded={(prjs, grp) => {
+          registerAddedProjects(qc, prjs);
           if (grp) {
             setMetaMap((prev) => {
               const next: ProjectUIMetaMap = { ...prev };
