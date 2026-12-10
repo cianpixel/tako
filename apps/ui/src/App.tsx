@@ -1549,7 +1549,7 @@ export default function App() {
           <div className="flex items-center">
             <div className="flex items-center gap-1.5 mr-1.5">
               <TakoLogo className="w-4 h-4 shrink-0" />
-              <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs leading-6">tako</span>
+              <span className="font-semibold tracking-tight text-[#f0f0f0] text-xs leading-6">Tako</span>
             </div>
 
             {/* Desktop Left Sidebar Collapse Toggle */}
@@ -2428,7 +2428,7 @@ export default function App() {
         headerLeft={
           <div className="flex items-center gap-2">
             <TakoLogo className="w-4 h-4 shrink-0" />
-            <span className="text-xs font-semibold tracking-tight text-[#f0f0f0]">tako</span>
+            <span className="text-xs font-semibold tracking-tight text-[#f0f0f0]">Tako</span>
           </div>
         }
       >

@@ -2,7 +2,11 @@
 
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
+![Giao diện Tako trên desktop và điện thoại với các phiên demo mô phỏng](docs/assets/tako-desktop-mobile-agents.png)
+
 Tako là không gian làm việc dành cho các AI coding agent, lấy terminal làm trung tâm và được xây dựng cho Windows. Bạn có thể quản lý project, Git worktree, tài khoản nhà cung cấp và lịch sử phiên, sau đó kết nối từ điện thoại qua Tako Hub.
+
+Hiện tại, ứng dụng desktop Tako **chỉ hỗ trợ Windows**.
 
 Tako chạy CLI của các nhà cung cấp trong PTY thực. Daemon Go quản lý các tiến trình terminal; cửa sổ desktop và các thiết bị kết nối từ xa cùng truy cập vào những tiến trình đó.
 
@@ -19,6 +23,7 @@ Trong giai đoạn phát triển, tôi sử dụng giao diện của Orca làm t
 - **Tiếp tục phiên Codex giữa các tài khoản.** Mở lại một phiên bằng tài khoản Codex khác mà vẫn giữ lịch sử trò chuyện.
 - **Import tài khoản Codex.** Thêm tài khoản có sẵn từ thư mục home của Codex do bạn chọn.
 - **Kết nối thiết bị qua Hub của riêng bạn.** Triển khai Hub để quản lý thiết bị, ghép nối một lần và để Tako tự chọn kết nối khả dụng qua mạng nội bộ, P2P hoặc relay.
+- **Gửi nhiều ảnh từ điện thoại.** Chọn và đính kèm nhiều ảnh vào một phiên terminal trong cùng một lần.
 - **Làm việc với project và terminal.** Quản lý thư mục và Git worktree trong khi daemon giữ các tiến trình terminal hoạt động độc lập với cửa sổ desktop.
 
 Tako là dự án cá nhân nên vẫn còn nhiều thiếu sót, tính năng chưa hoàn thiện và lỗi. Tôi không thể tự chăm chút mọi thứ một cách chu toàn. Tôi rất hoan nghênh mọi người báo lỗi, góp ý, sửa lỗi và đóng góp cho dự án; hãy xem [hướng dẫn đóng góp](CONTRIBUTING.vi.md) để bắt đầu.

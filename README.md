@@ -2,9 +2,13 @@
 
 [English](README.md) | [Tiếng Việt](README.vi.md)
 
+![Tako desktop and mobile interfaces with simulated demo sessions](docs/assets/tako-desktop-mobile-agents.png)
+
 A terminal-first workspace for AI coding agents, built for Windows. Manage projects,
 Git worktrees, provider accounts and native session history, then connect from your
 phone through Tako Hub.
+
+Tako currently supports **Windows only** as its desktop platform.
 
 Tako runs provider CLIs in real PTYs. The Go daemon owns terminal processes; the
 desktop window and remote clients attach to those processes.
@@ -36,6 +40,8 @@ respect for Orca and its rights.
 - **Connect your devices through your own Hub.** Deploy a Hub to manage devices,
   pair once, and let Tako choose an available connection automatically: a local
   network route, peer-to-peer, or relay.
+- **Send multiple images from your phone.** Select and attach several images to
+  a terminal session in one go.
 - **Work with projects and terminals.** Manage folders and Git worktrees while
   the daemon keeps terminal processes running independently of the desktop window.
 
