@@ -16,7 +16,7 @@ if(new URLSearchParams(location.search).has('resume')){
  mock('resumeSession',{});mock('handoffSession',{});
 }
 
-mock('workspaceTree',{root:'C:/fixture',rel:'',items:new URLSearchParams(location.search).has('files')?[{name:'image.png',path:'image.png',is_dir:false},{name:'example.ts',path:'example.ts',is_dir:false}]:[]});mock('workspaceFile',{content:'const fixture = true;',is_binary:false});mock('workspaceWatch',{});mock('workspaceHistory',{items:[]});mock('workspaceGitStatus',{is_git:false,staged:[],unstaged:[],untracked:[]});mock('workspaceGitCompare',{files:[]});
+mock('workspaceTree',{root:'C:/fixture',rel:'',items:new URLSearchParams(location.search).has('many-files')?Array.from({length:120},(_,i)=>({name:`file-${String(i).padStart(3,'0')}.ts`,path:`file-${String(i).padStart(3,'0')}.ts`,is_dir:false})):new URLSearchParams(location.search).has('files')?[{name:'image.png',path:'image.png',is_dir:false},{name:'example.ts',path:'example.ts',is_dir:false}]:[]});mock('workspaceFile',{content:'const fixture = true;',is_binary:false});mock('workspaceWatch',{});mock('workspaceHistory',{items:[]});mock('workspaceGitStatus',{is_git:false,staged:[],unstaged:[],untracked:[]});mock('workspaceGitCompare',{files:[]});
 if(new URLSearchParams(location.search).has('unrelated-history')) {
  state.compareReady=false;
  const empty=new URLSearchParams(location.search).has('empty');
