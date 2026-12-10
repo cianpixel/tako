@@ -1,0 +1,18 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1" /></head><body style="margin:0"><div id="root"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { FileViewerPane } from '/src/components/editor/FileViewerPane.tsx';
+import { api } from '/src/api/client.ts';
+import readme from '../../../../README.md?raw';
+import '/src/index.css';
+const params = new URLSearchParams(location.search);
+const state = window.richMarkdownTest = { content: params.has('readme') ? readme : params.has('unsupported') ? '<!-- keep this comment -->\n\n# Title\n' : '# Title\n\nHello world.\n', saves: [] };
+state.imagePaths = [];
+api.workspaceFileRawUrl = (_cwd, path) => { state.imagePaths.push(path); return 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aQAAAABJRU5ErkJggg=='; };
+api.workspaceFile = async (_cwd, path) => ({ path, content: state.content, is_binary: false, size: state.content.length, mtime_ms: 1, truncated: false });
+api.workspaceWriteFile = async (_cwd, _path, content) => { state.content = content; state.saves.push(content); return { mtime_ms: 2 }; };
+const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider, { client }, React.createElement('div', { style: { height: '100vh' } }, React.createElement(FileViewerPane, { cwd: 'C:/fixture', filePath: 'notes.md', active: true }))));
+</script></body></html>

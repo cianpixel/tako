@@ -8,6 +8,7 @@ import {
   FileCode2,
   FolderOpen,
   GitCompareArrows,
+  Pencil,
   RotateCcw,
   Save,
   X,
@@ -32,8 +33,9 @@ import {
 } from './syntax';
 
 const LazyMonacoSurface=React.lazy(loadMonacoSurface);
+const LazyRichMarkdownEditor = React.lazy(() => import('./RichMarkdownEditor'));
 
-type FileViewMode = 'source' | 'preview' | 'changes';
+type FileViewMode = 'source' | 'preview' | 'rich' | 'changes';
 
 function defaultModeForFile(filePath: string, hasRevealLine: boolean): FileViewMode {
   if (hasRevealLine) return 'source';
@@ -263,11 +265,13 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
           !isDirectRawSurface && !fileQ.data?.is_binary ? (
             <>
               <div className="inline-flex items-center rounded bg-white/[0.05] p-0.5 border border-white/[0.06]">
+                {isMarkdown && <button type="button" onClick={() => setViewMode('rich')} title="Visual Markdown editor" aria-label="Visual Markdown editor" aria-pressed={viewMode === 'rich'} className={`h-6 w-7 inline-flex items-center justify-center rounded cursor-pointer ${viewMode === 'rich' ? 'bg-white/[0.12] text-[#f5f5f5]' : 'text-[#a3a3a3] hover:text-[#e5e5e5]'}`}><Pencil className="size-3.5" /></button>}
                 {canPreview && (
                   <button
                     type="button"
                     onClick={() => setViewMode('preview')}
                     title="Rendered preview"
+                    aria-label="Rendered preview"
                     className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[11px] transition-colors cursor-pointer ${
                       viewMode === 'preview'
                         ? 'bg-white/[0.12] text-[#f5f5f5]'
@@ -275,26 +279,28 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
                     }`}
                   >
                     <Eye className="w-3 h-3" />
-                    <span>Preview</span>
+                    {!isMarkdown && <span>Preview</span>}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setViewMode('source')}
                   title="Code editor (Monaco)"
-                  className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[11px] transition-colors cursor-pointer ${
+                  aria-label="Code editor (Monaco)"
+                  className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[11px] transition-colors cursor-pointer ${isMarkdown ? 'order-first' : ''} ${
                     viewMode === 'source'
                       ? 'bg-white/[0.12] text-[#f5f5f5]'
                       : 'text-[#a3a3a3] hover:text-[#e5e5e5]'
                   }`}
                 >
                   <Code className="w-3 h-3" />
-                  <span>Source</span>
+                  {!isMarkdown && <span>Source</span>}
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode((m) => (m === 'changes' ? 'source' : 'changes'))}
                   title="Compare working copy against Git"
+                  aria-label="Compare working copy against Git"
                   className={`h-5 px-1.5 inline-flex items-center gap-1 rounded text-[11px] transition-colors cursor-pointer ${
                     viewMode === 'changes'
                       ? 'bg-white/[0.12] text-[#f5f5f5]'
@@ -302,7 +308,7 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
                   }`}
                 >
                   <GitCompareArrows className="w-3 h-3" />
-                  <span>Changes</span>
+                  {!isMarkdown && <span>Changes</span>}
                 </button>
               </div>
 
@@ -463,6 +469,15 @@ export const FileViewerPane: React.FC<FileViewerPaneProps> = ({
             No uncommitted changes for this file.
           </div>
         )
+      ) : viewMode === 'rich' && isMarkdown && content.length > 262144 ? (
+        <div className="flex-1 p-5 text-sm text-[#ccc]" role="status">
+          This file is too large for the visual editor. Use Source to edit it.
+          <button type="button" onClick={() => setViewMode('source')} className="ml-3 rounded border border-white/20 px-2 py-1 hover:bg-white/10">Open Source</button>
+        </div>
+      ) : viewMode === 'rich' && isMarkdown ? (
+        <Suspense fallback={<div className="flex-1 p-4 text-xs text-[#999]">Loading editor…</div>}>
+          <LazyRichMarkdownEditor key={`${cwd}:${filePath}`} cwd={cwd} filePath={filePath} content={content} dirty={isDirty} readOnly={isTruncated} onChange={handleEditorChange} onSource={() => setViewMode('source')} />
+        </Suspense>
       ) : viewMode === 'preview' && isSvg ? (
         <ImagePreviewSurface
           src={api.workspaceFileRawUrl(cwd, filePath)}

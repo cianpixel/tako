@@ -1,0 +1,62 @@
+async page => {
+  await page.goto('http://127.0.0.1:5184/tests/fixtures/rich-markdown.html');
+  await page.getByTitle('Visual Markdown editor').click();
+  const editor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await editor.waitFor();
+  if (await page.getByText('Unsaved').count()) throw Error('Opening visual mode changed the document');
+  await editor.locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Updated');
+  await page.getByTitle('Rendered preview').click();
+  await page.getByText('Hello world. Updated').waitFor();
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.richMarkdownTest.saves.length === 1);
+  const saved = await page.evaluate(() => window.richMarkdownTest.saves[0]);
+  if (!saved.includes('Hello world. Updated')) throw Error('Visual edits were not saved');
+  await page.getByText('Unsaved').waitFor({ state: 'hidden' });
+  await page.getByTitle('Visual Markdown editor').click();
+  await page.getByRole('textbox', { name: 'Markdown editor' }).locator('p').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ');
+  await page.getByRole('button', { name: 'Bold', exact: true }).click();
+  await page.keyboard.type('bold', { delay: 30 });
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.richMarkdownTest.saves.length === 2);
+  if (!(await page.evaluate(() => window.richMarkdownTest.saves[1])).includes('**bold**')) throw Error('Formatting was not saved');
+  await page.getByTitle('Rendered preview').click();
+  await page.locator('strong').filter({ hasText: 'bold' }).waitFor();
+  await page.goto('http://127.0.0.1:5184/tests/fixtures/rich-markdown.html?unsupported');
+  await page.getByTitle('Visual Markdown editor').click();
+  await page.getByText(/cannot be edited visually/).waitFor();
+  if (await page.evaluate(() => window.richMarkdownTest.saves.length)) throw Error('Unsupported document was saved');
+  await page.getByRole('button', { name: 'Open Source' }).click();
+  if (await page.getByText('Unsaved').count()) throw Error('Opening an unsupported document changed its contents');
+  await page.goto('http://127.0.0.1:5184/tests/fixtures/rich-markdown.html?readme');
+  const original = await page.evaluate(() => window.richMarkdownTest.content);
+  await page.getByTitle('Visual Markdown editor').click();
+  const readmeEditor = page.getByRole('textbox', { name: 'Markdown editor' });
+  await readmeEditor.waitFor();
+  await page.waitForFunction(() => document.querySelector('.tako-rich-markdown img')?.naturalWidth > 0);
+  if (!(await page.evaluate(() => window.richMarkdownTest.imagePaths.includes('docs/assets/tako-desktop-mobile-agents.png')))) throw Error('README image path was not resolved');
+  if (await page.getByText('Unsaved').count()) throw Error('Opening README modified it');
+  await readmeEditor.locator('h1').first().evaluate(element => {
+    element.closest('[contenteditable]').focus();
+    const selection = window.getSelection();
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    range.collapse(false);
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await page.keyboard.type(' test');
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => window.richMarkdownTest.saves.length === 1);
+  const readmeSaved = await page.evaluate(() => window.richMarkdownTest.saves[0]);
+  if (readmeSaved !== original.replace('# Tako', '# Tako test')) {
+    const expected = original.replace('# Tako', '# Tako test');
+    const first = [...expected].findIndex((char, index) => char !== readmeSaved[index]);
+    const actualFirst = [...original].findIndex((char, index) => char !== readmeSaved[index]);
+    throw Error(`Editing README changed unrelated Markdown at ${first}, actual change ${actualFirst}: ${JSON.stringify(readmeSaved.slice(Math.max(0,actualFirst-50), actualFirst+100))}`);
+  }
+  return 'Markdown visual editing, preview, save, and unsupported-document protection work.';
+}

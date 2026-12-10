@@ -30,7 +30,7 @@ function resolveWorkspaceRelativePath(baseFilePath: string | undefined, rawTarge
   return stack.length > 0 ? stack.join('/') : null;
 }
 
-function resolveMarkdownImageSrc(cwd: string | undefined, baseFilePath: string | undefined, rawSrc: string): string {
+export function resolveMarkdownImageSrc(cwd: string | undefined, baseFilePath: string | undefined, rawSrc: string): string {
   const trimmed = rawSrc.trim().replace(/^<|>$/g, '');
   if (/^(https?:|data:|blob:)/i.test(trimmed)) return trimmed;
   if (!cwd) return trimmed;
