@@ -1,5 +1,7 @@
 # Contributing to Tako
 
+[English](CONTRIBUTING.md) | [Tiếng Việt](CONTRIBUTING.vi.md)
+
 Tako uses the [MIT License](LICENSE). Contributions should use the same license;
 preserve the applicable copyright and license notices for third-party material.
 
@@ -57,6 +59,7 @@ go test -tags=p2p_network_tests ./internal/p2p
 - Use LF line endings. Preserve upstream license files, archives and patches verbatim.
 - Update dependency manifests and notices together; do not modify pinned third-party
   files merely to satisfy formatting tools. See [dependency maintenance](docs/dependencies.md).
+- When changing bilingual documentation, update both versions or note which translation needs updating and the source commit. The unsuffixed file is the source, except `docs/security/remote-tailscale-guide.md`, whose source is Vietnamese.
 
 Issue reports should include the version or commit, Windows version, connection
 type, reproduction steps and expected behavior. Redact tokens, account identifiers,

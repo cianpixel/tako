@@ -1,4 +1,10 @@
-# Deploy Tako Hub Go on Botkeep / aaPanel
+# Deploy Tako Hub Go on Botkeep
+
+[English](README.md) | [Tiếng Việt](README.vi.md)
+
+Botkeep offers a free hosting option; check its current limits and availability
+before deploying. See [Botkeep](https://botkeep.cloud/) for current terms.
+For Windows, Linux, Docker and Cloudflare, see the [Hub deployment guide](../cloudflare-hub/README.md).
 
 ## Build commands (run in the repository root)
 
@@ -105,21 +111,3 @@ Do not replace/delete this directory when uploading a newer binary.
 
 If the runtime reports `Exec format error`, check the server CPU architecture;
 this package targets x86-64 (amd64), not ARM64.
-
-## VPS / aaPanel
-
-Upload the Linux binary via SFTP. Run behind aaPanel's HTTPS reverse proxy:
-
-```sh
-chmod +x ./tako-hub
-./tako-hub --listen 127.0.0.1:8088 --db ./data/hub.sqlite
-```
-
-Use a process supervisor or system service for automatic restarts. Route the
-domain to `http://127.0.0.1:8088` and enable WebSocket forwarding.
-For terminating HTTPS directly in Go, use the existing TLS flags instead:
-
-```sh
-./tako-hub --listen :8443 --db ./data/hub.sqlite \
-  --tls-cert /path/to/fullchain.pem --tls-key /path/to/privkey.pem
-```

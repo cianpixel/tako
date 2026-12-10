@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Existing version tag to publish (for example v0.1.1); leave empty for CI only'
+        required: false
+        type: string
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -11,15 +16,90 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
+  find-build:
+    name: Find existing main build
+    runs-on: ubuntu-latest
+    outputs:
+      run_id: ${{ steps.find.outputs.run_id }}
+    steps:
+      - name: Wait for the same commit on main
+        id: find
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The branch and tag push events arrive independently. Give the main
+          # run time to appear, then build the tag itself if it never does.
+          run_id=''
+          for attempt in {1..12}; do
+            run_id=$(gh api --method GET "repos/$GH_REPO/actions/workflows/ci.yml/runs" \
+              -f event=push -f branch=main -f head_sha="$COMMIT_SHA" -f per_page=20 \
+              --jq '.workflow_runs | map(select(.head_sha == "'"$COMMIT_SHA"'" and .head_branch == "main" and .event == "push")) | first | .id // empty')
+            if [[ -n "$run_id" ]]; then break; fi
+            sleep 5
+          done
+          if [[ -z "$run_id" ]]; then
+            echo 'No main build found; this tag will be built independently.'
+            exit 0
+          fi
+          # A failed or cancelled main run is not reused. The tag gets its own
+          # complete build and checks in that case.
+          for attempt in {1..360}; do
+            result=$(gh api "repos/$GH_REPO/actions/runs/$run_id" --jq '[.status, .conclusion // ""] | join(" ")')
+            if [[ "$result" == 'completed success' ]]; then
+              artifact="Tako-${RELEASE_TAG#v}-amd64-setup.exe"
+              found=$(gh api "repos/$GH_REPO/actions/runs/$run_id/artifacts" --paginate \
+                --jq '.artifacts[] | select(.expired == false) | .name' | grep -Fx -- "$artifact" || true)
+              if [[ -n "$found" ]]; then echo "run_id=$run_id" >> "$GITHUB_OUTPUT"; fi
+              exit 0
+            fi
+            if [[ "$result" == completed* ]]; then
+              echo "Main build $run_id finished with $result; building the tag independently."
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "Main build $run_id did not finish in time; building the tag independently."
+
   build:
     name: Windows Verify & Build
+    needs: find-build
+    if: needs.find-build.outputs.run_id == ''
     runs-on: windows-latest
     env:
       CGO_ENABLED: '0'
+    outputs:
+      release_tag: ${{ steps.release_metadata.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+
+      - name: Validate release version
+        id: release_metadata
+        shell: pwsh
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REQUESTED_TAG: ${{ inputs.release_tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = if ($env:EVENT_NAME -eq 'workflow_dispatch') { $env:REQUESTED_TAG } elseif ($env:REF_TYPE -eq 'tag') { $env:REF_NAME } else { '' }
+          if ($tag) {
+            if ($tag -notmatch '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') { throw "Release tag must be vX.Y.Z: $tag" }
+            $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+            if ($tag -cne "v$version") { throw "Tag $tag does not match package.json version $version" }
+            "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          }
 
       - name: Setup Go
         id: go
@@ -181,3 +261,42 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: [find-build, build]
+    if: >-
+      always() && needs.find-build.result == 'success' &&
+      (needs.find-build.outputs.run_id != '' || needs.build.result == 'success') &&
+      ((github.event_name == 'push' && github.ref_type == 'tag') || needs.build.outputs.release_tag != '')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check out release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ format('refs/tags/{0}', needs.build.outputs.release_tag || github.ref_name) }}
+
+      - name: Download verified installer
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Tako-*-setup.exe
+          path: dist
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
+
+      - name: Publish release with installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.build.outputs.release_tag || github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          version="${RELEASE_TAG#v}"
+          installer="dist/Tako-${version}-amd64-setup.exe"
+          test -f "$installer"
+          gh release create "$RELEASE_TAG" "$installer" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag

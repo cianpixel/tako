@@ -1,5 +1,7 @@
 # Kết nối trực tiếp qua Tailscale HTTPS (tùy chọn)
 
+[English](remote-tailscale-guide.en.md) | [Tiếng Việt](remote-tailscale-guide.md)
+
 Với Hub, chỉ cần ghép nối một lần: Tako tự thử LAN/Tailscale IP/WebRTC và
 chuyển sang Hub relay khi cần. Không cần bật Serve để dùng Tailscale qua Hub.
 Xem [hướng dẫn Hub](../../deploy/cloudflare-hub/README.md) cho luồng kết nối này.

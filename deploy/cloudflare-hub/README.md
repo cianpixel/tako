@@ -1,5 +1,7 @@
 # Deploying Tako Hub (Portal, Signaling and Encrypted Relay)
 
+[English](README.md) | [Tiếng Việt](README.vi.md)
+
 Tako automatically tries authenticated LAN / Tailscale IP routes and local WebRTC host candidates for up to 800 ms, then switches to an encrypted WebSocket relay through the Hub. An explicit direct failure switches immediately, without a separate LAN grace period. External STUN and TURN servers are not used. Recovery reuses the last verified relay path without another direct trial, including after a failed recovery attempt. A changed browser network hint allows a fresh direct trial; manual connections reuse a recent relay success on the same network for five minutes. Normal recovery begins after 250 ms; repeated failed attempts retain backoff. These timings exclude signaling, encryption, API verification and PC UI download.
 
 Both the Hub and PC must be updated for relay support. The browser verifies the PC's pinned Ed25519 identity over a fresh P-256 ECDH handshake, derives separate directional AES-256-GCM keys with HKDF-SHA256, and rejects modified or replayed ciphertext. Verification fails closed if the host key or required WebCrypto support is missing. The Hub sees connection metadata and ciphertext sizes, not terminal/file contents. Authorization still uses the existing account or paired-device credentials; end-to-end encryption does not replace Hub access control.
@@ -44,30 +46,65 @@ go test -tags=p2p_network_tests ./internal/p2p
 
 The Go relay integration test runs the actual TypeScript controller against a local Hub and authenticated PC bridges, with WebRTC unavailable. It requires Node and installed UI dependencies and checks a 6 MiB upload, 2 MiB terminal replay, immediate output, keyboard echo, and zero relay ACKs in either direction. The Cloudflare tests cover Durable Object routing and disconnect cleanup with mocked sockets; verify a real mobile carrier after deployment as well.
 
-You can deploy Tako Hub in **either** of two ways (both implement the exact same `/api/hub/v1/*` protocol):
+Choose Windows, Linux, Docker, or Cloudflare. Both the Go server and Cloudflare
+implement `/api/hub/v1/*`. Botkeep is an example Linux host with a free option.
 
 ---
 
-## Option A: Self-Hosted Go Binary on any VPS / Docker (`tako-hub`)
+## Windows
 
-For Linux binaries, Botkeep uploads below 4 MB/file, startup commands, HTTPS,
-and aaPanel setup, see [the Go deployment guide](../botkeep/README.md).
-Run `pnpm build:hub:botkeep` to build the Hub UI and both Linux upload formats.
+From the repository root, install the pinned Go, Node and pnpm versions, then:
 
-1. Build Hub UI + Hub binary:
-   ```bash
-   pnpm build:hub:ui
-   go build -o tako-hub ./cmd/tako-hub
-   ```
-2. Run on your VPS (behind Caddy / Nginx HTTPS):
-   ```bash
-   ./tako-hub --listen 127.0.0.1:8088 --db ./tako-hub-data/hub.sqlite
-   ```
-   On first startup, public sign-up is **locked** and `tako-hub` generates a random 20-character `admin` password printed to the console (or set `TAKO_HUB_ADMIN_USER` & `TAKO_HUB_ADMIN_PASSWORD` env vars).
+```powershell
+pnpm install --frozen-lockfile
+pnpm build:hub
+.\tako-hub.exe --listen 127.0.0.1:8088 --db ./tako-hub-data/hub.sqlite
+```
+
+For remote access, place an HTTPS reverse proxy with WebSocket support in front
+of the Hub, or use `--tls-cert` and `--tls-key` with a valid certificate.
+
+## Linux and Botkeep
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:hub:linux
+chmod +x output/botkeep-linux-amd64/tako-hub
+./output/botkeep-linux-amd64/tako-hub --listen 127.0.0.1:8088 --db ./data/hub.sqlite
+```
+
+This build targets Linux amd64. Run behind an HTTPS reverse proxy with WebSocket
+support. For a free-hosting example, split uploads, startup and backups, see
+the [Botkeep guide](../botkeep/README.md).
+
+## Docker
+
+From the repository root, build the Linux amd64 binary first, then the image:
+
+```sh
+pnpm install --frozen-lockfile
+pnpm build:hub:linux
+docker build -f deploy/docker/Dockerfile -t tako-hub .
+docker volume create tako-hub-data
+docker run -d --name tako-hub --restart unless-stopped -p 127.0.0.1:8088:8088 -v tako-hub-data:/data tako-hub
+docker logs tako-hub
+```
+
+The image uses the Linux amd64 binary and a persistent SQLite volume. For remote
+access, put an HTTPS reverse proxy with WebSocket support in front of port 8088.
+Back up the volume while the Hub is stopped. The first start creates an admin
+account and prints its generated password; alternatively set
+`TAKO_HUB_ADMIN_USER` and `TAKO_HUB_ADMIN_PASSWORD` on first creation. Public
+sign-up is initially locked. The same bootstrap behavior applies to the Go server
+on Windows, Linux and Botkeep.
 
 ---
 
-## Option B: Serverless Cloudflare Worker + D1 + Durable Objects (`$0` idle cost)
+## Cloudflare Worker + D1 + Durable Objects
+
+Cloudflare has a free tier with usage limits; relay traffic consumes quota. Check
+the [current limits](https://developers.cloudflare.com/workers/platform/limits/)
+and [pricing](https://developers.cloudflare.com/workers/platform/pricing/).
 
 1. Build the Hub portal UI from the repo root:
    ```bash

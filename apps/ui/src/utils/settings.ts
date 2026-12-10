@@ -53,6 +53,7 @@ export interface TakoSettings {
   terminalUrlMiddleClickBehavior: 'actions' | 'open' | 'none';
   // General & Workspace
   language: UILanguage;
+  checkForUpdates: boolean;
   defaultLaunchAgent: DefaultLaunchAgent;
   defaultShell: DefaultShellType;
   confirmOnCloseRunningTab: boolean;
@@ -119,6 +120,7 @@ export const DEFAULT_SETTINGS: TakoSettings = {
   terminalLinkClickBehavior: 'actions',
   terminalUrlMiddleClickBehavior: 'open',
   language: 'en',
+  checkForUpdates: true,
   defaultLaunchAgent: 'codex',
   defaultShell: 'powershell',
   confirmOnCloseRunningTab: true,

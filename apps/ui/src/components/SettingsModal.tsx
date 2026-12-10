@@ -8,6 +8,9 @@ import { MobileShortcutSettingsSection } from './MobileShortcutSettingsSection';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { WorktreeSettingsSection } from './WorktreeSettingsSection';
+import { useUpdateStatus } from './UpdateCard';
+import { showAlert } from './AppDialog';
+import { p2pSession } from '../p2p/p2pSession';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import {
@@ -330,6 +333,23 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const selectedProject = projects.find(project => project.id === selectedProjectId) ?? projects.find(project => project.id === activeProject?.id) ?? projects[0];
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, enabled: open });
+  const { release: updateQ, native: nativeUpdate, download: updateDownload, install: installUpdate, openRelease } = useUpdateStatus();
+  const updateDescription = (result: {
+    data?: Awaited<ReturnType<typeof api.checkUpdate>>;
+    isError: boolean;
+    isFetched: boolean;
+  }) => {
+    if (result.isError) return t('update.failed', 'Could not check GitHub. Please try again.');
+    if (result.data?.available) return t('update.available', 'Tako {{version}} is available', { version: result.data.latest_version ?? '' });
+    if (result.data?.latest_version) return t('update.upToDate', 'Tako is up to date.');
+    if (result.isFetched) return t('update.noRelease', 'No release found, or the repository is inaccessible.');
+    return t('update.description', 'Check GitHub for a new release.');
+  };
+  const checkForUpdates = async () => {
+    const result = await updateQ.refetch();
+    await showAlert({ title: t('update.title', 'Updates'), description: updateDescription(result) });
+  };
+  const remoteUpdate = p2pSession.getState().phase !== 'idle';
   const capQ = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities, enabled: open });
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: open });
 
@@ -779,6 +799,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     'Configure interface language, default behavior when creating new Git Worktrees, and terminal tab management.',
                   )}
                 />
+
+                {!remoteUpdate && <SettingGroup label={t('update.title', 'Updates')}>
+                  <SettingRow stackOnMobile title={t('update.currentVersion', 'Current version')}
+                    description={updateDescription(updateQ)}
+                    control={<div className="flex items-center gap-3"><span className="text-xs text-[#acacac]">v{healthQ.data?.version ?? '—'}</span><button type="button" disabled={updateQ.isFetching} onClick={() => void checkForUpdates()} className="rounded-md border border-white/10 px-3 py-1.5 text-xs text-[#e5e5e5] hover:bg-white/5 disabled:opacity-50 cursor-pointer">{updateQ.isFetching ? t('update.checking', 'Checking…') : t('update.check', 'Check for updates')}</button></div>} />
+                  <SettingRow stackOnMobile title={t('update.background', 'Check automatically')}
+                    description={t('update.backgroundDescription', 'Check GitHub in the background once a day.')}
+                    control={<input type="checkbox" checked={settings.checkForUpdates} onChange={(event) => updateField('checkForUpdates', event.target.checked)} aria-label={t('update.background', 'Check automatically')} />} />
+                  {nativeUpdate.data?.state === 'downloading' && <p role="status" className="px-4 py-2 text-xs text-[#acacac]">{t('update.downloading', 'Downloading {{percent}}%', { percent: nativeUpdate.data.percent ?? 0 })}</p>}
+                  {nativeUpdate.data?.state === 'error' && <p role="alert" className="px-4 py-2 text-xs text-red-300">{nativeUpdate.data.error}</p>}
+                  {updateDownload.isError && <p role="alert" className="px-4 py-2 text-xs text-red-300">{String(updateDownload.error)}</p>}
+                  {nativeUpdate.data?.state === 'downloaded' && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" onClick={() => void installUpdate()}>{t('update.install', 'Install update')}</button>}
+                  {updateQ.data?.available && updateQ.data.latest_version && window.takoDesktop && (!nativeUpdate.data || nativeUpdate.data.state === 'idle' || nativeUpdate.data.state === 'error') && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" disabled={updateDownload.isPending} onClick={() => updateDownload.mutate(updateQ.data!.latest_version!)}>{t('update.download', 'Download update')}</button>}
+                  {updateQ.data?.available && updateQ.data.release_url && <button type="button" className="m-4 text-xs text-emerald-300 underline cursor-pointer" onClick={openRelease}>{t('update.viewRelease', 'View release')}</button>}
+                </SettingGroup>}
 
                 <SettingGroup label={t('settings.groupAppearanceLang', 'Language')}>
                   <SettingRow

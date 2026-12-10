@@ -64,6 +64,7 @@ import { resolveTerminalProvider } from './utils/terminalProvider';
 import { loadTerminalLayouts, restoreTerminalLayouts, saveTerminalLayouts, type WorkspaceLayoutState } from './utils/terminalLayouts';
 import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
 import { registerAddedProjects } from './utils/registerAddedProjects';
+import { UpdateCard } from './components/UpdateCard';
 import {
   loadProjectSetupScript,
   normalizePathKey,
@@ -331,6 +332,12 @@ export default function App() {
     return () => { cancelled = true; };
   }, [codeWarmReady, desktopLayout]);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
+  const [checkForUpdates, setCheckForUpdates] = useState(() => loadSettings().checkForUpdates);
+  useEffect(() => {
+    const refresh = () => setCheckForUpdates(loadSettings().checkForUpdates);
+    window.addEventListener('tako:settings-updated', refresh);
+    return () => window.removeEventListener('tako:settings-updated', refresh);
+  }, []);
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const terminalsQ = useQuery({ queryKey: ['terminals'], queryFn: api.listTerminals, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
   const usageQ = useQuery({
@@ -2120,6 +2127,7 @@ export default function App() {
         );
       })()}
 
+      {!activeP2PHostId && <UpdateCard enabled={isAuthed && backgroundReady && visible && checkForUpdates} />}
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">
         {/* Column 1: Left Workspaces & Projects Sidebar */}

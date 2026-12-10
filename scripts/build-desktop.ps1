@@ -104,7 +104,7 @@ try {
     $tools = [IO.File]::ReadAllText($template)
     # Tako currently registers no file associations or custom URL protocols.
     $tools = [regex]::Replace($tools, '(?s)\{\{range \.(FileAssociations|Protocols)\}\}.*?\{\{end\}\}', '')
-    $values = @{Name='tako';ProductCompany='Cian';ProductName='Tako';ProductVersion=$pkg.version;ProductCopyright='Copyright (c) Cian'}
+    $values = @{Name='Tako';ProductCompany='Cian';ProductName='Tako';ProductVersion=$pkg.version;ProductCopyright='Copyright (c) Cian'}
     foreach ($key in $values.Keys) { $tools = $tools.Replace("{{.$key}}", [string]$values[$key]) }
     if ($tools.Contains('{{')) { throw 'Unsupported Wails 3 installer template field.' }
     $installerDir = Join-Path $desktopDir "build/windows/installer"

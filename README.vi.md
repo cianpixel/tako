@@ -1,0 +1,109 @@
+# Tako
+
+[English](README.md) | [Tiếng Việt](README.vi.md)
+
+Tako là không gian làm việc dành cho các AI coding agent, lấy terminal làm trung tâm và được xây dựng cho Windows. Bạn có thể quản lý project, Git worktree, tài khoản nhà cung cấp và lịch sử phiên, sau đó kết nối từ điện thoại qua Tako Hub.
+
+Tako chạy CLI của các nhà cung cấp trong PTY thực. Daemon Go quản lý các tiến trình terminal; cửa sổ desktop và các thiết bị kết nối từ xa cùng truy cập vào những tiến trình đó.
+
+## Vì sao tôi tạo Tako
+
+Tôi rất yêu thích [Orca](https://github.com/stablyai/orca). Đây là một dự án lớn với mã nguồn đồ sộ. Khi tự bổ sung các tính năng theo nhu cầu, tôi nhận thấy việc merge các bản cập nhật từ dự án gốc và build bộ cài mất khá nhiều thời gian trên chiếc máy không quá mạnh của mình. Vào thời điểm tôi bắt đầu Tako, Orca cũng mất khoảng 10 giây để khởi động trên máy của tôi. Đây là trải nghiệm cá nhân tại thời điểm đó, không phải kết quả đánh giá cho các thiết bị hay phiên bản khác.
+
+Vì vậy, tôi bắt đầu Tako để có một không gian làm việc gọn hơn, dễ build, cập nhật và tùy chỉnh theo cách làm việc của mình. Đây là dự án cá nhân được truyền cảm hứng từ một ứng dụng mà tôi rất yêu thích.
+
+Trong giai đoạn phát triển, tôi sử dụng giao diện của Orca làm tham khảo và tham khảo nhiều chức năng của Orca để tiết kiệm thời gian, tập trung vào các tính năng cốt lõi của Tako. Khi dự án phát triển hơn, tôi sẽ chỉnh sửa những phần này với sự tôn trọng dành cho Orca và các quyền của dự án.
+
+## Tako có gì
+
+- **Tiếp tục phiên Codex giữa các tài khoản.** Mở lại một phiên bằng tài khoản Codex khác mà vẫn giữ lịch sử trò chuyện.
+- **Import tài khoản Codex.** Thêm tài khoản có sẵn từ thư mục home của Codex do bạn chọn.
+- **Kết nối thiết bị qua Hub của riêng bạn.** Triển khai Hub để quản lý thiết bị, ghép nối một lần và để Tako tự chọn kết nối khả dụng qua mạng nội bộ, P2P hoặc relay.
+- **Làm việc với project và terminal.** Quản lý thư mục và Git worktree trong khi daemon giữ các tiến trình terminal hoạt động độc lập với cửa sổ desktop.
+
+Tako là dự án cá nhân nên vẫn còn nhiều thiếu sót, tính năng chưa hoàn thiện và lỗi. Tôi không thể tự chăm chút mọi thứ một cách chu toàn. Tôi rất hoan nghênh mọi người báo lỗi, góp ý, sửa lỗi và đóng góp cho dự án; hãy xem [hướng dẫn đóng góp](CONTRIBUTING.vi.md) để bắt đầu.
+
+## Chạy từ mã nguồn
+
+Sử dụng phiên bản Go trong [go.mod](go.mod), cùng phiên bản Node.js và pnpm được chỉ định trong [package.json](package.json). Các script build lấy phiên bản công cụ Wails v3 từ [apps/desktop/go.mod](apps/desktop/go.mod). Ứng dụng desktop cần WebView2. Bạn cần cài riêng CLI của các nhà cung cấp muốn sử dụng.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+`pnpm dev` build và mở ứng dụng desktop cùng server phát triển giao diện trên máy. `pnpm ui:dev` chỉ chạy server giao diện.
+
+## Build
+
+| Lệnh | Kết quả |
+| --- | --- |
+| `pnpm build` | Ứng dụng desktop `tako.exe` |
+| `pnpm build:win` | Ứng dụng desktop và bộ cài Windows; cần NSIS |
+| `pnpm build:all` | Ứng dụng desktop và CLI tùy chọn `tako-cli.exe` |
+| `pnpm build:cli` | CLI không có giao diện `tako-cli.exe` |
+| `pnpm build:ui` | Giao diện workspace PC được nhúng vào daemon |
+| `pnpm build:hub` | Giao diện Hub độc lập và server Go `tako-hub.exe` |
+| `pnpm build:hub:botkeep` | Hub Linux amd64 và các gói upload được chia nhỏ |
+
+Build desktop sử dụng cache cho giao diện, tài nguyên và các thành phần đầu vào của bộ cài. `pnpm build:force` bỏ qua cache. Microsoft ConPTY đi kèm là lựa chọn mặc định; xem [tùy chọn runtime](internal/conptyruntime/README.md) để build với ConPTY của hệ thống. Việc kiểm tra dependency và thông báo bản quyền bên thứ ba là một phần của quá trình đóng gói bản phát hành.
+
+GitHub CI chạy `pnpm build:win` và upload một file `Tako-<version>-<arch>-setup.exe` có kèm ConPTY. Thông báo bản quyền bên thứ ba được đưa vào bộ cài; binary portable và gói CLI không được upload.
+
+Mở `tako.exe` để chạy ứng dụng desktop. CLI tùy chọn có các lệnh riêng:
+
+```powershell
+.\tako-cli.exe daemon start
+.\tako-cli.exe ui
+# Hoặc sử dụng giao diện terminal:
+.\tako-cli.exe tui
+```
+
+## Phiên bản ứng dụng
+
+Chỉ cần thay đổi `version` trong [package.json](package.json) ở thư mục gốc, sau đó build lại. Các binary Go nhúng giá trị này khi biên dịch, kể cả khi chạy trực tiếp `go build`. Build desktop dùng cùng giá trị để tạo metadata file Windows, phiên bản bộ cài và tên file. Không cần sửa phiên bản riêng trong mã Go hay metadata Windows.
+
+Sử dụng định dạng `X.Y.Z`, với mỗi thành phần từ 0 đến 65535, để tương thích với tài nguyên và bộ cài Windows. Phiên bản của các package workspace private chỉ là metadata của package và không quyết định phiên bản ứng dụng.
+
+## Hub và truy cập từ điện thoại
+
+Hub portal và workspace PC là hai ứng dụng riêng với các bản build riêng. Sau khi kết nối, Hub tải giao diện workspace từ PC được chọn; build lại giao diện desktop không yêu cầu nhúng lại giao diện đó vào Hub.
+
+Ghép nối điện thoại trong phần Remote của ứng dụng desktop. Tako thử các đường kết nối trực tiếp đã xác thực và có thể chuyển sang WebSocket relay được mã hóa qua Hub. Xem [hướng dẫn kết nối và triển khai](deploy/cloudflare-hub/README.vi.md) để biết chi tiết và các giới hạn.
+
+Chạy Hub đầy đủ trên Windows:
+
+```powershell
+pnpm hub:start
+pnpm hub:start -SkipBuild
+pnpm hub:start -Listen 0.0.0.0:9092 -Db ./tako-hub-data/hub.sqlite
+pnpm hub:start -Listen :8443 -TlsCert C:/certs/fullchain.pem -TlsKey C:/certs/privkey.pem
+```
+
+URL mặc định là `http://localhost:8088`; cơ sở dữ liệu mặc định là `tako-hub-data/hub.sqlite`. Lần khởi động đầu tiên sẽ in mật khẩu quản trị được tạo tự động. Tham số dòng lệnh được ưu tiên hơn các biến `TAKO_HUB_LISTEN`, `TAKO_HUB_DB`, `TAKO_HUB_TLS_CERT` và `TAKO_HUB_TLS_KEY`. `pnpm hub:dev` chỉ chạy server phát triển giao diện Hub. Xem [triển khai với Botkeep](deploy/botkeep/README.vi.md) để biết thêm về hosting, HTTPS và cập nhật.
+
+## Phát hành Windows
+
+Đẩy một tag có chú thích `vX.Y.Z` khớp với phiên bản trong `package.json` ở thư mục gốc. Workflow CI Windows sẽ chạy kiểm tra, build bộ cài và tạo GitHub Release với file `Tako-X.Y.Z-amd64-setup.exe`, dùng nội dung tag làm ghi chú phát hành. Nếu cùng commit đã được đẩy lên `main`, lượt chạy của tag sẽ chờ và dùng lại bộ cài đó. Nếu không có bản build thành công và artifact còn hạn, workflow sẽ tự kiểm tra và build tag. Trình cập nhật trong ứng dụng tìm release này và kiểm tra mã băm của file.
+
+Để phát hành một tag đã có sau khi workflow được đưa lên nhánh mặc định, mở **Actions → Build and verify → Run workflow**, nhập tag vào `release_tag` và chạy. Workflow sẽ checkout và build tag đó; nó không thay thế release đã tồn tại. Để trống trường này nếu chỉ muốn chạy CI mà không phát hành.
+
+## Cấu trúc repository
+
+| Thư mục | Vai trò |
+| --- | --- |
+| `apps/desktop` | Ứng dụng desktop Wails; module Go riêng |
+| `apps/ui` | Giao diện workspace React cho desktop và thiết bị từ xa |
+| `apps/hub` | Hub portal độc lập và bộ tải kết nối |
+| `cmd/tako` | Điểm chạy CLI và daemon không có giao diện |
+| `cmd/tako-hub` | Hub server tự triển khai |
+| `internal` | Các dịch vụ backend và giao diện được nhúng |
+| `deploy` | File triển khai Cloudflare và tự lưu trữ |
+| `scripts` | Công cụ phát triển, build và đóng gói |
+| `third_party` | Dependency được cố định phiên bản, giấy phép và bản vá |
+
+## Phát triển và trạng thái dự án
+
+Xem [hướng dẫn đóng góp](CONTRIBUTING.vi.md) để biết các quy ước phát triển và kiểm tra, [hướng dẫn bảo mật](SECURITY.vi.md) để báo cáo vấn đề nhạy cảm, và [mục lục tài liệu](docs/README.vi.md) để tìm hướng dẫn về kiến trúc và kiểm thử. Windows là nền tảng desktop được kiểm tra trong CI; không nên giả định các nền tảng khác có mức độ hỗ trợ desktop tương đương.
+
+Tako được phát hành theo [giấy phép MIT](LICENSE), bản quyền 2026 Cian. Các thành phần bên thứ ba giữ giấy phép và thông báo bản quyền riêng, được đưa vào bộ cài Windows. Các quyết định phát hành còn lại được theo dõi trong [danh sách kiểm tra phát hành](docs/publication.md).

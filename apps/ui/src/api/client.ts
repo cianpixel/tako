@@ -649,6 +649,7 @@ export interface UploadedTerminalFile {
 
 export const api = {
   health: () => request<{ status: string; version: string; uptime_sec: number; active_terminals: number }>('/api/v1/health'),
+  checkUpdate: () => request<{ current_version: string; latest_version?: string; available: boolean; release_url?: string }>('/api/v1/update'),
   capabilities: () => request<{ codex: ProviderProbe; antigravity: ProviderProbe }>('/api/v1/capabilities'),
   listSettings: () => request<{ items: Record<string, unknown> }>('/api/v1/settings'),
   putSetting: (key: string, value: unknown) =>

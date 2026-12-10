@@ -253,7 +253,7 @@ export const RemotePanel: React.FC = () => {
                 type="text"
                 value={hubUrlInput}
                 onChange={(e) => setHubUrlInput(e.target.value)}
-                placeholder="https://tako.yourdomain.com"
+                placeholder="https://tako-hub.cianpixel.site"
                 className="flex-1 rounded-lg border border-white/[0.1] bg-[#1c1c1c] px-2.5 py-1.5 text-xs text-white outline-none focus:border-white/25 font-mono"
               />
               <button

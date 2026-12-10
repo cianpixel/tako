@@ -118,6 +118,20 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 			}
 		case "PickFolder":
 			result, err = a.PickFolder()
+		case "UpdateStatus":
+			result = desktopUpdate.getStatus()
+		case "DownloadUpdate":
+			var version string
+			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &version) != nil || len(version) > 40 {
+				err = fmt.Errorf("invalid version")
+			} else {
+				err = desktopUpdate.download(version)
+			}
+		case "InstallUpdate":
+			err = desktopUpdate.install()
+			if err == nil {
+				go func() { time.Sleep(500 * time.Millisecond); a.quitAll() }()
+			}
 		case "OpenURL":
 			var target string
 			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &target) != nil {

@@ -184,6 +184,7 @@ func (s *Server) buildHandler() http.Handler {
 	// 2. Authenticated API routes
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/v1/health", s.handleHealth)
+	apiMux.HandleFunc("GET /api/v1/update", s.handleCheckUpdate)
 	apiMux.HandleFunc("GET /api/v1/ui-bundle/manifest", s.handleUIBundleManifest)
 	apiMux.HandleFunc("GET /api/v1/ui-bundle/asset", s.handleUIBundleAsset)
 	apiMux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)

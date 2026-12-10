@@ -1,5 +1,7 @@
 # Security reporting
 
+[English](SECURITY.md) | [Tiếng Việt](SECURITY.vi.md)
+
 Do not post credentials, private keys, pairing codes, session contents or exploit
 details in a public issue.
 

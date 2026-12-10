@@ -1,11 +1,48 @@
 # Tako
 
+[English](README.md) | [Tiếng Việt](README.vi.md)
+
 A terminal-first workspace for AI coding agents, built for Windows. Manage projects,
 Git worktrees, provider accounts and native session history, then connect from your
 phone through Tako Hub.
 
 Tako runs provider CLIs in real PTYs. The Go daemon owns terminal processes; the
 desktop window and remote clients attach to those processes.
+
+## Why I built Tako
+
+I'm a fan of [Orca](https://github.com/stablyai/orca). It's a large project with
+a substantial codebase, and as I customized it for my own needs, I found that
+merging upstream updates and building installers took a long time on my modest
+computer. When I started Tako, Orca also took around 10 seconds to start on my
+machine. That was my experience at the time, not a benchmark for other devices
+or versions.
+
+I started Tako to make a smaller workspace that I could build, update, and adapt
+to my own workflow more easily. It is a personal project inspired by an app I
+enjoy using.
+
+While Tako is still in development, I have used Orca's interface as a reference
+and drawn on many of its features to save time and focus on Tako's core
+functionality. I plan to revise these parts as the project develops, with
+respect for Orca and its rights.
+
+## What Tako does
+
+- **Continue Codex sessions across accounts.** Resume an existing session with
+  another Codex account while keeping its conversation history.
+- **Import Codex accounts.** Add an existing account from a Codex home directory
+  of your choice.
+- **Connect your devices through your own Hub.** Deploy a Hub to manage devices,
+  pair once, and let Tako choose an available connection automatically: a local
+  network route, peer-to-peer, or relay.
+- **Work with projects and terminals.** Manage folders and Git worktrees while
+  the daemon keeps terminal processes running independently of the desktop window.
+
+Tako is a personal project, so it still has rough edges, missing features, and
+bugs. I can't polish everything on my own. Issues, feedback, fixes, and other
+contributions are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) to get
+started.
 
 ## Run from source
 
@@ -89,8 +126,24 @@ The default URL is `http://localhost:8088`; the default database is
 `tako-hub-data/hub.sqlite`. The first start prints the generated administrator
 password. Command arguments override `TAKO_HUB_LISTEN`, `TAKO_HUB_DB`,
 `TAKO_HUB_TLS_CERT` and `TAKO_HUB_TLS_KEY`. `pnpm hub:dev` starts only the Hub
-frontend server. See [Botkeep and aaPanel deployment](deploy/botkeep/README.md)
+frontend server. See [Botkeep deployment](deploy/botkeep/README.md)
 for hosting, HTTPS and updates.
+
+## Windows releases
+
+Push an annotated `vX.Y.Z` tag whose version matches the root `package.json`.
+The Windows CI workflow runs the checks, builds the installer, and publishes a
+GitHub Release with `Tako-X.Y.Z-amd64-setup.exe` and the tag message as release
+notes. When the same commit was pushed to `main`, the tag run waits for that
+build and reuses its installer. If there is no successful build and unexpired
+artifact, it builds and checks the tag itself. The in-app updater discovers the
+release and verifies the asset digest.
+
+To publish an existing tag after the workflow has been added to the default
+branch, open **Actions → Build and verify → Run workflow**, enter the tag in
+`release_tag`, and run it. The workflow checks out and builds that tag; it
+does not replace an existing release. Leave the field empty to run CI without
+publishing.
 
 ## Repository layout
 

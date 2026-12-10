@@ -3,7 +3,11 @@ export interface DesktopBridge {
   PickFolder(): Promise<string>;
   OpenURL(url: string): Promise<void>;
   ShowNotification(title: string, body: string, silent: boolean, id?: string): Promise<void>;
+  UpdateStatus(): Promise<DesktopUpdateStatus>;
+  DownloadUpdate(version: string): Promise<void>;
+  InstallUpdate(): Promise<void>;
 }
+export interface DesktopUpdateStatus { state: 'idle' | 'downloading' | 'downloaded' | 'installing' | 'error'; version?: string; percent?: number; error?: string }
 declare global {
   interface Window {
     takoDesktop?: DesktopBridge;
@@ -63,6 +67,9 @@ export function installDesktopBridge(): void {
     StartupMark: stage => call('StartupMark', [stage]) as Promise<void>,
     PickFolder: () => call('PickFolder') as Promise<string>,
     OpenURL: (url) => call('OpenURL', [url]) as Promise<void>,
+    UpdateStatus: () => call('UpdateStatus') as Promise<DesktopUpdateStatus>,
+    DownloadUpdate: (version) => call('DownloadUpdate', [version]) as Promise<void>,
+    InstallUpdate: () => call('InstallUpdate') as Promise<void>,
     ShowNotification: (title, body, silent, id = '') =>
       call('ShowNotification', [title, body, silent, id]) as Promise<void>,
   };
