@@ -38,6 +38,10 @@ const LazyMonacoSurface=React.lazy(loadMonacoSurface);
 const DIFF_VIEW_MODE_KEY = 'tako_diff_side_by_side_v1';
 const DIFF_ROW_HEIGHT = 20;
 
+function DeletedFilePreview() {
+  return <div className="flex flex-1 items-center justify-center p-6 text-xs text-[#737373]">Modified: (deleted)</div>;
+}
+
 export function getSavedDiffSideBySide(): boolean {
   try {
     const v = localStorage.getItem(DIFF_VIEW_MODE_KEY);
@@ -145,14 +149,12 @@ export const EmbeddedDiffBody: React.FC<EmbeddedDiffBodyProps> = ({
     return <ImageDiffSurface originalSrc={origUrl} modifiedSrc={modUrl} sideBySide={sideBySide} />;
   }
 
-  if (diffData.is_binary && isMediaFile(filePath)) {
+  if (isMediaFile(filePath) || isPdfFile(filePath)) {
+    if (diffData.modified_ref === undefined) return <DeletedFilePreview />;
     const modUrl = api.workspaceFileRawUrl(cwd, filePath, diffData.modified_ref || undefined);
-    return <MediaPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
-  }
-
-  if (diffData.is_binary && isPdfFile(filePath)) {
-    const modUrl = api.workspaceFileRawUrl(cwd, filePath, diffData.modified_ref || undefined);
-    return <PdfPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
+    return isMediaFile(filePath)
+      ? <MediaPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />
+      : <PdfPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
   }
 
   if (diffData.is_binary) {
@@ -532,12 +534,11 @@ export const DiffViewerPane: React.FC<DiffViewerPaneProps> = ({
       );
     }
 
-    if (isMedia) {
-      return <MediaPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
-    }
-
-    if (isPdf) {
-      return <PdfPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
+    if (isMedia || isPdf) {
+      if (!modUrl) return <DeletedFilePreview />;
+      return isMedia
+        ? <MediaPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />
+        : <PdfPreviewSurface cwd={cwd} filePath={filePath} src={modUrl} />;
     }
 
     if (diffData.is_binary) {

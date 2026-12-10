@@ -90,3 +90,72 @@ func TestWorkspaceDiffUTF8SampleBoundary(t *testing.T) {
 		t.Fatal("valid UTF-8 diff was marked binary or lost content")
 	}
 }
+
+func TestImageDiffReferencesRepresentExistingSides(t *testing.T) {
+	root := t.TempDir()
+	runAPIGit(t, root, "init", "-b", "main")
+	runAPIGit(t, root, "config", "user.name", "Test")
+	runAPIGit(t, root, "config", "user.email", "test@example.com")
+	image := []byte{0x89, 'P', 'N', 'G', 0, 0xff}
+	write := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(root, name), image, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tracked.png")
+	runAPIGit(t, root, "add", "tracked.png")
+	runAPIGit(t, root, "commit", "-m", "initial")
+	write("new image.png")
+	srv := &Server{Events: NewEventBus()}
+	defer srv.Close()
+	check := func(name string, params url.Values, original, modified *string) {
+		t.Helper()
+		params.Set("cwd", root)
+		params.Set("path", name)
+		params.Set("omit_patch", "1")
+		rec := httptest.NewRecorder()
+		srv.handleWorkspaceGitFileDiff(rec, httptest.NewRequest(http.MethodGet, "/api/v1/workspace/git/file-diff?"+params.Encode(), nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status=%d: %s", rec.Code, rec.Body.String())
+		}
+		var got gitFileDiffResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		equalRef := func(a, b *string) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+		if !got.IsImage || !got.IsBinary || !equalRef(got.OriginalRef, original) || !equalRef(got.ModifiedRef, modified) {
+			t.Fatalf("unexpected diff refs: %s", rec.Body.String())
+		}
+		if modified != nil && *modified == "" {
+			raw := httptest.NewRecorder()
+			q := url.Values{"cwd": {root}, "path": {name}}
+			srv.handleWorkspaceFileRaw(raw, httptest.NewRequest(http.MethodGet, "/api/v1/workspace/file/raw?"+q.Encode(), nil))
+			if raw.Code != http.StatusOK || !bytes.Equal(raw.Body.Bytes(), image) {
+				t.Fatalf("working-tree preview: status=%d", raw.Code)
+			}
+		}
+	}
+	working, index, head := "", "INDEX", "HEAD"
+	check("new image.png", url.Values{"untracked": {"1"}}, nil, &working)
+	check("tracked.png", url.Values{}, &index, &working)
+	large := append(append([]byte{}, image...), bytes.Repeat([]byte{0}, maxDiffSideBytes)...)
+	if err := os.WriteFile(filepath.Join(root, "large.png"), large, 0600); err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{"cwd": {root}, "path": {"large.png"}, "untracked": {"1"}}
+	rec := httptest.NewRecorder()
+	srv.handleWorkspaceGitFileDiff(rec, httptest.NewRequest(http.MethodGet, "/api/v1/workspace/git/file-diff?"+q.Encode(), nil))
+	var largeDiff gitFileDiffResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &largeDiff) != nil || !largeDiff.IsBinary || !largeDiff.TooLarge || largeDiff.ModifiedRef == nil || *largeDiff.ModifiedRef != "" {
+		t.Fatalf("large image cannot be previewed: %s", rec.Body.String())
+	}
+	runAPIGit(t, root, "add", "new image.png")
+	check("new image.png", url.Values{"staged": {"1"}}, nil, &index)
+	if err := os.Remove(filepath.Join(root, "tracked.png")); err != nil {
+		t.Fatal(err)
+	}
+	check("tracked.png", url.Values{}, &index, nil)
+	runAPIGit(t, root, "add", "-u")
+	check("tracked.png", url.Values{"staged": {"1"}}, &head, nil)
+}

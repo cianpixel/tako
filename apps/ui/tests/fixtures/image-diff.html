@@ -1,0 +1,20 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1" /></head><body style="margin:0"><div id="root"></div>
+<script type="module">
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { api } from '/src/api/client.ts';
+import { DiffViewerPane, EmbeddedDiffBody } from '/src/components/editor/DiffViewerPane.tsx';
+import '/src/index.css';
+const params = new URLSearchParams(location.search);
+const kind = params.get('kind') || 'image';
+const path = kind === 'pdf' ? 'document.pdf' : kind === 'audio' ? 'sound.mp3' : kind === 'video' ? 'video.mp4' : 'new image.png';
+const diff = { path, original: '', modified: '', is_binary: !params.has('large'), is_image: kind === 'image', too_large: params.has('large'), ...(params.has('deleted') ? {} : { modified_ref: '' }), additions: 0, deletions: 0, unified_diff: '' };
+api.workspaceGitFileDiff = async () => diff;
+api.workspaceFileRawUrl = () => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aQAAAABJRU5ErkJggg==';
+const props = { cwd: 'C:/fixture', filePath: diff.path };
+const body = params.has('embedded')
+  ? React.createElement(EmbeddedDiffBody, { ...props, diffData: diff, sideBySide: true, wordWrap: false, showWhitespace: false, collapseUnchanged: false, embedded: true })
+  : React.createElement(DiffViewerPane, { ...props, diffSource: 'untracked', active: true });
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider, { client: new QueryClient() }, React.createElement('div', { style: { display: 'flex', height: '100vh' } }, body)));
+</script></body></html>

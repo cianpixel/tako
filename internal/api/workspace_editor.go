@@ -29,18 +29,18 @@ const (
 )
 
 type gitFileDiffResponse struct {
-	Path         string `json:"path"`
-	Original     string `json:"original"`
-	Modified     string `json:"modified"`
-	IsBinary     bool   `json:"is_binary"`
-	IsImage      bool   `json:"is_image"`
-	TooLarge     bool   `json:"too_large"`
-	OriginalRef  string `json:"original_ref,omitempty"`
-	ModifiedRef  string `json:"modified_ref,omitempty"`
-	OriginalPath string `json:"original_path,omitempty"`
-	Additions    int    `json:"additions"`
-	Deletions    int    `json:"deletions"`
-	UnifiedDiff  string `json:"unified_diff"`
+	Path         string  `json:"path"`
+	Original     string  `json:"original"`
+	Modified     string  `json:"modified"`
+	IsBinary     bool    `json:"is_binary"`
+	IsImage      bool    `json:"is_image"`
+	TooLarge     bool    `json:"too_large"`
+	OriginalRef  *string `json:"original_ref,omitempty"`
+	ModifiedRef  *string `json:"modified_ref,omitempty"`
+	OriginalPath string  `json:"original_path,omitempty"`
+	Additions    int     `json:"additions"`
+	Deletions    int     `json:"deletions"`
+	UnifiedDiff  string  `json:"unified_diff"`
 }
 
 func isImageExt(p string) bool {
@@ -383,23 +383,25 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 			modTooLarge  bool
 			origRef      string
 			modRef       string
+			origExists   bool
+			modExists    bool
 			unifiedDiff  string
 			additions    int
 			deletions    int
 		)
 
-		readDiskBounded := func(p string) ([]byte, bool) {
+		readDiskBounded := func(p string) ([]byte, bool, bool) {
 			if targetStatErr != nil || isSubmoduleDir {
-				return nil, false
+				return nil, false, false
 			}
 			if targetInfo.Size() > maxDiffSideBytes {
-				return nil, true
+				return nil, true, true
 			}
 			b, rErr := os.ReadFile(p)
 			if rErr != nil {
-				return nil, false
+				return nil, false, false
 			}
-			return b, false
+			return b, false, true
 		}
 
 		resolvedOrigRel := originalRel
@@ -407,7 +409,7 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 		if untracked {
 			origRef = ""
 			modRef = ""
-			modBytes, modTooLarge = readDiskBounded(target)
+			modBytes, modTooLarge, modExists = readDiskBounded(target)
 		} else if committed {
 			origRef = committedBaseOID
 			modRef = committedHeadOID
@@ -415,13 +417,17 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 			go func() {
 				defer wg.Done()
 				if committedBaseOID != "" {
-					origBytes, origTooLarge, _ = readGitBlobFast(r.Context(), absRoot, committedBaseOID, resolvedOrigRel, maxDiffSideBytes)
+					var err error
+					origBytes, origTooLarge, err = readGitBlobFast(r.Context(), absRoot, committedBaseOID, resolvedOrigRel, maxDiffSideBytes)
+					origExists = err == nil
 				}
 			}()
 			go func() {
 				defer wg.Done()
 				if committedHeadOID != "" {
-					modBytes, modTooLarge, _ = readGitBlobFast(r.Context(), absRoot, committedHeadOID, slashRel, maxDiffSideBytes)
+					var err error
+					modBytes, modTooLarge, err = readGitBlobFast(r.Context(), absRoot, committedHeadOID, slashRel, maxDiffSideBytes)
+					modExists = err == nil
 				}
 			}()
 			if needPatch {
@@ -445,10 +451,13 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 			go func() {
 				defer wg.Done()
 				origBytes, origTooLarge, origErr = readGitBlobFast(r.Context(), absRoot, "HEAD", resolvedOrigRel, maxDiffSideBytes)
+				origExists = origErr == nil
 			}()
 			go func() {
 				defer wg.Done()
-				modBytes, modTooLarge, _ = readGitBlobFast(r.Context(), absRoot, ":0", slashRel, maxDiffSideBytes)
+				var err error
+				modBytes, modTooLarge, err = readGitBlobFast(r.Context(), absRoot, ":0", slashRel, maxDiffSideBytes)
+				modExists = err == nil
 			}()
 			if needPatch {
 				wg.Add(1)
@@ -466,7 +475,8 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 					for _, entry := range parseWorkspaceNameStatus(out) {
 						if entry.Path == slashRel && entry.OrigPath != "" {
 							resolvedOrigRel = entry.OrigPath
-							origBytes, origTooLarge, _ = readGitBlobFast(r.Context(), absRoot, "HEAD", resolvedOrigRel, maxDiffSideBytes)
+							origBytes, origTooLarge, origErr = readGitBlobFast(r.Context(), absRoot, "HEAD", resolvedOrigRel, maxDiffSideBytes)
+							origExists = origErr == nil
 							if needPatch {
 								pOut, _, _ := runGitReadOnlyCommand(r.Context(), absRoot, "diff", "--cached", "--no-color", "-U3", "--", resolvedOrigRel, slashRel)
 								unifiedDiff = pOut
@@ -487,12 +497,13 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 				origBytes, origTooLarge, gErr = readGitBlobFast(r.Context(), absRoot, ":0", resolvedOrigRel, maxDiffSideBytes)
 				if gErr != nil {
 					origRef = "HEAD"
-					origBytes, origTooLarge, _ = readGitBlobFast(r.Context(), absRoot, "HEAD", resolvedOrigRel, maxDiffSideBytes)
+					origBytes, origTooLarge, gErr = readGitBlobFast(r.Context(), absRoot, "HEAD", resolvedOrigRel, maxDiffSideBytes)
 				}
+				origExists = gErr == nil
 			}()
 			go func() {
 				defer wg.Done()
-				modBytes, modTooLarge = readDiskBounded(target)
+				modBytes, modTooLarge, modExists = readDiskBounded(target)
 			}()
 			if needPatch {
 				wg.Add(1)
@@ -518,7 +529,8 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 			origBytes = []byte(original.String())
 			modBytes = []byte(modified.String())
 		}
-		isBin := isBinaryBytes(origBytes) || isBinaryBytes(modBytes)
+		// Image bytes may be omitted above the diff text limit, but still need a raw preview.
+		isBin := isBinaryBytes(origBytes) || isBinaryBytes(modBytes) || (isImg && !strings.EqualFold(filepath.Ext(slashRel), ".svg"))
 		tooLarge := origTooLarge || modTooLarge
 
 		// Compute additions / deletions
@@ -549,11 +561,16 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 			IsBinary:     isBin,
 			IsImage:      isImg,
 			TooLarge:     tooLarge,
-			OriginalRef:  origRef,
-			ModifiedRef:  modRef,
 			OriginalPath: resolvedOrigRel,
 			Additions:    additions,
 			Deletions:    deletions,
+		}
+		// An empty ref means the working tree; nil means that side does not exist.
+		if origExists {
+			built.OriginalRef = &origRef
+		}
+		if modExists {
+			built.ModifiedRef = &modRef
 		}
 		if !isBin && !tooLarge {
 			built.Original = string(origBytes)
