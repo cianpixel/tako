@@ -55,8 +55,9 @@ type workspaceFileOperationState struct {
 }
 
 type workspaceFileOperationManager struct {
-	mu     sync.Mutex
-	states map[string]*workspaceFileOperationState
+	mu            sync.Mutex
+	states        map[string]*workspaceFileOperationState
+	stageSnapshot func(context.Context, *os.Root, string, workspaceSnapshot) (string, error)
 }
 
 func (s *Server) workspaceFileOperations() *workspaceFileOperationManager {
@@ -353,7 +354,11 @@ func (m *workspaceFileOperationManager) apply(ctx context.Context, root *os.Root
 			}
 			if err == nil {
 				var staged string
-				staged, err = stageWorkspaceSnapshot(ctx, root, step.target, snapshot)
+				stage := m.stageSnapshot
+				if stage == nil {
+					stage = stageWorkspaceSnapshot
+				}
+				staged, err = stage(ctx, root, step.target, snapshot)
 				if err == nil {
 					err = renameWorkspaceEntry(root, staged, step.target)
 					if err != nil {

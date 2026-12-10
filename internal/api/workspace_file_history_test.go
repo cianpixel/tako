@@ -4,9 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 )
 
 func TestWorkspaceHistoryFolderCopyMoveAndConflicts(t *testing.T) {
@@ -157,47 +155,29 @@ func TestWorkspaceCopyConflictKeepsConcurrentDestination(t *testing.T) {
 	defer root.Close()
 	manager := (&Server{}).workspaceFileOperations()
 	defer manager.Close()
-	if err := root.WriteFile("source.bin", make([]byte, 32<<20), 0644); err != nil {
+	if err := root.WriteFile("source.bin", []byte("source data"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	done := make(chan bool, 1)
-	stop := make(chan struct{})
-	defer close(stop)
-	go func() {
-		ticker := time.NewTicker(time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				done <- false
-				return
-			case <-ticker.C:
-				entries, _ := os.ReadDir(directory)
-				for _, entry := range entries {
-					if strings.HasPrefix(entry.Name(), explorerStagingPrefix) {
-						file, err := root.OpenFile("copy.bin", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
-						if err != nil {
-							done <- false
-							return
-						}
-						_, err = file.WriteString("created by another process")
-						errClose := file.Close()
-						done <- err == nil && errClose == nil
-						return
-					}
-				}
-			}
+	manager.stageSnapshot = func(ctx context.Context, root *os.Root, target string, snapshot workspaceSnapshot) (string, error) {
+		stage, err := stageWorkspaceSnapshot(ctx, root, target, snapshot)
+		if err != nil {
+			return stage, err
 		}
-	}()
-	_, operationErr := manager.apply(context.Background(), root, workspaceFileOperation{Action: "duplicate", Path: "source.bin", Target: "copy.bin"})
-	select {
-	case raced := <-done:
-		if !raced {
-			t.Skip("copy completed before the concurrent destination could be created")
+		// Simulate an independent process creating the destination after staging,
+		// but before the operation attempts its non-replacing rename.
+		file, err := root.OpenFile("copy.bin", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+		if err != nil {
+			t.Fatal(err)
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("did not observe the staged copy")
+		if _, err := file.WriteString("created by another process"); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return stage, nil
 	}
+	_, operationErr := manager.apply(context.Background(), root, workspaceFileOperation{Action: "duplicate", Path: "source.bin", Target: "copy.bin"})
 	if operationErr == nil {
 		t.Fatal("copy replaced a concurrent destination")
 	}
