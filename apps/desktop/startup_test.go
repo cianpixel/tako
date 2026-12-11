@@ -11,12 +11,11 @@ import (
 	"testing"
 )
 
-func TestWarmBootstrapChecksHealthOnceAndDoesNotProbeVite(t *testing.T) {
+func TestWarmStartupUsesUIWithoutBootstrapCode(t *testing.T) {
 	t.Setenv("TAKO_HOME", t.TempDir())
 	t.Setenv("TAKO_DEV_UI", "")
 	t.Setenv("TAKO_NO_DEV", "")
 	var health atomic.Int32
-	var bootstrap atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer fixture-local-token" {
 			t.Error("missing bootstrap authentication")
@@ -27,9 +26,6 @@ func TestWarmBootstrapChecksHealthOnceAndDoesNotProbeVite(t *testing.T) {
 		case "/api/v1/health":
 			health.Add(1)
 			w.WriteHeader(200)
-		case "/api/v1/auth/bootstrap-code":
-			bootstrap.Add(1)
-			_ = json.NewEncoder(w).Encode(map[string]string{"code": "fixture-one-time-code"})
 		default:
 			t.Error("unexpected startup request", r.URL.Path)
 			w.WriteHeader(404)
@@ -40,11 +36,32 @@ func TestWarmBootstrapChecksHealthOnceAndDoesNotProbeVite(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(os.Getenv("TAKO_HOME"), "daemon.json"), info, 0600); err != nil {
 		t.Fatal(err)
 	}
-	target, err := (&App{}).EnsureDaemonAndBootstrapURL()
-	if err != nil || target != server.URL+"/auth/bootstrap?code=fixture-one-time-code" {
+	target, err := (&App{}).EnsureDaemonAndUIURL()
+	if err != nil || target != server.URL+"/" {
 		t.Fatalf("target %s: %v", target, err)
 	}
-	if health.Load() != 1 || bootstrap.Load() != 1 {
-		t.Fatalf("duplicate startup roundtrips: health=%d bootstrap=%d", health.Load(), bootstrap.Load())
+	if health.Load() != 1 {
+		t.Fatalf("unexpected startup roundtrips: health=%d", health.Load())
+	}
+}
+
+func TestDesktopSessionUsesLocalDaemonAuthentication(t *testing.T) {
+	t.Setenv("TAKO_HOME", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/auth/desktop-session" || r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer fixture-local-token" {
+			t.Errorf("unexpected desktop session request: %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]string{"session": "fixture-desktop-session"})
+	}))
+	defer server.Close()
+	info, _ := json.Marshal(daemonInfo{Addr: strings.TrimPrefix(server.URL, "http://"), LocalToken: "fixture-local-token"})
+	if err := os.WriteFile(filepath.Join(os.Getenv("TAKO_HOME"), "daemon.json"), info, 0600); err != nil {
+		t.Fatal(err)
+	}
+	session, err := desktopSession()
+	if err != nil || session != "fixture-desktop-session" {
+		t.Fatalf("session=%q err=%v", session, err)
 	}
 }

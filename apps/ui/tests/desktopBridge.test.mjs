@@ -59,3 +59,10 @@ test('Hub pages and child frames never expose native methods', () => {
   assert.equal(fixture('https://hub.example').window.takoDesktop, undefined);
   assert.equal(fixture('http://localhost:5173', true).window.takoDesktop, undefined);
 });
+test('desktop session uses the native bridge', async () => {
+  const f = fixture('http://127.0.0.1:47821');
+  const session = f.window.takoDesktop.DesktopSession();
+  assert.equal(f.sent[0].method, 'DesktopSession');
+  f.reply({ id: f.sent[0].id, value: 'fixture-session' });
+  assert.equal(await session, 'fixture-session');
+});

@@ -1,4 +1,5 @@
 export interface DesktopBridge {
+  DesktopSession(): Promise<string>;
   StartupMark?(stage: string): Promise<void>;
   PickFolder(): Promise<string>;
   OpenURL(url: string): Promise<void>;
@@ -38,13 +39,13 @@ export function installDesktopBridge(): void {
     string,
     { resolve(value: unknown): void; reject(error: Error): void; timer: number }
   >();
-  const call = (method: string, args: unknown[] = []) =>
+  const call = (method: string, args: unknown[] = [], timeoutMs = 120000) =>
     new Promise<unknown>((resolve, reject) => {
       const id = `${Date.now()}-${++sequence}`;
       const timer = window.setTimeout(() => {
         pending.delete(id);
         reject(new Error('Desktop request timed out'));
-      }, 120000);
+      }, timeoutMs);
       pending.set(id, { resolve, reject, timer });
       try {
         native.postMessage('tako:desktop:' + JSON.stringify({ id, method, args }));
@@ -64,6 +65,7 @@ export function installDesktopBridge(): void {
     else request.resolve(message.value);
   });
   window.takoDesktop = {
+    DesktopSession: () => call('DesktopSession', [], 15000) as Promise<string>,
     StartupMark: stage => call('StartupMark', [stage]) as Promise<void>,
     PickFolder: () => call('PickFolder') as Promise<string>,
     OpenURL: (url) => call('OpenURL', [url]) as Promise<void>,

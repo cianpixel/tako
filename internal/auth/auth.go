@@ -45,6 +45,7 @@ type Manager struct {
 	mu             sync.Mutex
 	bootstrapCodes map[string]expiringSecret
 	sessions       map[string]expiringSecret
+	desktopSession string
 	wsTickets      map[string]expiringSecret
 }
 
@@ -101,6 +102,38 @@ func NewManager(listenAddr string, trustedOrigins []string) (*Manager, error) {
 
 func (m *Manager) LocalToken() string {
 	return m.localToken
+}
+
+// DesktopSession returns a credential valid for the lifetime of this daemon.
+// Only the authenticated desktop process can request it through the API.
+func (m *Manager) DesktopSession() (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.desktopSession != "" {
+		return m.desktopSession, nil
+	}
+	session, err := randomHex(32)
+	if err != nil {
+		return "", err
+	}
+	m.desktopSession = session
+	m.sessions[session] = expiringSecret{}
+	return session, nil
+}
+
+func (m *Manager) IsDesktopSession(session string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return session != "" && m.desktopSession != "" && subtle.ConstantTimeCompare([]byte(session), []byte(m.desktopSession)) == 1
+}
+
+func (m *Manager) AuthenticateLocalToken(r *http.Request) bool {
+	authz := r.Header.Get("Authorization")
+	return strings.HasPrefix(authz, "Bearer ") && subtle.ConstantTimeCompare([]byte(strings.TrimSpace(strings.TrimPrefix(authz, "Bearer "))), []byte(m.localToken)) == 1
+}
+
+func sessionValid(entry expiringSecret, now time.Time) bool {
+	return entry.expiresAt.IsZero() || now.Before(entry.expiresAt)
 }
 
 func (m *Manager) WriteDaemonInfo(path string, version string) error {
@@ -197,7 +230,7 @@ func (m *Manager) pruneLocked() {
 		}
 	}
 	for k, v := range m.sessions {
-		if now.After(v.expiresAt) {
+		if !sessionValid(v, now) {
 			delete(m.sessions, k)
 		}
 	}
@@ -315,7 +348,7 @@ func (m *Manager) AuthenticateRequest(r *http.Request, allowWSTicket bool) bool 
 	if c, err := r.Cookie(SessionCookieName); err == nil && c.Value != "" {
 		m.mu.Lock()
 		entry, ok := m.sessions[c.Value]
-		valid := ok && time.Now().Before(entry.expiresAt)
+		valid := ok && sessionValid(entry, time.Now())
 		devID := entry.deviceID
 		m.mu.Unlock()
 		if valid {
@@ -343,7 +376,7 @@ func (m *Manager) AuthenticateLocalRequest(r *http.Request) bool {
 		m.mu.Lock()
 		entry, ok := m.sessions[cookie.Value]
 		m.mu.Unlock()
-		return ok && entry.deviceID == "" && time.Now().Before(entry.expiresAt)
+		return ok && entry.deviceID == "" && sessionValid(entry, time.Now())
 	}
 	return false
 }

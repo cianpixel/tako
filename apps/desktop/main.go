@@ -107,6 +107,12 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 		var result any
 		var err error
 		switch request.Method {
+		case "DesktopSession":
+			if len(request.Args) != 0 {
+				err = fmt.Errorf("invalid arguments")
+			} else {
+				result, err = desktopSession()
+			}
 		case "StartupMark":
 			var stage string
 			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &stage) != nil {
@@ -165,9 +171,9 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 	}()
 }
 
-// EnsureDaemonAndBootstrapURL ensures the standalone Tako Go daemon is running,
-// obtains a one-time bootstrap code using daemon.json, and returns the authenticated UI URL.
-func (a *App) EnsureDaemonAndBootstrapURL() (string, error) {
+// EnsureDaemonAndUIURL ensures the daemon is running and returns the UI origin.
+// Desktop authentication is established over the native bridge after navigation.
+func (a *App) EnsureDaemonAndUIURL() (string, error) {
 	info, err := readDaemonInfo()
 	config.TraceStartup("desktop", "bootstrap-start")
 	ready := err == nil && isDaemonHealthy(info)
@@ -201,24 +207,35 @@ func (a *App) EnsureDaemonAndBootstrapURL() (string, error) {
 		}
 	}
 
-	req, _ := http.NewRequest("POST", "http://"+info.Addr+"/api/v1/auth/bootstrap-code", nil)
+	return "http://" + info.Addr + "/", nil
+}
+
+func desktopSession() (string, error) {
+	info, err := readDaemonInfo()
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequest("POST", "http://"+info.Addr+"/api/v1/auth/desktop-session", nil)
+	if err != nil {
+		return "", err
+	}
 	req.Header.Set("Authorization", "Bearer "+info.LocalToken)
 	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode != 200 {
-		return "", fmt.Errorf("bootstrap failed: HTTP %d %s", resp.StatusCode, string(b))
+		return "", fmt.Errorf("desktop authentication failed: HTTP %d", resp.StatusCode)
 	}
 	var out struct {
-		Code string `json:"code"`
+		Session string `json:"session"`
 	}
-	if err := json.Unmarshal(b, &out); err != nil || out.Code == "" {
-		return "", fmt.Errorf("invalid bootstrap response")
+	if err := json.Unmarshal(b, &out); err != nil || out.Session == "" {
+		return "", fmt.Errorf("invalid desktop authentication response")
 	}
-	return fmt.Sprintf("http://%s/auth/bootstrap?code=%s", info.Addr, out.Code), nil
+	return out.Session, nil
 }
 
 func readDaemonInfo() (*daemonInfo, error) {
@@ -407,7 +424,7 @@ func main() {
 		targetReady <- bootstrapResult{target: target}
 	} else {
 		go func() {
-			target, err := a.EnsureDaemonAndBootstrapURL()
+			target, err := a.EnsureDaemonAndUIURL()
 			targetReady <- bootstrapResult{target: target, err: err}
 		}()
 	}

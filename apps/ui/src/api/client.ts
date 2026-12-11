@@ -1,6 +1,7 @@
 import type { RelaySettings } from '../p2p/relaySettings';
 import type { AgentId, AgentLaunchConfig, AgentPermissionMode } from '../utils/settings';
 import { p2pSession, takoFetch } from '../p2p/p2pSession';
+import { authenticateDesktop } from '../utils/desktopAuth';
 
 type AgentSettingsPayload = {
   agentPermissionMode: AgentPermissionMode;
@@ -594,11 +595,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const isP2P = p2pSession.isActive();
   const devTok = isP2P ? null : localStorage.getItem(DEVICE_TOKEN_KEY);
   const authHeader: Record<string, string> = devTok ? { Authorization: `Bearer ${devTok}` } : {};
-  const res = await takoFetch(path, {
+  const options: RequestInit = {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...authHeader, ...(init?.headers ?? {}) },
     ...init,
-  });
+  };
+  let res = await takoFetch(path, options);
+  if (res.status === 401 && !isP2P && window.takoDesktop) {
+    try {
+      await authenticateDesktop();
+      res = await takoFetch(path, options);
+    } catch { /* Keep the original 401 if reconnection fails. */ }
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && devTok && !isP2P) {

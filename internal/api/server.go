@@ -172,6 +172,7 @@ func (s *Server) buildHandler() http.Handler {
 
 	// 1. One-time browser bootstrap & public remote pairing handshake (protected by Host/Origin + one-time code)
 	root.HandleFunc("GET /auth/bootstrap", s.handleBrowserBootstrap)
+	root.HandleFunc("POST /auth/desktop", s.handleDesktopSessionCookie)
 	root.HandleFunc("GET /tako-route", func(w http.ResponseWriter, r *http.Request) {
 		if s.P2P == nil {
 			http.NotFound(w, r)
@@ -194,6 +195,7 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/fs/dirs", s.handleListDirectories)
 	apiMux.HandleFunc("POST /api/v1/fs/pick-folder", s.handlePickFolder)
 	apiMux.HandleFunc("POST /api/v1/auth/bootstrap-code", s.handleCreateBootstrapCode)
+	apiMux.HandleFunc("POST /api/v1/auth/desktop-session", s.handleCreateDesktopSession)
 	apiMux.HandleFunc("POST /api/v1/ws-ticket", s.handleCreateWSTicket)
 	apiMux.HandleFunc("POST /api/v1/daemon/stop", s.handleDaemonStop)
 
@@ -414,6 +416,35 @@ func (s *Server) handleCreateBootstrapCode(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"code": code})
+}
+
+func (s *Server) handleCreateDesktopSession(w http.ResponseWriter, r *http.Request) {
+	if !s.Auth.AuthenticateLocalToken(r) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	session, err := s.Auth.DesktopSession()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "INTERNAL", err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]string{"session": session})
+}
+
+func (s *Server) handleDesktopSessionCookie(w http.ResponseWriter, r *http.Request) {
+	remoteHost, _, err := net.SplitHostPort(r.RemoteAddr)
+	origin := r.Header.Get("Origin")
+	if err != nil || net.ParseIP(remoteHost) == nil || !net.ParseIP(remoteHost).IsLoopback() ||
+		!s.Auth.IsHostAllowed(r.Host) ||
+		(origin != "http://127.0.0.1:47821" && origin != "http://localhost:47821" && origin != "http://127.0.0.1:5173" && origin != "http://localhost:5173") ||
+		!s.Auth.IsDesktopSession(r.Header.Get("X-Tako-Desktop-Session")) {
+		http.Error(w, "Forbidden", http.StatusForbidden)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: auth.SessionCookieName, Value: r.Header.Get("X-Tako-Desktop-Session"), Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleCreateWSTicket(w http.ResponseWriter, r *http.Request) {
