@@ -64,6 +64,9 @@ export function installDesktopBridge(): void {
     if (message.error) request.reject(new Error(message.error));
     else request.resolve(message.value);
   });
+  // This page is served by the daemon, so Wails does not inject its runtime.
+  // Release its queued ExecJS responses before the first authentication call.
+  native.postMessage('wails:runtime:ready');
   window.takoDesktop = {
     DesktopSession: () => call('DesktopSession', [], 15000) as Promise<string>,
     StartupMark: stage => call('StartupMark', [stage]) as Promise<void>,

@@ -14,10 +14,14 @@ function fixture(origin = 'http://127.0.0.1:5173', frame = false) {
   window.setTimeout = setTimeout;
   window.clearTimeout = clearTimeout;
   const sent = [];
+  const messages = [];
   const dropped = [];
   window.chrome = {
     webview: {
-      postMessage: (text) => sent.push(JSON.parse(text.slice('tako:desktop:'.length))),
+      postMessage: (text) => {
+        messages.push(text);
+        if (text.startsWith('tako:desktop:')) sent.push(JSON.parse(text.slice('tako:desktop:'.length)));
+      },
       postMessageWithAdditionalObjects: (message, files) => dropped.push({ message, files }),
     },
   };
@@ -39,7 +43,7 @@ function fixture(origin = 'http://127.0.0.1:5173', frame = false) {
     event.detail = detail;
     window.dispatchEvent(event);
   };
-  return { window, document, sent, reply, dropped };
+  return { window, document, sent, reply, dropped, messages };
 }
 test('Wails 3 bridge matches native replies and errors to pending calls', async () => {
   const f = fixture();
@@ -62,6 +66,8 @@ test('Hub pages and child frames never expose native methods', () => {
 test('desktop session uses the native bridge', async () => {
   const f = fixture('http://127.0.0.1:47821');
   const session = f.window.takoDesktop.DesktopSession();
+  assert.equal(f.messages[0], 'wails:runtime:ready');
+  assert.match(f.messages[1], /^tako:desktop:/);
   assert.equal(f.sent[0].method, 'DesktopSession');
   f.reply({ id: f.sent[0].id, value: 'fixture-session' });
   assert.equal(await session, 'fixture-session');
