@@ -21,7 +21,11 @@ test('content search handles empty legacy responses and preserves matching resul
   // Client imports the shared transport now. This test covers response shape,
   // with HTTP delegated to the fetch mock rather than constructing a PC session.
   const transport = `data:text/javascript;base64,${Buffer.from("export const p2pSession={isActive:()=>false,getState:()=>({})};export const takoFetch=(...args)=>fetch(...args);").toString('base64')}`;
-  const compiled = outputText.replace(/(['"])\.\.\/p2p\/p2pSession\1/, JSON.stringify(transport));
+  const desktopAuthSource = readFileSync(new URL('../src/utils/desktopAuth.ts', import.meta.url), 'utf8');
+  const desktopAuth = `data:text/javascript;base64,${Buffer.from(transpile(desktopAuthSource, { format: 'esm' }).outputText).toString('base64')}`;
+  const compiled = outputText
+    .replace(/(['"])\.\.\/p2p\/p2pSession\1/, JSON.stringify(transport))
+    .replace(/(['"])\.\.\/utils\/desktopAuth\1/, JSON.stringify(desktopAuth));
   const { api } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
   const file = { path: 'notes.txt', matches: [{ line: 1, column: 1, length: 5, line_content: 'hello' }] };
   for (const files of [null, undefined, [], [file]]) {
