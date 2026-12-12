@@ -51,9 +51,20 @@ pnpm build:hub
 ```sh
 pnpm install --frozen-lockfile
 pnpm build:hub:linux
-chmod +x output/botkeep-linux-amd64/tako-hub
-./output/botkeep-linux-amd64/tako-hub --listen 127.0.0.1:8088 --db ./data/hub.sqlite
 ```
+
+Để cài systemd service tự chạy sau khi máy khởi động lại, chép
+`output/linux-amd64/` lên máy Linux rồi chạy:
+
+```sh
+cd linux-amd64
+sudo sh ./install.sh
+```
+
+Installer đặt Hub tại `/opt/tako-hub` và giữ database trong
+`/opt/tako-hub/data/` khi cập nhật. Xem log bằng
+`sudo journalctl -u tako-hub -f`. Nếu chỉ muốn chạy thủ công, dùng
+`sh ./start.sh` trong thư mục đã chép binary.
 
 Bản build này dành cho Linux amd64. Chạy sau reverse proxy HTTPS có hỗ trợ WebSocket. Xem [hướng dẫn Botkeep](../botkeep/README.vi.md) cho ví dụ hosting miễn phí, upload file chia nhỏ, khởi động và sao lưu.
 
