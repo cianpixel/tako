@@ -14,7 +14,7 @@ export function useUpdateStatus(enabled = false) {
     const confirmed = await showConfirm({ title: t('update.installTitle', 'Install update?'), description: t('update.installWarning', 'Tako will close and stop its daemon and all running terminal sessions. Save your work and select your existing installation folder in the installer.'), confirmLabel: t('update.install', 'Install update'), cancelLabel: t('common.cancel', 'Cancel') });
     if (!confirmed) return;
     try { await window.takoDesktop!.InstallUpdate(); }
-    catch (err) { void showAlert({ title: t('update.failed', 'Could not check GitHub. Please try again.'), description: err instanceof Error ? err.message : String(err) }); }
+    catch (err) { void showAlert({ title: t('update.installFailed', 'Could not open the installer.'), description: err instanceof Error ? err.message : String(err) }); }
   };
   const openRelease = () => {
     const url = release.data?.release_url;

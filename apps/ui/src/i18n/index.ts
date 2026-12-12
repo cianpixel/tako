@@ -633,6 +633,7 @@ const VI_DICTIONARY: Record<string, string> = {
   'update.downloadFailed': 'Không thể tải bản cập nhật',
   'update.install': 'Cài đặt cập nhật',
   'update.installTitle': 'Cài đặt bản cập nhật?',
+  'update.installFailed': 'Không thể mở trình cài đặt.',
   'update.installWarning': 'Tako sẽ đóng và dừng daemon cùng tất cả phiên terminal đang chạy. Hãy lưu công việc và chọn thư mục cài đặt hiện tại trong trình cài đặt.',
   'update.installing': 'Đang mở trình cài đặt…',
   'sidebar.projectsHeader': 'Projects',

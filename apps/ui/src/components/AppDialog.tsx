@@ -219,7 +219,7 @@ export const AppDialogHost: React.FC = () => {
               type="submit"
               disabled={req.kind === 'prompt' && !req.opts.allowEmpty && !inputValue.trim()}
               className={isConfirm
-                ? `h-8 rounded-md px-3 text-[13px] font-medium text-white cursor-pointer ${isDanger ? 'bg-[#a84a4a] hover:bg-[#b55454]' : 'bg-[#f0f0f0] text-[#0a0a0a] hover:bg-white'}`
+                ? `h-8 rounded-md px-3 text-[13px] font-medium cursor-pointer ${isDanger ? 'bg-[#a84a4a] text-white hover:bg-[#b55454]' : 'bg-[#f0f0f0] text-[#0a0a0a] hover:bg-white'}`
                 : 'px-3.5 py-1.5 rounded-lg text-[11px] font-semibold disabled:opacity-40 cursor-pointer bg-[#f0f0f0] hover:bg-white text-[#0a0a0a]'}
             >
               {req.opts.confirmLabel || (req.kind === 'alert' ? t('common.ok', 'OK') : t('common.confirm', 'Confirm'))}

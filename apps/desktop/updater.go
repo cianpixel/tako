@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -239,8 +238,7 @@ func (u *desktopUpdater) install() error {
 	if err != nil || hex.EncodeToString(h.Sum(nil)) != u.digest {
 		return fmt.Errorf("installer verification failed")
 	}
-	cmd := exec.Command(u.path)
-	if err := cmd.Start(); err != nil {
+	if err := launchInstaller(u.path); err != nil {
 		return err
 	}
 	u.status.State = "installing"
