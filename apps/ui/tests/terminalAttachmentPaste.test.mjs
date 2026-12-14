@@ -49,3 +49,9 @@ test('ordinary files keep the terminal paste mode and mixed uploads retain item 
     /control/,
   );
 });
+
+test('Linux attachment paths quote shell metacharacters literally', () => {
+  assert.deepEqual(terminalAttachmentPaste([{ path: "/tmp/a '$(touch x).txt" }], false), [
+    "'/tmp/a '\\''$(touch x).txt'", ' ',
+  ]);
+});

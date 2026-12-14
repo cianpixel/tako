@@ -240,12 +240,13 @@ function saveLauncherPrefs(prefs: Record<LauncherAgentId, AgentLauncherPref>) {
   }
 }
 
-function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prompt: string): string {
+function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prompt: string, platform?: string): string {
   return buildAgentLaunchCommand(agent, {
     model: pref.model || undefined,
     effort: pref.effort,
     fastMode: agent === 'codex' ? Boolean(pref.fastMode) : undefined,
     prompt,
+    platform,
   });
 }
 
@@ -513,12 +514,16 @@ export const TabLauncherMenu: React.FC<Props> = ({
   };
 
   const launchAgent = (agent: LauncherAgentId, inNewSplit = false, useCustomPrompt = false) => {
+    if (useCustomPrompt && promptText.trim() && !hostPlatform) {
+      void showAlert({ title: t('launcher.hostPlatformUnavailable', 'Host platform unavailable'), description: t('launcher.hostPlatformReconnect', 'Reconnect to the host before launching an agent with a prompt.') });
+      return;
+    }
     if (agent === 'codex' && (accountQuery.isFetching || accountQuery.isError || accountMutation.isPending)) {
       void showAlert({ title: 'Account selection unavailable', description: 'Wait for the account selection to load or save, then try again.' });
       return;
     }
     const pref = prefs[agent];
-    const cmd = buildAgentCommand(agent, pref, useCustomPrompt ? promptText : '');
+    const cmd = buildAgentCommand(agent, pref, useCustomPrompt ? promptText : '', hostPlatform);
     // Only send an explicit launcher account override from SQLite; otherwise let Backend
     // resolve worktree -> project -> global default authoritatively from SQLite.
     const accountId = agent === 'codex' ? (accountQuery.data || undefined) : undefined;

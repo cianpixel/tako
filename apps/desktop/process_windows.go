@@ -21,7 +21,7 @@ func startDesktopTray(a *App) *windowsTray {
 	return startWindowsTray(a.showWindow, a.handleNotificationClick, a.quitAll)
 }
 
-func showFallbackNotification(_, _ string, _ bool) {}
+func showFallbackNotification(_, _ string, _ bool, _ string, _ func(string)) {}
 
 func newDesktopBridgeToken() string         { return "" }
 func desktopTarget(target, _ string) string { return target }

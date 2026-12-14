@@ -2,7 +2,7 @@ import { patchSyncedPref } from './syncedPrefs';
 
 export type UILanguage = 'en' | 'vi';
 export type DefaultLaunchAgent = 'codex' | 'shell' | 'none';
-export type DefaultShellType = 'powershell' | 'pwsh' | 'cmd';
+export type DefaultShellType = 'system' | 'bash' | 'zsh' | 'powershell' | 'pwsh' | 'cmd';
 export type CloseWindowBehavior = 'tray' | 'quit';
 export type CursorStyleType = 'block' | 'bar' | 'underline';
 export type AgentPermissionMode = 'default' | 'auto-edit' | 'full-access';
@@ -293,11 +293,12 @@ export function resolveEffectiveAgentPermission(
  */
 export function buildAgentLaunchCommand(
   agent: AgentId,
-  opts?: { model?: string; effort?: string; fastMode?: boolean; prompt?: string },
+  opts?: { model?: string; effort?: string; fastMode?: boolean; prompt?: string; platform?: string },
 ): string {
   const quoteArg = (arg: string) => {
-    const clean = arg.replace(/\r?\n/g, ' ').trim().replace(/"/g, '\\"');
-    return `"${clean}"`;
+    const clean = arg.replace(/\r?\n/g, ' ').trim();
+    if (opts?.platform && opts.platform !== 'windows') return `'${clean.replace(/'/g, "'\\''")}'`;
+    return `"${clean.replace(/"/g, '\\"')}"`;
   };
   if (agent === 'codex') {
     const parts = ['codex'];

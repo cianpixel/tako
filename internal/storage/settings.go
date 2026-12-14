@@ -125,6 +125,9 @@ func NormalizePathKey(p string) string {
 		return ""
 	}
 	s = strings.ReplaceAll(s, "\\", "/")
+	if s == "/" {
+		return `\`
+	}
 	s = strings.TrimRight(s, "/")
 	if wsl, ok := config.NormalizeWSLPath(s); ok {
 		return wsl

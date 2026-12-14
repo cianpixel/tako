@@ -144,7 +144,9 @@ export function dedupeFileCount(sections: ReadonlyArray<{ entries: ReadonlyArray
   const unique = new Set<string>();
   for (const section of sections) {
     for (const entry of section.entries) {
-      unique.add(entry.cwd ? `${entry.cwd.toLowerCase()}::${entry.path}` : entry.path);
+      const cwd = entry.cwd || '';
+      const key = /^[A-Za-z]:[\\/]/.test(cwd) ? cwd.toLowerCase() : cwd;
+      unique.add(cwd ? `${key}::${entry.path}` : entry.path);
     }
   }
   return unique.size;
@@ -181,6 +183,9 @@ export function formatRelativeAge(unixSeconds?: number, nowMs = Date.now()): str
 
 export function formatShellQuotedPath(filePath: string): string {
   if (!filePath) return '';
+  if (filePath.startsWith('/') && /[\s"'`$&|;<>()\\]/.test(filePath)) {
+    return `'${filePath.replace(/'/g, "'\\''")}'`;
+  }
   if (/[\s"'`$&|;<>()\\]/.test(filePath)) {
     return `"${filePath.replace(/"/g, '\\"')}"`;
   }

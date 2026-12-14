@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"time"
@@ -16,6 +17,13 @@ import (
 func recycleWorkspaceEntry(root *os.Root, name string) error {
 	if err := checkWorkspaceMutationLinks(root, name); err != nil {
 		return err
+	}
+	if runtime.GOOS == "linux" {
+		if gio, err := exec.LookPath("gio"); err == nil {
+			if err := exec.Command(gio, "trash", "--", filepath.Join(root.Name(), name)).Run(); err == nil {
+				return nil
+			}
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

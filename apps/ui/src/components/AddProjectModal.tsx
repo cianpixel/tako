@@ -1107,7 +1107,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
               ) : (
                 <div className="rounded-md border border-white/[0.09] bg-white/[0.03] p-3 text-xs text-[#acacac] leading-relaxed">
                   Tako Daemon is currently running on{' '}
-                  <strong className="text-[#f0f0f0]">Local Windows</strong>. You can pair mobile or
+                  <strong className="text-[#f0f0f0]">this computer</strong>. You can pair mobile or
                   remote browser clients from the <strong className="text-[#f0f0f0]">Remote</strong>{' '}
                   panel.
                 </div>

@@ -164,7 +164,7 @@ type cachedGitIgnoreDir struct {
 }
 
 func invalidateWorkspaceCaches(cwd string, invalidateIgnore bool) {
-	prefix := strings.ToLower(filepath.Clean(cwd))
+	prefix := filesystemKey(filepath.Clean(cwd))
 	invalidateWorkspaceFileIndexCache(cwd)
 	if !invalidateIgnore {
 		return
@@ -179,14 +179,14 @@ func invalidateWorkspaceCaches(cwd string, invalidateIgnore bool) {
 }
 
 func invalidateWorkspaceIgnoreDir(cwd, dirRel string) {
-	key := strings.ToLower(filepath.Clean(cwd)) + "|" + strings.ToLower(filepath.ToSlash(strings.TrimSpace(dirRel)))
+	key := filesystemKey(filepath.Clean(cwd)) + "|" + filesystemKey(filepath.ToSlash(strings.TrimSpace(dirRel)))
 	gitIgnoreCacheMu.Lock()
 	delete(gitIgnoreCache, key)
 	gitIgnoreCacheMu.Unlock()
 }
 
 func getGitRemoteURLCached(ctx context.Context, cwd string) string {
-	key := strings.ToLower(filepath.Clean(cwd))
+	key := filesystemKey(filepath.Clean(cwd))
 	gitRemoteCacheMu.RLock()
 	entry, ok := gitRemoteCache[key]
 	gitRemoteCacheMu.RUnlock()
@@ -281,7 +281,7 @@ func (s *Server) handleWorkspaceTree(w http.ResponseWriter, r *http.Request) {
 }
 
 func checkGitIgnoredBatchCached(ctx context.Context, absRoot, dirRel string, entries []workspaceTreeEntry) map[string]bool {
-	cacheKey := strings.ToLower(filepath.Clean(absRoot)) + "|" + strings.ToLower(dirRel)
+	cacheKey := filesystemKey(filepath.Clean(absRoot)) + "|" + filesystemKey(dirRel)
 	gitIgnoreCacheMu.RLock()
 	cached, ok := gitIgnoreCache[cacheKey]
 	gitIgnoreCacheMu.RUnlock()

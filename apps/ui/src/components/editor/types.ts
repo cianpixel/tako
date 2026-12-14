@@ -29,7 +29,8 @@ export function makeEditorTabId(
   diffSource?: DiffSourceKind,
   diffRef?: string,
 ): string {
-  const normCwd = cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const normalizedCwd = cwd.replace(/\\/g, '/').replace(/\/+$/, '');
+  const normCwd = /^[A-Za-z]:\//.test(normalizedCwd) ? normalizedCwd.toLowerCase() : normalizedCwd;
   const normFile = filePath.replace(/\\/g, '/').replace(/^\/+/, '');
   if (mode === 'git-graph') {
     return `editor::graph::${normCwd}`;

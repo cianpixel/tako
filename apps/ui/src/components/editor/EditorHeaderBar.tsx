@@ -37,7 +37,9 @@ export const EditorHeaderBar: React.FC<EditorHeaderBarProps> = ({
   const toastTimerRef = useRef<number | null>(null);
 
   const { prefix, fileName } = splitPathDisplay(filePath);
-  const fullPath = cwd ? `${cwd.replace(/[\\/]+$/, '')}\\${filePath.replace(/\//g, '\\')}` : filePath;
+  const windowsPath = /^[A-Za-z]:[\\/]|^\\\\/.test(cwd);
+  const separator = windowsPath ? '\\' : '/';
+  const fullPath = cwd ? `${cwd.replace(/[\\/]+$/, '')}${separator}${filePath.replace(/[\\/]/g, separator)}` : filePath;
 
   const copyText = (text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});

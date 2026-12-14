@@ -686,6 +686,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
 };
 
 interface WorkspaceTreePanelProps {
+  hostPlatform?: string;
   projects: Project[];
   activeProjectId?: string;
   activeWorktreePath?: string;
@@ -759,6 +760,7 @@ const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }>
 };
 
 const ProjectWorkspacesGroup: React.FC<{
+  hostPlatform?: string;
   project: Project;
   meta: ProjectUIMeta;
   onUpdateMeta: (patch: Partial<ProjectUIMeta>) => void;
@@ -783,6 +785,7 @@ const ProjectWorkspacesGroup: React.FC<{
   onOpenProjectSettings: (projectId: string) => void;
   onRemoveProject: (project: Project) => Promise<void>;
 }> = ({
+  hostPlatform,
   project,
   meta,
   onUpdateMeta,
@@ -2000,12 +2003,12 @@ const ProjectWorkspacesGroup: React.FC<{
                       {(
                         [
                           { app: 'explorer', label: 'File Explorer' },
-                          { app: 'terminal', label: 'Windows Terminal' },
+                          { app: 'terminal', label: hostPlatform === 'windows' ? 'Windows Terminal' : 'Terminal' },
                           { app: 'vscode', label: 'VS Code' },
                           { app: 'cursor', label: 'Cursor' },
                           { app: 'powershell', label: 'External PowerShell' },
                         ] as const
-                      ).map((item) => (
+                      ).filter((item) => item.app !== 'powershell' || hostPlatform === 'windows').map((item) => (
                         <button role="menuitem"
                           key={item.app}
                           onClick={() => {
@@ -2014,7 +2017,7 @@ const ProjectWorkspacesGroup: React.FC<{
                               targetWt.path,
                               undefined,
                               item.app,
-                            );
+                            ).catch((err) => showAlert({ title: 'Could not open application', description: err instanceof Error ? err.message : String(err) }));
                           }}
                           className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                         >
@@ -2390,6 +2393,7 @@ const ProjectWorkspacesGroup: React.FC<{
 };
 
 export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
+  hostPlatform,
   projects,
   activeProjectId,
   activeWorktreePath,
@@ -2666,7 +2670,15 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     if (!rawPath) {
       const uriList = e.dataTransfer.getData('text/uri-list') || '';
       if (uriList.startsWith('file:///')) {
-        rawPath = decodeURIComponent(uriList.replace(/^file:\/\/\//, '')).replace(/\//g, '\\');
+        try {
+          const uri = new URL(uriList.split(/\r?\n/).find((line) => line.startsWith('file:')) || '');
+          if (uri.protocol === 'file:' && (!uri.hostname || uri.hostname === 'localhost')) {
+            const path = decodeURIComponent(uri.pathname);
+            rawPath = /^\/[A-Za-z]:\//.test(path) ? path.slice(1).replace(/\//g, '\\') : path;
+          }
+        } catch {
+          // Invalid file URLs are handled by the regular drop fallback.
+        }
       }
     }
     if (rawPath && (/^[A-Za-z]:[\\/]/.test(rawPath) || rawPath.startsWith('\\\\') || rawPath.startsWith('/'))) {
@@ -3497,14 +3509,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       <button
                         type="button"
                         onClick={() => setAddProjectHostSubOpen((v) => !v)}
-                        aria-label="Project host: Local Windows"
+                        aria-label={t('addProject.localHost', 'Project host: This computer')}
                         className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                           addProjectHostSubOpen
                             ? 'bg-white/[0.1] text-[#f0f0f0]'
                             : 'text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0]'
                         }`}
                       >
-                        <span className="truncate">Local Windows</span>
+                        <span className="truncate">{t('addProject.localComputer', 'This computer')}</span>
                         <ChevronRight className="w-3 h-3 shrink-0 opacity-75" />
                       </button>
 
@@ -3524,7 +3536,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                             </span>
                             <span className="min-w-0 flex-1">
                               <span className="block truncate text-[13px] leading-4 text-[#f0f0f0]">
-                                Local Windows
+                                {t('addProject.localComputer', 'This computer')}
                               </span>
                               <span className="mt-0.5 block truncate text-[11px] leading-4 text-[#acacac]">
                                 {t('addProject.thisComputer', 'This computer')}
@@ -3587,7 +3599,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                     {t('addProject.addRemoteServerDesc', 'Pair with Tako running on another computer.')}
                                   </span>
                                 </button>
-                                <button
+                                {hostPlatform === 'windows' && <button
                                   type="button"
                                   onClick={() => {
                                     setAddProjectMenuOpen(false);
@@ -3601,7 +3613,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                   <span className="text-[11px] text-[#acacac]">
                                     {t('addProject.addWslDistroDesc', 'Run workspaces inside a WSL 2 distro.')}
                                   </span>
-                                </button>
+                                </button>}
                               </div>
                             )}
                           </div>
@@ -4216,6 +4228,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                         </div>
                       )}
                       <ProjectWorkspacesGroup
+                        hostPlatform={hostPlatform}
                         project={p}
                         meta={metaMap[p.id] ?? {}}
                         onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
@@ -4282,6 +4295,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     </div>
                   )}
                   <ProjectWorkspacesGroup
+                    hostPlatform={hostPlatform}
                     project={p}
                     meta={metaMap[p.id] ?? {}}
                     onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}

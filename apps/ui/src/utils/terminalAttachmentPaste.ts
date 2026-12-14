@@ -10,7 +10,9 @@ export function terminalAttachmentPaste(
   const chunks = items.map((item) => {
     if (/[\x00-\x1f\x7f]/.test(item.path))
       throw new Error('Attachment path contains control characters.');
-    const path = /\s/.test(item.path) ? `"${item.path.replaceAll('"', '\\"')}"` : item.path;
+    const path = item.path.startsWith('/') && /[\s"'`$&|;<>()\\]/.test(item.path)
+      ? `'${item.path.replace(/'/g, "'\\''")}'`
+      : /\s/.test(item.path) ? `"${item.path.replaceAll('"', '\\"')}"` : item.path;
     const image =
       item.mime?.startsWith('image/') ||
       /\.(png|jpe?g|gif|webp|bmp|tiff?|avif|heic|heif)$/i.test(item.path);

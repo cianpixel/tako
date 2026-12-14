@@ -1303,7 +1303,7 @@ export default function App() {
 
   const handleStopDaemon = useCallback(async () => {
     const ok = await showConfirm({
-      title: t('app.stopDaemonTitle', 'Stop Go ConPTY Daemon?'),
+      title: t('app.stopDaemonPortableTitle', 'Stop Tako Daemon?'),
       description: t(
         'app.stopDaemonDesc',
         'Stopping the Go Daemon will terminate ALL background terminal processes. Are you sure you want to stop it?',
@@ -1317,7 +1317,7 @@ export default function App() {
       qc.invalidateQueries({ queryKey: ['health'] });
     } catch (err) {
       void showAlert({
-        title: t('app.stopDaemonTitle', 'Stop Go ConPTY Daemon?'),
+        title: t('app.stopDaemonPortableTitle', 'Stop Tako Daemon?'),
         description: err instanceof Error ? err.message : String(err),
       });
     }
@@ -1908,7 +1908,7 @@ export default function App() {
                 <Rows2 className="w-3.5 h-3.5" />
               </button>
             </TakoTooltip>
-            <TakoTooltip content={t('app.openExternalTerminal', 'Open workspace folder in external Windows Terminal')}>
+            <TakoTooltip content={t('app.openExternalTerminalPortable', 'Open workspace folder in an external terminal')}>
               <button
                 onClick={handleOpenExternal}
                 className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
@@ -2128,7 +2128,7 @@ export default function App() {
         );
       })()}
 
-      {!activeP2PHostId && <UpdateCard enabled={isAuthed && backgroundReady && visible && checkForUpdates} />}
+      {!activeP2PHostId && <UpdateCard hostPlatform={healthQ.data?.platform} enabled={isAuthed && backgroundReady && visible && checkForUpdates} />}
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">
         {/* Column 1: Left Workspaces & Projects Sidebar */}
@@ -2146,6 +2146,7 @@ export default function App() {
               }`}
             />
             <WorkspaceTreePanel
+              hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
               activeProjectId={activeProjectId}
               activeWorktreePath={effectiveWorktreePath}
@@ -2435,6 +2436,7 @@ export default function App() {
         }
       >
         <WorkspaceTreePanel
+          hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}

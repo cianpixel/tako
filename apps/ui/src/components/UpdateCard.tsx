@@ -25,7 +25,7 @@ export function useUpdateStatus(enabled = false) {
   return { release, native, download, install, openRelease };
 }
 
-export function UpdateCard({ enabled }: { enabled: boolean }) {
+export function UpdateCard({ enabled, hostPlatform }: { enabled: boolean; hostPlatform?: string }) {
   const { t } = useTranslation();
   const { release, native, download, install, openRelease } = useUpdateStatus(enabled);
   const [dismissed, setDismissed] = React.useState(() => localStorage.getItem('tako_dismissed_update') || '');
@@ -40,7 +40,7 @@ export function UpdateCard({ enabled }: { enabled: boolean }) {
     <div className="flex items-start justify-between gap-3"><strong>{state?.state === 'downloaded' ? t('update.ready', 'Ready to install') : state?.state === 'error' ? t('update.downloadFailed', 'Update download failed') : t('update.title', 'Updates')}</strong><button type="button" aria-label={t('common.close', 'Close')} className="text-lg leading-none text-[#aaa] hover:text-white" onClick={close}>×</button></div>
     <p className="mt-2 text-[#bdbdbd]">{state?.state === 'downloading' ? t('update.downloading', 'Downloading {{percent}}%', { percent: state.percent ?? 0 }) : state?.state === 'downloaded' ? t('update.downloaded', 'Tako {{version}} is downloaded.', { version: state.version ?? '' }) : state?.state === 'installing' ? t('update.installing', 'Opening installer…') : state?.state === 'error' ? state.error : t('update.available', 'Tako {{version}} is available', { version: version ?? '' })}</p>
     {state?.state === 'downloading' && <progress className="mt-3 w-full" max={100} value={state.percent ?? 0} />}
-    {state?.state === 'downloaded' ? <button type="button" onClick={() => void install()} className="mt-3 w-full rounded-md bg-white px-3 py-2 text-sm font-medium text-black">{t('update.install', 'Install update')}</button> : (state?.state === 'idle' || state?.state === 'error' || !state) && version && window.takoDesktop ? <button type="button" disabled={download.isPending} onClick={() => download.mutate(version)} className="mt-3 w-full rounded-md bg-white px-3 py-2 text-sm font-medium text-black disabled:opacity-50">{t('update.download', 'Download update')}</button> : null}
+    {state?.state === 'downloaded' ? <button type="button" onClick={() => void install()} className="mt-3 w-full rounded-md bg-white px-3 py-2 text-sm font-medium text-black">{t('update.install', 'Install update')}</button> : (state?.state === 'idle' || state?.state === 'error' || !state) && version && window.takoDesktop && hostPlatform === 'windows' ? <button type="button" disabled={download.isPending} onClick={() => download.mutate(version)} className="mt-3 w-full rounded-md bg-white px-3 py-2 text-sm font-medium text-black disabled:opacity-50">{t('update.download', 'Download update')}</button> : null}
     {download.isError && <p className="mt-2 text-red-300">{String(download.error)}</p>}
     {release.data?.release_url && <button type="button" onClick={openRelease} className="mt-3 text-xs text-[#bdbdbd] underline">{t('update.viewRelease', 'View release')}</button>}
   </aside>;

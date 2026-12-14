@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -172,9 +173,19 @@ func (s *Server) resolveDefaultShell() string {
 		DefaultShell string `json:"defaultShell"`
 	}
 	if json.Unmarshal(raw, &stored) == nil {
-		return strings.TrimSpace(stored.DefaultShell)
+		return compatibleDefaultShell(strings.TrimSpace(stored.DefaultShell))
 	}
 	return ""
+}
+
+func compatibleDefaultShell(shell string) string {
+	if strings.EqualFold(shell, "system") || (runtime.GOOS != "windows" && (strings.EqualFold(shell, "powershell") || strings.EqualFold(shell, "cmd"))) {
+		return ""
+	}
+	if runtime.GOOS == "windows" && (shell == "bash" || shell == "zsh") {
+		return ""
+	}
+	return shell
 }
 
 // resolveCodexAccountForCWD resolves the authoritative Codex account from SQLite in priority order:
@@ -212,14 +223,14 @@ func (s *Server) resolveCodexAccountForCWD(cwd string, explicitAccID *string, pr
 		}
 	} else if s.Projects != nil && strings.TrimSpace(cwd) != "" {
 		if projs, err := s.Projects.List(); err == nil {
-			cleanCwd := strings.ToLower(filepath.Clean(cwd))
+			cleanCwd := filesystemKey(filepath.Clean(cwd))
 			bestLen := -1
 			var bestAccID string
 			for _, p := range projs {
 				if p.DefaultCodexAccountID == nil || strings.TrimSpace(*p.DefaultCodexAccountID) == "" {
 					continue
 				}
-				cleanRoot := strings.ToLower(filepath.Clean(p.CanonicalPath))
+				cleanRoot := filesystemKey(filepath.Clean(p.CanonicalPath))
 				if cleanCwd == cleanRoot || strings.HasPrefix(cleanCwd, cleanRoot+string(filepath.Separator)) {
 					if len(cleanRoot) > bestLen {
 						bestLen = len(cleanRoot)
@@ -264,7 +275,7 @@ func (s *Server) handleCreateTerminal(w http.ResponseWriter, r *http.Request) {
 			}
 			prjDefaultAccID = prj.DefaultCodexAccountID
 			if body.Shell == "" && prj.DefaultShell != nil {
-				body.Shell = *prj.DefaultShell
+				body.Shell = compatibleDefaultShell(*prj.DefaultShell)
 			}
 		}
 	}
@@ -366,32 +377,79 @@ func (s *Server) handleOpenExternalTerminal(w http.ResponseWriter, r *http.Reque
 		env = s.Accounts.CodexEnv(acc.HomePath)
 	}
 	var cmd *exec.Cmd
-	switch strings.ToLower(strings.TrimSpace(body.App)) {
-	case "explorer":
-		cmd = exec.Command("explorer.exe", cwd)
-	case "vscode", "code":
-		if bin, err := exec.LookPath("code"); err == nil {
-			cmd = exec.Command(bin, cwd)
-		} else {
-			cmd = exec.Command("cmd.exe", "/C", "code", ".")
-			cmd.Dir = cwd
+	if runtime.GOOS != "windows" {
+		app := strings.ToLower(strings.TrimSpace(body.App))
+		var candidates []string
+		switch app {
+		case "explorer":
+			if runtime.GOOS == "darwin" {
+				candidates = []string{"open"}
+			} else {
+				candidates = []string{"xdg-open"}
+			}
+		case "vscode", "code":
+			candidates = []string{"code"}
+		case "cursor":
+			candidates = []string{"cursor"}
+		case "powershell":
+			writeErr(w, http.StatusBadRequest, "EXTERNAL_OPEN_FAILED", "External PowerShell is only available on Windows")
+			return
+		case "", "terminal":
+			if runtime.GOOS == "darwin" {
+				candidates = []string{"open"}
+			} else {
+				candidates = []string{"x-terminal-emulator", "gnome-terminal", "konsole", "xfce4-terminal", "xterm"}
+			}
+		default:
+			writeErr(w, http.StatusBadRequest, "EXTERNAL_OPEN_FAILED", "Unsupported application")
+			return
 		}
-	case "cursor":
-		if bin, err := exec.LookPath("cursor"); err == nil {
-			cmd = exec.Command(bin, cwd)
-		} else {
-			cmd = exec.Command("cmd.exe", "/C", "cursor", ".")
-			cmd.Dir = cwd
+		for _, name := range candidates {
+			if binary, err := exec.LookPath(name); err == nil {
+				args := []string{}
+				if app == "explorer" || app == "vscode" || app == "code" || app == "cursor" {
+					args = append(args, cwd)
+				}
+				if runtime.GOOS == "darwin" && (app == "" || app == "terminal") {
+					args = []string{"-a", "Terminal", cwd}
+				}
+				cmd = exec.Command(binary, args...)
+				cmd.Dir = cwd
+				break
+			}
 		}
-	case "powershell":
-		cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
-		cmd.Dir = cwd
-	default:
-		if wt, err := exec.LookPath("wt.exe"); err == nil {
-			cmd = exec.Command(wt, "-d", cwd)
-		} else {
+		if cmd == nil {
+			writeErr(w, http.StatusNotFound, "EXTERNAL_OPEN_FAILED", "Application not found on this machine")
+			return
+		}
+	} else {
+		switch strings.ToLower(strings.TrimSpace(body.App)) {
+		case "explorer":
+			cmd = exec.Command("explorer.exe", cwd)
+		case "vscode", "code":
+			if bin, err := exec.LookPath("code"); err == nil {
+				cmd = exec.Command(bin, cwd)
+			} else {
+				cmd = exec.Command("cmd.exe", "/C", "code", ".")
+				cmd.Dir = cwd
+			}
+		case "cursor":
+			if bin, err := exec.LookPath("cursor"); err == nil {
+				cmd = exec.Command(bin, cwd)
+			} else {
+				cmd = exec.Command("cmd.exe", "/C", "cursor", ".")
+				cmd.Dir = cwd
+			}
+		case "powershell":
 			cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
 			cmd.Dir = cwd
+		default:
+			if wt, err := exec.LookPath("wt.exe"); err == nil {
+				cmd = exec.Command(wt, "-d", cwd)
+			} else {
+				cmd = exec.Command("cmd.exe", "/C", "start", "powershell.exe", "-NoExit")
+				cmd.Dir = cwd
+			}
 		}
 	}
 	if len(env) > 0 {

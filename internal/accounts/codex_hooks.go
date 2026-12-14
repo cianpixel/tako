@@ -224,7 +224,7 @@ func (s *Service) InstallCodexHooksForAll(hookCommand string) {
 		if acc.HomePath == "" {
 			continue
 		}
-		key := strings.ToLower(filepath.Clean(acc.HomePath))
+		key := codexHookTrustHomeKey(acc.HomePath)
 		if _, dup := seen[key]; dup {
 			continue
 		}
@@ -325,7 +325,7 @@ func (s *Service) UninstallCodexHooksForAll(hookCommand ...string) {
 		if acc.HomePath == "" {
 			continue
 		}
-		key := strings.ToLower(filepath.Clean(acc.HomePath))
+		key := codexHookTrustHomeKey(acc.HomePath)
 		if _, dup := seen[key]; dup {
 			continue
 		}

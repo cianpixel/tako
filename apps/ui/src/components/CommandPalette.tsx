@@ -114,7 +114,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'open-external',
         group: t('palette.groupTerminal', 'Terminal'),
-        label: t('palette.actOpenExternal', 'Open current directory in external Windows Terminal'),
+        label: t('palette.actOpenExternalPortable', 'Open current directory in an external terminal'),
         icon: <ExternalLink className="w-3.5 h-3.5 text-[#a3a3a3]" />,
         run: onOpenExternal,
       },

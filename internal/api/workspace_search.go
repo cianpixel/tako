@@ -156,7 +156,7 @@ var (
 )
 
 func invalidateWorkspaceFileIndexCache(cwd string) {
-	prefix := strings.ToLower(filepath.Clean(cwd))
+	prefix := filesystemKey(filepath.Clean(cwd))
 	workspaceFileIndexMu.Lock()
 	for k := range workspaceFileIndexCache {
 		if k == prefix || strings.HasPrefix(k, prefix+"|") {
@@ -171,7 +171,7 @@ func invalidateWorkspaceFileIndexCache(cwd string) {
 // instantaneously by the native FS watcher on file add/delete/rename.
 func listWorkspaceCandidateFiles(ctx context.Context, absRoot string, showDotfiles bool, includeIgnored ...bool) []string {
 	ignored := len(includeIgnored) > 0 && includeIgnored[0]
-	cacheKey := strings.ToLower(filepath.Clean(absRoot)) + "|" + strconv.FormatBool(showDotfiles) + "|" + strconv.FormatBool(ignored)
+	cacheKey := filesystemKey(filepath.Clean(absRoot)) + "|" + strconv.FormatBool(showDotfiles) + "|" + strconv.FormatBool(ignored)
 	workspaceFileIndexMu.RLock()
 	cached, ok := workspaceFileIndexCache[cacheKey]
 	workspaceFileIndexMu.RUnlock()

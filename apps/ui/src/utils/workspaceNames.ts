@@ -131,6 +131,7 @@ export const TAKO_WORKSPACE_NAMES = [
 
 export function normalizePathKey(p?: string | null): string {
   if (!p) return '';
+  if (/^\/+$/u.test(p.trim())) return '\\';
   const path = p.trim().replace(/[\\/]+$/, '').replace(/\\/g, '/');
   const wsl = path.match(/^\/\/(?:wsl\.localhost|wsl\$)\/(.+)$/i);
   if (wsl) return `\\\\wsl.localhost\\${wsl[1].replace(/\//g, '\\')}`;

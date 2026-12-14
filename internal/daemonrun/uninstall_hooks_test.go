@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -56,9 +57,13 @@ func TestRunUninstallHooksCleansCodexAntigravityAndCache(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(codexHome, "config.toml"), []byte(configToml), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	homeKey := codexHome
+	if runtime.GOOS == "windows" {
+		homeKey = strings.ToLower(homeKey)
+	}
 	cacheData := map[string]any{
 		"homes": map[string]any{
-			strings.ToLower(codexHome): map[string]any{
+			homeKey: map[string]any{
 				"command":       `C:\Program Files\Tako\tako.exe hook`,
 				"codex_path":    `C:\codex.exe`,
 				"codex_version": "codex-cli 1.0",

@@ -344,7 +344,7 @@ func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Reque
 
 	dedupeKey := fmt.Sprintf(
 		"%s|%s|%s|s=%v|u=%v|c=%v|b=%s|h=%s|p=%v",
-		strings.ToLower(absRoot),
+		filesystemKey(absRoot),
 		slashRel,
 		originalRel,
 		staged,

@@ -6,6 +6,11 @@ import { transpile } from './helpers/transpile.mjs';
 const { outputText } = transpile(readFileSync(new URL('../src/components/editor/types.ts', import.meta.url), 'utf8'), { format: 'esm' });
 const { makeEditorTabId, resolveEditorTabId } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
+test('Linux workspaces differing only by case have distinct editor tabs', () => {
+  assert.notEqual(makeEditorTabId('/home/me/Repo', 'edit', 'main.go'), makeEditorTabId('/home/me/repo', 'edit', 'main.go'));
+  assert.equal(makeEditorTabId('C:/Work/Repo', 'edit', 'main.go'), makeEditorTabId('c:/work/repo', 'edit', 'main.go'));
+});
+
 test('historical snapshots and branch comparisons have independent tab identities', () => {
   const cwd = 'C:/workspace';
   const hash = 'abc1234';

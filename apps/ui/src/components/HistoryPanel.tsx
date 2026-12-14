@@ -167,7 +167,7 @@ function basenameOf(p?: string): string {
 }
 
 function normalizePath(p?: string): string {
-  return (p ?? '').replace(/[\\/]+$/, '').replace(/\//g, '\\').toLowerCase();
+  return normalizePathKey(p);
 }
 
 function buildResumeCommand(sess: SessionSummary): string {
@@ -604,7 +604,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
         key = `proj:${label.toLowerCase()}`;
       } else if (groupMode === 'folder') {
         label = basenameOf(s.raw_cwd) || s.project_name || t('history.ungroupedFolder', 'Unknown folder');
-        key = `dir:${(s.raw_cwd || label).toLowerCase()}`;
+        key = `dir:${s.raw_cwd ? normalizePathKey(s.raw_cwd) : label}`;
       } else {
         label = s.provider === 'antigravity' ? 'Antigravity' : 'Codex';
         key = `agent:${s.provider}`;
@@ -1131,7 +1131,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <div className="flex shrink-0 items-center gap-1 @max-[300px]/ai-vault:gap-0.5 relative">
             {/* Host Scope Menu */}
             <div ref={hostMenuRef} className="relative">
-              <TakoTooltip content={t('history.hostScopeTooltip', 'Host: Local Windows')}>
+              <TakoTooltip content={t('history.localHostTooltip', 'Host: This computer')}>
                 <button
                   type="button"
                   onClick={() => {
@@ -1145,7 +1145,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   }`}
                 >
                   <Server className="size-3 shrink-0" />
-                  <span className="min-w-0 truncate @max-[340px]/ai-vault:hidden">Local Windows</span>
+                  <span className="min-w-0 truncate @max-[340px]/ai-vault:hidden">{t('addProject.localComputer', 'This computer')}</span>
                 </button>
               </TakoTooltip>
               {hostMenuOpen && (
@@ -1158,7 +1158,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     onClick={() => setHostMenuOpen(false)}
                     className="w-full flex items-center justify-between px-2 py-1.5 rounded-md bg-white/[0.08] text-[#f0f0f0] cursor-pointer"
                   >
-                    <span>Local Windows</span>
+                    <span>{t('addProject.localComputer', 'This computer')}</span>
                     <Check className="w-3.5 h-3.5 text-[#acacac]" />
                   </button>
                 </div>

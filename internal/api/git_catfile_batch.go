@@ -344,7 +344,7 @@ func (p *gitCatFilePool) InvalidateRepo(repoRoot string) {
 	if !ok {
 		return
 	}
-	key := strings.ToLower(dirs.worktreeGitDir)
+	key := filesystemKey(dirs.worktreeGitDir)
 	p.mu.Lock()
 	w := p.workers[key]
 	delete(p.workers, key)
@@ -386,7 +386,7 @@ func readGitBlobFast(ctx context.Context, repoRoot string, ref string, slashRel 
 			spec = ":0:" + slashRel
 		}
 
-		key := strings.ToLower(dirs.worktreeGitDir)
+		key := filesystemKey(dirs.worktreeGitDir)
 		curIdx := indexStamp{}
 		if needsIndexFresh {
 			curIdx = statGitIndex(dirs.worktreeGitDir)

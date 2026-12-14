@@ -28,20 +28,18 @@ export function installDesktopBridge(): void {
       };
     }
   ).chrome?.webview;
+  if (window.parent !== window || !/^http:\/\/(127\.0\.0\.1|localhost):(47821|5173)$/.test(location.origin)) return;
   const webkit = (window as unknown as { webkit?: { messageHandlers?: { external?: { postMessage(message: string): void } } } }).webkit?.messageHandlers?.external;
-  const token = /^#tako-desktop=([a-f0-9]{64})$/.exec(location.hash)?.[1] || sessionStorage.getItem('tako-desktop-bridge');
+  const token = !windowsNative && webkit
+    ? /^#tako-desktop=([a-f0-9]{64})$/.exec(location.hash)?.[1] || sessionStorage.getItem('tako-desktop-bridge')
+    : undefined;
   const native = windowsNative || (webkit && token ? {
     postMessage(message: string) {
       webkit.postMessage(message === 'wails:runtime:ready' ? message : `tako-linux:${token}:${message}`);
     },
     postMessageWithAdditionalObjects: undefined,
   } : undefined);
-  if (
-    !native ||
-    window.parent !== window ||
-    !/^http:\/\/(127\.0\.0\.1|localhost):(47821|5173)$/.test(location.origin)
-  )
-    return;
+  if (!native) return;
   if (!windowsNative && token) {
     sessionStorage.setItem('tako-desktop-bridge', token);
     history.replaceState(null, '', location.pathname + location.search);

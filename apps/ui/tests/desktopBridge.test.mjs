@@ -8,7 +8,7 @@ const source = transpile(
   readFileSync(new URL('../src/utils/desktopBridge.ts', import.meta.url), 'utf8'),
   { format: 'cjs' },
 ).outputText;
-function fixture(origin = 'http://127.0.0.1:5173', frame = false) {
+function fixture(origin = 'http://127.0.0.1:5173', frame = false, linux = false) {
   const window = new EventTarget();
   window.parent = frame ? {} : window;
   window.setTimeout = setTimeout;
@@ -25,13 +25,23 @@ function fixture(origin = 'http://127.0.0.1:5173', frame = false) {
       postMessageWithAdditionalObjects: (message, files) => dropped.push({ message, files }),
     },
   };
+  if (linux) {
+    delete window.chrome;
+    window.webkit = { messageHandlers: { external: { postMessage: (text) => {
+      messages.push(text);
+      const prefix = `tako-linux:${'a'.repeat(64)}:tako:desktop:`;
+      if (text.startsWith(prefix)) sent.push(JSON.parse(text.slice(prefix.length)));
+    } } } };
+  }
   const document = new EventTarget();
   const exports = {};
   vm.runInNewContext(source, {
     exports,
     window,
     document,
-    location: { origin },
+    location: { origin, hash: linux ? `#tako-desktop=${'a'.repeat(64)}` : '', pathname: '/', search: '' },
+    sessionStorage: { getItem: () => null, setItem() {} },
+    history: { replaceState() {} },
     Map,
     Promise,
     Error,
@@ -58,6 +68,15 @@ test('Wails 3 bridge matches native replies and errors to pending calls', async 
   assert.deepEqual(f.sent[2].args, ['Done', 'Finished', true, '']);
   f.reply({ id: f.sent[2].id, value: null });
   await notify;
+});
+test('Linux desktop bridge authenticates through WebKit and rejects child frames', async () => {
+  assert.equal(fixture('http://localhost:47821', true, true).window.takoDesktop, undefined);
+  const f = fixture('http://localhost:47821', false, true);
+  const session = f.window.takoDesktop.DesktopSession();
+  assert.equal(f.messages[0], 'wails:runtime:ready');
+  assert.match(f.messages[1], /^tako-linux:a{64}:tako:desktop:/);
+  f.reply({ id: f.sent[0].id, value: 'linux-session' });
+  assert.equal(await session, 'linux-session');
 });
 test('Hub pages and child frames never expose native methods', () => {
   assert.equal(fixture('https://hub.example').window.takoDesktop, undefined);

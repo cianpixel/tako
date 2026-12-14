@@ -811,7 +811,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   {nativeUpdate.data?.state === 'error' && <p role="alert" className="px-4 py-2 text-xs text-red-300">{nativeUpdate.data.error}</p>}
                   {updateDownload.isError && <p role="alert" className="px-4 py-2 text-xs text-red-300">{String(updateDownload.error)}</p>}
                   {nativeUpdate.data?.state === 'downloaded' && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" onClick={() => void installUpdate()}>{t('update.install', 'Install update')}</button>}
-                  {updateQ.data?.available && updateQ.data.latest_version && window.takoDesktop && (!nativeUpdate.data || nativeUpdate.data.state === 'idle' || nativeUpdate.data.state === 'error') && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" disabled={updateDownload.isPending} onClick={() => updateDownload.mutate(updateQ.data!.latest_version!)}>{t('update.download', 'Download update')}</button>}
+                  {healthQ.data?.platform === 'windows' && updateQ.data?.available && updateQ.data.latest_version && window.takoDesktop && (!nativeUpdate.data || nativeUpdate.data.state === 'idle' || nativeUpdate.data.state === 'error') && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" disabled={updateDownload.isPending} onClick={() => updateDownload.mutate(updateQ.data!.latest_version!)}>{t('update.download', 'Download update')}</button>}
                   {updateQ.data?.available && updateQ.data.release_url && <button type="button" className="m-4 text-xs text-emerald-300 underline cursor-pointer" onClick={openRelease}>{t('update.viewRelease', 'View release')}</button>}
                 </SettingGroup>}
 
@@ -867,7 +867,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           },
                           {
                             value: 'shell',
-                            label: t('settings.agentOptShell', 'Blank Shell (PowerShell)'),
+                            label: t('settings.agentOptShellPortable', 'Blank Shell'),
                           },
                           {
                             value: 'none',
@@ -880,22 +880,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <SettingRow
                     stackOnMobile
-                    title={t('settings.defaultShellLabel', 'Default Windows Shell')}
+                    title={t('settings.defaultShellPortableLabel', 'Default Shell')}
                     description={t(
-                      'settings.defaultShellDesc',
-                      'Shell executable used when opening Blank Terminals on ConPTY.',
+                      'settings.defaultShellPortableDesc',
+                      'Shell used when opening terminals on this machine.',
                     )}
                     control={
                       <TakoSelect
-                        value={settings.defaultShell}
+                        value={healthQ.data?.platform === 'windows' ? (['powershell', 'pwsh', 'cmd'].includes(settings.defaultShell) ? settings.defaultShell : 'powershell') : (['bash', 'zsh', 'pwsh'].includes(settings.defaultShell) ? settings.defaultShell : 'system')}
                         onChange={(v) => updateField('defaultShell', v as DefaultShellType)}
                         align="right"
                         mono
                         className="w-full sm:w-auto sm:min-w-[245px] rounded-lg bg-[#141414] border-white/[0.09]"
-                        options={[
+                        options={healthQ.data?.platform === 'windows' ? [
                           { value: 'powershell', label: 'Windows PowerShell (powershell.exe)' },
                           { value: 'pwsh', label: 'PowerShell 7 (pwsh.exe)' },
                           { value: 'cmd', label: 'Command Prompt (cmd.exe)' },
+                        ] : [
+                          { value: 'system', label: t('settings.systemShell', 'System default') },
+                          { value: 'bash', label: 'Bash' },
+                          { value: 'zsh', label: 'Zsh' },
+                          { value: 'pwsh', label: 'PowerShell 7' },
                         ]}
                       />
                     }
@@ -991,8 +996,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       'Automatically restore running terminals on startup',
                     )}
                     description={t(
-                      'settings.autoRestoreDesc',
-                      'Re-attach active ConPTY processes running on the Go daemon to their respective Workspaces.',
+                      'settings.autoRestorePortableDesc',
+                      'Re-attach active terminal sessions to their respective workspaces.',
                     )}
                     control={
                       <SettingSwitch
@@ -1671,8 +1676,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <SectionHeader
                   title={t('settings.notificationsTitle', 'Notifications')}
                   description={t(
-                    'settings.notificationsSubtitle',
-                    'Get alerted via native Windows notifications and sound when an agent finishes, needs approval, or hits an error.',
+                    'settings.notificationsPortableSubtitle',
+                    'Get desktop notifications and sound when an agent finishes, needs approval, or hits an error.',
                   )}
                   action={
                     <button
@@ -1786,8 +1791,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </span>
                     }
                     description={t(
-                      'settings.notifDesktopDesc',
-                      'Show native Windows notifications when an agent completes or requests input.',
+                      'settings.notifDesktopPortableDesc',
+                      'Show desktop notifications when an agent completes or requests input.',
                     )}
                     control={
                       <div className="flex items-center gap-2.5">
@@ -2024,10 +2029,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'daemon' && (
               <div className="space-y-6">
                 <SectionHeader
-                  title={t('settings.daemonTitle', 'Daemon & System')}
+                  title={t('settings.daemonPortableTitle', 'Daemon & System')}
                   description={t(
-                    'settings.daemonSubtitle',
-                    'Background Go daemon managing Windows ConPTY sessions, Job Objects, and the SQLite FTS5 history indexer.',
+                    'settings.daemonPortableSubtitle',
+                    'Background service managing terminal sessions and the session history index.',
                   )}
                 />
 
@@ -2045,7 +2050,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                   <div className="p-4 rounded-xl border border-white/[0.08] bg-[#1c1c1c] space-y-1.5">
                     <div className="text-[10.5px] font-medium uppercase tracking-wider text-[#737373]">
-                      {t('settings.activeProcesses', 'Active ConPTY')}
+                      {t('settings.activeTerminalProcesses', 'Active terminals')}
                     </div>
                     <div className="text-[14px] font-semibold text-[#f0f0f0] font-mono tabular-nums">
                       {t('settings.processCount', '{{count}} processes', {
@@ -2108,8 +2113,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                     <div className="text-[11.5px] leading-relaxed text-[#9a9a9a] mt-0.5">
                       {t(
-                        'settings.shutdownDaemonDesc',
-                        'Terminate all running background ConPTY / Job Object processes and stop the daemon server.',
+                        'settings.shutdownDaemonPortableDesc',
+                        'Stop all running terminal sessions and shut down the daemon.',
                       )}
                     </div>
                   </div>

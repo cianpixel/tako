@@ -74,7 +74,7 @@ func (a *App) ShowNotification(title, body string, silent bool, notificationID s
 	if a.tray != nil {
 		a.tray.ShowNotification(title, body, silent, notificationID)
 	} else {
-		showFallbackNotification(title, body, silent)
+		showFallbackNotification(title, body, silent, notificationID, a.handleNotificationClick)
 	}
 }
 
