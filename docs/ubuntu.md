@@ -1,7 +1,21 @@
 # Tako desktop on Ubuntu
 
+## Run the release archive
+
+The CI release archive targets Ubuntu 24.04 or newer on amd64. Install the
+runtime libraries, extract the archive, and start the application:
+
+```sh
+sudo apt update
+sudo apt install libgtk-4-1 libwebkitgtk-6.0-4 xdg-utils libglib2.0-bin
+tar -xzf Tako-VERSION-linux-amd64.tar.gz
+./tako
+```
+
+## Build from source
+
 Install Go 1.27.4, Node.js and pnpm at the versions specified in package.json.
-On Ubuntu 26.04 install the native build dependencies:
+On Ubuntu 24.04 or newer install the native build dependencies:
 
 ```sh
 sudo apt update

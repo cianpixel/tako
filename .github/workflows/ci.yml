@@ -55,10 +55,13 @@ jobs:
           for attempt in {1..360}; do
             result=$(gh api "repos/$GH_REPO/actions/runs/$run_id" --jq '[.status, .conclusion // ""] | join(" ")')
             if [[ "$result" == 'completed success' ]]; then
-              artifact="Tako-${RELEASE_TAG#v}-amd64-setup.exe"
-              found=$(gh api "repos/$GH_REPO/actions/runs/$run_id/artifacts" --paginate \
-                --jq '.artifacts[] | select(.expired == false) | .name' | grep -Fx -- "$artifact" || true)
-              if [[ -n "$found" ]]; then echo "run_id=$run_id" >> "$GITHUB_OUTPUT"; fi
+              artifacts=$(gh api "repos/$GH_REPO/actions/runs/$run_id/artifacts" --paginate \
+                --jq '.artifacts[] | select(.expired == false) | .name')
+              windows="Tako-${RELEASE_TAG#v}-amd64-setup.exe"
+              linux="Tako-${RELEASE_TAG#v}-linux-amd64.tar.gz"
+              if grep -Fxq -- "$windows" <<< "$artifacts" && grep -Fxq -- "$linux" <<< "$artifacts"; then
+                echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+              fi
               exit 0
             fi
             if [[ "$result" == completed* ]]; then
@@ -276,12 +279,80 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build-linux:
+    name: Ubuntu Verify & Build
+    needs: find-build
+    if: needs.find-build.outputs.run_id == ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+
+      - name: Install desktop dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: |
+            go.sum
+            apps/desktop/go.sum
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.26.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.14.0'
+          cache: pnpm
+
+      - name: Install, verify and build
+        run: |
+          set -euo pipefail
+          pnpm install --frozen-lockfile
+          go run ./tools/deps verify
+          pnpm typecheck
+          node --test apps/ui/tests/*.test.mjs
+          pnpm build:hub:ui
+          pnpm build:desktop:linux
+          node --test apps/hub/tests/*.test.mjs scripts/*.test.mjs deploy/cloudflare-hub/*.test.mjs
+          go test ./...
+          go vet ./...
+          (cd apps/desktop && go test -tags production ./... && go vet -tags production ./...)
+
+      - name: Package Linux desktop
+        run: |
+          set -euo pipefail
+          version=$(node -p 'require("./package.json").version')
+          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          file output/linux-desktop/tako | grep -Eq 'ELF 64-bit.*x86-64'
+          dependencies=$(ldd output/linux-desktop/tako)
+          printf '%s\n' "$dependencies"
+          if grep -q 'not found' <<< "$dependencies"; then exit 1; fi
+          mkdir -p dist/linux-desktop
+          install -m 755 output/linux-desktop/tako dist/linux-desktop/tako
+          install -m 644 LICENSE docs/ubuntu.md dist/linux-desktop/
+          tar -C dist/linux-desktop -czf "dist/Tako-${version}-linux-amd64.tar.gz" tako LICENSE ubuntu.md
+          sha256sum "dist/Tako-${version}-linux-amd64.tar.gz"
+
+      - name: Upload Linux desktop
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Tako-*-linux-amd64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Publish GitHub Release
-    needs: [find-build, build]
+    needs: [find-build, build, build-linux]
     if: >-
       always() && needs.find-build.result == 'success' &&
-      (needs.find-build.outputs.run_id != '' || needs.build.result == 'success') &&
+      (needs.find-build.outputs.run_id != '' || (needs.build.result == 'success' && needs.build-linux.result == 'success')) &&
       ((github.event_name == 'push' && github.ref_type == 'tag') || needs.build.outputs.release_tag != '')
     runs-on: ubuntu-latest
     permissions:
@@ -302,6 +373,15 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
 
+      - name: Download verified Linux desktop
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Tako-*-linux-amd64.tar.gz
+          path: dist
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
+
       - name: Publish release with installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -312,5 +392,7 @@ jobs:
           [[ "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
           version="${RELEASE_TAG#v}"
           installer="dist/Tako-${version}-amd64-setup.exe"
+          linux="dist/Tako-${version}-linux-amd64.tar.gz"
           test -f "$installer"
-          gh release create "$RELEASE_TAG" "$installer" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag
+          test -f "$linux"
+          gh release create "$RELEASE_TAG" "$installer" "$linux" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag
