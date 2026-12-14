@@ -1972,6 +1972,7 @@ export default function App() {
         <Suspense fallback={null}>
           <TabLauncherMenu
             anchorPos={plusMenuPos}
+            hostPlatform={healthQ.data?.platform}
             workspaceTabs={workspaceTabs}
             codexAccounts={codexAccounts}
             defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
@@ -2175,6 +2176,7 @@ export default function App() {
               <div className="absolute inset-0 z-10">
                 <WorkspaceLaunchpad
                   project={activeProject}
+                  hostPlatform={healthQ.data?.platform}
                   projectCount={projectsQ.data?.items.length ?? 0}
                   worktreePath={effectiveWorktreePath}
                   worktreeBranch={effectiveWorktreeBranch}

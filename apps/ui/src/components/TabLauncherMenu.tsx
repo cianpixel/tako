@@ -33,7 +33,7 @@ import {
 
 export type LauncherAgentId = 'codex' | 'antigravity';
 export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
-type QuickActionId = 'powershell' | 'cmd' | 'gitbash' | 'history' | 'accounts' | 'remote';
+type QuickActionId = 'terminal' | 'powershell' | 'cmd' | 'gitbash' | 'history' | 'accounts' | 'remote';
 type SubmenuView = { kind: 'agent'; agent: LauncherAgentId } | { kind: 'customize' } | null;
 
 interface AgentModelOption {
@@ -88,6 +88,16 @@ interface QuickActionDef {
 }
 
 const QUICK_ACTION_DEFS: QuickActionDef[] = [
+  {
+    id: 'terminal',
+    locked: true,
+    labelKey: 'launcher.itemTerminal',
+    defaultLabel: 'New Terminal',
+    tooltipKey: 'launcher.newTerminal',
+    defaultTooltip: 'New Terminal',
+    shortcut: ['Ctrl', '⇧', 'T'],
+    shortcutBadge: 'Ctrl+⇧+T',
+  },
   {
     id: 'powershell',
     locked: true,
@@ -164,6 +174,10 @@ function loadQuickConfig(): QuickActionsConfig {
     const order: QuickActionId[] = Array.isArray(parsed?.order)
       ? parsed.order.filter((id: QuickActionId) => validIds.has(id))
       : [];
+    if (!order.includes('terminal')) {
+      const index = order.indexOf('powershell');
+      order.splice(index < 0 ? 0 : index, 0, 'terminal');
+    }
     for (const def of QUICK_ACTION_DEFS) {
       if (!order.includes(def.id)) order.push(def.id);
     }
@@ -237,6 +251,8 @@ function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prom
 
 function renderQuickActionIcon(id: QuickActionId, sizeClass = 'w-[15px] h-[15px]') {
   switch (id) {
+    case 'terminal':
+      return <SquareTerminal className={`${sizeClass} text-[#acacac]`} />;
     case 'powershell':
       return <PowerShellIcon className={sizeClass} />;
     case 'cmd':
@@ -273,6 +289,7 @@ function TooltipWithShortcut({ label, shortcut }: { label: string; shortcut?: st
 
 interface Props {
   anchorPos: { top: number; left: number };
+  hostPlatform?: string;
   workspaceTabs: TerminalInfo[];
   codexAccounts: Account[];
   defaultCodexAccountId?: string | null;
@@ -293,6 +310,7 @@ interface Props {
 
 export const TabLauncherMenu: React.FC<Props> = ({
   anchorPos,
+  hostPlatform,
   workspaceTabs,
   codexAccounts,
   defaultCodexAccountId,
@@ -470,6 +488,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const runQuickAction = (id: QuickActionId) => {
     onClose();
     switch (id) {
+      case 'terminal':
+        onLaunchTerminal({});
+        break;
       case 'powershell':
         onLaunchTerminal({ shellOverride: 'powershell', titleOverride: 'PowerShell' });
         break;
@@ -510,15 +531,13 @@ export const TabLauncherMenu: React.FC<Props> = ({
     });
   };
 
-  const visibleQuickActions = useMemo(
-    () => quickConfig.order.filter((id) => !quickConfig.hidden.includes(id)),
-    [quickConfig],
-  );
+  const supportsQuickAction = (id: QuickActionId) =>
+    id === 'terminal' ? hostPlatform !== 'windows' :
+      id === 'powershell' || id === 'cmd' || id === 'gitbash' ? hostPlatform === 'windows' : true;
 
-  const hiddenQuickActions = useMemo(
-    () => quickConfig.order.filter((id) => quickConfig.hidden.includes(id)),
-    [quickConfig],
-  );
+  const visibleQuickActions = quickConfig.order.filter((id) => supportsQuickAction(id) && !quickConfig.hidden.includes(id));
+
+  const hiddenQuickActions = quickConfig.order.filter((id) => supportsQuickAction(id) && quickConfig.hidden.includes(id));
 
   const trimmedQuery = query.trim().toLowerCase();
 

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/cianpixel/tako/internal/accounts"
@@ -95,6 +96,12 @@ func TestLocalAuthAndOriginGuard(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 for trusted Tailscale Origin + token, got %d", resp.StatusCode)
+	}
+	var health struct {
+		Platform string `json:"platform"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil || health.Platform != runtime.GOOS {
+		t.Fatalf("health platform = %q, want %q (decode: %v)", health.Platform, runtime.GOOS, err)
 	}
 	resp.Body.Close()
 }

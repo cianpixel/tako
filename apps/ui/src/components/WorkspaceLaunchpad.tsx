@@ -39,6 +39,7 @@ function GitBranchIcon({ className }: { className?: string }) {
 
 interface WorkspaceLaunchpadProps {
   project?: Project;
+  hostPlatform?: string;
   projectCount?: number;
   worktreePath?: string;
   worktreeBranch?: string;
@@ -69,6 +70,7 @@ function formatRelativeShort(iso?: string): string {
 
 export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
   project,
+  hostPlatform,
   projectCount = 0,
   worktreePath,
   worktreeBranch,
@@ -299,9 +301,9 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
             <div className="flex items-center justify-between">
               {launchingAction === 'shell' ? (
                 <Loader2 className="w-4 h-4 animate-spin text-[#f0f0f0]" />
-              ) : defaultShell === 'cmd' ? (
+              ) : hostPlatform === 'windows' && defaultShell === 'cmd' ? (
                 <CmdIcon className="w-4 h-4" />
-              ) : defaultShell === 'powershell' || defaultShell === 'pwsh' ? (
+              ) : hostPlatform === 'windows' && (defaultShell === 'powershell' || defaultShell === 'pwsh') ? (
                 <PowerShellIcon className="w-4 h-4" />
               ) : (
                 <TerminalIcon className="w-4 h-4 text-[#b8b8b8]" />
@@ -312,7 +314,7 @@ export const WorkspaceLaunchpad: React.FC<WorkspaceLaunchpadProps> = ({
               {t('launchpad.blankShell', 'Blank Shell')}
             </div>
             <div className="text-[11px] text-[#acacac] leading-snug sm:leading-relaxed line-clamp-2">
-              {t('launchpad.blankShellDesc', 'Open a native PowerShell or CMD terminal over Windows ConPTY.')}
+              {t('launchpad.blankShellDesc', 'Open a terminal using the default shell on this machine.')}
             </div>
           </button>
 

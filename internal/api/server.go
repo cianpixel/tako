@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -460,6 +461,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":           "ok",
 		"version":          config.AppVersion,
+		"platform":         runtime.GOOS,
 		"ui_build_id":      loadEmbeddedUIManifest().BuildID,
 		"uptime_sec":       int(time.Since(s.StartedAt).Seconds()),
 		"active_terminals": len(s.Terminals.List()),

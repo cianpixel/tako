@@ -197,7 +197,7 @@ const VI_DICTIONARY: Record<string, string> = {
   // Workspace Launchpad
   'launchpad.startCodexDesc': 'Chạy AI agent nguyên bản với thư mục CODEX_HOME độc lập.',
   'launchpad.blankShell': 'Shell trống',
-  'launchpad.blankShellDesc': 'Mở PowerShell / CMD thực qua Windows ConPTY.',
+  'launchpad.blankShellDesc': 'Mở terminal bằng shell mặc định trên máy này.',
   'launchpad.newWorkspace': 'Workspace mới',
   'launchpad.newWorkspaceDesc': 'Tách nhánh Git Worktree độc lập để chạy song song.',
   'launchpad.recentSessions': 'Phiên làm việc gần đây',
@@ -705,6 +705,7 @@ const VI_DICTIONARY: Record<string, string> = {
   // Tab Launcher Menu (Tako-style "+" Popover)
   'launcher.searchPlaceholder': 'Tìm tab đang mở, lịch sử, file, URL, agent...',
   'launcher.newPowerShell': 'Terminal: PowerShell',
+  'launcher.newTerminal': 'Terminal mới',
   'launcher.newCmd': 'Terminal: CMD Prompt',
   'launcher.newGitBash': 'Terminal: Git Bash',
   'launcher.openHistory': 'Lịch sử phiên Agent',
@@ -732,6 +733,7 @@ const VI_DICTIONARY: Record<string, string> = {
   'launcher.resetPlusMenu': 'Khôi phục mặc định',
   'launcher.openAllSettings': 'Mở tất cả cài đặt...',
   'launcher.itemPowerShell': 'Terminal mới: PowerShell',
+  'launcher.itemTerminal': 'Terminal mới',
   'launcher.itemCmd': 'Terminal mới: CMD Prompt',
   'launcher.itemGitBash': 'Terminal mới: Git Bash',
   'launcher.itemHistory': 'Lịch sử phiên Agent',
