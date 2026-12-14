@@ -18,7 +18,7 @@ declare global {
 // Wails 3 raw messages keep native calls independent of the authenticated
 // daemon's HTTP/WebSocket origin. Browser/Hub frames never get this bridge.
 export function installDesktopBridge(): void {
-  const native = (
+  const windowsNative = (
     window as unknown as {
       chrome?: {
         webview?: {
@@ -28,12 +28,24 @@ export function installDesktopBridge(): void {
       };
     }
   ).chrome?.webview;
+  const webkit = (window as unknown as { webkit?: { messageHandlers?: { external?: { postMessage(message: string): void } } } }).webkit?.messageHandlers?.external;
+  const token = /^#tako-desktop=([a-f0-9]{64})$/.exec(location.hash)?.[1] || sessionStorage.getItem('tako-desktop-bridge');
+  const native = windowsNative || (webkit && token ? {
+    postMessage(message: string) {
+      webkit.postMessage(message === 'wails:runtime:ready' ? message : `tako-linux:${token}:${message}`);
+    },
+    postMessageWithAdditionalObjects: undefined,
+  } : undefined);
   if (
     !native ||
     window.parent !== window ||
     !/^http:\/\/(127\.0\.0\.1|localhost):(47821|5173)$/.test(location.origin)
   )
     return;
+  if (!windowsNative && token) {
+    sessionStorage.setItem('tako-desktop-bridge', token);
+    history.replaceState(null, '', location.pathname + location.search);
+  }
   let sequence = 0;
   const pending = new Map<
     string,

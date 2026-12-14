@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"strings"
 	"sync/atomic"
-	"syscall"
 	"time"
 
 	"github.com/cianpixel/tako/internal/config"
@@ -31,10 +30,11 @@ type daemonInfo struct {
 // App is the thin Wails desktop wrapper.
 // It NEVER owns the Go daemon lifecycle: closing the Wails window leaves the daemon and all PTYs running.
 type App struct {
-	app       *application.App
-	window    *application.WebviewWindow
-	tray      *windowsTray
-	forceQuit atomic.Bool
+	app         *application.App
+	window      *application.WebviewWindow
+	tray        *windowsTray
+	forceQuit   atomic.Bool
+	bridgeToken string
 }
 
 func (a *App) handleNotificationClick(notificationID string) {
@@ -73,6 +73,8 @@ func (a *App) PickFolder() (string, error) {
 func (a *App) ShowNotification(title, body string, silent bool, notificationID string) {
 	if a.tray != nil {
 		a.tray.ShowNotification(title, body, silent, notificationID)
+	} else {
+		showFallbackNotification(title, body, silent)
 	}
 }
 
@@ -89,7 +91,7 @@ func nativeOrigin(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 func (a *App) nativeMessage(window application.Window, message string, origin *application.OriginInfo) {
-	if origin == nil || nativeOrigin(origin.Origin) == "" || nativeOrigin(origin.Origin) != nativeOrigin(origin.TopOrigin) || len(message) > 65536 {
+	if origin == nil || nativeOrigin(origin.Origin) == "" || !validDesktopMessage(a, origin, &message) || len(message) > 65536 {
 		return
 	}
 	if !strings.HasPrefix(message, "tako:desktop:") {
@@ -350,10 +352,7 @@ func startDetachedDaemon() error {
 	// without requiring a separate tako.exe binary next to it, while still keeping PTYs alive
 	// when the desktop window is closed.
 	cmd := exec.Command(exePath, "--daemon")
-	cmd.SysProcAttr = &syscall.SysProcAttr{
-		HideWindow:    true,
-		CreationFlags: 0x00000008 | 0x08000000, // DETACHED_PROCESS | CREATE_NO_WINDOW
-	}
+	configureDetachedDaemon(cmd)
 	return cmd.Start()
 }
 
@@ -391,7 +390,7 @@ func main() {
 		return
 	}
 
-	a := &App{}
+	a := &App{bridgeToken: newDesktopBridgeToken()}
 	smoke := isFlagPresent(os.Args[1:], "--desktop-smoke")
 	instanceID := "com.tako.desktop.single-instance"
 	profile := ""
@@ -437,13 +436,14 @@ func main() {
 	}
 	windowOptions.HTML = "<html><meta name='color-scheme' content='dark'><body style='margin:0;background:#0a0a0a;color:#acacac;font:13px system-ui;display:grid;place-items:center;height:100vh'><div role='status'>Starting Tako...</div></body></html>"
 	a.window = desktop.Window.NewWithOptions(windowOptions)
+	windowReady := desktopWindowReady(a.window)
 	config.TraceStartup("desktop", "window-created")
 	a.window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
 		if a.forceQuit.Load() {
 			return
 		}
 		event.Cancel()
-		if readCloseWindowBehavior() == "quit" {
+		if a.tray == nil || readCloseWindowBehavior() == "quit" {
 			go a.quitAll()
 		} else {
 			a.window.Hide()
@@ -461,15 +461,17 @@ func main() {
 		config.TraceStartup("desktop", "application-started")
 		go func() {
 			result := <-targetReady
+			<-windowReady
 			if result.err != nil {
 				a.window.SetHTML("<html><body style='background:#141416;color:#eee;font-family:system-ui'>Unable to start Tako: " + html.EscapeString(result.err.Error()) + "</body></html>")
 				return
 			}
 			config.TraceStartup("desktop", "ui-navigate")
-			a.window.SetURL(result.target)
+			a.window.SetURL(desktopTarget(result.target, a.bridgeToken))
+			config.TraceStartup("desktop", "ui-navigation-dispatched")
 		}()
 		if !smoke {
-			a.tray = startWindowsTray(a.showWindow, a.handleNotificationClick, a.quitAll)
+			a.tray = startDesktopTray(a)
 		}
 	})
 	if err := desktop.Run(); err != nil {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -28,9 +29,18 @@ func TestNativeBridgeOnlyAcceptsTrustedLoopbackOrigins(t *testing.T) {
 }
 
 func TestWails3RawBridgeRejectsUnsafeLinksAndForeignFrames(t *testing.T) {
-	a := &App{}
+	a := &App{bridgeToken: newDesktopBridgeToken()}
 	w := &bridgeWindow{result: make(chan string, 2)}
 	request := `tako:desktop:{"id":"test-1","method":"OpenURL","args":["javascript:alert(1)"]}`
+	if runtime.GOOS == "linux" {
+		a.nativeMessage(w, "tako-linux:invalid:"+request, &application.OriginInfo{Origin: "http://localhost:47821/"})
+		select {
+		case <-w.result:
+			t.Fatal("invalid token reached native bridge")
+		default:
+		}
+		request = "tako-linux:" + a.bridgeToken + ":" + request
+	}
 	a.nativeMessage(w, request, &application.OriginInfo{Origin: "https://hub.example", TopOrigin: "http://localhost:47821/"})
 	select {
 	case <-w.result:

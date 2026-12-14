@@ -19,6 +19,7 @@
     "build:force": "node ./scripts/run-powershell.mjs ./scripts/build-all.ps1 -Force",
     "build:go": "node ./scripts/run-powershell.mjs ./scripts/build-all.ps1 -SkipUI",
     "build:desktop": "node ./scripts/run-powershell.mjs ./scripts/build-all.ps1 -SkipUI",
+    "build:desktop:linux": "sh ./scripts/build-desktop-linux.sh",
     "build:cli": "node ./scripts/run-powershell.mjs ./scripts/build-all.ps1 -SkipUI -SkipDesktop -IncludeCLI",
     "build:win": "node ./scripts/run-powershell.mjs ./scripts/build-all.ps1 -Installer",
     "build:clean": "node ./scripts/run-powershell.mjs ./scripts/build-all.ps1 -Clean",
