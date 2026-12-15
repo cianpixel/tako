@@ -99,7 +99,9 @@ exit 0
     assert.equal(reinstall.status, 0, reinstall.stderr);
     assert.doesNotMatch(reinstall.stdout, /Admin Password/);
     assert.deepEqual(fs.readFileSync(path.join(hub, 'data', 'hub.sqlite')), database);
-    fs.writeFileSync(path.join(hub, 'tako-hub'), 'previous binary');
+    const previous = path.join(dir, 'previous-binary');
+    fs.writeFileSync(previous, 'previous binary');
+    fs.renameSync(previous, path.join(hub, 'tako-hub'));
     const failure = run({ MOCK_EXISTING: '1', MOCK_FAIL_RESTART: '1' });
     assert.notEqual(failure.status, 0);
     assert.equal(fs.readFileSync(path.join(hub, 'tako-hub'), 'utf8'), 'previous binary');

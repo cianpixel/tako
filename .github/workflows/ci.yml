@@ -325,7 +325,7 @@ jobs:
           pnpm build:desktop:linux
           node scripts/build-hub-linux-binary.mjs
           node --test apps/hub/tests/*.test.mjs scripts/*.test.mjs deploy/cloudflare-hub/*.test.mjs
-          TAKO_TEST_HUB_BINARY=output/linux-amd64/tako-hub node --test scripts/install.test.mjs
+          sudo env "PATH=$PATH" TAKO_TEST_HUB_BINARY=output/linux-amd64/tako-hub node --test scripts/install.test.mjs
           go test ./...
           go vet ./...
           (cd apps/desktop && go test -tags production ./... && go vet -tags production ./...)

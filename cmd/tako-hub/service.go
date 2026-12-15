@@ -12,6 +12,10 @@ import (
 
 const serviceName = "tako-hub.service"
 
+func hubServicePath() string {
+	return filepath.Join(envOr("TAKO_HUB_SERVICE_DIR", "/etc/systemd/system"), serviceName)
+}
+
 func hubService(args []string) error {
 	if runtime.GOOS != "linux" {
 		return errors.New("Hub service management requires Linux with systemd")
@@ -46,7 +50,7 @@ func hubService(args []string) error {
 		return run("status", "--no-pager", serviceName)
 	}
 	if action == "install" {
-		unitPath := "/etc/systemd/system/" + serviceName
+		unitPath := hubServicePath()
 		_, err := os.Lstat(unitPath)
 		if err == nil {
 			fmt.Println("Existing Hub service retained.")
@@ -64,17 +68,22 @@ func hubService(args []string) error {
 			if strings.ContainsAny(executable, "\n\r\x00\"") {
 				return errors.New("invalid executable path")
 			}
-			dataDir := "/var/lib/tako-hub"
+			dataDir := filepath.Join(envOr("TAKO_HUB_INSTALL_DIR", "/opt/tako-hub"), "data")
+			dbPath := filepath.Join(dataDir, "hub.sqlite")
 			if err = os.MkdirAll(dataDir, 0700); err != nil {
 				return err
 			}
-			init := exec.Command(executable, "--init-admin", "--db", filepath.Join(dataDir, "hub.sqlite"))
+			init := exec.Command(executable, "--init-admin", "--db", dbPath)
 			init.Stdin, init.Stdout, init.Stderr = os.Stdin, os.Stdout, os.Stderr
 			if err = init.Run(); err != nil {
 				return fmt.Errorf("administrator initialization failed: %w", err)
 			}
-			escaped := strings.ReplaceAll(executable, "%", "%%")
-			unit := fmt.Sprintf("[Unit]\nDescription=Tako Hub\nAfter=network.target\n\n[Service]\nType=simple\nExecStart=:\"%s\" --db /var/lib/tako-hub/hub.sqlite\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n", escaped)
+			if strings.ContainsAny(dbPath, "\n\r\x00\"") {
+				return errors.New("invalid database path")
+			}
+			escapedExecutable := strings.ReplaceAll(executable, "%", "%%")
+			escapedDB := strings.ReplaceAll(dbPath, "%", "%%")
+			unit := fmt.Sprintf("[Unit]\nDescription=Tako Hub\nAfter=network.target\n\n[Service]\nType=simple\nEnvironment=\"TAKO_HUB_DB=%s\"\nExecStart=:\"%s\"\nRestart=on-failure\nRestartSec=5\n\n[Install]\nWantedBy=multi-user.target\n", escapedDB, escapedExecutable)
 			f, err := os.OpenFile(unitPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 			if err != nil {
 				return err
@@ -101,7 +110,7 @@ func hubService(args []string) error {
 		if err := run("disable", "--now", serviceName); err != nil {
 			return err
 		}
-		unitPath := "/etc/systemd/system/" + serviceName
+		unitPath := hubServicePath()
 		if info, err := os.Lstat(unitPath); err == nil && info.Mode().IsRegular() {
 			if err = os.Remove(unitPath); err != nil {
 				return err

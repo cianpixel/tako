@@ -115,11 +115,10 @@ fi
 command -v systemctl >/dev/null 2>&1 || { echo "systemd is required." >&2; exit 1; }
 fragment=$(systemctl show tako-hub.service --property=FragmentPath --value) || { echo "A running systemd service manager is required." >&2; exit 1; }
 install_dir=${TAKO_HUB_INSTALL_DIR:-/opt/tako-hub}
-service_dir=${TAKO_HUB_SERVICE_DIR:-/etc/systemd/system}
 case "$install_dir" in /*) ;; *) echo "Hub installation path must be absolute." >&2; exit 1 ;; esac
 if [ -n "$fragment" ]; then
   unit=$(systemctl show tako-hub.service --property=ExecStart --value)
-  case "$unit" in *"$install_dir/start.sh"*) ;; *) echo "Existing Hub service uses another path; migrate it manually." >&2; exit 1 ;; esac
+  case "$unit" in *"$install_dir/start.sh"*|*"$install_dir/tako-hub"*) ;; *) echo "Existing Hub service uses another path; migrate it manually." >&2; exit 1 ;; esac
 fi
 mkdir -p "$install_dir/data"
 chmod 755 "$file"
@@ -144,28 +143,7 @@ exec ./tako-hub --listen "${TAKO_HUB_LISTEN:-0.0.0.0:8088}" --db "${TAKO_HUB_DB:
 EOF
   chmod 755 "$install_dir/start.sh"
 fi
-if [ -z "$fragment" ]; then
-  "$target" --init-admin --db "$install_dir/data/hub.sqlite"
-  cat > "$service_dir/tako-hub.service" <<EOF
-[Unit]
-Description=Tako Hub
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=$install_dir
-ExecStart=/bin/sh $install_dir/start.sh
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-  systemctl daemon-reload
-else
-  echo "Existing Hub service found. Its database and administrator password are unchanged."
-fi
-systemctl enable tako-hub.service
+TAKO_HUB_INSTALL_DIR="$install_dir" "$target" service install
 systemctl restart tako-hub.service
 systemctl is-active --quiet tako-hub.service
 command_dir=${TAKO_HUB_COMMAND_DIR:-/usr/local/bin}

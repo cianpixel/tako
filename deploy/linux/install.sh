@@ -8,7 +8,6 @@ fi
 
 source_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 install_dir=${TAKO_HUB_INSTALL_DIR:-/opt/tako-hub}
-service_file=/etc/systemd/system/tako-hub.service
 
 if [ ! -f "$source_dir/tako-hub" ] || [ ! -f "$source_dir/start.sh" ]; then
   echo "tako-hub and start.sh must be beside install.sh" >&2
@@ -30,22 +29,6 @@ if [ -f "$source_dir/LICENSE" ]; then
   install -m 644 "$source_dir/LICENSE" "$install_dir/LICENSE"
 fi
 
-cat > "$service_file" <<EOF
-[Unit]
-Description=Tako Hub
-After=network.target
-
-[Service]
-Type=simple
-WorkingDirectory=$install_dir
-ExecStart=/bin/sh $install_dir/start.sh
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-systemctl daemon-reload
-systemctl enable --now tako-hub
+TAKO_HUB_INSTALL_DIR="$install_dir" "$install_dir/tako-hub" service install
+systemctl restart tako-hub
 echo "Tako Hub installed and started. Check logs with: journalctl -u tako-hub -f"
