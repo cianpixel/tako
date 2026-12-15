@@ -59,7 +59,10 @@ jobs:
                 --jq '.artifacts[] | select(.expired == false) | .name')
               windows="Tako-${RELEASE_TAG#v}-amd64-setup.exe"
               linux="Tako-${RELEASE_TAG#v}-linux-amd64.tar.gz"
-              if grep -Fxq -- "$windows" <<< "$artifacts" && grep -Fxq -- "$linux" <<< "$artifacts"; then
+              deb="Tako-${RELEASE_TAG#v}-linux-amd64.deb"
+              cli="Tako-${RELEASE_TAG#v}-linux-amd64-cli.tar.gz"
+              if grep -Fxq -- "$windows" <<< "$artifacts" && grep -Fxq -- "$linux" <<< "$artifacts" && \
+                 grep -Fxq -- "$deb" <<< "$artifacts" && grep -Fxq -- "$cli" <<< "$artifacts"; then
                 echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
               fi
               exit 0
@@ -336,13 +339,39 @@ jobs:
           mkdir -p dist/linux-desktop
           install -m 755 output/linux-desktop/tako dist/linux-desktop/tako
           install -m 644 LICENSE docs/ubuntu.md dist/linux-desktop/
-          tar -C dist/linux-desktop -czf "dist/Tako-${version}-linux-amd64.tar.gz" tako LICENSE ubuntu.md
+          pnpm package:linux
+          dpkg-deb --info "dist/Tako-${version}-linux-amd64.deb"
+          test "$(dpkg-deb -f "dist/Tako-${version}-linux-amd64.deb" Version)" = "$version"
+          dpkg-deb -x "dist/Tako-${version}-linux-amd64.deb" dist/deb-check
+          test -x dist/deb-check/usr/bin/tako
+          test -f dist/deb-check/usr/share/applications/tako.desktop
+          cp -R dist/deb-check/usr/share/doc/tako/notices dist/linux-desktop/notices
+          tar -C dist/linux-desktop -czf "dist/Tako-${version}-linux-amd64.tar.gz" tako LICENSE ubuntu.md notices
+          mkdir -p dist/cli-check
+          tar -xzf "dist/Tako-${version}-linux-amd64-cli.tar.gz" -C dist/cli-check
+          test "$(dist/cli-check/tako-cli --version)" = "tako ${version} (linux/amd64)"
           sha256sum "dist/Tako-${version}-linux-amd64.tar.gz"
 
       - name: Upload Linux desktop
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: dist/Tako-*-linux-amd64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Ubuntu package
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Tako-*-linux-amd64.deb
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux CLI
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Tako-*-linux-amd64-cli.tar.gz
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -382,6 +411,24 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
 
+      - name: Download verified Ubuntu package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Tako-*-linux-amd64.deb
+          path: dist
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
+
+      - name: Download verified Linux CLI
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Tako-*-linux-amd64-cli.tar.gz
+          path: dist
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
+
       - name: Publish release with installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -393,6 +440,10 @@ jobs:
           version="${RELEASE_TAG#v}"
           installer="dist/Tako-${version}-amd64-setup.exe"
           linux="dist/Tako-${version}-linux-amd64.tar.gz"
+          deb="dist/Tako-${version}-linux-amd64.deb"
+          cli="dist/Tako-${version}-linux-amd64-cli.tar.gz"
           test -f "$installer"
           test -f "$linux"
-          gh release create "$RELEASE_TAG" "$installer" "$linux" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag
+          test -f "$deb"
+          test -f "$cli"
+          gh release create "$RELEASE_TAG" "$installer" "$linux" "$deb" "$cli" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag

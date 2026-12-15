@@ -1,5 +1,16 @@
 # Tako desktop on Ubuntu
 
+## Install the desktop package
+
+On Ubuntu 24.04 or newer (amd64), download the `.deb` from GitHub Releases:
+
+```sh
+sudo apt install ./Tako-VERSION-linux-amd64.deb
+```
+
+Open Tako from the application menu or run `tako`. Remove the package with
+`sudo apt remove tako`; the user data in `~/.tako` is kept.
+
 ## Run the release archive
 
 The CI release archive targets Ubuntu 24.04 or newer on amd64. Install the
@@ -24,6 +35,66 @@ pnpm install --frozen-lockfile
 pnpm build:desktop:linux
 ./output/linux-desktop/tako
 ```
+
+`pnpm package:linux` builds the Ubuntu `.deb` and the headless CLI archive
+after the desktop build. It requires `dpkg-deb` and Linux amd64.
+
+## Ubuntu server without a graphical desktop
+
+Download the `Tako-VERSION-linux-amd64-cli.tar.gz` release archive. It contains
+the CLI and the embedded workspace UI, and does not require GTK or WebKit.
+Install it for your Linux user and start the daemon in the foreground:
+
+```sh
+tar -xzf Tako-VERSION-linux-amd64-cli.tar.gz
+mkdir -p ~/.local/bin
+install -m 755 tako-cli ~/.local/bin/tako-cli
+~/.local/bin/tako-cli daemon start
+```
+
+In another SSH session, `~/.local/bin/tako-cli daemon status`,
+`~/.local/bin/tako-cli tui`, and `~/.local/bin/tako-cli daemon stop` work
+without a graphical desktop. Install agent CLIs such as Codex separately on
+the server and authenticate them as the same user.
+
+To open the server workspace from your computer, create an SSH tunnel on your
+computer, keeping it open:
+
+```sh
+ssh -L 47821:127.0.0.1:47821 user@your-server
+```
+
+In that SSH session run `~/.local/bin/tako-cli ui --print-url` and open the
+printed URL in your computer's browser. The URL contains a one-time login code;
+keep it private. The daemon listens on loopback by default.
+
+To run the daemon across logouts, a per-user systemd service can be created:
+
+```sh
+mkdir -p ~/.config/systemd/user
+cat > ~/.config/systemd/user/tako-daemon.service <<EOF
+[Unit]
+Description=Tako daemon
+After=network.target
+
+[Service]
+ExecStart=%h/.local/bin/tako-cli daemon start
+Environment=PATH=%h/.local/bin:%h/.local/node/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now tako-daemon
+```
+
+Use `systemctl --user status tako-daemon` and `journalctl --user -u tako-daemon -f`
+to inspect it. To keep the user service running when logged out, enable lingering
+with `sudo loginctl enable-linger "$USER"`. If the daemon was started in the
+foreground, stop it before starting the service. Add the directories containing
+your agent executables to `Environment=PATH` if they are installed elsewhere.
 
 The tray requires a desktop that supports StatusNotifierItem, such as a GNOME
 session with an AppIndicator extension. When no tray is available, closing the

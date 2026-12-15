@@ -73,6 +73,8 @@ server. `pnpm ui:dev` runs only that UI server.
 | `pnpm build:win` | Desktop application and Windows installer; requires NSIS |
 | `pnpm build:all` | Desktop application and optional `tako-cli.exe` |
 | `pnpm build:cli` | Headless CLI, `tako-cli.exe` |
+| `pnpm build:desktop:linux` | Linux desktop binary; run on Ubuntu |
+| `pnpm package:linux` | Ubuntu `.deb` and Linux headless CLI archive; run after the Linux desktop build |
 | `pnpm build:ui` | PC workspace UI embedded in the daemon |
 | `pnpm build:hub` | Independent Hub UI and Go server, `tako-hub.exe` |
 | `pnpm build:hub:botkeep` | Linux amd64 Hub and split upload packages |
@@ -82,9 +84,8 @@ bypasses the build cache. Bundled Microsoft ConPTY is the default; see
 [runtime options](internal/conptyruntime/README.md) for system ConPTY builds.
 Dependency verification and third-party notices are part of release packaging.
 
-GitHub CI runs `pnpm build:win` and uploads one
-`Tako-<version>-<arch>-setup.exe` file with bundled ConPTY. Third-party notices
-are included inside the installer; portable binaries and CLI packages are not uploaded.
+GitHub CI builds the Windows installer and Ubuntu amd64 desktop and CLI packages.
+See the [Ubuntu guide](docs/ubuntu.md) for installation and headless server usage.
 
 Launch `tako.exe` for the desktop application. The optional CLI has separate
 commands:

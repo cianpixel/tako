@@ -67,7 +67,7 @@ Usage:
   tako daemon start [--addr 127.0.0.1:47821] [--trusted-origin "*.ts.net"]
   tako daemon status [--json]
   tako daemon stop
-  tako ui                          Open local Web UI with one-time bootstrap auth
+  tako ui [--print-url]            Open the Web UI or print its one-time URL
   tako accounts list [--json]
   tako accounts add codex --name <name> [--device-auth]
   tako accounts import codex --home <path> [--name <name>]
@@ -134,7 +134,7 @@ func runDaemon(listenAddr string, trustedOrigins []string) error {
 }
 
 func cmdUI(args []string) {
-	useBrowser := hasFlag(args, "--browser") || hasFlag(args, "--web")
+	useBrowser := hasFlag(args, "--browser") || hasFlag(args, "--web") || hasFlag(args, "--print-url")
 	if !useBrowser {
 		if desktopBin := findDesktopBinary(); desktopBin != "" {
 			cmd := exec.Command(desktopBin)
@@ -158,6 +158,10 @@ func cmdUI(args []string) {
 		os.Exit(1)
 	}
 	openURL := fmt.Sprintf("http://%s/auth/bootstrap?code=%s", info.Addr, resp.Code)
+	if hasFlag(args, "--print-url") {
+		fmt.Println(openURL)
+		return
+	}
 	fmt.Printf("Opening Tako UI: http://%s\n", info.Addr)
 	openBrowser(openURL)
 }

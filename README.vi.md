@@ -47,13 +47,15 @@ pnpm dev
 | `pnpm build:win` | Ứng dụng desktop và bộ cài Windows; cần NSIS |
 | `pnpm build:all` | Ứng dụng desktop và CLI tùy chọn `tako-cli.exe` |
 | `pnpm build:cli` | CLI không có giao diện `tako-cli.exe` |
+| `pnpm build:desktop:linux` | Build ứng dụng desktop trên Ubuntu |
+| `pnpm package:linux` | Đóng gói `.deb` và CLI cho Linux sau khi build desktop |
 | `pnpm build:ui` | Giao diện workspace PC được nhúng vào daemon |
 | `pnpm build:hub` | Giao diện Hub độc lập và server Go `tako-hub.exe` |
 | `pnpm build:hub:botkeep` | Hub Linux amd64 và các gói upload được chia nhỏ |
 
 Build desktop sử dụng cache cho giao diện, tài nguyên và các thành phần đầu vào của bộ cài. `pnpm build:force` bỏ qua cache. Microsoft ConPTY đi kèm là lựa chọn mặc định; xem [tùy chọn runtime](internal/conptyruntime/README.md) để build với ConPTY của hệ thống. Việc kiểm tra dependency và thông báo bản quyền bên thứ ba là một phần của quá trình đóng gói bản phát hành.
 
-GitHub CI chạy `pnpm build:win` và upload một file `Tako-<version>-<arch>-setup.exe` có kèm ConPTY. Thông báo bản quyền bên thứ ba được đưa vào bộ cài; binary portable và gói CLI không được upload.
+GitHub CI build bộ cài Windows, gói desktop và CLI Ubuntu amd64. Xem [hướng dẫn Ubuntu](docs/ubuntu.md) để cài đặt và chạy trên máy chủ không có giao diện.
 
 Mở `tako.exe` để chạy ứng dụng desktop. CLI tùy chọn có các lệnh riêng:
 
