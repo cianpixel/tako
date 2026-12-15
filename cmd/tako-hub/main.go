@@ -25,6 +25,13 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "service" {
+		if err := hubService(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	version := flag.Bool("version", false, "Print the Hub version")
 	initAdmin := flag.Bool("init-admin", false, "Initialize the Hub administrator and exit")
 	defaultDB := filepath.Join(".", "tako-hub-data", "hub.sqlite")

@@ -81,12 +81,17 @@ port 8088 by default. Use an HTTPS reverse proxy with WebSocket support for
 remote access.
 
 ```sh
-sudo systemctl status tako-hub
-sudo systemctl start tako-hub
-sudo systemctl stop tako-hub
-sudo systemctl restart tako-hub
+takohub service status
+takohub service start
+takohub service stop
+takohub service restart
 sudo journalctl -u tako-hub -f
 ```
+
+Use `takohub service install` to enable the service and `takohub service uninstall`
+to stop and remove it while preserving Hub data. Commands request sudo when needed.
+For a Hub installed before the `takohub` command was added, update the Hub and
+run `sudo ln -s /opt/tako-hub/tako-hub /usr/local/bin/takohub` once.
 
 Sign in as administrator and open **Settings → Hub updates** to check for and
 install subsequent Hub updates. An existing service installed in a different

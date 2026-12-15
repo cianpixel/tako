@@ -168,6 +168,11 @@ fi
 systemctl enable tako-hub.service
 systemctl restart tako-hub.service
 systemctl is-active --quiet tako-hub.service
+command_dir=${TAKO_HUB_COMMAND_DIR:-/usr/local/bin}
+if [ ! -e "$command_dir/takohub" ] && [ ! -L "$command_dir/takohub" ]; then
+  mkdir -p "$command_dir"
+  ln -s "$target" "$command_dir/takohub"
+fi
 echo "Tako Hub is running on port 8088 by default."
-echo "Status: systemctl status tako-hub    Logs: journalctl -u tako-hub -f"
+echo "Status: takohub service status    Logs: journalctl -u tako-hub -f"
 echo "For remote access, configure an HTTPS reverse proxy with WebSocket support."

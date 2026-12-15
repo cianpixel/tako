@@ -85,12 +85,13 @@ exit 0
       browser_download_url: `https://github.com/cianpixel/tako/releases/download/v${version}/${name}`,
     }] }));
     const env = { ...process.env, PATH: bin + ':' + process.env.PATH, MOCK_RELEASE: release, MOCK_BINARY: binary,
-      TAKO_HUB_INSTALL_DIR: hub, TAKO_HUB_SERVICE_DIR: units, MOCK_FAILURE_FILE: path.join(dir, 'failed'),
+      TAKO_HUB_INSTALL_DIR: hub, TAKO_HUB_SERVICE_DIR: units, TAKO_HUB_COMMAND_DIR: path.join(dir, 'commands'), MOCK_FAILURE_FILE: path.join(dir, 'failed'),
       MOCK_APT_LOG: path.join(dir, 'apt.log'), MOCK_SYSTEMCTL_LOG: path.join(dir, 'systemctl.log') };
     const run = (extra = {}) => spawnSync('sh', [path.join(root, 'install.sh'), 'hub'], { env: { ...env, ...extra }, encoding: 'utf8' });
     const fresh = run();
     assert.equal(fresh.status, 0, fresh.stderr);
     assert.match(fresh.stdout, /Admin Password/);
+    assert.equal(fs.readlinkSync(path.join(env.TAKO_HUB_COMMAND_DIR, 'takohub')), path.join(hub, 'tako-hub'));
     assert.ok(fs.existsSync(path.join(hub, 'data', 'hub.sqlite')));
     assert.match(fs.readFileSync(path.join(units, 'tako-hub.service'), 'utf8'), /Restart=on-failure/);
     const database = fs.readFileSync(path.join(hub, 'data', 'hub.sqlite'));

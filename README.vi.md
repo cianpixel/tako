@@ -57,12 +57,19 @@ Hub được cài tại `/opt/tako-hub`, tự chạy qua systemd và mặc đị
 cổng 8088. Truy cập từ bên ngoài qua HTTPS reverse proxy hỗ trợ WebSocket.
 
 ```sh
-sudo systemctl status tako-hub
-sudo systemctl start tako-hub
-sudo systemctl stop tako-hub
-sudo systemctl restart tako-hub
+takohub service status
+takohub service start
+takohub service stop
+takohub service restart
 sudo journalctl -u tako-hub -f
 ```
+
+Dùng `takohub service install` để bật service và `takohub service uninstall`
+để dừng, gỡ service; dữ liệu Hub được giữ lại. Các lệnh thay đổi service sẽ
+tự yêu cầu sudo khi cần.
+
+Nếu Hub đã được cài trước khi có lệnh `takohub`, cập nhật Hub rồi chạy
+`sudo ln -s /opt/tako-hub/tako-hub /usr/local/bin/takohub` một lần.
 
 Sau khi đăng nhập quản trị, mở **Settings → Hub updates** để kiểm tra và cài
 bản Hub mới. Nếu đang dùng service Hub ở đường dẫn khác, cần chuyển đổi thủ

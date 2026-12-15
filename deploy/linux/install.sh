@@ -22,6 +22,10 @@ fi
 mkdir -p "$install_dir/data"
 install -m 755 "$source_dir/tako-hub" "$install_dir/tako-hub"
 install -m 755 "$source_dir/start.sh" "$install_dir/start.sh"
+if [ ! -e /usr/local/bin/takohub ] && [ ! -L /usr/local/bin/takohub ]; then
+  mkdir -p /usr/local/bin
+  ln -s "$install_dir/tako-hub" /usr/local/bin/takohub
+fi
 if [ -f "$source_dir/LICENSE" ]; then
   install -m 644 "$source_dir/LICENSE" "$install_dir/LICENSE"
 fi
