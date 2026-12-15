@@ -435,13 +435,16 @@ func (s *Store) ApproveDeviceCode(user *User, userCode, customDisplayName string
 		return nil, err
 	}
 
-	_, err = tx.Exec(`
+	result, err := tx.Exec(`
 		UPDATE hub_device_codes
 		SET status = 'approved', approved_host_id = ?, issued_raw_host_token = ?, approved_username = ?
-		WHERE user_code = ?
-	`, hostID, rawHostToken, user.Username, rec.UserCode)
+		WHERE user_code = ? AND status = 'pending' AND expires_at >= ?
+	`, hostID, rawHostToken, user.Username, rec.UserCode, now)
 	if err != nil {
 		return nil, err
+	}
+	if changed, err := result.RowsAffected(); err != nil || changed != 1 {
+		return nil, errors.New("device code already processed or expired")
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -481,7 +484,15 @@ func (s *Store) PollDeviceCode(rawDeviceCode string) (*DeviceCodeRecord, error) 
 	}
 	if rec.Status == "approved" && rec.IssuedHostToken != "" {
 		// One-time retrieval: scrub raw host token from staging row once delivered
-		_, _ = s.db.Exec(`UPDATE hub_device_codes SET issued_raw_host_token = '' WHERE device_code_hash = ?`, hash)
+		result, err := s.db.Exec(`UPDATE hub_device_codes SET issued_raw_host_token = '' WHERE device_code_hash = ? AND issued_raw_host_token = ?`, hash, rec.IssuedHostToken)
+		if err != nil {
+			return nil, err
+		}
+		if changed, err := result.RowsAffected(); err != nil {
+			return nil, err
+		} else if changed != 1 {
+			rec.IssuedHostToken = ""
+		}
 	}
 	return &rec, nil
 }

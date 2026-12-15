@@ -361,6 +361,22 @@
 .hub-flow > div {
   margin-bottom: 16px;
 }
+.hub-link-card {
+  padding: 16px;
+  border-radius: 16px;
+  background: #262626;
+}
+.hub-link-card > * + * { margin-top: 16px; }
+.hub-link-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #383838;
+  color: #e5e5e5;
+}
 .hub-settings-section {
   margin-bottom: 16px;
 }
@@ -921,8 +937,17 @@
 .hub-update-content strong { font-size: 15px; }
 .hub-update-content small { color: #acacac; line-height: 1.5; }
 .hub-update-content a { color: #8ab4ff; text-decoration: underline; }
-.hub-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.hub-update-actions .hub-button { width: auto; }
+.hub-update-actions { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
+.hub-update-actions .hub-button {
+  flex: 1 1 180px;
+  background: #3a3a3a;
+  padding: 10px 16px;
+}
+.hub-update-actions .hub-primary { background: #e5e5e5; }
+@media (min-width: 700px) {
+  .hub-update-actions { flex: 0 1 auto; }
+  .hub-update-actions .hub-button { flex: 0 1 auto; }
+}
 .hub-home-tabs button {
   position: relative;
   flex: 1;
@@ -1729,4 +1754,8 @@
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }
+}
+
+@media (min-width: 900px) {
+  .hub-link-card { max-width: 720px; }
 }

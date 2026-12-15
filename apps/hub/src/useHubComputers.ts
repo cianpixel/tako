@@ -266,13 +266,16 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
     if (hostKey) void refresh();
   }, [hostKey, refresh]);
   useEffect(() => {
+    let resuming = false;
     const resume = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !resuming) {
+        resuming = true;
         void Promise.all(
           [...clients.current.values()].map((entry) => entry.client.checkConnection()),
         )
           .then(() => refresh())
-          .catch(() => {});
+          .catch(() => {})
+          .finally(() => { resuming = false; });
       }
     };
     document.addEventListener('visibilitychange', resume);

@@ -494,10 +494,10 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
       >
         {/* Device Link Approval Card (?link=ABCD-1234) */}
         {pendingLinkCode && user && (
-          <div className="rounded-xl border border-emerald-500/35 bg-[var(--bg-surface)] p-5 space-y-4 shadow-xl">
+          <div className="hub-link-card">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-300">
+                <div className="hub-link-icon">
                   <Computer className="w-5 h-5" />
                 </div>
                 <div>
@@ -506,7 +506,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
                   </h2>
                   <p className="text-xs text-[#a3a3a3]">
                     Code{' '}
-                    <span className="font-mono text-emerald-300 font-semibold">
+                    <span className="font-mono text-[#e5e5e5] font-semibold">
                       {pendingLinkCode}
                     </span>
                   </p>
@@ -515,7 +515,8 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
               <button
                 type="button"
                 onClick={clearLinkParam}
-                className="p-1 text-[#8a8a8a] hover:text-white cursor-pointer"
+                className="hub-icon-button"
+                aria-label="Dismiss computer link request"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -549,8 +550,9 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[11px] text-[#a3a3a3]">Display Name on Hub</label>
+                  <label htmlFor="hub-link-display-name" className="text-[11px] text-[#a3a3a3]">Display Name on Hub</label>
                   <input
+                    id="hub-link-display-name"
                     type="text"
                     value={linkDisplayName}
                     onChange={(e) => setLinkDisplayName(e.target.value)}
@@ -570,7 +572,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
                   <button
                     type="submit"
                     disabled={linkBusy}
-                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-[#09150e] font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
+                    className="hub-button hub-primary"
                   >
                     {linkBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                     Approve & Link PC

@@ -46,8 +46,8 @@ function DesktopConnection({ children }: { children: React.ReactNode }) {
   React.useEffect(() => { if (window.takoDesktop) connect(); }, [connect]);
   if (state === 'ready') return children;
   const vi = /^vi\b/i.test(navigator.language);
-  return <div className="flex h-screen items-center justify-center bg-[#141414] text-[#ddd]">
-    <div className="max-w-sm px-6 text-sm" role="status" aria-live="polite">
+  return <div style={{ display: 'grid', placeItems: 'center', height: '100vh', background: '#0a0a0a', color: '#acacac', font: '13px system-ui' }}>
+    <div role="status" aria-live="polite">
       {state === 'connecting' ? (vi ? 'Đang kết nối với Tako…' : 'Connecting to Tako…') : <>
         <p>{vi ? 'Không thể kết nối với Tako.' : 'Could not connect to Tako.'}</p>
         <button type="button" onClick={connect} className="mt-3 rounded bg-white px-3 py-1.5 text-[#171717]">{vi ? 'Thử lại' : 'Try again'}</button>

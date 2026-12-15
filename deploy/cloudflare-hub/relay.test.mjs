@@ -181,6 +181,46 @@ test('public config works without a host; only the Hub administrator can save pe
   assert.equal((await result.json()).is_admin, true);
 });
 
+test('client signaling rejects an untrusted browser origin before authentication', async () => {
+ const env={DB:{prepare(){return {bind(){return this},first:async()=>({cnt:1})}}}};
+ for (const origin of ['https://attacker.example', 'null', 'https://hub.test.attacker.example']) {
+  const req = new Request('https://hub.test/api/hub/v1/ws/signal', {headers:{Origin:origin}});
+  const response = await Worker.fetch(req,env);
+  assert.equal(response.status,403,origin);
+ }
+});
+
+test('simultaneous device polls deliver the host token only once', async () => {
+ let staged='thk_secret';
+ let reads=0, release;
+ const bothRead = new Promise(resolve => { release = resolve; });
+ const env={DB:{prepare(sql){return {
+  args:[],bind(...args){this.args=args;return this},
+  async first(){
+   if(sql.includes('COUNT(*)'))return {cnt:1};
+   if(sql.includes('FROM hub_device_codes')){
+    const token=staged;
+    if(++reads===2) release();
+    await bothRead;
+    return {status:'approved',approved_host_id:'pc',issued_raw_host_token:token,approved_username:'admin',expires_at:Date.now()+60000};
+   }
+   return null;
+  },
+  async run(){
+   if(sql.startsWith('UPDATE hub_device_codes SET issued_raw_host_token')) {
+    const claimed=staged!=='' && staged===this.args[1];
+    if(claimed) staged='';
+    return {meta:{changes:claimed?1:0}};
+   }
+   return {meta:{changes:0}};
+  }
+ };}}};
+ const request=()=>Worker.fetch(new Request('https://hub.test/api/hub/v1/device/poll',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({device_code:'test'})}),env);
+ const responses=await Promise.all([request(),request()]);
+ const values=await Promise.all(responses.map(response=>response.json()));
+ assert.equal(values.filter(value=>value.host_token==='thk_secret').length,1);
+});
+
 test('GitHub accounts can set a password and linked sessions require it for changes', async () => {
   const user = { id: 'user-id', username: 'github-user', github_login: 'github-user', password_hash: '', created_at: 1 };
   const env = { DB: { prepare(sql) { return {
@@ -237,6 +277,20 @@ test('client handshake advertises the actual host capability and Hub policy',asy
   assert.equal((await room.fetch(new Request('https://do.internal/client'))).status,101);
   assert.equal(sent[0].relay_supported,false);assert.deepEqual(sent[0].relay_settings,policy);
  }finally{globalThis.Response=originalResponse;globalThis.WebSocketPair=originalPair;}
+});
+
+test('host replacement closes stale clients so they can reconnect', async () => {
+ const originalResponse=globalThis.Response, originalPair=globalThis.WebSocketPair;
+ const {room,host,a,b}=fixture();
+ globalThis.WebSocketPair=class { constructor(){return {0:{},1:{serializeAttachment(){}}};} };
+ globalThis.Response=class extends originalResponse{constructor(body,options){if(options?.status===101)return {status:101};super(body,options);}};
+ room.ctx.acceptWebSocket=()=>{};
+ try {
+  assert.equal((await room.fetch(new Request('https://do.internal/host'))).status,101);
+  assert.equal(host.closeCode,1001);
+  assert.equal(a.closeCode,1012);
+  assert.equal(b.closeCode,1012);
+ } finally { globalThis.Response=originalResponse; globalThis.WebSocketPair=originalPair; }
 });
 
 

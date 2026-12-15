@@ -552,16 +552,17 @@ async function handleHubFetch(req, env) {
       const rawHostTok = randomToken('thk_', 32);
       const name = (body.display_name || '').trim() || rec.hostname || 'My Computer';
       const now = Date.now();
-      await env.DB.batch([
+      const results = await env.DB.batch([
+        env.DB.prepare(
+          `UPDATE hub_device_codes SET status='approved', approved_host_id=?, issued_raw_host_token=?, approved_username=? WHERE user_code=? AND status='pending' AND expires_at>=?`,
+        ).bind(hostId, rawHostTok, auth.user.username, uc, now),
         env.DB.prepare(
           `INSERT INTO hub_hosts (id, user_id, name, hostname, os, arch, version, public_key, token_hash, last_seen_at, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM hub_device_codes WHERE user_code=? AND issued_raw_host_token=?)
            ON CONFLICT(id) DO UPDATE SET name=excluded.name, hostname=excluded.hostname, os=excluded.os, arch=excluded.arch, version=excluded.version, public_key=excluded.public_key, token_hash=excluded.token_hash, last_seen_at=excluded.last_seen_at`,
-        ).bind(hostId, auth.user.id, name, rec.hostname, rec.os, rec.arch, rec.version, rec.public_key, await sha256Hex(rawHostTok), now, now),
-        env.DB.prepare(
-          `UPDATE hub_device_codes SET status='approved', approved_host_id=?, issued_raw_host_token=?, approved_username=? WHERE user_code=?`,
-        ).bind(hostId, rawHostTok, auth.user.username, uc),
+        ).bind(hostId, auth.user.id, name, rec.hostname, rec.os, rec.arch, rec.version, rec.public_key, await sha256Hex(rawHostTok), now, now, uc, rawHostTok),
       ]);
+      if (results[0].meta?.changes !== 1) return errResp(400, 'APPROVE_FAILED', 'device code already processed or expired');
       return jsonResp({ host: { id: hostId, name, hostname: rec.hostname, os: rec.os, arch: rec.arch } }, 200, corsHeaders);
     }
 
@@ -576,7 +577,8 @@ async function handleHubFetch(req, env) {
       if (!rec) return errResp(404, 'NOT_FOUND', 'unknown device code');
       if (Date.now() > Number(rec.expires_at)) return jsonResp({ status: 'expired' }, 200, corsHeaders);
       if (rec.status === 'approved' && rec.issued_raw_host_token) {
-        await env.DB.prepare("UPDATE hub_device_codes SET issued_raw_host_token = '' WHERE device_code_hash = ?").bind(hash).run();
+        const claimed = await env.DB.prepare("UPDATE hub_device_codes SET issued_raw_host_token = '' WHERE device_code_hash = ? AND issued_raw_host_token = ?").bind(hash, rec.issued_raw_host_token).run();
+        if (claimed.meta?.changes !== 1) rec.issued_raw_host_token = '';
       }
       return jsonResp(
         {
@@ -617,7 +619,8 @@ async function handleHubFetch(req, env) {
       const invHash = await sha256Hex(body.invite_token || '');
       const inv = await env.DB.prepare('SELECT host_id, expires_at FROM hub_invites WHERE token_hash = ?').bind(invHash).first();
       if (!inv) return errResp(401, 'INVALID_INVITE', 'invalid or already used QR invite');
-      await env.DB.prepare('DELETE FROM hub_invites WHERE token_hash = ?').bind(invHash).run();
+      const consumed = await env.DB.prepare('DELETE FROM hub_invites WHERE token_hash = ?').bind(invHash).run();
+      if (consumed.meta?.changes !== 1) return errResp(401, 'INVALID_INVITE', 'invalid or already used QR invite');
       if (Date.now() > Number(inv.expires_at)) return errResp(401, 'INVALID_INVITE', 'QR invite expired');
 
       const host = await env.DB.prepare(
@@ -737,6 +740,17 @@ async function handleHubFetch(req, env) {
     }
 
     if (p === '/api/hub/v1/ws/signal') {
+      if (origin) {
+        let allowed = false;
+        try {
+          const parsed = new URL(origin);
+          allowed = (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+            !parsed.username && !parsed.password && parsed.pathname === '/' && !parsed.search && !parsed.hash &&
+            (parsed.host.toLowerCase() === url.host.toLowerCase() ||
+              env.TAKO_HUB_CORS_ORIGIN === '*' || env.TAKO_HUB_CORS_ORIGIN?.toLowerCase() === origin.toLowerCase());
+        } catch {}
+        if (!allowed) return errResp(403, 'INVALID_ORIGIN', 'WebSocket origin is not allowed');
+      }
       const hostId = (url.searchParams.get('host_id') || '').trim();
       const resumeTok = (url.searchParams.get('resume_token') || '').trim();
       const auth = await currentUser(req, env);
@@ -816,6 +830,13 @@ export class TakoHostSignalRoom {
     }
 
     if (url.pathname === '/host') {
+      if (this.getHostSocket()) {
+        for (const socket of this.ctx.getWebSockets()) {
+          if (socket.deserializeAttachment()?.role === 'client') {
+            try { socket.close(1012, 'host reconnected'); } catch {}
+          }
+        }
+      }
       for (const old of this.ctx.getWebSockets('host')) {
         try {
           old.close(1001, 'replaced');

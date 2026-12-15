@@ -713,11 +713,23 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	if prev := s.hosts[host.ID]; prev != nil {
-		_ = prev.ws.Close(websocket.StatusGoingAway, "replaced by newer host connection")
+	prev := s.hosts[host.ID]
+	var staleClients []*activeSignalClient
+	if prev != nil {
+		for _, client := range s.signalSessions {
+			if client.hostID == host.ID {
+				staleClients = append(staleClients, client)
+			}
+		}
 	}
 	s.hosts[host.ID] = hc
 	s.mu.Unlock()
+	if prev != nil {
+		_ = prev.ws.CloseNow()
+	}
+	for _, client := range staleClients {
+		_ = client.ws.CloseNow()
+	}
 	s.Store.TouchHostSeen(host.ID, "")
 
 	defer func() {
@@ -778,6 +790,10 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
+	if !s.allowedSignalOrigin(r) {
+		writeHubErr(w, http.StatusForbidden, "INVALID_ORIGIN", "WebSocket origin is not allowed")
+		return
+	}
 	hostID := strings.TrimSpace(r.URL.Query().Get("host_id"))
 	resumeToken := strings.TrimSpace(r.URL.Query().Get("resume_token"))
 	userID := ""
@@ -819,6 +835,11 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
+	if s.hosts[hostID] != hc {
+		s.mu.Unlock()
+		_ = conn.CloseNow()
+		return
+	}
 	s.signalSessions[sessionID] = sc
 	s.mu.Unlock()
 
@@ -883,6 +904,21 @@ func (s *Server) handleClientSignalWS(w http.ResponseWriter, r *http.Request) {
 			_ = curHost.SendJSON(ctx, env)
 		}
 	}
+}
+
+func (s *Server) allowedSignalOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Host == "" {
+		return false
+	}
+	if strings.EqualFold(parsed.Host, r.Host) {
+		return true
+	}
+	return s.Cfg.CORSOrigin != "" && (s.Cfg.CORSOrigin == "*" || strings.EqualFold(s.Cfg.CORSOrigin, origin))
 }
 
 func hubAssetContentType(p string) string {

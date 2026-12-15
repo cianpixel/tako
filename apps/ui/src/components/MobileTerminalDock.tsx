@@ -698,7 +698,10 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setMoreKeysOpen(true)}
+          onClick={() => {
+            onDismissKeyboard();
+            setMoreKeysOpen(true);
+          }}
           aria-label={t('mobileMoreKeys.title', 'More keys')}
           className="h-8 min-w-[34px] px-[9px] rounded-[12px] bg-[#262626] active:opacity-70 text-[#fafafa] shrink-0 inline-flex items-center justify-center transition-opacity"
         >

@@ -267,8 +267,8 @@ export const RemotePanel: React.FC = () => {
             </form>
 
             {hubStatus?.pending_user_code && (
-              <div className="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/[0.07] space-y-2 text-center">
-                <div className="text-[10px] uppercase tracking-wider text-emerald-300">
+              <div className="p-3 rounded-lg border border-white/[0.08] bg-[#1c1c1c] space-y-2 text-center">
+                <div className="text-[10px] uppercase tracking-wider text-[#a3a3a3]">
                   Waiting for Hub Approval
                 </div>
                 <div className="text-xl font-mono font-bold tracking-[0.2em] text-white">
