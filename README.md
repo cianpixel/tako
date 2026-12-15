@@ -58,8 +58,10 @@ are not included.
 
 ### Tako Hub on Ubuntu/Debian with systemd (amd64)
 
+Requires `curl`; the script installs `jq` if it is missing.
+
 ```sh
-sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" hub && rm -f "$tmp"
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sudo sh install.sh hub
 ```
 
 The first installation prints the administrator username and password in the
@@ -85,15 +87,17 @@ location must be migrated manually.
 Paste this in PowerShell and approve the Windows administrator prompt:
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ErrorActionPreference = 'Stop'; $p = Join-Path $env:TEMP ('tako-install-' + [guid]::NewGuid().ToString('N') + '.ps1'); Invoke-WebRequest 'https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-windows.ps1' -OutFile $p -UseBasicParsing; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p; Remove-Item -LiteralPath $p -Force
+irm https://raw.githubusercontent.com/cianpixel/tako/main/install.ps1 -OutFile install.ps1 -ErrorAction Stop; powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Open Tako from the Start menu. The installer handles the WebView2 runtime.
 
 ### Tako desktop on Ubuntu 24.04 or newer (amd64)
 
+Requires `curl`; the script installs `jq` if it is missing.
+
 ```sh
-sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" desktop && rm -f "$tmp"
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sudo sh install.sh desktop
 ```
 
 Open Tako from the application menu or run `tako`. The desktop package needs a

@@ -34,12 +34,12 @@ Các lệnh dưới đây tải bản phát hành ổn định mới nhất từ
 SHA-256 trước khi cài. Cần bản phát hành có đầy đủ gói tương ứng; thay đổi
 trong mã nguồn chưa được phát hành sẽ chưa xuất hiện trong bộ cài.
 
-### Tako Hub trên Ubuntu hoặc Linux có systemd (amd64)
+### Tako Hub trên Ubuntu/Debian có systemd (amd64)
 
-Dán một dòng sau vào terminal:
+Dán một dòng sau vào terminal (cần `curl`; script tự cài `jq` nếu thiếu):
 
 ```sh
-sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" hub && rm -f "$tmp"
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sudo sh install.sh hub
 ```
 
 Lần cài đầu sẽ in tên tài khoản và mật khẩu quản trị ngay trong terminal.
@@ -64,15 +64,17 @@ công; script sẽ không ghi đè service đó.
 Mở PowerShell, dán dòng sau và chấp thuận yêu cầu quyền quản trị của Windows:
 
 ```powershell
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ErrorActionPreference = 'Stop'; $p = Join-Path $env:TEMP ('tako-install-' + [guid]::NewGuid().ToString('N') + '.ps1'); Invoke-WebRequest 'https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-windows.ps1' -OutFile $p -UseBasicParsing; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p; Remove-Item -LiteralPath $p -Force
+irm https://raw.githubusercontent.com/cianpixel/tako/main/install.ps1 -OutFile install.ps1 -ErrorAction Stop; powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
 Mở Tako từ Start sau khi cài. Windows cần WebView2; bộ cài sẽ xử lý runtime.
 
 ### Tako desktop trên Ubuntu 24.04 trở lên (amd64)
 
+Cần `curl`; script tự cài `jq` nếu thiếu.
+
 ```sh
-sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" desktop && rm -f "$tmp"
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sudo sh install.sh desktop
 ```
 
 Mở Tako trong menu ứng dụng hoặc chạy `tako`. Gói desktop cần môi trường đồ họa;
