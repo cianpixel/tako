@@ -689,7 +689,7 @@ export default function App() {
     [workspaceKey, updateWorkspaceLayout],
   );
 
-  const [remoteTarget, setRemoteTarget] = useState<{terminalId?:string;sessionId?:string;projectId?:string;cwd?:string}|null>(null);
+  const [remoteTarget, setRemoteTarget] = useState<{terminalId?:string;sessionId?:string;projectId?:string;cwd?:string;fromNotification?:boolean}|null>(null);
   useEffect(() => {
     const open = (event: MessageEvent) => {
       if (window.parent===window || event.source!==window.parent || event.origin!==window.location.origin || event.data?.type!=='TAKO_OPEN_WORKSPACE' || event.data.hostId!==p2pSession.getState().host?.id) return;
@@ -704,6 +704,7 @@ export default function App() {
     const terminal=terminalsQ.data?.items.find(item=>target.terminalId?item.id===target.terminalId:item.resumed_session_id===target.sessionId);
     if(!terminal){
       if(target.sessionId)setResumeSessionId(target.sessionId);
+      else if (target.fromNotification) void showAlert({ title: 'Session unavailable', description: 'This terminal is no longer available on the computer.' });
       setRemoteTarget(null);
       return;
     }

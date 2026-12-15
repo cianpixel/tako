@@ -10,15 +10,19 @@ import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
 import android.view.WindowManager;
+import android.view.Gravity;
+import android.view.WindowInsets;
 import android.text.InputType;
 import android.webkit.PermissionRequest;
 import android.webkit.JsPromptResult;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
@@ -26,6 +30,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 import org.json.JSONArray;
@@ -41,23 +46,31 @@ public final class MainActivity extends Activity {
     private Uri hub;
     private PermissionRequest pendingCamera;
     private boolean foreground;
-    private String pendingNotification;
+    private ValueCallback<Uri[]> fileSelection;
+    private String pendingOpenHost;
+    private String pendingOpenTerminal;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().setStatusBarColor(Color.rgb(10, 10, 10));
         getWindow().setNavigationBarColor(Color.rgb(10, 10, 10));
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        if (Build.VERSION.SDK_INT >= 35) getWindow().setDecorFitsSystemWindows(false);
         web = new WebView(this);
         web.setBackgroundColor(Color.rgb(10, 10, 10));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        // The system picker grants access only to content URIs selected by the user.
+        settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (sameOrigin(Uri.parse(url))) deliverNotificationTarget();
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (sameOrigin(uri)) return false;
@@ -68,14 +81,39 @@ public final class MainActivity extends Activity {
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (fileSelection != null) fileSelection.onReceiveValue(null);
+                fileSelection = callback;
+                try {
+                    Intent intent = params.createIntent();
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(intent, 3);
+                    return true;
+                } catch (Exception failure) {
+                    fileSelection = null;
+                    callback.onReceiveValue(null);
+                    Toast.makeText(MainActivity.this, "No file picker is available.", Toast.LENGTH_SHORT).show();
+                    return true;
+                }
+            }
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                if ("tako:notification-settings".equals(message) && sameOrigin(Uri.parse(url))) {
+                    String action = defaultValue == null ? "status" : defaultValue;
+                    if ("enable".equals(action)) {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("notifications_chosen", true).putBoolean("notifications_enabled", true).apply();
+                        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
+                    } else if ("disable".equals(action)) {
+                        getPreferences(MODE_PRIVATE).edit().putBoolean("notifications_chosen", true).putBoolean("notifications_enabled", false).apply();
+                    } else if ("system".equals(action)) {
+                        Intent intent = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+                        try { startActivity(intent); } catch (Exception ignored) { startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName()))); }
+                    }
+                    result.confirm(notificationSettings());
+                    return true;
+                }
                 if (!"tako:agent-notification".equals(message) || !sameOrigin(Uri.parse(url))) return super.onJsPrompt(view, url, message, defaultValue, result);
                 result.confirm("");
-                if (!foreground || !("permission".equals(defaultValue) || "done".equals(defaultValue))) return true;
-                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                    pendingNotification = defaultValue;
-                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 2);
-                } else showAgentNotification(defaultValue);
+                if (foreground && getPreferences(MODE_PRIVATE).getBoolean("notifications_enabled", false) && getSystemService(NotificationManager.class).areNotificationsEnabled() && !notificationKind(defaultValue).isEmpty()) showAgentNotification(defaultValue);
                 return true;
             }
             @Override public void onPermissionRequest(PermissionRequest request) {
@@ -90,7 +128,19 @@ public final class MainActivity extends Activity {
             }
             @Override public void onPermissionRequestCanceled(PermissionRequest request) { if (pendingCamera == request) pendingCamera = null; }
         });
-        setContentView(web);
+        FrameLayout content = new FrameLayout(this);
+        content.setBackgroundColor(Color.rgb(10, 10, 10));
+        content.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        if (Build.VERSION.SDK_INT >= 35) {
+            content.setOnApplyWindowInsetsListener((view, insets) -> {
+                Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
+                view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
+                return WindowInsets.CONSUMED;
+            });
+        }
+        setContentView(content);
+        readNotificationIntent(getIntent());
         String saved = getPreferences(MODE_PRIVATE).getString("hub_origin", "");
         if (saved.isEmpty()) showHubAddress(false); else openHub(saved);
         checkForUpdates();
@@ -161,11 +211,20 @@ public final class MainActivity extends Activity {
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(pad, dp(12), pad, dp(4));
 
+        TextView title = new TextView(this);
+        title.setText("Connect to Tako Hub");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(18);
+        title.setTypeface(null, Typeface.BOLD);
+        content.addView(title);
+
         TextView description = new TextView(this);
         description.setText("Enter the address of your Tako Hub. You can change it later.");
         description.setTextColor(Color.rgb(172, 172, 172));
         description.setTextSize(14);
-        content.addView(description);
+        LinearLayout.LayoutParams descriptionParams = new LinearLayout.LayoutParams(-1, -2);
+        descriptionParams.topMargin = dp(8);
+        content.addView(description, descriptionParams);
 
         TextView label = new TextView(this);
         label.setText("Hub address");
@@ -194,18 +253,77 @@ public final class MainActivity extends Activity {
         inputParams.topMargin = dp(8);
         content.addView(input, inputParams);
 
-        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle("Connect to Tako Hub").setView(content).setPositiveButton("Connect", (d, which) -> openHub(input.getText().toString())).setCancelable(canCancel);
-        if (canCancel) dialog.setNegativeButton("Cancel", null);
-        AlertDialog shown = dialog.create();
-        shown.setOnShowListener(ignored -> {
-            shown.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.WHITE);
-            shown.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(Color.LTGRAY);
-        });
+        AlertDialog shown = new AlertDialog.Builder(this).setView(content).setCancelable(canCancel).create();
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, dp(48));
+        actionParams.topMargin = dp(20);
+        content.addView(actions, actionParams);
+        if (canCancel) {
+            TextView cancel = new TextView(this);
+            cancel.setText("Cancel");
+            cancel.setTextColor(Color.LTGRAY);
+            cancel.setTextSize(14);
+            cancel.setGravity(Gravity.CENTER);
+            cancel.setPadding(dp(16), 0, dp(16), 0);
+            cancel.setOnClickListener(view -> shown.dismiss());
+            actions.addView(cancel, new LinearLayout.LayoutParams(-2, -1));
+        }
+        TextView connect = new TextView(this);
+        connect.setText("Connect");
+        connect.setTextSize(14);
+        connect.setTypeface(null, Typeface.BOLD);
+        connect.setTextColor(Color.rgb(15, 15, 15));
+        connect.setGravity(Gravity.CENTER);
+        connect.setPadding(dp(20), 0, dp(20), 0);
+        GradientDrawable buttonBackground = new GradientDrawable();
+        buttonBackground.setColor(Color.rgb(240, 240, 240));
+        buttonBackground.setCornerRadius(dp(10));
+        connect.setBackground(buttonBackground);
+        connect.setOnClickListener(view -> { shown.dismiss(); openHub(input.getText().toString()); });
+        actions.addView(connect, new LinearLayout.LayoutParams(-2, dp(42)));
         shown.show();
+        GradientDrawable dialogBackground = new GradientDrawable();
+        dialogBackground.setColor(Color.rgb(31, 31, 31));
+        dialogBackground.setCornerRadius(dp(16));
+        shown.getWindow().setBackgroundDrawable(dialogBackground);
         shown.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
     }
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        readNotificationIntent(intent);
+        if (web != null && web.getProgress() == 100 && web.getUrl() != null && sameOrigin(Uri.parse(web.getUrl()))) deliverNotificationTarget();
+    }
+    private void readNotificationIntent(Intent intent) {
+        if (intent == null) return;
+        String host = intent.getStringExtra("notification_host");
+        String terminal = intent.getStringExtra("notification_terminal");
+        intent.removeExtra("notification_host");
+        intent.removeExtra("notification_terminal");
+        if (host != null && terminal != null && !host.isEmpty() && !terminal.isEmpty() && host.length() <= 150 && terminal.length() <= 150) {
+            pendingOpenHost = host;
+            pendingOpenTerminal = terminal;
+        }
+    }
+    private void deliverNotificationTarget() {
+        if (pendingOpenHost == null || pendingOpenTerminal == null) return;
+        String script = "window.takoNotificationTarget={hostId:" + JSONObject.quote(pendingOpenHost) + ",terminalId:" + JSONObject.quote(pendingOpenTerminal) + "};window.dispatchEvent(new Event('tako:notification-open'));";
+        pendingOpenHost = null;
+        pendingOpenTerminal = null;
+        web.evaluateJavascript(script, null);
+    }
+
+    @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 3 && fileSelection != null) {
+            fileSelection.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
+            fileSelection = null;
+        }
+    }
 
     @Override protected void onPause() {
         foreground = false;
@@ -226,22 +344,50 @@ public final class MainActivity extends Activity {
             else pendingCamera.deny();
             pendingCamera = null;
         }
-        if (requestCode == 2 && pendingNotification != null) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) showAgentNotification(pendingNotification);
-            pendingNotification = null;
-        }
+        if (requestCode == 2 && web != null) web.evaluateJavascript("window.dispatchEvent(new Event('tako:notification-settings-changed'))", null);
     }
-    private void showAgentNotification(String kind) {
+    private String notificationSettings() {
+        boolean chosen = getPreferences(MODE_PRIVATE).getBoolean("notifications_chosen", false);
+        boolean enabled = getPreferences(MODE_PRIVATE).getBoolean("notifications_enabled", false);
+        boolean allowed = getSystemService(NotificationManager.class).areNotificationsEnabled();
+        return (chosen ? "chosen" : "new") + ":" + (enabled ? "on" : "off") + ":" + (allowed ? "allowed" : "blocked");
+    }
+    private static String notificationKind(String value) {
+        if ("permission".equals(value) || "done".equals(value)) return value;
+        try { String kind = new JSONObject(value).optString("kind"); return "permission".equals(kind) || "done".equals(kind) ? kind : ""; }
+        catch (Exception ignored) { return ""; }
+    }
+    private static String notificationText(JSONObject data, String key, String fallback, int limit) {
+        String value = data.optString(key, fallback).replaceAll("[\\p{Cntrl}\\s]+", " ").trim();
+        if (value.isEmpty()) return fallback;
+        return value.length() > limit ? value.substring(0, limit) + "…" : value;
+    }
+    private void showAgentNotification(String payload) {
+        String kind = notificationKind(payload);
+        if (kind.isEmpty()) return;
+        JSONObject data;
+        try { data = new JSONObject(payload); } catch (Exception ignored) { data = new JSONObject(); }
+        String title = notificationText(data, "title", "Tako Hub", 100);
+        String body = notificationText(data, "body", "permission".equals(kind) ? "An agent needs your attention." : "An agent finished its work.", 180);
+        String host = notificationText(data, "host", "Tako Hub", 80);
+        String id = notificationText(data, "id", kind, 150);
+        String hostId = notificationText(data, "hostId", "", 150);
+        String terminalId = notificationText(data, "terminalId", "", 150);
         NotificationManager manager = getSystemService(NotificationManager.class);
         manager.createNotificationChannel(new NotificationChannel("agent-activity", "Agent activity", NotificationManager.IMPORTANCE_DEFAULT));
         Intent intent = new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        PendingIntent open = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        intent.putExtra("notification_host", hostId);
+        intent.putExtra("notification_terminal", terminalId);
+        PendingIntent open = PendingIntent.getActivity(this, id.hashCode(), intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         Notification notification = new Notification.Builder(this, "agent-activity")
             .setSmallIcon(android.R.drawable.stat_notify_more)
-            .setContentTitle("Tako Hub")
-            .setContentText("permission".equals(kind) ? "An agent needs your attention." : "An agent finished its work.")
+            .setContentTitle(title)
+            .setContentText(body)
+            .setSubText(host)
+            .setStyle(new Notification.BigTextStyle().bigText(body))
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open).setAutoCancel(true).build();
-        manager.notify("permission".equals(kind) ? 1 : 2, notification);
+        manager.notify(id, "permission".equals(kind) ? 1 : 2, notification);
     }
     @Override public void onBackPressed() {
         if (web.canGoBack()) web.goBack();
@@ -249,5 +395,5 @@ public final class MainActivity extends Activity {
             if (item == 0) showHubAddress(true); else finish();
         }).setNegativeButton("Cancel", null).show();
     }
-    @Override protected void onDestroy() { if (pendingCamera != null) pendingCamera.deny(); web.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (pendingCamera != null) pendingCamera.deny(); if (fileSelection != null) { fileSelection.onReceiveValue(null); fileSelection = null; } web.destroy(); super.onDestroy(); }
 }

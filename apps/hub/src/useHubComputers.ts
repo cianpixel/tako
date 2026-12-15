@@ -127,7 +127,7 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
           entry.events.onmessage = (event) => {
             try {
               const value = JSON.parse(event.data);
-              if (!value.replay && document.visibilityState === 'visible' && /TakoHubAndroid\/1\b/.test(navigator.userAgent) && (value.type === 'terminal.activity' || value.type === 'terminal.turn_completed')) {
+              if (!value.replay && document.visibilityState === 'visible' && /TakoHubAndroid\/[12]\b/.test(navigator.userAgent) && (value.type === 'terminal.activity' || value.type === 'terminal.turn_completed')) {
                 const terminal = value.payload;
                 const state = terminal?.activity_state;
                 if (terminal?.id && typeof state === 'string') {
@@ -135,7 +135,11 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
                   const previous = notificationStates.current.get(key);
                   notificationStates.current.set(key, state);
                   if (state !== previous && (state === 'permission' || (state === 'done' && previous === 'working'))) {
-                    window.prompt('tako:agent-notification', state);
+                    const workspace = String(terminal.cwd || '').split(/[\\/]/).filter(Boolean).pop() || 'Workspace';
+                    const agent = /\bagy\b|antigravity/i.test(`${terminal.title || ''} ${terminal.command || ''}`) ? 'Antigravity' : /codex/i.test(`${terminal.title || ''} ${terminal.command || ''}`) ? 'Codex' : 'Agent';
+                    const preview = String(terminal.last_preview || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+                    const detail = { kind: state, title: `${workspace} - ${agent} ${state === 'done' ? 'finished' : 'needs input'}`, body: preview || (state === 'done' ? `${agent} finished.` : `${agent} is waiting for your confirmation.`), host: host.name, id: `${host.id}:${terminal.id}`, hostId: host.id, terminalId: terminal.id };
+                    window.prompt('tako:agent-notification', /TakoHubAndroid\/2\b/.test(navigator.userAgent) ? JSON.stringify(detail) : state);
                   }
                 }
               }

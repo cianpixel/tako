@@ -558,6 +558,20 @@
   height: 100%;
   object-fit: contain;
 }
+.hub-camera-switch {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #181818d9;
+  color: white;
+  font-size: 13px;
+}
 .hub-camera-guide {
   position: absolute;
   left: 50%;

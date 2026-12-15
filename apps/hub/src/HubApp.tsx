@@ -14,11 +14,15 @@ export function HubApp() {
   const target = useRef<Record<string, string> | null>(null);
   useEffect(() => {
     const open = (event: Event) => {
-      target.current = (event as CustomEvent).detail;
+      const next = (event as CustomEvent).detail;
+      if (next?.hostId === p2pSession.getState().host?.id && frame.current?.contentWindow && !loading) {
+        frame.current.contentWindow.postMessage({ type: 'TAKO_OPEN_WORKSPACE', ...next }, location.origin);
+        target.current = null;
+      } else target.current = next;
     };
     window.addEventListener('tako:open-workspace', open);
     return () => window.removeEventListener('tako:open-workspace', open);
-  }, []);
+  }, [loading]);
   useEffect(() => p2pSession.subscribe(setState), []);
   const showWorkspace =
     !!state.hostUiUrl && (state.phase === 'connected' || state.phase === 'reconnecting');

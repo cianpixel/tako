@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { HubPortalDialog } from './HubPortalDialog';
 import { lockHubBackground } from './hubModalFocus';
-import { CameraOff, Check, ChevronLeft, CircleAlert, Clipboard, Loader2 } from 'lucide-react';
+import { CameraOff, Check, ChevronLeft, CircleAlert, Clipboard, Loader2, RefreshCw } from 'lucide-react';
 import type { HubHostInfo } from '@tako/remote/hubStore';
 
 export function HubQRScanner({
@@ -21,6 +21,8 @@ export function HubQRScanner({
   const scan = useRef(onScan);
   scan.current = onScan;
   const [attempt, setAttempt] = useState(0);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
+  const [cameraId, setCameraId] = useState('');
   const [error, setError] = useState('');
   const [starting, setStarting] = useState(true);
   const [pasteOpen, setPasteOpen] = useState(initialPaste);
@@ -140,12 +142,23 @@ export function HubQRScanner({
           throw new Error('Open this Hub over HTTPS to use the camera.');
         stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
+          video: cameraId ? { deviceId: { exact: cameraId }, width: { ideal: 1280 } } : { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } },
         });
         if (stopped || document.hidden) {
           stop();
           return;
         }
+        const track = stream.getVideoTracks()[0];
+        if (track && typeof track.getCapabilities === 'function') {
+          const capabilities = track.getCapabilities() as MediaTrackCapabilities & { zoom?: { min: number } };
+          if (capabilities.zoom && Number.isFinite(capabilities.zoom.min)) {
+            try { await track.applyConstraints({ advanced: [{ zoom: capabilities.zoom.min } as MediaTrackConstraintSet] }); } catch { /* Zoom may be unavailable in this WebView. */ }
+          }
+        }
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          if (!stopped) setCameras(devices.filter((device) => device.kind === 'videoinput' && device.deviceId));
+        } catch { /* The default camera remains usable. */ }
         const element = video.current!;
         element.srcObject = stream;
         await element.play();
@@ -204,7 +217,7 @@ export function HubQRScanner({
       stop();
       document.removeEventListener('visibilitychange', hidden);
     };
-  }, [attempt, onClose, pasteOpen, phase]);
+  }, [attempt, cameraId, onClose, pasteOpen, phase]);
   return (
     <>
       <section
@@ -273,6 +286,11 @@ export function HubQRScanner({
           ) : (
             <div className="hub-camera-preview">
               <video ref={video} autoPlay muted playsInline aria-label="Camera preview" />
+              {cameras.length > 1 && <button type="button" className="hub-camera-switch" aria-label="Switch camera" onClick={() => {
+                const activeId = video.current?.srcObject instanceof MediaStream ? video.current.srcObject.getVideoTracks()[0]?.getSettings().deviceId : cameraId;
+                const index = cameras.findIndex((camera) => camera.deviceId === activeId);
+                setCameraId(cameras[(index + 1) % cameras.length].deviceId);
+              }}><RefreshCw size={18} /> Switch camera</button>}
               <span className="hub-camera-guide" aria-hidden="true">
                 <i />
                 <i />

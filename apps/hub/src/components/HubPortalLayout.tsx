@@ -8,6 +8,7 @@ import React, {
 import {
   ArrowUpRight,
   Activity,
+  Bell,
   CalendarClock,
   Gauge,
   ListTodo,
@@ -105,6 +106,27 @@ function updateSize(bytes: number) {
 }
 
 export function HubPortalLayout(props: Props) {
+  const androidNotifications = /TakoNotifications\/1\b/.test(navigator.userAgent);
+  const [notificationStatus, setNotificationStatus] = useState("");
+  const [notificationIntro, setNotificationIntro] = useState(false);
+  const notificationAction = useCallback((action: string) => {
+    if (!androidNotifications) return;
+    const status = window.prompt("tako:notification-settings", action) || "";
+    setNotificationStatus(status);
+    return status;
+  }, [androidNotifications]);
+  useEffect(() => {
+    if (!androidNotifications) return;
+    const refresh = () => notificationAction("status");
+    const status = refresh();
+    if (status?.startsWith("new:")) setNotificationIntro(true);
+    window.addEventListener("tako:notification-settings-changed", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.removeEventListener("tako:notification-settings-changed", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [androidNotifications, notificationAction]);
   const [update, setUpdate] = useState<HubUpdateInfo | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
@@ -589,6 +611,19 @@ export function HubPortalLayout(props: Props) {
                   <h1>Settings</h1>
                 </div>
               </div>
+              {androidNotifications && <section className="hub-settings-section">
+                <h2>Notifications</h2>
+                <div className="hub-setting-group">
+                  <button className="hub-setting-row" onClick={() => notificationAction(notificationStatus.includes(":on:") ? "disable" : "enable")}>
+                    <span className="hub-setting-icon"><Bell size={20} /></span>
+                    <span><strong>Agent notifications</strong><small>When an agent finishes or needs your attention while the app is open</small></span>
+                    <span className="hub-setting-value">{notificationStatus.includes(":on:") ? "On" : "Off"}</span>
+                  </button>
+                  {notificationStatus.includes(":on:blocked") && <button className="hub-setting-row" onClick={() => notificationAction("system")}>
+                    <span><strong>Allow notifications in Android settings</strong><small>Notifications are blocked by your device</small></span><ChevronRight size={16} />
+                  </button>}
+                </div>
+              </section>}
               <section className="hub-settings-section">
                 <h2>Account</h2>
                 <div className="hub-setting-group">
@@ -814,6 +849,13 @@ export function HubPortalLayout(props: Props) {
           }}
         />
       )}
+      {notificationIntro && <HubPortalDialog
+        title="Don't miss when an agent needs you"
+        description="Get notified when an agent finishes or needs your attention while Tako is open. You can change this in Settings."
+        onClose={() => { notificationAction("disable"); setNotificationIntro(false); }}
+        onSubmit={(event) => { event.preventDefault(); notificationAction("enable"); setNotificationIntro(false); }}
+        footer={<><button type="button" className="hub-button" onClick={() => { notificationAction("disable"); setNotificationIntro(false); }}>Not now</button><button type="submit" className="hub-button hub-primary">Enable notifications</button></>}
+      >{null}</HubPortalDialog>}
       {confirmUpdate && update && (
         <HubPortalDialog
           variant="confirm"

@@ -49,6 +49,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const [hubConfig, setHubConfig] = useState<HubPublicConfig | null>(null);
   const [user, setUser] = useState<HubUser | null>(null);
   const [hosts, setHosts] = useState<HubHostInfo[]>([]);
+  const [notificationTarget, setNotificationTarget] = useState<{hostId: string; terminalId: string} | null>(null);
   const catalog = useHubComputers(hubOrigin, hosts);
   const [loadingInitial, setLoadingInitial] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -300,6 +301,32 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
       });
     }
   };
+
+  useEffect(() => {
+    const receive = () => {
+      const holder = window as Window & { takoNotificationTarget?: {hostId?: string; terminalId?: string} };
+      const value = holder.takoNotificationTarget;
+      if (typeof value?.hostId === 'string' && typeof value.terminalId === 'string' && value.hostId && value.terminalId) {
+        delete holder.takoNotificationTarget;
+        setNotificationTarget({ hostId: value.hostId, terminalId: value.terminalId });
+      }
+    };
+    window.addEventListener('tako:notification-open', receive);
+    receive();
+    return () => window.removeEventListener('tako:notification-open', receive);
+  }, []);
+  useEffect(() => {
+    if (!notificationTarget || loadingInitial) return;
+    const host = hosts.find((item) => item.id === notificationTarget.hostId);
+    if (!host || !host.online) {
+      setPortalBanner({ tone: 'err', text: host ? `${host.name} is offline. Connect it and try again.` : 'This computer is no longer available.' });
+    } else {
+      window.dispatchEvent(new CustomEvent('tako:open-workspace', { detail: { ...notificationTarget, fromNotification: true } }));
+      const current = p2pSession.getState();
+      if (current.host?.id !== host.id || current.phase !== 'connected') void handleConnectHost(host);
+    }
+    setNotificationTarget(null);
+  }, [notificationTarget, hosts, loadingInitial]);
 
   const [hostEdit, setHostEdit] = useState<{ host: HubHostInfo; kind: 'rename' | 'remove' } | null>(
     null,
