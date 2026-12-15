@@ -34,6 +34,15 @@ Các lệnh dưới đây tải bản phát hành ổn định mới nhất từ
 SHA-256 trước khi cài. Cần bản phát hành có đầy đủ gói tương ứng; thay đổi
 trong mã nguồn chưa được phát hành sẽ chưa xuất hiện trong bộ cài.
 
+Trên Linux, lệnh sau tự chọn desktop nếu đang ở phiên đồ họa, hoặc server nếu
+đang dùng SSH hay không có màn hình. Cần `curl`; script cài `jq` nếu thiếu.
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sh install.sh
+```
+
+Các lệnh bên dưới cho phép chọn rõ chế độ, bao gồm cài Hub.
+
 ### Tako Hub trên Ubuntu/Debian có systemd (amd64)
 
 Dán một dòng sau vào terminal (cần `curl`; script tự cài `jq` nếu thiếu):
@@ -67,7 +76,9 @@ Mở PowerShell, dán dòng sau và chấp thuận yêu cầu quyền quản tr�
 irm https://raw.githubusercontent.com/cianpixel/tako/main/install.ps1 -OutFile install.ps1 -ErrorAction Stop; powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Mở Tako từ Start sau khi cài. Windows cần WebView2; bộ cài sẽ xử lý runtime.
+Mở Tako từ Start sau khi cài. Bộ cài cũng thêm lệnh `tako` cho terminal;
+mở lại PowerShell sau khi cài rồi chạy `tako` hoặc `tako serve`.
+Windows cần WebView2; bộ cài sẽ xử lý runtime.
 
 ### Tako desktop trên Ubuntu 24.04 trở lên (amd64)
 
@@ -77,8 +88,30 @@ Cần `curl`; script tự cài `jq` nếu thiếu.
 curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sudo sh install.sh desktop
 ```
 
-Mở Tako trong menu ứng dụng hoặc chạy `tako`. Gói desktop cần môi trường đồ họa;
-với máy chủ không có màn hình, xem [hướng dẫn CLI Ubuntu](docs/ubuntu.md).
+Mở Tako trong menu ứng dụng hoặc chạy `tako` để mở desktop. Chạy `tako web`
+để mở workspace web, hoặc `tako serve` để chạy server từ terminal.
+
+### Tako trên Ubuntu Server không có màn hình
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sh install.sh server
+```
+
+Script cài `tako` vào `~/.local/bin`, không cài GTK/WebKit và không tạo
+service. Chạy `tako` để mở workspace web hoặc nhận URL và hướng dẫn SSH
+tunnel. Nếu terminal chưa tìm thấy lệnh, chạy `~/.local/bin/tako` hoặc thêm
+`~/.local/bin` vào PATH.
+
+Dùng `tako serve` để chạy server ở foreground. Để tự chạy sau reboot, dùng:
+
+```sh
+tako serve service install
+tako serve service status
+tako serve service uninstall
+```
+
+Lệnh cài có thể yêu cầu quyền quản trị để giữ service chạy sau khi đăng xuất.
+Xem [hướng dẫn Ubuntu](docs/ubuntu.md) để biết thêm.
 
 ## Chạy từ mã nguồn
 
@@ -97,8 +130,8 @@ pnpm dev
 | --- | --- |
 | `pnpm build` | Ứng dụng desktop `tako.exe` |
 | `pnpm build:win` | Ứng dụng desktop và bộ cài Windows; cần NSIS |
-| `pnpm build:all` | Ứng dụng desktop và CLI tùy chọn `tako-cli.exe` |
-| `pnpm build:cli` | CLI không có giao diện `tako-cli.exe` |
+| `pnpm build:all` | Ứng dụng desktop và lệnh headless tại `output/cli/tako.exe` |
+| `pnpm build:cli` | Lệnh headless tại `output/cli/tako.exe` |
 | `pnpm build:desktop:linux` | Build ứng dụng desktop trên Ubuntu |
 | `pnpm package:linux` | Đóng gói `.deb` và CLI cho Linux sau khi build desktop |
 | `pnpm build:ui` | Giao diện workspace PC được nhúng vào daemon |
@@ -109,16 +142,17 @@ Build desktop sử dụng cache cho giao diện, tài nguyên và các thành ph
 
 GitHub CI build bộ cài Windows, gói desktop và CLI Ubuntu amd64. Xem [hướng dẫn Ubuntu](docs/ubuntu.md) để cài đặt và chạy trên máy chủ không có giao diện.
 
-Mở `tako.exe` để chạy ứng dụng desktop. Để mở workspace web bằng CLI:
+Sau khi cài desktop, mở ứng dụng từ Start hoặc chạy `tako`. Để mở workspace
+web từ PowerShell:
 
 ```powershell
-.\tako-cli.exe
+tako web
 ```
 
-CLI tự chạy daemon ngầm khi cần và mở workspace web. Trên server không có
+Lệnh web tự chạy daemon ngầm khi cần và mở workspace. Trên server không có
 giao diện, CLI in URL đăng nhập một lần và hướng dẫn tạo SSH tunnel. Dùng
-`tako-cli --print-url` để chỉ in URL, hoặc `tako-cli daemon status` và
-`tako-cli daemon stop` để quản lý daemon.
+`tako --print-url` để chỉ in URL, hoặc `tako daemon status` và
+`tako daemon stop` để quản lý daemon.
 
 ## Phiên bản ứng dụng
 

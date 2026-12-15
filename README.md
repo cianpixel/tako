@@ -56,6 +56,16 @@ These commands download the latest stable GitHub release and verify its SHA-256.
 The release must contain the corresponding package; unreleased source changes
 are not included.
 
+On Linux, this command chooses the desktop package in a graphical session or
+the server package over SSH or without a display. It requires `curl` and
+installs `jq` if needed:
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sh install.sh
+```
+
+The commands below select a specific mode, including Hub.
+
 ### Tako Hub on Ubuntu/Debian with systemd (amd64)
 
 Requires `curl`; the script installs `jq` if it is missing.
@@ -90,7 +100,9 @@ Paste this in PowerShell and approve the Windows administrator prompt:
 irm https://raw.githubusercontent.com/cianpixel/tako/main/install.ps1 -OutFile install.ps1 -ErrorAction Stop; powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-Open Tako from the Start menu. The installer handles the WebView2 runtime.
+Open Tako from the Start menu. The installer also adds the `tako` command;
+open a new PowerShell window and run `tako` or `tako serve`. The installer
+handles the WebView2 runtime.
 
 ### Tako desktop on Ubuntu 24.04 or newer (amd64)
 
@@ -100,8 +112,28 @@ Requires `curl`; the script installs `jq` if it is missing.
 curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sudo sh install.sh desktop
 ```
 
-Open Tako from the application menu or run `tako`. The desktop package needs a
-graphical session; see the [Ubuntu CLI guide](docs/ubuntu.md) for headless servers.
+Open the desktop app from the application menu or run `tako`. Use `tako web`
+for the web workspace and `tako serve` to run the server from a terminal.
+
+### Tako on a headless Ubuntu server
+
+```sh
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh && sh install.sh server
+```
+
+This installs `tako` into `~/.local/bin` without GTK/WebKit or a service.
+Run `tako` for the web workspace or an SSH tunnel URL. If it is not on PATH,
+run `~/.local/bin/tako` or add `~/.local/bin` to PATH. Use `tako serve` to
+run the server in the foreground. Install and manage a systemd user service with:
+
+```sh
+tako serve service install
+tako serve service status
+tako serve service uninstall
+```
+
+Installation may request administrator access to enable lingering. See the
+[Ubuntu guide](docs/ubuntu.md) for details.
 
 ## Run from source
 
@@ -124,8 +156,8 @@ server. `pnpm ui:dev` runs only that UI server.
 | --- | --- |
 | `pnpm build` | Desktop application, `tako.exe` |
 | `pnpm build:win` | Desktop application and Windows installer; requires NSIS |
-| `pnpm build:all` | Desktop application and optional `tako-cli.exe` |
-| `pnpm build:cli` | Headless CLI, `tako-cli.exe` |
+| `pnpm build:all` | Desktop application and headless command in `output/cli/tako.exe` |
+| `pnpm build:cli` | Headless command in `output/cli/tako.exe` |
 | `pnpm build:desktop:linux` | Linux desktop binary; run on Ubuntu |
 | `pnpm package:linux` | Ubuntu `.deb` and Linux headless CLI archive; run after the Linux desktop build |
 | `pnpm build:ui` | PC workspace UI embedded in the daemon |
@@ -140,16 +172,17 @@ Dependency verification and third-party notices are part of release packaging.
 GitHub CI builds the Windows installer and Ubuntu amd64 desktop and CLI packages.
 See the [Ubuntu guide](docs/ubuntu.md) for installation and headless server usage.
 
-Launch `tako.exe` for the desktop application. To start the CLI web workspace:
+After installing the desktop app, open it from the Start menu or run `tako`.
+To start the web workspace from PowerShell:
 
 ```powershell
-.\tako-cli.exe
+tako web
 ```
 
-The CLI starts the daemon in the background when needed and opens the web
+The web command starts the daemon in the background when needed and opens the web
 workspace. On a headless server it prints a one-time login URL and SSH tunnel
-instructions. Use `tako-cli --print-url` to print only the URL, or
-`tako-cli daemon status` and `tako-cli daemon stop` to manage the daemon.
+instructions. Use `tako --print-url` to print only the URL, or
+`tako daemon status` and `tako daemon stop` to manage the daemon.
 
 ## Application version
 

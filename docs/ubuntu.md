@@ -8,7 +8,8 @@ On Ubuntu 24.04 or newer (amd64), download the `.deb` from GitHub Releases:
 sudo apt install ./Tako-VERSION-linux-amd64.deb
 ```
 
-Open Tako from the application menu or run `tako`. Remove the package with
+Open the desktop app from the application menu or run `tako`. Use `tako web`
+for the web workspace and `tako serve` for the foreground server. Remove the package with
 `sudo apt remove tako`; the user data in `~/.tako` is kept.
 
 ## Run the release archive
@@ -20,7 +21,7 @@ runtime libraries, extract the archive, and start the application:
 sudo apt update
 sudo apt install libgtk-4-1 libwebkitgtk-6.0-4 xdg-utils libglib2.0-bin
 tar -xzf Tako-VERSION-linux-amd64.tar.gz
-./tako
+./tako-desktop
 ```
 
 ## Build from source
@@ -36,25 +37,22 @@ pnpm build:desktop:linux
 ./output/linux-desktop/tako
 ```
 
-`pnpm package:linux` builds the Ubuntu `.deb` and the headless CLI archive
+`pnpm package:linux` builds the Ubuntu `.deb` and the headless server archive
 after the desktop build. It requires `dpkg-deb` and Linux amd64.
 
 ## Ubuntu server without a graphical desktop
 
-Download the `Tako-VERSION-linux-amd64-cli.tar.gz` release archive. It contains
-the CLI and the embedded workspace UI, and does not require GTK or WebKit.
-Install it for your Linux user and start the workspace:
+Install the server for your Linux user and start the workspace:
 
 ```sh
-tar -xzf Tako-VERSION-linux-amd64-cli.tar.gz
-mkdir -p ~/.local/bin
-install -m 755 tako-cli ~/.local/bin/tako-cli
-~/.local/bin/tako-cli
+curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/install.sh
+sh install.sh server
+~/.local/bin/tako
 ```
 
 The command starts the daemon in the background when needed and prints a
-one-time login URL on a headless server. Use `~/.local/bin/tako-cli daemon status`
-or `~/.local/bin/tako-cli daemon stop` to manage it. Install agent CLIs such as
+one-time login URL on a headless server. Use `~/.local/bin/tako daemon status`
+or `~/.local/bin/tako daemon stop` to manage it. Install agent CLIs such as
 Codex separately on the server and authenticate them as the same user.
 
 To open the server workspace from your computer, create an SSH tunnel on your
@@ -64,37 +62,26 @@ computer, keeping it open:
 ssh -L 47821:127.0.0.1:47821 user@your-server
 ```
 
-Open the URL printed by `tako-cli` in your computer's browser. Use
-`~/.local/bin/tako-cli --print-url` to get a fresh URL. It contains a one-time login code;
+Open the URL printed by `tako` in your computer's browser. Use
+`~/.local/bin/tako --print-url` to get a fresh URL. It contains a one-time login code;
 keep it private. The daemon listens on loopback by default.
 
-To run the daemon across logouts, a per-user systemd service can be created:
+To run the server automatically after reboot and across logouts, install its
+systemd user service:
 
 ```sh
-mkdir -p ~/.config/systemd/user
-cat > ~/.config/systemd/user/tako-daemon.service <<EOF
-[Unit]
-Description=Tako daemon
-After=network.target
-
-[Service]
-ExecStart=%h/.local/bin/tako-cli daemon start
-Environment=PATH=%h/.local/bin:%h/.local/node/bin:/usr/local/bin:/usr/bin:/bin
-Restart=on-failure
-RestartSec=5
-
-[Install]
-WantedBy=default.target
-EOF
-systemctl --user daemon-reload
-systemctl --user enable --now tako-daemon
+tako serve service install
+tako serve service status
+tako serve service uninstall
 ```
 
-Use `systemctl --user status tako-daemon` and `journalctl --user -u tako-daemon -f`
-to inspect it. To keep the user service running when logged out, enable lingering
-with `sudo loginctl enable-linger "$USER"`. If the daemon was started in the
-foreground, stop it before starting the service. Add the directories containing
-your agent executables to `Environment=PATH` if they are installed elsewhere.
+Installation enables lingering and may ask for administrator authentication.
+It captures the current PATH and `TAKO_HOME`, if set. If another Tako daemon
+is already running, the new service waits and takes over when it stops; existing
+terminals are not interrupted during installation. An earlier manually created
+Tako service is preserved. Uninstalling stops the service and its terminal
+sessions; it keeps user data and the lingering setting. Logs are available via
+`journalctl --user -u tako-daemon -f`.
 
 The tray requires a desktop that supports StatusNotifierItem, such as a GNOME
 session with an AppIndicator extension. When no tray is available, closing the

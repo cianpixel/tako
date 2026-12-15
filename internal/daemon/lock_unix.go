@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,7 +17,10 @@ func AcquireInstanceLock() (*InstanceLock, error) {
 	p := filepath.Join(os.TempDir(), "tako-daemon.lock")
 	f, err := os.OpenFile(p, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("another Tako daemon instance may be running: %w", err)
+		if errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("%w: %v", ErrAlreadyRunning, err)
+		}
+		return nil, fmt.Errorf("create daemon lock: %w", err)
 	}
 	_ = f.Close()
 	return &InstanceLock{path: p}, nil

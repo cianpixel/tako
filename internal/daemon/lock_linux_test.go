@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -42,6 +43,8 @@ func TestLinuxDaemonLockReleasedAfterProcessExit(t *testing.T) {
 	if lock, err := AcquireInstanceLock(); err == nil {
 		lock.Release()
 		t.Fatal("second daemon acquired lock")
+	} else if !errors.Is(err, ErrAlreadyRunning) {
+		t.Fatalf("expected already-running error, got %v", err)
 	}
 	if err := cmd.Process.Kill(); err != nil {
 		t.Fatal(err)

@@ -23,7 +23,7 @@ func AcquireInstanceLock() (*InstanceLock, error) {
 			if h != 0 {
 				windows.CloseHandle(h)
 			}
-			return nil, fmt.Errorf("another Tako daemon instance is already running")
+			return nil, ErrAlreadyRunning
 		}
 		return nil, fmt.Errorf("CreateMutex: %w", err)
 	}

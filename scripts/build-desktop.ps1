@@ -117,11 +117,22 @@ try {
       Save-BuildCache $bootstrapStamp $wailsVersion $bootstrapper
     } else { Write-Host '[Tako Build] Reusing verified WebView2 bootstrapper.' -ForegroundColor DarkGray }
     if (-not $InstallerOutputPath) { $InstallerOutputPath = Join-Path $desktopDir "build/bin/tako-$arch-installer.exe" }
+    $cliDir = Join-Path $cacheDir "installer-cli-$arch"
+    New-Item -ItemType Directory -Force $cliDir | Out-Null
+    $cliBinary = Join-Path $cliDir 'tako.exe'
+    Push-Location $root
+    try {
+      $cliArgs = @('build', '-trimpath', '-ldflags', '-s -w', '-o', $cliBinary)
+      if ($BundleConPTY) { $cliArgs += @('-tags', 'bundled_conpty') }
+      $cliArgs += './cmd/tako'
+      & go @cliArgs
+      if ($LASTEXITCODE -ne 0) { throw 'CLI build for installer failed.' }
+    } finally { Pop-Location }
     $InstallerOutputPath = [IO.Path]::GetFullPath($InstallerOutputPath)
     New-Item -ItemType Directory -Force (Split-Path $InstallerOutputPath) | Out-Null
     $nsisVersion = (& makensis /VERSION | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'Cannot resolve NSIS version.' }
-    $installerInputs = @($binary, $bootstrapper, (Join-Path $installerDir 'project.nsi'), (Join-Path $installerDir 'wails_tools.nsh'), (Join-Path $desktopDir 'build/windows/icon.ico'))
+    $installerInputs = @($binary, $cliBinary, $bootstrapper, (Join-Path $installerDir 'project.nsi'), (Join-Path $installerDir 'cli-path.ps1'), (Join-Path $installerDir 'wails_tools.nsh'), (Join-Path $desktopDir 'build/windows/icon.ico'))
     $installerKey = "$wailsVersion/$arch/$nsisVersion/" + (($installerInputs | ForEach-Object { (Get-FileHash -LiteralPath $_ -Algorithm SHA256).Hash }) -join '/')
     $noticeFiles = Get-ChildItem -LiteralPath $NoticePath -Recurse -File | Sort-Object FullName
     foreach ($file in $noticeFiles) {
@@ -129,7 +140,7 @@ try {
     }
     $installerStamp = Join-Path $cacheDir "installer-$arch.json"
     if (-not (Test-BuildCache $installerStamp $installerKey $InstallerOutputPath)) {
-      & makensis "/DARG_WAILS_$($arch.ToUpper())_BINARY=$binary" "/DNOTICE_DIR=$NoticePath" "/DTAKO_INSTALLER_OUTPUT=$InstallerOutputPath" (Join-Path $installerDir "project.nsi")
+      & makensis "/DARG_WAILS_$($arch.ToUpper())_BINARY=$binary" "/DTAKO_CLI_BINARY=$cliBinary" "/DTAKO_CLI_PATH_SCRIPT=$(Join-Path $installerDir 'cli-path.ps1')" "/DNOTICE_DIR=$NoticePath" "/DTAKO_INSTALLER_OUTPUT=$InstallerOutputPath" (Join-Path $installerDir "project.nsi")
       if ($LASTEXITCODE -ne 0) { throw "NSIS packaging failed." }
       Save-BuildCache $installerStamp $installerKey $InstallerOutputPath
     } else { Write-Host '[Tako Build] Installer unchanged; reusing verified package.' -ForegroundColor DarkGray }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -19,12 +20,16 @@ import (
 
 	"github.com/cianpixel/tako/internal/auth"
 	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/daemon"
 	"github.com/cianpixel/tako/internal/daemonrun"
 	"github.com/cianpixel/tako/internal/tui"
 )
 
 func main() {
 	if len(os.Args) < 2 {
+		if graphicalSession() && startDesktop() {
+			return
+		}
 		cmdUI(nil)
 		return
 	}
@@ -38,6 +43,15 @@ func main() {
 		_ = daemonrun.RunNotifyClick(os.Args[2:])
 	case "daemon":
 		cmdDaemon(os.Args[2:])
+	case "serve":
+		if len(os.Args) > 2 && os.Args[2] == "service" {
+			if err := runServeService(os.Args[3:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+		} else {
+			cmdStartDaemon(os.Args[2:], "tako serve")
+		}
 	case "ui", "web", "desktop", "app":
 		cmdUI(os.Args[2:])
 	case "--print-url":
@@ -75,11 +89,15 @@ func printUsage() {
 	fmt.Println(`Tako — Terminal-first AI coding agent workspace
 
 Usage:
-  tako-cli                         Start the daemon if needed and open the web workspace
-  tako-cli --print-url             Print a one-time web login URL
-  tako-cli daemon start [--addr 127.0.0.1:47821] [--trusted-origin "*.ts.net"]
-  tako-cli daemon status [--json]
-  tako-cli daemon stop
+  tako                             Open desktop if installed, otherwise the web workspace
+  tako web                         Start the daemon if needed and open the web workspace
+  tako --print-url                 Print a one-time web login URL
+  tako serve [--addr 127.0.0.1:47821]  Run the server in the foreground
+  tako serve service install       Install and start the user service
+  tako serve service status        Show service status
+  tako serve service uninstall     Stop and remove the user service
+  tako daemon status [--json]
+  tako daemon stop
   tako accounts list [--json]
   tako accounts add codex --name <name> [--device-auth]
   tako accounts import codex --home <path> [--name <name>]
@@ -99,20 +117,7 @@ func cmdDaemon(args []string) {
 	}
 	switch args[0] {
 	case "start":
-		fs := flag.NewFlagSet("daemon start", flag.ExitOnError)
-		addr := fs.String("addr", "127.0.0.1:47821", "Listen address (loopback default)")
-		trusted := fs.String("trusted-origin", "", "Comma-separated trusted remote origins/patterns (e.g. *.ts.net)")
-		_ = fs.Parse(args[1:])
-		var origins []string
-		for _, o := range strings.Split(*trusted, ",") {
-			if t := strings.TrimSpace(o); t != "" {
-				origins = append(origins, t)
-			}
-		}
-		if err := runDaemon(*addr, origins); err != nil {
-			fmt.Fprintf(os.Stderr, "daemon error: %v\n", err)
-			os.Exit(1)
-		}
+		cmdStartDaemon(args[1:], "tako daemon start")
 	case "status":
 		info, body, err := apiCall("GET", "/api/v1/health", nil)
 		if err != nil {
@@ -137,6 +142,37 @@ func cmdDaemon(args []string) {
 	}
 }
 
+func cmdStartDaemon(args []string, name string) {
+	fs := flag.NewFlagSet(name, flag.ExitOnError)
+	addr := fs.String("addr", "127.0.0.1:47821", "Listen address (loopback default)")
+	trusted := fs.String("trusted-origin", "", "Comma-separated trusted remote origins/patterns (e.g. *.ts.net)")
+	waitExisting := fs.Bool("wait-existing", false, "Wait for an existing daemon before starting (for service managers)")
+	_ = fs.Parse(args)
+	var origins []string
+	for _, o := range strings.Split(*trusted, ",") {
+		if t := strings.TrimSpace(o); t != "" {
+			origins = append(origins, t)
+		}
+	}
+	for {
+		if *waitExisting {
+			for daemonHealthy() {
+				time.Sleep(time.Second)
+			}
+		}
+		err := runDaemon(*addr, origins)
+		if err == nil {
+			return
+		}
+		if *waitExisting && errors.Is(err, daemon.ErrAlreadyRunning) {
+			time.Sleep(time.Second)
+			continue
+		}
+		fmt.Fprintf(os.Stderr, "daemon error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
 func runDaemon(listenAddr string, trustedOrigins []string) error {
 	return daemonrun.Run(daemonrun.Options{
 		ListenAddr:     listenAddr,
@@ -152,7 +188,7 @@ func cmdUI(args []string) {
 	}
 	info, body, err := apiCall("POST", "/api/v1/auth/bootstrap-code", nil)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Tako daemon is not running (%v). Start it with: tako daemon start\n", err)
+		fmt.Fprintf(os.Stderr, "Tako daemon is not running (%v). Run tako to start it.\n", err)
 		os.Exit(1)
 	}
 	var resp struct {
@@ -183,6 +219,42 @@ func graphicalSession() bool {
 		return false
 	}
 	return runtime.GOOS != "linux" || os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
+}
+
+func findDesktopBinary(executable string) string {
+	dir := filepath.Dir(executable)
+	candidates := []string{filepath.Join(dir, "tako-desktop")}
+	if runtime.GOOS == "windows" {
+		candidates = []string{filepath.Join(dir, "..", "tako.exe")}
+	} else {
+		candidates = append(candidates, filepath.Join(dir, "..", "lib", "tako", "tako-desktop"))
+		if runtime.GOOS == "linux" {
+			candidates = append(candidates, "/usr/lib/tako/tako-desktop")
+		}
+	}
+	for _, candidate := range candidates {
+		info, err := os.Stat(candidate)
+		if err == nil && info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode()&0111 != 0) {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func startDesktop() bool {
+	executable, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	desktop := findDesktopBinary(executable)
+	if desktop == "" {
+		return false
+	}
+	if err := exec.Command(desktop).Start(); err != nil {
+		return false
+	}
+	fmt.Println("Opened Tako Desktop.")
+	return true
 }
 
 func openBrowser(u string) error {

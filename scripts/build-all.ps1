@@ -41,7 +41,8 @@ if ($Installer) {
 }
 
 # Release locks only on this checkout's build outputs.
-$buildOutputs = @("$root\tako.exe", "$root\tako-desktop.exe", "$root\tako-cli.exe", "$root\apps\desktop\build\bin\tako.exe")
+$cliOutput = Join-Path $root 'output/cli/tako.exe'
+$buildOutputs = @("$root\tako.exe", "$root\tako-desktop.exe", "$root\tako-cli.exe", $cliOutput, "$root\apps\desktop\build\bin\tako.exe")
 $running = Get-Process -Name tako,tako-desktop,tako-cli -ErrorAction SilentlyContinue |
   Where-Object { $_.Path -and $buildOutputs -contains $_.Path }
 if ($Clean -and $running) {
@@ -52,7 +53,7 @@ if ($Clean -and $running) {
 
 if ($Clean) {
   Write-Host "[Tako Build] Cleaning previous build outputs..." -ForegroundColor Yellow
-  Remove-Item "$root\tako.exe", "$root\tako-desktop.exe", "$root\tako-cli.exe" -Force -ErrorAction SilentlyContinue
+  Remove-Item "$root\tako.exe", "$root\tako-desktop.exe", "$root\tako-cli.exe", $cliOutput -Force -ErrorAction SilentlyContinue
   $cleanBin = [IO.Path]::GetFullPath((Join-Path $root 'apps/desktop/build/bin'))
   $cleanUI = [IO.Path]::GetFullPath((Join-Path $root 'internal/uiembed/dist'))
   foreach ($target in @($cleanBin, $cleanUI)) {
@@ -94,9 +95,10 @@ if (-not $SkipDesktop) {
 
 if ($IncludeCLI) {
   $step++
-  Write-Host "[$step/$totalSteps] Building tako-cli.exe headless CLI..." -ForegroundColor Cyan
-  Get-Process -Name tako-cli -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$root\tako-cli.exe" } | Stop-Process -Force
-  $cliBuildArgs = @("build", "-trimpath", "-ldflags", "-s -w", "-o", "$root\tako-cli.exe")
+  Write-Host "[$step/$totalSteps] Building headless Tako command..." -ForegroundColor Cyan
+  New-Item -ItemType Directory -Force (Split-Path $cliOutput) | Out-Null
+  Get-Process -Name tako -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $cliOutput } | Stop-Process -Force
+  $cliBuildArgs = @("build", "-trimpath", "-ldflags", "-s -w", "-o", $cliOutput)
   if ($BundleConPTY) { $cliBuildArgs += @("-tags", "bundled_conpty") }
   $cliBuildArgs += "./cmd/tako"
   & go @cliBuildArgs
@@ -107,7 +109,7 @@ Write-Host ""
 Write-Host "Build completed successfully:" -ForegroundColor Green
 $outputs = @()
 if (-not $SkipDesktop) { $outputs += "$root\tako.exe" }
-if ($IncludeCLI) { $outputs += "$root\tako-cli.exe" }
+if ($IncludeCLI) { $outputs += $cliOutput }
 foreach ($bin in $outputs) {
   if (Test-Path $bin) {
     $fi = Get-Item $bin
@@ -132,4 +134,8 @@ if ($Installer) {
     Remove-Item -LiteralPath $resolvedNotices -Recurse -Force
   }
 }
-Write-Host "Run .\tako.exe or 'pnpm dev' for live dev mode." -ForegroundColor DarkGray
+if (-not $SkipDesktop) {
+  Write-Host "Run .\tako.exe or 'pnpm dev' for live dev mode." -ForegroundColor DarkGray
+} elseif ($IncludeCLI) {
+  Write-Host "Run .\output\cli\tako.exe to start the web workspace." -ForegroundColor DarkGray
+}

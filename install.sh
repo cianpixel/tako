@@ -1,18 +1,40 @@
 #!/bin/sh
 set -eu
 
-case "${1:-}" in
-  hub|desktop) kind=$1 ;;
-  *) echo "Usage: sudo sh install.sh hub|desktop" >&2; exit 1 ;;
+auto=0
+case "${1:-auto}" in
+  auto)
+    auto=1
+    if [ -z "${SSH_CONNECTION:-}" ] && [ -z "${SSH_TTY:-}" ] && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }; then
+      kind=desktop
+    else
+      kind=server
+    fi
+    ;;
+  hub|desktop|server) kind=$1 ;;
+  *) echo "Usage: sh install.sh [hub|desktop|server]" >&2; exit 1 ;;
 esac
-[ "$(id -u)" -eq 0 ] || { echo "Run with sudo." >&2; exit 1; }
+if [ "$kind" != server ] && [ "$(id -u)" -ne 0 ]; then
+  if [ "$auto" -eq 1 ] && [ "$kind" = desktop ] && command -v sudo >/dev/null 2>&1; then
+    echo "Desktop detected. Administrator access is needed to install the package."
+    exec sudo sh "$0" desktop
+  fi
+  echo "Run the $kind installer with sudo." >&2
+  exit 1
+fi
 [ "$(uname -m)" = x86_64 ] || { echo "Tako releases require Linux amd64." >&2; exit 1; }
 command -v curl >/dev/null 2>&1 || { echo "curl is required." >&2; exit 1; }
 command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is required." >&2; exit 1; }
 if ! command -v jq >/dev/null 2>&1; then
   command -v apt-get >/dev/null 2>&1 || { echo "Install jq and try again." >&2; exit 1; }
-  apt-get update
-  apt-get install -y jq
+  if [ "$(id -u)" -eq 0 ]; then
+    apt-get update
+    apt-get install -y jq
+  else
+    command -v sudo >/dev/null 2>&1 || { echo "Install jq and try again." >&2; exit 1; }
+    sudo apt-get update
+    sudo apt-get install -y jq
+  fi
 fi
 
 temp_dir=$(mktemp -d)
@@ -44,6 +66,7 @@ version=${tag#v}
 case "$kind" in
   hub) name="Tako-$version-linux-amd64-hub" ;;
   desktop) name="Tako-$version-linux-amd64.deb" ;;
+  server) name="Tako-$version-linux-amd64-server.tar.gz" ;;
 esac
 asset_url=$(jq -er --arg name "$name" '[.assets[] | select(.name == $name)] | if length == 1 then .[0].browser_download_url else error("asset missing") end' "$temp_dir/release.json")
 digest=$(jq -er --arg name "$name" '[.assets[] | select(.name == $name)] | if length == 1 then .[0].digest else error("asset missing") end' "$temp_dir/release.json")
@@ -67,6 +90,25 @@ if [ "$kind" = desktop ]; then
   apt-get update
   apt-get install -y "$file"
   echo "Tako $version installed. Open it from the application menu or run tako."
+  exit 0
+fi
+
+if [ "$kind" = server ]; then
+  command -v tar >/dev/null 2>&1 || { echo "tar is required." >&2; exit 1; }
+  [ -n "${HOME:-}" ] || { echo "HOME is required to install the server." >&2; exit 1; }
+  install_dir="$HOME/.local/bin"
+  mkdir -p "$install_dir"
+  staged=$(mktemp "$install_dir/.tako.XXXXXX")
+  tar -xOzf "$file" tako > "$staged"
+  chmod 755 "$staged"
+  [ "$("$staged" --version)" = "tako $version (linux/amd64)" ] || { echo "Downloaded Tako version mismatch." >&2; exit 1; }
+  mv -f "$staged" "$install_dir/tako"
+  echo "Tako $version installed at $install_dir/tako."
+  case ":${PATH:-}:" in
+    *":$install_dir:"*) echo "Run: tako" ;;
+    *) echo "Run: $install_dir/tako"; echo 'To use tako in this shell: export PATH="$HOME/.local/bin:$PATH"' ;;
+  esac
+  echo "To run in the foreground under a service manager: tako serve"
   exit 0
 fi
 
