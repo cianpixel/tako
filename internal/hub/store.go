@@ -236,7 +236,10 @@ func (s *Store) UpdateCredentials(userID, currentPassword, newUsername, newPassw
 		finalUser = existingUser
 	}
 	finalHash := passHash
-	if strings.TrimSpace(newPassword) != "" {
+	if newPassword != "" {
+		if len([]rune(strings.TrimSpace(newPassword))) < 8 {
+			return nil, errors.New("new password must be at least 8 characters")
+		}
 		h, hErr := HashPasswordPBKDF2(strings.TrimSpace(newPassword))
 		if hErr != nil {
 			return nil, hErr
@@ -252,7 +255,11 @@ func (s *Store) UpdateCredentials(userID, currentPassword, newUsername, newPassw
 	}
 	provider := "password"
 	if ghLogin != "" {
-		provider = "password+github"
+		if finalHash == "" {
+			provider = "github"
+		} else {
+			provider = "password+github"
+		}
 	}
 	return &User{ID: userID, Username: finalUser, AuthProvider: provider, CreatedAt: createdAt}, nil
 }
@@ -312,20 +319,23 @@ func (s *Store) ValidateUserSession(rawToken string) (*User, bool) {
 		return nil, false
 	}
 	var u User
-	var ghLogin string
+	var ghLogin, passHash string
 	var exp int64
 	err := s.db.QueryRow(`
-		SELECT u.id, u.username, u.github_login, u.created_at, s.expires_at
+		SELECT u.id, u.username, u.github_login, u.password_hash, u.created_at, s.expires_at
 		FROM hub_sessions s
 		JOIN hub_users u ON u.id = s.user_id
 		WHERE s.token_hash = ?
-	`, HashTokenSHA256(rawToken)).Scan(&u.ID, &u.Username, &ghLogin, &u.CreatedAt, &exp)
+	`, HashTokenSHA256(rawToken)).Scan(&u.ID, &u.Username, &ghLogin, &passHash, &u.CreatedAt, &exp)
 	if err != nil || time.Now().UnixMilli() > exp {
 		return nil, false
 	}
 	u.AuthProvider = "password"
 	if ghLogin != "" {
 		u.AuthProvider = "github"
+		if passHash != "" {
+			u.AuthProvider = "password+github"
+		}
 	}
 	return &u, true
 }

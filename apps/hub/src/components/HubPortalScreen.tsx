@@ -76,6 +76,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const [currPassInput, setCurrPassInput] = useState('');
   const [newUserInput, setNewUserInput] = useState('');
   const [newPassInput, setNewPassInput] = useState('');
+  const [confirmPassInput, setConfirmPassInput] = useState('');
   const [credBusy, setCredBusy] = useState(false);
   const [credMsg, setCredMsg] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
 
@@ -248,6 +249,10 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
 
   const handleUpdateCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (newPassInput && newPassInput !== confirmPassInput) {
+      setCredMsg({ tone: 'err', text: 'New passwords do not match.' });
+      return;
+    }
     setCredBusy(true);
     setCredMsg(null);
     try {
@@ -260,8 +265,8 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
       setUser(res.user);
       setCurrPassInput('');
       setNewPassInput('');
+      setConfirmPassInput('');
       setCredMsg({ tone: 'ok', text: 'Account credentials updated.' });
-      setTimeout(() => setCredModalOpen(false), 900);
     } catch (err) {
       setCredMsg({
         tone: 'err',
@@ -383,6 +388,9 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         onAccount={() => {
           if (!user) return;
           setNewUserInput(user.username);
+          setCurrPassInput('');
+          setNewPassInput('');
+          setConfirmPassInput('');
           setCredMsg(null);
           setCredModalOpen(true);
         }}
@@ -724,7 +732,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
               >
                 Cancel
               </button>
-              <button type="submit" className="hub-button hub-primary" disabled={credBusy}>
+              <button type="submit" className="hub-button hub-primary" disabled={credBusy || !newUserInput.trim()}>
                 {credBusy ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
                 Save changes
               </button>
@@ -739,7 +747,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
               {credMsg.text}
             </p>
           )}
-          {user.auth_provider === 'password' && (
+          {user.auth_provider !== 'github' && (
             <HubField
               label="Current password"
               type="password"
@@ -752,6 +760,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
           <HubField
             label="Username"
             autoComplete="username"
+            required
             value={newUserInput}
             onChange={(event) => setNewUserInput(event.target.value)}
           />
@@ -764,6 +773,16 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
             value={newPassInput}
             onChange={(event) => setNewPassInput(event.target.value)}
           />
+          {newPassInput && (
+            <HubField
+              label="Confirm new password"
+              type="password"
+              autoComplete="new-password"
+              required
+              value={confirmPassInput}
+              onChange={(event) => setConfirmPassInput(event.target.value)}
+            />
+          )}
         </HubPortalDialog>
       )}
 

@@ -181,6 +181,44 @@ test('public config works without a host; only the Hub administrator can save pe
   assert.equal((await result.json()).is_admin, true);
 });
 
+test('GitHub accounts can set a password and linked sessions require it for changes', async () => {
+  const user = { id: 'user-id', username: 'github-user', github_login: 'github-user', password_hash: '', created_at: 1 };
+  const env = { DB: { prepare(sql) { return {
+    args: [],
+    bind(...args) { this.args = args; return this; },
+    async first() {
+      if (sql.includes('COUNT(*)')) return { cnt: 1 };
+      if (sql.includes('hub_sessions s JOIN')) return { ...user, expires_at: Date.now() + 100000 };
+      if (sql.includes('SELECT username, password_hash')) return user;
+      if (sql.includes("password_hash<>''")) return { id: user.id };
+      return null;
+    },
+    async run() {
+      if (sql.startsWith('UPDATE hub_users SET username')) {
+        [user.username, user.password_hash] = this.args;
+      }
+    },
+  }; } } };
+  const request = (method, path, body) => Worker.fetch(new Request('https://hub.test' + path, {
+    method, headers: { Authorization: 'Bearer test-session', 'Content-Type': 'application/json' },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  }), env);
+  let result = await request('GET', '/api/hub/v1/me');
+  assert.equal((await result.json()).user.auth_provider, 'github');
+  result = await request('POST', '/api/hub/v1/auth/password', { new_username: 'renamed', new_password: 'short' });
+  assert.equal(result.status, 400);
+  result = await request('POST', '/api/hub/v1/auth/password', { new_username: 'renamed', new_password: 'new-password-123' });
+  assert.equal(result.status, 200);
+  assert.equal((await result.json()).user.auth_provider, 'password+github');
+  result = await request('GET', '/api/hub/v1/me');
+  assert.equal((await result.json()).user.auth_provider, 'password+github');
+  result = await request('POST', '/api/hub/v1/auth/password', { new_username: 'another' });
+  assert.equal(result.status, 400);
+  result = await request('POST', '/api/hub/v1/auth/password', { current_password: 'new-password-123', new_username: 'another' });
+  assert.equal(result.status, 200);
+  assert.equal(user.username, 'another');
+});
+
  test('closed sockets retained by Durable Objects are skipped when routing handshakes',async()=>{
  const {room,host,a}=fixture();const live={...host,readyState:1,sent:[],send(value){this.sent.push(JSON.parse(value));}};
  host.readyState=3;const previous=room.ctx.getWebSockets;room.ctx.getWebSockets=tag=>tag==='host'?[host,live]:previous(tag);

@@ -240,7 +240,7 @@ async function currentUser(req, env) {
   if (!raw) return null;
   const hash = await sha256Hex(raw);
   const row = await env.DB.prepare(
-    `SELECT u.id, u.username, u.github_login, u.created_at, s.expires_at
+    `SELECT u.id, u.username, u.github_login, u.password_hash, u.created_at, s.expires_at
      FROM hub_sessions s JOIN hub_users u ON u.id = s.user_id
      WHERE s.token_hash = ?`,
   )
@@ -252,7 +252,7 @@ async function currentUser(req, env) {
     user: {
       id: row.id,
       username: row.username,
-      auth_provider: row.github_login ? 'github' : 'password',
+      auth_provider: row.github_login ? (row.password_hash ? 'password+github' : 'github') : 'password',
       created_at: Number(row.created_at),
     },
   };
@@ -473,6 +473,9 @@ async function handleHubFetch(req, env) {
         return errResp(400, 'UPDATE_FAILED', 'current password is incorrect');
       }
       const nextUser = (body.new_username || '').trim() || row.username;
+      if (body.new_password && Array.from(body.new_password.trim()).length < 8) {
+        return errResp(400, 'UPDATE_FAILED', 'new password must be at least 8 characters');
+      }
       const nextHash = (body.new_password || '').trim()
         ? await hashPasswordPBKDF2(body.new_password.trim())
         : row.password_hash;
@@ -484,7 +487,7 @@ async function handleHubFetch(req, env) {
           user: {
             id: auth.user.id,
             username: nextUser,
-            auth_provider: row.github_login ? 'password+github' : 'password',
+            auth_provider: row.github_login ? (nextHash ? 'password+github' : 'github') : 'password',
             created_at: Number(row.created_at),
           },
         },
