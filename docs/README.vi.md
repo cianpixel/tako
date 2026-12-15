@@ -7,7 +7,6 @@ Bắt đầu với [README của repository](../README.vi.md) để xem lệnh v
 ## Triển khai và vận hành hiện tại
 
 - [Triển khai Hub và cơ chế kết nối](../deploy/cloudflare-hub/README.vi.md) ([English](../deploy/cloudflare-hub/README.md))
-- [Triển khai Botkeep](../deploy/botkeep/README.vi.md) ([English](../deploy/botkeep/README.md))
 - [Truy cập từ xa qua Tailscale](security/remote-tailscale-guide.md) ([English](security/remote-tailscale-guide.en.md))
 - [Dependency và thông báo bản quyền](dependencies.md) — chỉ tiếng Anh
 - [Đối chiếu Hub mobile với Orca](architecture/hub-mobile-orca.md) — chỉ tiếng Anh

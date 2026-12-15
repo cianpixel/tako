@@ -9,7 +9,6 @@ and [CONTRIBUTING.md](../CONTRIBUTING.md) for development checks.
 
 - [Dependencies and notices](dependencies.md)
 - [Hub deployment and transport behavior](../deploy/cloudflare-hub/README.md) ([Tiếng Việt](../deploy/cloudflare-hub/README.vi.md))
-- [Botkeep deployment](../deploy/botkeep/README.md) ([Tiếng Việt](../deploy/botkeep/README.vi.md))
 - [Tailscale remote access](security/remote-tailscale-guide.en.md) ([Tiếng Việt](security/remote-tailscale-guide.md))
 - [Hub mobile implementation and Orca reference mapping](architecture/hub-mobile-orca.md)
 - [Hub testing](../apps/hub/tests/TESTING.md)

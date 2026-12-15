@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/cianpixel/tako/internal/config"
 	"github.com/cianpixel/tako/internal/hub"
 )
 
@@ -24,12 +25,18 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
+	version := flag.Bool("version", false, "Print the Hub version")
+	initAdmin := flag.Bool("init-admin", false, "Initialize the Hub administrator and exit")
 	defaultDB := filepath.Join(".", "tako-hub-data", "hub.sqlite")
 	listenAddr := flag.String("listen", envOr("TAKO_HUB_LISTEN", "0.0.0.0:8088"), "HTTP listen address")
 	dbPath := flag.String("db", envOr("TAKO_HUB_DB", defaultDB), "SQLite database path")
 	tlsCert := flag.String("tls-cert", envOr("TAKO_HUB_TLS_CERT", ""), "Optional TLS certificate path")
 	tlsKey := flag.String("tls-key", envOr("TAKO_HUB_TLS_KEY", ""), "Optional TLS private key path")
 	flag.Parse()
+	if *version {
+		fmt.Println(config.AppVersion)
+		return
+	}
 
 	store, err := hub.OpenStore(*dbPath)
 	if err != nil {
@@ -56,6 +63,12 @@ func main() {
 		}
 		fmt.Println("================================================================")
 	}
+	if *initAdmin {
+		if !created {
+			fmt.Println("Hub administrator already exists; its password was not changed.")
+		}
+		return
+	}
 
 	var allowedGH []string
 	if raw := strings.TrimSpace(os.Getenv("GITHUB_ALLOWED_USERS")); raw != "" {
@@ -66,14 +79,22 @@ func main() {
 		}
 	}
 
+	var httpSrv *http.Server
 	srv := hub.NewServer(store, hub.Config{
 		GitHubClientID:     strings.TrimSpace(os.Getenv("GITHUB_CLIENT_ID")),
 		GitHubClientSecret: strings.TrimSpace(os.Getenv("GITHUB_CLIENT_SECRET")),
 		GitHubAllowedUsers: allowedGH,
 		CORSOrigin:         strings.TrimSpace(os.Getenv("TAKO_HUB_CORS_ORIGIN")),
+		RestartForUpdate: func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = httpSrv.Shutdown(ctx)
+			_ = store.Close()
+			os.Exit(1) // systemd's Restart=on-failure starts the verified replacement.
+		},
 	})
 
-	httpSrv := &http.Server{
+	httpSrv = &http.Server{
 		Addr:              *listenAddr,
 		Handler:           srv.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,

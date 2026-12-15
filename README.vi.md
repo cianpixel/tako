@@ -4,9 +4,9 @@
 
 ![Giao diện Tako trên desktop và điện thoại với các phiên demo mô phỏng](docs/assets/tako-desktop-mobile-agents.png)
 
-Tako là không gian làm việc dành cho các AI coding agent, lấy terminal làm trung tâm và được xây dựng cho Windows. Bạn có thể quản lý project, Git worktree, tài khoản nhà cung cấp và lịch sử phiên, sau đó kết nối từ điện thoại qua Tako Hub.
+Tako là không gian làm việc dành cho các AI coding agent, lấy terminal làm trung tâm. Bạn có thể quản lý project, Git worktree, tài khoản nhà cung cấp và lịch sử phiên, sau đó kết nối từ điện thoại qua Tako Hub.
 
-Hiện tại, ứng dụng desktop Tako **chỉ hỗ trợ Windows**.
+Ứng dụng desktop hỗ trợ Windows và Ubuntu amd64.
 
 Tako chạy CLI của các nhà cung cấp trong PTY thực. Daemon Go quản lý các tiến trình terminal; cửa sổ desktop và các thiết bị kết nối từ xa cùng truy cập vào những tiến trình đó.
 
@@ -27,6 +27,56 @@ Trong giai đoạn phát triển, tôi sử dụng giao diện của Orca làm t
 - **Làm việc với project và terminal.** Quản lý thư mục và Git worktree trong khi daemon giữ các tiến trình terminal hoạt động độc lập với cửa sổ desktop.
 
 Tako là dự án cá nhân nên vẫn còn nhiều thiếu sót, tính năng chưa hoàn thiện và lỗi. Tôi không thể tự chăm chút mọi thứ một cách chu toàn. Tôi rất hoan nghênh mọi người báo lỗi, góp ý, sửa lỗi và đóng góp cho dự án; hãy xem [hướng dẫn đóng góp](CONTRIBUTING.vi.md) để bắt đầu.
+
+## Cài đặt nhanh
+
+Các lệnh dưới đây tải bản phát hành ổn định mới nhất từ GitHub và kiểm tra
+SHA-256 trước khi cài. Cần bản phát hành có đầy đủ gói tương ứng; thay đổi
+trong mã nguồn chưa được phát hành sẽ chưa xuất hiện trong bộ cài.
+
+### Tako Hub trên Ubuntu hoặc Linux có systemd (amd64)
+
+Dán một dòng sau vào terminal:
+
+```sh
+sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" hub && rm -f "$tmp"
+```
+
+Lần cài đầu sẽ in tên tài khoản và mật khẩu quản trị ngay trong terminal.
+Hãy lưu lại mật khẩu; khi cài lại, script giữ nguyên database và mật khẩu cũ.
+Hub được cài tại `/opt/tako-hub`, tự chạy qua systemd và mặc định lắng nghe
+cổng 8088. Truy cập từ bên ngoài qua HTTPS reverse proxy hỗ trợ WebSocket.
+
+```sh
+sudo systemctl status tako-hub
+sudo systemctl start tako-hub
+sudo systemctl stop tako-hub
+sudo systemctl restart tako-hub
+sudo journalctl -u tako-hub -f
+```
+
+Sau khi đăng nhập quản trị, mở **Settings → Hub updates** để kiểm tra và cài
+bản Hub mới. Nếu đang dùng service Hub ở đường dẫn khác, cần chuyển đổi thủ
+công; script sẽ không ghi đè service đó.
+
+### Tako desktop trên Windows amd64
+
+Mở PowerShell, dán dòng sau và chấp thuận yêu cầu quyền quản trị của Windows:
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ErrorActionPreference = 'Stop'; $p = Join-Path $env:TEMP ('tako-install-' + [guid]::NewGuid().ToString('N') + '.ps1'); Invoke-WebRequest 'https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-windows.ps1' -OutFile $p -UseBasicParsing; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p; Remove-Item -LiteralPath $p -Force
+```
+
+Mở Tako từ Start sau khi cài. Windows cần WebView2; bộ cài sẽ xử lý runtime.
+
+### Tako desktop trên Ubuntu 24.04 trở lên (amd64)
+
+```sh
+sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" desktop && rm -f "$tmp"
+```
+
+Mở Tako trong menu ứng dụng hoặc chạy `tako`. Gói desktop cần môi trường đồ họa;
+với máy chủ không có màn hình, xem [hướng dẫn CLI Ubuntu](docs/ubuntu.md).
 
 ## Chạy từ mã nguồn
 
@@ -51,7 +101,7 @@ pnpm dev
 | `pnpm package:linux` | Đóng gói `.deb` và CLI cho Linux sau khi build desktop |
 | `pnpm build:ui` | Giao diện workspace PC được nhúng vào daemon |
 | `pnpm build:hub` | Giao diện Hub độc lập và server Go `tako-hub.exe` |
-| `pnpm build:hub:botkeep` | Hub Linux amd64 và các gói upload được chia nhỏ |
+| `pnpm build:hub:linux` | Hub Linux amd64, script khởi động và cài đặt systemd |
 
 Build desktop sử dụng cache cho giao diện, tài nguyên và các thành phần đầu vào của bộ cài. `pnpm build:force` bỏ qua cache. Microsoft ConPTY đi kèm là lựa chọn mặc định; xem [tùy chọn runtime](internal/conptyruntime/README.md) để build với ConPTY của hệ thống. Việc kiểm tra dependency và thông báo bản quyền bên thứ ba là một phần của quá trình đóng gói bản phát hành.
 
@@ -87,7 +137,7 @@ pnpm hub:start -Listen 0.0.0.0:9092 -Db ./tako-hub-data/hub.sqlite
 pnpm hub:start -Listen :8443 -TlsCert C:/certs/fullchain.pem -TlsKey C:/certs/privkey.pem
 ```
 
-URL mặc định là `http://localhost:8088`; cơ sở dữ liệu mặc định là `tako-hub-data/hub.sqlite`. Lần khởi động đầu tiên sẽ in mật khẩu quản trị được tạo tự động. Tham số dòng lệnh được ưu tiên hơn các biến `TAKO_HUB_LISTEN`, `TAKO_HUB_DB`, `TAKO_HUB_TLS_CERT` và `TAKO_HUB_TLS_KEY`. `pnpm hub:dev` chỉ chạy server phát triển giao diện Hub. Xem [triển khai với Botkeep](deploy/botkeep/README.vi.md) để biết thêm về hosting, HTTPS và cập nhật.
+URL mặc định là `http://localhost:8088`; cơ sở dữ liệu mặc định là `tako-hub-data/hub.sqlite`. Lần khởi động đầu tiên sẽ in mật khẩu quản trị được tạo tự động. Tham số dòng lệnh được ưu tiên hơn các biến `TAKO_HUB_LISTEN`, `TAKO_HUB_DB`, `TAKO_HUB_TLS_CERT` và `TAKO_HUB_TLS_KEY`. `pnpm hub:dev` chỉ chạy server phát triển giao diện Hub. Xem [hướng dẫn triển khai Hub](deploy/cloudflare-hub/README.vi.md) để biết thêm về hosting, HTTPS và cập nhật.
 
 ## Phát hành Windows
 

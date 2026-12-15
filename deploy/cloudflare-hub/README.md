@@ -47,7 +47,7 @@ go test -tags=p2p_network_tests ./internal/p2p
 The Go relay integration test runs the actual TypeScript controller against a local Hub and authenticated PC bridges, with WebRTC unavailable. It requires Node and installed UI dependencies and checks a 6 MiB upload, 2 MiB terminal replay, immediate output, keyboard echo, and zero relay ACKs in either direction. The Cloudflare tests cover Durable Object routing and disconnect cleanup with mocked sockets; verify a real mobile carrier after deployment as well.
 
 Choose Windows, Linux, Docker, or Cloudflare. Both the Go server and Cloudflare
-implement `/api/hub/v1/*`. Botkeep is an example Linux host with a free option.
+implement `/api/hub/v1/*`.
 
 ---
 
@@ -64,18 +64,18 @@ pnpm build:hub
 For remote access, place an HTTPS reverse proxy with WebSocket support in front
 of the Hub, or use `--tls-cert` and `--tls-key` with a valid certificate.
 
-## Linux and Botkeep
+## Linux
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm build:hub:linux
-chmod +x output/botkeep-linux-amd64/tako-hub
-./output/botkeep-linux-amd64/tako-hub --listen 127.0.0.1:8088 --db ./data/hub.sqlite
+chmod +x output/linux-amd64/tako-hub
+./output/linux-amd64/tako-hub --listen 127.0.0.1:8088 --db ./data/hub.sqlite
 ```
 
 This build targets Linux amd64. Run behind an HTTPS reverse proxy with WebSocket
-support. For a free-hosting example, split uploads, startup and backups, see
-the [Botkeep guide](../botkeep/README.md).
+support. See the [quick install instructions](../../README.md#quick-install)
+for systemd installation and service management.
 
 ## Docker
 
@@ -96,7 +96,7 @@ Back up the volume while the Hub is stopped. The first start creates an admin
 account and prints its generated password; alternatively set
 `TAKO_HUB_ADMIN_USER` and `TAKO_HUB_ADMIN_PASSWORD` on first creation. Public
 sign-up is initially locked. The same bootstrap behavior applies to the Go server
-on Windows, Linux and Botkeep.
+on Windows and Linux.
 
 ---
 

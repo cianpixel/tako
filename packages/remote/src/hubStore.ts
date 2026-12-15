@@ -9,6 +9,15 @@ export interface HubPublicConfig {
   github_enabled: boolean;
 }
 
+export interface HubUpdateInfo {
+  current_version: string;
+  latest_version: string;
+  available: boolean;
+  can_apply: boolean;
+  reason?: string;
+  release_url: string;
+}
+
 export interface HubUser {
   id: string;
   username: string;
@@ -157,11 +166,14 @@ async function hubFetch<T>(hubOrigin: string, path: string, init?: RequestInit):
 }
 
 export const hubApi = {
+  checkHubUpdate: (origin: string) => hubFetch<HubUpdateInfo>(origin, '/api/hub/v1/update'),
+  applyHubUpdate: (origin: string, version: string) => hubFetch<{ restarting: boolean; version: string }>(origin, '/api/hub/v1/update', { method: 'POST', body: JSON.stringify({ version }) }),
   saveRelaySettings: (origin:string,relay_settings:RelaySettings)=>hubFetch<{relay_settings:RelaySettings}>(origin,'/api/hub/v1/relay-settings',{method:'PUT',body:JSON.stringify(relay_settings)}),
   probeConfig: async (hubOrigin = window.location.origin): Promise<HubPublicConfig | null> => {
     try {
       const res = await window.fetch(`${normalizeOrigin(hubOrigin)}/api/hub/v1/config`, {
         credentials: 'include',
+        cache: 'no-store',
       });
       if (!res.ok) return null;
       const data = (await res.json()) as HubPublicConfig;

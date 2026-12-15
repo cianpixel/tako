@@ -4,11 +4,11 @@
 
 ![Tako desktop and mobile interfaces with simulated demo sessions](docs/assets/tako-desktop-mobile-agents.png)
 
-A terminal-first workspace for AI coding agents, built for Windows. Manage projects,
+A terminal-first workspace for AI coding agents. Manage projects,
 Git worktrees, provider accounts and native session history, then connect from your
 phone through Tako Hub.
 
-Tako currently supports **Windows only** as its desktop platform.
+Tako supports Windows and Ubuntu amd64 desktops.
 
 Tako runs provider CLIs in real PTYs. The Go daemon owns terminal processes; the
 desktop window and remote clients attach to those processes.
@@ -50,6 +50,55 @@ bugs. I can't polish everything on my own. Issues, feedback, fixes, and other
 contributions are very welcome; see [CONTRIBUTING.md](CONTRIBUTING.md) to get
 started.
 
+## Quick install
+
+These commands download the latest stable GitHub release and verify its SHA-256.
+The release must contain the corresponding package; unreleased source changes
+are not included.
+
+### Tako Hub on Ubuntu/Debian with systemd (amd64)
+
+```sh
+sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" hub && rm -f "$tmp"
+```
+
+The first installation prints the administrator username and password in the
+terminal. Save them; reinstalling preserves the existing database and password.
+Hub is installed at `/opt/tako-hub`, starts through systemd, and listens on
+port 8088 by default. Use an HTTPS reverse proxy with WebSocket support for
+remote access.
+
+```sh
+sudo systemctl status tako-hub
+sudo systemctl start tako-hub
+sudo systemctl stop tako-hub
+sudo systemctl restart tako-hub
+sudo journalctl -u tako-hub -f
+```
+
+Sign in as administrator and open **Settings → Hub updates** to check for and
+install subsequent Hub updates. An existing service installed in a different
+location must be migrated manually.
+
+### Tako desktop on Windows amd64
+
+Paste this in PowerShell and approve the Windows administrator prompt:
+
+```powershell
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; $ErrorActionPreference = 'Stop'; $p = Join-Path $env:TEMP ('tako-install-' + [guid]::NewGuid().ToString('N') + '.ps1'); Invoke-WebRequest 'https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-windows.ps1' -OutFile $p -UseBasicParsing; powershell.exe -NoProfile -ExecutionPolicy Bypass -File $p; Remove-Item -LiteralPath $p -Force
+```
+
+Open Tako from the Start menu. The installer handles the WebView2 runtime.
+
+### Tako desktop on Ubuntu 24.04 or newer (amd64)
+
+```sh
+sudo apt-get update && sudo apt-get install -y curl python3 && tmp=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/cianpixel/tako/main/scripts/install-linux.py -o "$tmp" && sudo python3 "$tmp" desktop && rm -f "$tmp"
+```
+
+Open Tako from the application menu or run `tako`. The desktop package needs a
+graphical session; see the [Ubuntu CLI guide](docs/ubuntu.md) for headless servers.
+
 ## Run from source
 
 Use the Go version in [go.mod](go.mod), and the Node.js and pnpm versions pinned in
@@ -77,7 +126,7 @@ server. `pnpm ui:dev` runs only that UI server.
 | `pnpm package:linux` | Ubuntu `.deb` and Linux headless CLI archive; run after the Linux desktop build |
 | `pnpm build:ui` | PC workspace UI embedded in the daemon |
 | `pnpm build:hub` | Independent Hub UI and Go server, `tako-hub.exe` |
-| `pnpm build:hub:botkeep` | Linux amd64 Hub and split upload packages |
+| `pnpm build:hub:linux` | Linux amd64 Hub, startup script and systemd installer |
 
 Desktop builds use cached UI, resources and installer inputs. `pnpm build:force`
 bypasses the build cache. Bundled Microsoft ConPTY is the default; see
@@ -133,7 +182,7 @@ The default URL is `http://localhost:8088`; the default database is
 `tako-hub-data/hub.sqlite`. The first start prints the generated administrator
 password. Command arguments override `TAKO_HUB_LISTEN`, `TAKO_HUB_DB`,
 `TAKO_HUB_TLS_CERT` and `TAKO_HUB_TLS_KEY`. `pnpm hub:dev` starts only the Hub
-frontend server. See [Botkeep deployment](deploy/botkeep/README.md)
+frontend server. See the [Hub deployment guide](deploy/cloudflare-hub/README.md)
 for hosting, HTTPS and updates.
 
 ## Windows releases
@@ -171,8 +220,7 @@ publishing.
 Read [CONTRIBUTING.md](CONTRIBUTING.md) for checks and development conventions,
 [SECURITY.md](SECURITY.md) for reporting sensitive issues, and the
 [documentation index](docs/README.md) for architecture and testing guides.
-Windows is the desktop build target exercised by CI; other platforms should not
-be assumed to have equivalent desktop coverage.
+Windows and Ubuntu amd64 desktop builds are exercised by CI.
 
 Tako is licensed under the [MIT License](LICENSE), copyright 2026 Cian.
 Third-party components retain their respective licenses and notices, included

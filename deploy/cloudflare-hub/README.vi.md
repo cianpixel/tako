@@ -32,7 +32,7 @@ go test -tags=p2p_network_tests ./internal/p2p
 
 Test tích hợp relay Go chạy controller TypeScript thực qua Hub nội bộ và PC bridge đã xác thực, trong điều kiện không có WebRTC. Nó cần Node và dependency UI, kiểm tra upload 6 MiB, phát lại terminal 2 MiB, output tức thời, phản hồi bàn phím và không có ACK relay hai chiều. Test Cloudflare kiểm tra định tuyến Durable Object và dọn kết nối với socket giả lập; sau khi triển khai cũng cần thử trên mạng di động thực.
 
-Chọn Windows, Linux, Docker hoặc Cloudflare. Server Go và Cloudflare cùng triển khai `/api/hub/v1/*`. Botkeep là ví dụ host Linux có lựa chọn miễn phí.
+Chọn Windows, Linux, Docker hoặc Cloudflare. Server Go và Cloudflare cùng triển khai `/api/hub/v1/*`.
 
 ## Windows
 
@@ -46,7 +46,7 @@ pnpm build:hub
 
 Để truy cập từ xa, đặt reverse proxy HTTPS có hỗ trợ WebSocket trước Hub, hoặc dùng `--tls-cert` và `--tls-key` với chứng chỉ hợp lệ.
 
-## Linux và Botkeep
+## Linux
 
 ```sh
 pnpm install --frozen-lockfile
@@ -66,7 +66,15 @@ Installer đặt Hub tại `/opt/tako-hub` và giữ database trong
 `sudo journalctl -u tako-hub -f`. Nếu chỉ muốn chạy thủ công, dùng
 `sh ./start.sh` trong thư mục đã chép binary.
 
-Bản build này dành cho Linux amd64. Chạy sau reverse proxy HTTPS có hỗ trợ WebSocket. Xem [hướng dẫn Botkeep](../botkeep/README.vi.md) cho ví dụ hosting miễn phí, upload file chia nhỏ, khởi động và sao lưu.
+Sau khi cài phiên bản có hỗ trợ cập nhật này, đăng nhập tài khoản quản trị
+trong Hub và mở **Settings → Hub updates**. Hub tự kiểm tra bản phát hành
+ổn định và cho phép kiểm tra thủ công. Chọn **Update and restart** để tải
+binary Linux amd64 từ GitHub, xác minh SHA-256 và phiên bản, sau đó khởi động
+lại service. Các kết nối sẽ tạm ngắt; database và cấu hình service được giữ lại.
+Bản phát hành phải có tệp Hub tương ứng. Docker và cách chạy thủ công
+cần cập nhật bằng cơ chế triển khai riêng.
+
+Bản build này dành cho Linux amd64. Chạy sau reverse proxy HTTPS có hỗ trợ WebSocket.
 
 ## Docker
 
@@ -81,7 +89,7 @@ docker run -d --name tako-hub --restart unless-stopped -p 127.0.0.1:8088:8088 -v
 docker logs tako-hub
 ```
 
-Image dùng binary Linux amd64 và volume SQLite bền vững. Để truy cập từ xa, đặt reverse proxy HTTPS có hỗ trợ WebSocket trước cổng 8088. Sao lưu volume khi Hub đã dừng. Lần đầu chạy, Hub tạo tài khoản quản trị và in mật khẩu; hoặc đặt `TAKO_HUB_ADMIN_USER` và `TAKO_HUB_ADMIN_PASSWORD` khi tạo lần đầu. Đăng ký công khai ban đầu bị khóa. Cách khởi tạo này cũng áp dụng cho server Go trên Windows, Linux và Botkeep.
+Image dùng binary Linux amd64 và volume SQLite bền vững. Để truy cập từ xa, đặt reverse proxy HTTPS có hỗ trợ WebSocket trước cổng 8088. Sao lưu volume khi Hub đã dừng. Lần đầu chạy, Hub tạo tài khoản quản trị và in mật khẩu; hoặc đặt `TAKO_HUB_ADMIN_USER` và `TAKO_HUB_ADMIN_PASSWORD` khi tạo lần đầu. Đăng ký công khai ban đầu bị khóa. Cách khởi tạo này cũng áp dụng cho server Go trên Windows và Linux.
 
 ## Cloudflare Worker + D1 + Durable Objects
 

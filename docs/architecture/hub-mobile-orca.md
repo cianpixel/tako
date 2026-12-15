@@ -81,7 +81,7 @@ or replacing the active workspace's Service Worker ownership.
 - Agents and quotas use actual PC APIs. Bots/automation changes need backend tests
   for persistence, concurrent runs, restart, scheduling, permission propagation,
   offline responses and unknown mutation outcomes.
-- Both independent UI builds, Go tests and Botkeep split-package verification.
+- Both independent UI builds and Go tests.
 
 ## Implemented surfaces
 

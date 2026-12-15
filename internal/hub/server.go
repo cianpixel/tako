@@ -30,6 +30,7 @@ type Config struct {
 	GitHubClientSecret string
 	GitHubAllowedUsers []string
 	CORSOrigin         string
+	RestartForUpdate   func()
 }
 
 type SignalEnvelope struct {
@@ -102,6 +103,7 @@ type Server struct {
 	Cfg   Config
 
 	mu             sync.RWMutex
+	updateMu       sync.Mutex
 	hosts          map[string]*activeHostConn     // hostID -> activeHostConn
 	signalSessions map[string]*activeSignalClient // sessionID -> activeSignalClient
 	oauthStates    map[string]time.Time           // state -> expiresAt
@@ -122,6 +124,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/hub/v1/config", s.handleConfig)
 	mux.HandleFunc("PUT /api/hub/v1/relay-settings", s.handleRelaySettings)
+	mux.HandleFunc("GET /api/hub/v1/update", s.handleCheckUpdate)
+	mux.HandleFunc("POST /api/hub/v1/update", s.handleApplyUpdate)
 	mux.HandleFunc("GET /api/hub/v1/me", s.handleMe)
 	mux.HandleFunc("POST /api/hub/v1/auth/login", s.handleLogin)
 	mux.HandleFunc("POST /api/hub/v1/auth/logout", s.handleLogout)

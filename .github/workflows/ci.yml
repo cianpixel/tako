@@ -61,8 +61,9 @@ jobs:
               linux="Tako-${RELEASE_TAG#v}-linux-amd64.tar.gz"
               deb="Tako-${RELEASE_TAG#v}-linux-amd64.deb"
               cli="Tako-${RELEASE_TAG#v}-linux-amd64-cli.tar.gz"
+              hub="Tako-${RELEASE_TAG#v}-linux-amd64-hub"
               if grep -Fxq -- "$windows" <<< "$artifacts" && grep -Fxq -- "$linux" <<< "$artifacts" && \
-                 grep -Fxq -- "$deb" <<< "$artifacts" && grep -Fxq -- "$cli" <<< "$artifacts"; then
+                 grep -Fxq -- "$deb" <<< "$artifacts" && grep -Fxq -- "$cli" <<< "$artifacts" && grep -Fxq -- "$hub" <<< "$artifacts"; then
                 echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
               fi
               exit 0
@@ -322,7 +323,9 @@ jobs:
           node --test apps/ui/tests/*.test.mjs
           pnpm build:hub:ui
           pnpm build:desktop:linux
+          node scripts/build-hub-linux-binary.mjs
           node --test apps/hub/tests/*.test.mjs scripts/*.test.mjs deploy/cloudflare-hub/*.test.mjs
+          TAKO_TEST_HUB_BINARY=output/linux-amd64/tako-hub python3 scripts/install-linux.test.py
           go test ./...
           go vet ./...
           (cd apps/desktop && go test -tags production ./... && go vet -tags production ./...)
@@ -337,6 +340,8 @@ jobs:
           printf '%s\n' "$dependencies"
           if grep -q 'not found' <<< "$dependencies"; then exit 1; fi
           mkdir -p dist/linux-desktop
+          install -m 755 output/linux-amd64/tako-hub "dist/Tako-${version}-linux-amd64-hub"
+          test "$(dist/Tako-${version}-linux-amd64-hub --version)" = "$version"
           install -m 755 output/linux-desktop/tako dist/linux-desktop/tako
           install -m 644 LICENSE docs/ubuntu.md dist/linux-desktop/
           pnpm package:linux
@@ -372,6 +377,14 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: dist/Tako-*-linux-amd64-cli.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Linux Hub
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Tako-*-linux-amd64-hub
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -429,6 +442,15 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
 
+      - name: Download verified Linux Hub
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Tako-*-linux-amd64-hub
+          path: dist
+          merge-multiple: true
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
+
       - name: Publish release with installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -442,8 +464,10 @@ jobs:
           linux="dist/Tako-${version}-linux-amd64.tar.gz"
           deb="dist/Tako-${version}-linux-amd64.deb"
           cli="dist/Tako-${version}-linux-amd64-cli.tar.gz"
+          hub="dist/Tako-${version}-linux-amd64-hub"
           test -f "$installer"
           test -f "$linux"
           test -f "$deb"
           test -f "$cli"
-          gh release create "$RELEASE_TAG" "$installer" "$linux" "$deb" "$cli" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag
+          test -f "$hub"
+          gh release create "$RELEASE_TAG" "$installer" "$linux" "$deb" "$cli" "$hub" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag

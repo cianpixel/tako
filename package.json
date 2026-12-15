@@ -30,7 +30,6 @@
     "build:hub:ui": "pnpm --filter @tako/hub build",
     "build:hub": "pnpm build:hub:ui && go build -o tako-hub.exe ./cmd/tako-hub",
     "build:hub:linux": "pnpm build:hub:ui && node scripts/build-hub-linux-binary.mjs",
-    "build:hub:botkeep": "pnpm build:hub:ui && node scripts/build-hub-linux.mjs",
     "hub:dev": "pnpm --filter @tako/hub dev --host 127.0.0.1",
     "hub:start": "node ./scripts/run-powershell.mjs ./scripts/start-hub.ps1"
   },

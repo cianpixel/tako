@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -20,27 +26,32 @@ import {
   Trash2,
   UserRound,
   X,
-} from 'lucide-react';
-import { HubPortalDialog } from './HubPortalDialog';
-import { HubQRScanner } from './HubQRScanner';
-import { HOME_TAB_ICONS, type HomeTabId } from './HubHomeIcons';
-import { parseQRPairOffer } from '@tako/remote/hubStore';
-import { TakoLogo } from '../../../ui/src/components/TakoLogo';
-import type { HubHostInfo, HubUser, HubPublicConfig } from '@tako/remote/hubStore';
-import type { P2PRouteMode, P2PConnectPhase } from '@tako/remote/p2pSession';
-import './hubPortal.css';
+} from "lucide-react";
+import { HubPortalDialog } from "./HubPortalDialog";
+import { HubQRScanner } from "./HubQRScanner";
+import { HOME_TAB_ICONS, type HomeTabId } from "./HubHomeIcons";
+import { parseQRPairOffer, hubApi, type HubUpdateInfo } from "@tako/remote/hubStore";
+import { TakoLogo } from "../../../ui/src/components/TakoLogo";
+import type {
+  HubHostInfo,
+  HubUser,
+  HubPublicConfig,
+} from "@tako/remote/hubStore";
+import type { P2PRouteMode, P2PConnectPhase } from "@tako/remote/p2pSession";
+import "./hubPortal.css";
 
-type Page = 'computers' | 'pair' | 'settings';
+type Page = "computers" | "pair" | "settings";
 interface Props {
   user: HubUser | null;
   isAdmin: boolean;
+  hubOrigin: string;
   hosts: HubHostInfo[];
   config: HubPublicConfig | null;
   loading: boolean;
   refreshing: boolean;
   connectingHostId?: string;
   justPairedHostId: string | null;
-  banner: { tone: 'ok' | 'err'; text: string } | null;
+  banner: { tone: "ok" | "err"; text: string } | null;
   onDismissBanner: () => void;
   onRefresh: () => void;
   onConnect: (host: HubHostInfo) => void;
@@ -53,22 +64,31 @@ interface Props {
   initialPairCode?: string | null;
   onPairCodeConsumed: () => void;
   onDisconnect: (host: HubHostInfo) => void;
-  onDiagnostics: (host: HubHostInfo) => { state: string; error?: string; updatedAt?: number; connectionPhase?: P2PConnectPhase; routeMode?: P2PRouteMode };
+  onDiagnostics: (host: HubHostInfo) => {
+    state: string;
+    error?: string;
+    updatedAt?: number;
+    connectionPhase?: P2PConnectPhase;
+    routeMode?: P2PRouteMode;
+  };
   onPair: (
-    offer: import('@tako/remote/hubStore').ParsedQRPairOffer,
+    offer: import("@tako/remote/hubStore").ParsedQRPairOffer,
     signal: AbortSignal,
   ) => Promise<HubHostInfo>;
-  renderCatalog: (tab: Exclude<HomeTabId, 'feed'>, active: boolean) => React.ReactNode;
+  renderCatalog: (
+    tab: Exclude<HomeTabId, "feed">,
+    active: boolean,
+  ) => React.ReactNode;
   feedActivity?: React.ReactNode;
   agentsBadge?: number;
   children?: React.ReactNode;
 }
 
 function lastSeen(time: number) {
-  if (!time) return 'Not seen yet';
+  if (!time) return "Not seen yet";
   const minutes = Math.max(0, Math.floor((Date.now() - time) / 60000));
   return minutes < 1
-    ? 'Seen just now'
+    ? "Seen just now"
     : minutes < 60
       ? `Seen ${minutes}m ago`
       : minutes < 1440
@@ -77,87 +97,151 @@ function lastSeen(time: number) {
 }
 
 export function HubPortalLayout(props: Props) {
-  const [scannerOpen, setScannerOpen] = useState<'scan' | 'paste' | null>(
-    props.initialPairCode ? 'paste' : null,
+  const [update, setUpdate] = useState<HubUpdateInfo | null>(null);
+  const [updateBusy, setUpdateBusy] = useState(false);
+  const [updateMessage, setUpdateMessage] = useState("");
+  const checkUpdate = useCallback(async (silent = false) => {
+    if (!silent) { setUpdateBusy(true); setUpdateMessage(""); }
+    try {
+      const result = await hubApi.checkHubUpdate(props.hubOrigin);
+      setUpdate(result);
+      if (!silent && !result.available) setUpdateMessage("Tako Hub is up to date.");
+    } catch {
+      if (!silent) setUpdateMessage("Could not check for updates. Please try again.");
+    } finally {
+      if (!silent) setUpdateBusy(false);
+    }
+  }, [props.hubOrigin]);
+  useEffect(() => {
+    if (!props.isAdmin) { setUpdate(null); return; }
+    void checkUpdate(true);
+    const timer = window.setInterval(() => void checkUpdate(true), 6 * 60 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [props.isAdmin, checkUpdate]);
+  const applyUpdate = async () => {
+    if (!update?.available || !update.can_apply || !window.confirm(`Update Tako Hub to ${update.latest_version}? The Hub will restart and temporarily disconnect active sessions.`)) return;
+    setUpdateBusy(true);
+    setUpdateMessage("Downloading and verifying the update…");
+    try {
+      await hubApi.applyHubUpdate(props.hubOrigin, update.latest_version);
+      setUpdateMessage("Restarting Hub…");
+      for (let attempt = 0; attempt < 60; attempt++) {
+        await new Promise(resolve => window.setTimeout(resolve, 2000));
+        const cfg = await hubApi.probeConfig(props.hubOrigin);
+        if (cfg?.version === update.latest_version) { window.location.reload(); return; }
+      }
+      setUpdateMessage("The Hub has not returned yet. Check the service logs on the server.");
+    } catch (error) {
+      setUpdateMessage(error instanceof Error ? error.message : "Update failed.");
+    } finally { setUpdateBusy(false); }
+  };
+  const [scannerOpen, setScannerOpen] = useState<"scan" | "paste" | null>(
+    props.initialPairCode ? "paste" : null,
   );
   useEffect(() => {
-    if (props.initialPairCode) setScannerOpen('paste');
+    if (props.initialPairCode) setScannerOpen("paste");
   }, [props.initialPairCode]);
   const closeScanner = useCallback(() => {
     setScannerOpen(null);
     props.onPairCodeConsumed();
-    if (history.state?.takoPage === 'scan') history.back();
+    if (history.state?.takoPage === "scan") history.back();
   }, []);
-  const openScanner = useCallback((mode: 'scan' | 'paste') => {
-    history.pushState({ ...history.state, takoPage: 'scan' }, '', location.href);
+  const openScanner = useCallback((mode: "scan" | "paste") => {
+    history.pushState(
+      { ...history.state, takoPage: "scan" },
+      "",
+      location.href,
+    );
     setScannerOpen(mode);
   }, []);
-  const [page, setPage] = useState<Page>('computers');
-  const [tab, setTab] = useState<HomeTabId>('feed');
-  const [visited, setVisited] = useState<HomeTabId[]>(['feed']);
+  const [page, setPage] = useState<Page>("computers");
+  const [tab, setTab] = useState<HomeTabId>("feed");
+  const [visited, setVisited] = useState<HomeTabId[]>(["feed"]);
   const scrollPositions = useRef<Record<string, number>>({});
   const selectTab = (next: HomeTabId) => {
     scrollPositions.current[tab] = workspaceRef.current?.scrollTop || 0;
-    if (tab === 'feed' && next !== 'feed')
-      window.history.pushState({ ...history.state, takoTab: next }, '', location.href);
-    else if (next !== 'feed')
-      window.history.replaceState({ ...history.state, takoTab: next }, '', location.href);
+    if (tab === "feed" && next !== "feed")
+      window.history.pushState(
+        { ...history.state, takoTab: next },
+        "",
+        location.href,
+      );
+    else if (next !== "feed")
+      window.history.replaceState(
+        { ...history.state, takoTab: next },
+        "",
+        location.href,
+      );
     else if (history.state?.takoTab) window.history.back();
     setTab(next);
     setVisited((old) => (old.includes(next) ? old : [...old, next]));
   };
   useLayoutEffect(() => {
     workspaceRef.current?.scrollTo({
-      top: page === 'computers' ? scrollPositions.current[tab] || 0 : 0,
+      top: page === "computers" ? scrollPositions.current[tab] || 0 : 0,
     });
   }, [tab, page]);
   useEffect(() => {
     const back = (event: PopStateEvent) => {
       setScannerOpen(null);
-      setPage('computers');
+      setPage("computers");
       setTab(
-        (['feed', 'bots', 'agents', 'usage', 'automations'] as HomeTabId[]).includes(
-          event.state?.takoTab,
-        )
+        (
+          ["feed", "bots", "agents", "usage", "automations"] as HomeTabId[]
+        ).includes(event.state?.takoTab)
           ? event.state.takoTab
-          : 'feed',
+          : "feed",
       );
     };
-    window.addEventListener('popstate', back);
-    return () => window.removeEventListener('popstate', back);
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
   }, []);
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState("");
   const workspaceRef = useRef<HTMLDivElement>(null);
   const navigate = (next: Page) => {
-    if (next === 'pair') {
-      openScanner('scan');
+    if (next === "pair") {
+      openScanner("scan");
       return;
     }
-    if (next === 'settings') {
+    if (next === "settings") {
       scrollPositions.current[tab] = workspaceRef.current?.scrollTop || 0;
-      history.pushState({ ...history.state, takoPage: 'settings' }, '', location.href);
+      history.pushState(
+        { ...history.state, takoPage: "settings" },
+        "",
+        location.href,
+      );
     }
-    if (next === 'computers' && history.state?.takoPage === 'settings') history.back();
+    if (next === "computers" && history.state?.takoPage === "settings")
+      history.back();
     setPage(next);
   };
   const online = props.hosts.filter((host) => host.online).length;
   const filtered = props.hosts.filter((host) =>
-    `${host.name} ${host.hostname} ${host.os}`.toLowerCase().includes(search.toLowerCase().trim()),
+    `${host.name} ${host.hostname} ${host.os}`
+      .toLowerCase()
+      .includes(search.toLowerCase().trim()),
   );
   const [actionHost, setActionHost] = useState<HubHostInfo | null>(null);
-  const press = useRef<{ timer?: number; x: number; y: number; fired: boolean }>({
+  const press = useRef<{
+    timer?: number;
+    x: number;
+    y: number;
+    fired: boolean;
+  }>({
     x: 0,
     y: 0,
     fired: false,
   });
   useEffect(() => () => window.clearTimeout(press.current.timer), []);
-  const [diagnosticHost, setDiagnosticHost] = useState<HubHostInfo | null>(null);
+  const [diagnosticHost, setDiagnosticHost] = useState<HubHostInfo | null>(
+    null,
+  );
   const title =
-    page === 'computers'
+    page === "computers"
       ? tab[0].toUpperCase() + tab.slice(1)
-      : page === 'pair'
-        ? 'Pair a computer'
-        : 'Settings';
+      : page === "pair"
+        ? "Pair a computer"
+        : "Settings";
   return (
     <div className="hub-shell">
       <div
@@ -165,18 +249,23 @@ export function HubPortalLayout(props: Props) {
         ref={workspaceRef}
         onScroll={(event) => {
           event.currentTarget.style.setProperty(
-            '--hub-title-opacity',
-            String(Math.min(1, Math.max(0, (event.currentTarget.scrollTop - 12) / 24))),
+            "--hub-title-opacity",
+            String(
+              Math.min(
+                1,
+                Math.max(0, (event.currentTarget.scrollTop - 12) / 24),
+              ),
+            ),
           );
         }}
       >
         <header className="hub-topbar">
           <div className="hub-navbar-content">
-            {page !== 'computers' ? (
+            {page !== "computers" ? (
               <button
                 className="hub-nav-back"
                 aria-label="Back to Feed"
-                onClick={() => navigate('computers')}
+                onClick={() => navigate("computers")}
               >
                 <ArrowLeft size={20} />
                 <span>Feed</span>
@@ -186,21 +275,24 @@ export function HubPortalLayout(props: Props) {
             )}
             <span className="hub-navbar-title">{title}</span>
             <div className="hub-navbar-trailing">
-              {page === 'computers' && (
+              {page === "computers" && (
                 <>
                   <button
                     className="hub-icon-button"
                     onClick={props.onRefresh}
                     disabled={props.refreshing}
                     aria-label="Refresh computers"
-                    hidden={tab !== 'feed'}
+                    hidden={tab !== "feed"}
                   >
-                    <RefreshCw size={20} className={props.refreshing ? 'animate-spin' : ''} />
+                    <RefreshCw
+                      size={20}
+                      className={props.refreshing ? "animate-spin" : ""}
+                    />
                   </button>
                   <button
                     className="hub-icon-button"
                     aria-label="Settings"
-                    onClick={() => navigate('settings')}
+                    onClick={() => navigate("settings")}
                   >
                     <Settings size={22} />
                   </button>
@@ -212,8 +304,8 @@ export function HubPortalLayout(props: Props) {
         <main className="hub-main">
           {props.banner && (
             <div
-              role={props.banner.tone === 'err' ? 'alert' : 'status'}
-              className={`hub-banner ${props.banner.tone === 'err' ? 'is-error' : ''}`}
+              role={props.banner.tone === "err" ? "alert" : "status"}
+              className={`hub-banner ${props.banner.tone === "err" ? "is-error" : ""}`}
             >
               <span>{props.banner.text}</span>
               <button
@@ -226,193 +318,239 @@ export function HubPortalLayout(props: Props) {
             </div>
           )}
           <div className="hub-flow">{props.children}</div>
-          {page === 'computers' && tab === 'feed' && (
+          {props.isAdmin && update?.available && page !== "settings" && (
+            <div className="hub-banner" role="status">
+              <span>Tako Hub {update.latest_version} is available.</span>
+              <button className="hub-button" onClick={() => navigate("settings")}>View update</button>
+            </div>
+          )}
+          {page === "computers" && tab === "feed" && (
             <>
               <div className="hub-page-heading">
                 <h1>Feed</h1>
+                <p>Your computers and active work, all in one place.</p>
               </div>
-              {props.feedActivity}
-              {props.hosts.length > 6 && (
-                <div className="hub-list-toolbar">
-                  <label className="hub-search">
-                    <Search size={18} />
-                    <input
-                      aria-label="Search computers"
-                      placeholder="Search"
-                      value={search}
-                      onChange={(event) => setSearch(event.target.value)}
-                    />
-                    {search && (
-                      <button
-                        className="hub-icon-button"
-                        aria-label="Clear search"
-                        onClick={() => setSearch('')}
-                      >
-                        <X size={15} />
-                      </button>
-                    )}
-                  </label>
-                </div>
-              )}
-              {!props.loading && props.hosts.length > 0 && (
-                <div className="hub-section-heading">
-                  <h2>Computers</h2>
-                  <span>{online} online</span>
-                </div>
-              )}
-              {props.loading ? (
-                <div className="hub-empty" role="status">
-                  <Loader2 size={25} className="animate-spin" />
-                  <h2>Finding your computers</h2>
-                  <p>Checking availability…</p>
-                </div>
-              ) : props.hosts.length === 0 ? (
-                <div className="hub-empty">
-                  <Laptop size={48} strokeWidth={1.3} />
-                  <h2>Connect your computer</h2>
-                  <p>
-                    Open Tako on your computer, then
-                    <br />
-                    Settings → Remote → Tako Hub.
-                  </p>
-                  <button className="hub-button hub-primary" onClick={() => navigate('pair')}>
-                    <QrCode size={19} />
-                    Scan code
-                  </button>
-                  <button
-                    className="hub-button hub-empty-paste"
-                    onClick={() => openScanner('paste')}
-                  >
-                    <Clipboard size={18} />
-                    Paste code
-                  </button>
-                  {!props.user && (
-                    <button className="hub-button" onClick={props.onLogin}>
-                      <LogIn size={18} />
-                      Sign in
-                    </button>
+              <div className="hub-feed-layout">
+                <div className="hub-feed-activity">{props.feedActivity}</div>
+                <section className="hub-feed-computers" aria-label="Computers">
+                  {props.hosts.length > 6 && (
+                    <div className="hub-list-toolbar">
+                      <label className="hub-search">
+                        <Search size={18} />
+                        <input
+                          aria-label="Search computers"
+                          placeholder="Search"
+                          value={search}
+                          onChange={(event) => setSearch(event.target.value)}
+                        />
+                        {search && (
+                          <button
+                            className="hub-icon-button"
+                            aria-label="Clear search"
+                            onClick={() => setSearch("")}
+                          >
+                            <X size={15} />
+                          </button>
+                        )}
+                      </label>
+                    </div>
                   )}
-                </div>
-              ) : filtered.length === 0 ? (
-                <div className="hub-empty">
-                  <Search size={25} />
-                  <h2>No matching computers</h2>
-                  <p>Try a different name or clear your search.</p>
-                  <button className="hub-button" onClick={() => setSearch('')}>
-                    Clear search
-                  </button>
-                </div>
-              ) : (
-                <div className="hub-host-list">
-                  {filtered.map((host) => {
-                    const connecting = props.connectingHostId === host.id;
-                    const connection = props.onDiagnostics(host);
-                    const ready = host.online && connection.connectionPhase === 'connected';
-                    const checking = host.online && !ready && connection.state !== 'error';
-                    const route = connection.routeMode && ({lan:'LAN',tailscale:'Tailscale',direct:'P2P',hub:'Relay'}[connection.routeMode]);
-                    return (
-                      <article
-                        key={host.id}
-                        className={`hub-host ${!host.online ? 'is-offline' : ''} ${connecting ? 'is-connecting' : ''}`}
-                        onPointerDown={(event) => {
-                          if (event.pointerType === 'mouse') return;
-                          window.clearTimeout(press.current.timer);
-                          press.current = {
-                            x: event.clientX,
-                            y: event.clientY,
-                            fired: false,
-                            timer: window.setTimeout(() => {
-                              press.current.fired = true;
-                              setActionHost(host);
-                            }, 450),
-                          };
-                        }}
-                        onPointerMove={(event) => {
-                          if (
-                            Math.hypot(
-                              event.clientX - press.current.x,
-                              event.clientY - press.current.y,
-                            ) > 10
-                          )
-                            window.clearTimeout(press.current.timer);
-                        }}
-                        onPointerUp={() => window.clearTimeout(press.current.timer)}
-                        onPointerCancel={() => window.clearTimeout(press.current.timer)}
-                        onContextMenu={(event) => {
-                          event.preventDefault();
-                          setActionHost(host);
-                        }}
+                  {!props.loading && props.hosts.length > 0 && (
+                    <div className="hub-section-heading">
+                      <h2>Computers</h2>
+                      <span>{online} online</span>
+                    </div>
+                  )}
+                  {props.loading ? (
+                    <div className="hub-empty" role="status">
+                      <Loader2 size={25} className="animate-spin" />
+                      <h2>Finding your computers</h2>
+                      <p>Checking availability…</p>
+                    </div>
+                  ) : props.hosts.length === 0 ? (
+                    <div className="hub-empty">
+                      <Laptop size={48} strokeWidth={1.3} />
+                      <h2>Connect your computer</h2>
+                      <p>
+                        Open Tako on your computer, then
+                        <br />
+                        Settings → Remote → Tako Hub.
+                      </p>
+                      <button
+                        className="hub-button hub-primary"
+                        onClick={() => navigate("pair")}
                       >
-                        <button
-                          className="hub-host-open"
-                          disabled={!host.online || Boolean(props.connectingHostId)}
-                          onClick={() => {
-                            if (press.current.fired) {
-                              press.current.fired = false;
-                              return;
+                        <QrCode size={19} />
+                        Scan code
+                      </button>
+                      <button
+                        className="hub-button hub-empty-paste"
+                        onClick={() => openScanner("paste")}
+                      >
+                        <Clipboard size={18} />
+                        Paste code
+                      </button>
+                      {!props.user && (
+                        <button className="hub-button" onClick={props.onLogin}>
+                          <LogIn size={18} />
+                          Sign in
+                        </button>
+                      )}
+                    </div>
+                  ) : filtered.length === 0 ? (
+                    <div className="hub-empty">
+                      <Search size={25} />
+                      <h2>No matching computers</h2>
+                      <p>Try a different name or clear your search.</p>
+                      <button
+                        className="hub-button"
+                        onClick={() => setSearch("")}
+                      >
+                        Clear search
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="hub-host-list">
+                      {filtered.map((host) => {
+                        const connecting = props.connectingHostId === host.id;
+                        const connection = props.onDiagnostics(host);
+                        const ready =
+                          host.online &&
+                          connection.connectionPhase === "connected";
+                        const checking =
+                          host.online && !ready && connection.state !== "error";
+                        const route =
+                          connection.routeMode &&
+                          {
+                            lan: "LAN",
+                            tailscale: "Tailscale",
+                            direct: "P2P",
+                            hub: "Relay",
+                          }[connection.routeMode];
+                        return (
+                          <article
+                            key={host.id}
+                            className={`hub-host ${!host.online ? "is-offline" : ""} ${connecting ? "is-connecting" : ""}`}
+                            onPointerDown={(event) => {
+                              if (event.pointerType === "mouse") return;
+                              window.clearTimeout(press.current.timer);
+                              press.current = {
+                                x: event.clientX,
+                                y: event.clientY,
+                                fired: false,
+                                timer: window.setTimeout(() => {
+                                  press.current.fired = true;
+                                  setActionHost(host);
+                                }, 450),
+                              };
+                            }}
+                            onPointerMove={(event) => {
+                              if (
+                                Math.hypot(
+                                  event.clientX - press.current.x,
+                                  event.clientY - press.current.y,
+                                ) > 10
+                              )
+                                window.clearTimeout(press.current.timer);
+                            }}
+                            onPointerUp={() =>
+                              window.clearTimeout(press.current.timer)
                             }
-                            props.onConnect(host);
-                          }}
-                          aria-label={`Open ${host.name}`}
-                        >
-                          <span className="hub-status-slot">
-                            {connecting || checking ? (
-                              <Loader2 size={13} className="animate-spin" />
-                            ) : (
-                              <span
-                                className={`hub-status-dot ${ready ? 'is-online' : ''}`}
-                              />
-                            )}
-                          </span>
-                          <span className="hub-host-info">
-                            <span className="hub-host-name">{host.name}</span>
-                            <span className="hub-host-subtitle">
-                              {connecting
-                                ? 'Connecting?'
-                                : host.online
-                                  ? ready
-                                    ? `${route || 'Connected'} · ${host.active_terminals} active terminal${host.active_terminals === 1 ? '' : 's'}`
-                                    : checking ? 'Checking connection...' : 'Connection unavailable'
-                                  : `Offline · ${lastSeen(host.last_seen_at).replace('Seen ', '')}`}
-                            </span>
-                          </span>
-                        </button>
-                        <button
-                          className="hub-icon-button hub-host-options"
-                          aria-label={`Actions for ${host.name}`}
-                          onClick={() => setActionHost(host)}
-                        >
-                          <ChevronRight size={15} strokeWidth={2.2} />
-                        </button>
-                      </article>
-                    );
-                  })}
-                  <button className="hub-pair-row" onClick={() => navigate('pair')}>
-                    <span className="hub-status-slot">
-                      <Plus size={18} />
-                    </span>
-                    <span>Pair a computer</span>
-                  </button>
-                </div>
-              )}
+                            onPointerCancel={() =>
+                              window.clearTimeout(press.current.timer)
+                            }
+                            onContextMenu={(event) => {
+                              event.preventDefault();
+                              setActionHost(host);
+                            }}
+                          >
+                            <button
+                              className="hub-host-open"
+                              disabled={
+                                !host.online || Boolean(props.connectingHostId)
+                              }
+                              onClick={() => {
+                                if (press.current.fired) {
+                                  press.current.fired = false;
+                                  return;
+                                }
+                                props.onConnect(host);
+                              }}
+                              aria-label={`Open ${host.name}`}
+                            >
+                              <span className="hub-host-device">
+                                <Laptop size={19} aria-hidden="true" />
+                                <span className="hub-host-indicator">
+                                  {connecting || checking ? (
+                                    <Loader2
+                                      size={13}
+                                      className="animate-spin"
+                                    />
+                                  ) : (
+                                    <span
+                                      className={`hub-status-dot ${ready ? "is-online" : ""}`}
+                                    />
+                                  )}
+                                </span>
+                              </span>
+                              <span className="hub-host-info">
+                                <span className="hub-host-name">
+                                  {host.name}
+                                </span>
+                                <span className="hub-host-subtitle">
+                                  {connecting
+                                    ? "Connecting…"
+                                    : host.online
+                                      ? ready
+                                        ? `${route || "Connected"} · ${host.active_terminals} active terminal${host.active_terminals === 1 ? "" : "s"}`
+                                        : checking
+                                          ? "Checking connection..."
+                                          : "Connection unavailable"
+                                      : `Offline · ${lastSeen(host.last_seen_at).replace("Seen ", "")}`}
+                                </span>
+                              </span>
+                            </button>
+                            <button
+                              className="hub-icon-button hub-host-options"
+                              aria-label={`Actions for ${host.name}`}
+                              onClick={() => setActionHost(host)}
+                            >
+                              <ChevronRight size={15} strokeWidth={2.2} />
+                            </button>
+                          </article>
+                        );
+                      })}
+                      <button
+                        className="hub-pair-row"
+                        onClick={() => navigate("pair")}
+                      >
+                        <span className="hub-status-slot">
+                          <Plus size={18} />
+                        </span>
+                        <span>Pair a computer</span>
+                      </button>
+                    </div>
+                  )}
+                </section>
+              </div>
             </>
           )}
 
           {visited
-            .filter((value) => value !== 'feed')
+            .filter((value) => value !== "feed")
             .map((value) => (
               <div
                 key={value}
-                hidden={page !== 'computers' || tab !== value}
+                hidden={page !== "computers" || tab !== value}
                 className="hub-tab-panel"
               >
                 {props.renderCatalog(
-                  value as Exclude<HomeTabId, 'feed'>,
-                  page === 'computers' && tab === value,
+                  value as Exclude<HomeTabId, "feed">,
+                  page === "computers" && tab === value,
                 )}
               </div>
             ))}
-          {page === 'settings' && (
+          {page === "settings" && (
             <>
               <div className="hub-page-heading">
                 <div>
@@ -431,17 +569,22 @@ export function HubPortalLayout(props: Props) {
                       <UserRound size={20} />
                     </span>
                     <span>
-                      <strong>{props.user?.username || 'Sign in to Tako Hub'}</strong>
+                      <strong>
+                        {props.user?.username || "Sign in to Tako Hub"}
+                      </strong>
                       <small>
                         {props.user
-                          ? 'Manage your username and password'
-                          : 'Access computers linked to your account'}
+                          ? "Manage your username and password"
+                          : "Access computers linked to your account"}
                       </small>
                     </span>
                     <ChevronRight size={16} />
                   </button>
                   {props.user && (
-                    <button className="hub-setting-row" onClick={props.onLogout}>
+                    <button
+                      className="hub-setting-row"
+                      onClick={props.onLogout}
+                    >
                       <span className="hub-setting-icon">
                         <LogOut size={19} />
                       </span>
@@ -468,23 +611,43 @@ export function HubPortalLayout(props: Props) {
                       </span>
                       <span>
                         <strong>
-                          Hub relay <span className="hub-inline-label">Admin</span>
+                          Hub relay{" "}
+                          <span className="hub-inline-label">Admin</span>
                         </strong>
-                        <small>Immediate delivery, fallback and queue limits</small>
+                        <small>
+                          Immediate delivery, fallback and queue limits
+                        </small>
                       </span>
                       <span className="hub-setting-value">
-                        {props.config?.relay_settings?.enabled === false ? 'Off' : 'Automatic'}
+                        {props.config?.relay_settings?.enabled === false
+                          ? "Off"
+                          : "Automatic"}
                       </span>
                       <ChevronRight size={16} />
                     </button>
                   )}
                 </div>
                 <p className="hub-settings-hint">
-                  Tako tries a direct connection first, then uses encrypted relay if available.
+                  Tako tries a direct connection first, then uses encrypted
+                  relay if available.
                 </p>
               </section>
               <section className="hub-settings-section">
                 <h2>About</h2>
+                {props.isAdmin && (
+                  <div className="hub-setting-group hub-update-panel">
+                    <div className="hub-update-content">
+                      <strong>Hub updates</strong>
+                      <small>{update?.available ? `Version ${update.latest_version} is available · Installed ${update.current_version}` : `Installed version ${props.config?.version || "unknown"}`}</small>
+                      {update?.available && !update.can_apply && <small>{update.reason} <a href={update.release_url} target="_blank" rel="noreferrer">View release</a></small>}
+                      {updateMessage && <small role="status">{updateMessage}</small>}
+                    </div>
+                    <div className="hub-update-actions">
+                      <button type="button" className="hub-button" disabled={updateBusy} onClick={() => void checkUpdate()}>Check for updates</button>
+                      {update?.available && update.can_apply && <button type="button" className="hub-button hub-primary" disabled={updateBusy} onClick={() => void applyUpdate()}>Update and restart</button>}
+                    </div>
+                  </div>
+                )}
                 <div className="hub-about">
                   <TakoLogo className="size-9" />
                   <div>
@@ -500,59 +663,101 @@ export function HubPortalLayout(props: Props) {
           )}
         </main>
       </div>
-      {page === 'computers' && (
-        <nav className="hub-home-tabs" role="tablist" aria-label="Home">
-          {(['feed', 'bots', 'agents', 'usage', 'automations'] as HomeTabId[]).map((value) => {
+      <nav
+        className={`hub-home-tabs ${page !== "computers" ? "is-subpage" : ""}`}
+        aria-label="Home navigation"
+      >
+        <div className="hub-sidebar-brand">
+          <TakoLogo className="hub-sidebar-logo" />
+          <span>
+            <strong>Tako Hub</strong>
+            <small>Your workspace</small>
+          </span>
+        </div>
+        <div className="hub-sidebar-label">WORKSPACE</div>
+        <div className="hub-tab-list" role="tablist" aria-label="Home">
+          {(
+            ["feed", "bots", "agents", "usage", "automations"] as HomeTabId[]
+          ).map((value) => {
             const Icon = HOME_TAB_ICONS[value];
             return (
               <button
                 type="button"
                 role="tab"
                 aria-label={value[0].toUpperCase() + value.slice(1)}
-                aria-selected={value === tab}
+                aria-selected={page === "computers" && value === tab}
                 key={value}
-                onClick={() => selectTab(value)}
+                onClick={() => {
+                  if (page !== "computers") {
+                    history.replaceState(
+                      { ...history.state, takoPage: undefined },
+                      "",
+                      location.href,
+                    );
+                    setPage("computers");
+                  }
+                  selectTab(value);
+                }}
               >
                 <Icon
                   size={24}
-                  color={value === tab ? '#fafafa' : '#8f8f8f'}
-                  active={value === tab}
+                  color={
+                    page === "computers" && value === tab
+                      ? "#fafafa"
+                      : "#8f8f8f"
+                  }
+                  active={page === "computers" && value === tab}
                 />
                 <span>{value[0].toUpperCase() + value.slice(1)}</span>
-                {value === 'agents' && !!props.agentsBadge && (
+                {value === "agents" && !!props.agentsBadge && (
                   <b className="hub-tab-badge">
-                    {props.agentsBadge > 99 ? '99+' : props.agentsBadge}
+                    {props.agentsBadge > 99 ? "99+" : props.agentsBadge}
                   </b>
                 )}
               </button>
             );
           })}
-        </nav>
-      )}
+        </div>
+        <div className="hub-sidebar-footer">
+          <div className="hub-sidebar-status">
+            <span className={`hub-status-dot ${online ? "is-online" : ""}`} />
+            {online} of {props.hosts.length} computers online
+          </div>
+          <button
+            type="button"
+            className="hub-sidebar-settings"
+            onClick={() => navigate("settings")}
+            aria-current={page === "settings" ? "page" : undefined}
+          >
+            <Settings size={19} />
+            <span>Settings</span>
+          </button>
+        </div>
+      </nav>
       {scannerOpen && (
         <HubQRScanner
           key={scannerOpen}
           onClose={closeScanner}
-          initialPaste={scannerOpen === 'paste' && !props.initialPairCode}
+          initialPaste={scannerOpen === "paste" && !props.initialPairCode}
           initialCode={props.initialPairCode || undefined}
           onPaired={(host) => {
             closeScanner();
-            navigate('computers');
+            navigate("computers");
             props.onConnect(host);
           }}
           onScan={async (value, signal) => {
             const text = value.trim();
             const url = /^[A-Za-z0-9_-]+$/.test(text)
-              ? new URL('/#pair=' + text, window.location.origin)
+              ? new URL("/#pair=" + text, window.location.origin)
               : new URL(text, window.location.origin);
             const offer = parseQRPairOffer(url.hash, url.origin);
             if (!offer)
               throw new Error(
-                'Not a valid pairing code ? copy it from your computer and paste again.',
+                "Not a valid pairing code ? copy it from your computer and paste again.",
               );
             if (offer.hub !== window.location.origin)
               throw new Error(
-                'This code belongs to a different Hub. Select this Hub address in Tako on your PC and generate a new code.',
+                "This code belongs to a different Hub. Select this Hub address in Tako on your PC and generate a new code.",
               );
             return props.onPair(offer, signal);
           }}
@@ -562,11 +767,15 @@ export function HubPortalLayout(props: Props) {
         <HubPortalDialog
           variant="actions"
           title={actionHost.name}
-          description={`${actionHost.os === 'darwin' ? 'macOS' : actionHost.os === 'windows' ? 'Windows' : actionHost.os} · ${actionHost.online ? 'Online' : 'Offline'}`}
+          description={`${actionHost.os === "darwin" ? "macOS" : actionHost.os === "windows" ? "Windows" : actionHost.os} · ${actionHost.online ? "Online" : "Offline"}`}
           onClose={() => setActionHost(null)}
           onSubmit={(event) => event.preventDefault()}
           footer={
-            <button type="button" className="hub-button" onClick={() => setActionHost(null)}>
+            <button
+              type="button"
+              className="hub-button"
+              onClick={() => setActionHost(null)}
+            >
               Done
             </button>
           }
@@ -586,7 +795,7 @@ export function HubPortalLayout(props: Props) {
                 <strong>Connect</strong>
               </span>
             </button>
-            {props.onDiagnostics(actionHost).state === 'ready' && (
+            {props.onDiagnostics(actionHost).state === "ready" && (
               <button
                 type="button"
                 className="hub-setting-row"
@@ -657,18 +866,29 @@ export function HubPortalLayout(props: Props) {
             <dt>Computer</dt>
             <dd>{diagnosticHost.name}</dd>
             <dt>Availability</dt>
-            <dd>{diagnosticHost.online ? 'Online' : 'Offline'}</dd>
+            <dd>{diagnosticHost.online ? "Online" : "Offline"}</dd>
             <dt>Connection</dt>
             <dd>{props.onDiagnostics(diagnosticHost).state}</dd>
             <dt>Verified route</dt>
-            <dd>{props.onDiagnostics(diagnosticHost).connectionPhase === 'connected'
-              ? props.onDiagnostics(diagnosticHost).routeMode === 'hub' ? 'Relay' : props.onDiagnostics(diagnosticHost).routeMode === 'direct' ? 'P2P' : props.onDiagnostics(diagnosticHost).routeMode === 'lan' ? 'LAN' : 'Tailscale'
-              : 'Not verified'}</dd>
+            <dd>
+              {props.onDiagnostics(diagnosticHost).connectionPhase ===
+              "connected"
+                ? props.onDiagnostics(diagnosticHost).routeMode === "hub"
+                  ? "Relay"
+                  : props.onDiagnostics(diagnosticHost).routeMode === "direct"
+                    ? "P2P"
+                    : props.onDiagnostics(diagnosticHost).routeMode === "lan"
+                      ? "LAN"
+                      : "Tailscale"
+                : "Not verified"}
+            </dd>
             <dt>Last data received</dt>
             <dd>
               {props.onDiagnostics(diagnosticHost).updatedAt
-                ? new Date(props.onDiagnostics(diagnosticHost).updatedAt!).toLocaleString()
-                : 'Not connected'}
+                ? new Date(
+                    props.onDiagnostics(diagnosticHost).updatedAt!,
+                  ).toLocaleString()
+                : "Not connected"}
             </dd>
             {props.onDiagnostics(diagnosticHost).error && (
               <>
@@ -677,7 +897,11 @@ export function HubPortalLayout(props: Props) {
               </>
             )}
           </dl>
-          <button type="button" className="hub-button" onClick={props.onRefresh}>
+          <button
+            type="button"
+            className="hub-button"
+            onClick={props.onRefresh}
+          >
             Check again
           </button>
         </HubPortalDialog>

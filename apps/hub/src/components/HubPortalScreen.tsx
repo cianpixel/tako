@@ -362,6 +362,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
       <HubPortalLayout
         user={user}
         isAdmin={isAdmin}
+        hubOrigin={hubOrigin}
         hosts={sortedHosts}
         config={hubConfig}
         loading={loadingInitial}
