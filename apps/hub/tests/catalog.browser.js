@@ -2,10 +2,14 @@ async (page) => {
   const assert = (value, message) => {
     if (!value) throw new Error(message);
   };
+  const openFromFeed = async (name) => {
+    await page.getByRole('tab', { name: 'Feed', exact: true }).click();
+    await page.getByRole('button', { name: name === 'Agents' ? /Agents View agent activity/ : /Bots View your bots/ }).click();
+  };
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://127.0.0.1:5185/tests/fixtures/catalog.html');
   await page.getByRole('button', { name: 'Open Work PC', exact: true }).waitFor();
-  await page.getByRole('tab', { name: 'Agents', exact: true }).click();
+  await openFromFeed('Agents');
   await page
     .getByRole('button')
     .filter({ has: page.getByText('Live Work PC', { exact: true }) })
@@ -26,14 +30,14 @@ async (page) => {
     .filter({ hasText: 'Home PC' })
     .click();
   await page.getByText('Account Home PC', { exact: true }).waitFor();
-  await page.getByRole('tab', { name: 'Agents', exact: true }).click();
+  await openFromFeed('Agents');
   assert(
     (await page
       .getByRole('button', { name: 'Needs you', exact: true })
       .getAttribute('aria-pressed')) === 'true',
     'tab filter is retained',
   );
-  await page.getByRole('tab', { name: 'Bots', exact: true }).click();
+  await openFromFeed('Bots');
   await page.getByRole('button', { name: 'New bot', exact: true }).click();
   const bot = page.getByRole('dialog', { name: 'New bot', exact: true });
   await bot.getByLabel('Name', { exact: true }).fill('Reviewer');
@@ -79,7 +83,7 @@ async (page) => {
       instructions: '',
     }),
   );
-  await page.getByRole('tab', { name: 'Bots', exact: true }).click();
+  await openFromFeed('Bots');
   await page.getByRole('button', { name: 'Refresh bots', exact: true }).click();
   await page.getByText('Home reviewer', { exact: true }).click();
   const homeChat = page.getByRole('dialog', { name: 'Home reviewer', exact: true });

@@ -916,7 +916,21 @@
   display: none;
 }
 .hub-home-tabs.is-subpage {
-  display: none;
+  display: flex;
+}
+.hub-tab-mobile-icon { display: none; }
+.hub-tab-settings { display: none !important; }
+.hub-mobile-catalog { display: none; }
+@media (max-width: 899px) {
+  .hub-home-tabs .hub-tab-bots, .hub-home-tabs .hub-tab-agents,
+  .hub-topbar-settings { display: none; }
+  .hub-home-tabs .hub-tab-settings { display: flex !important; }
+  .hub-tab-feed .hub-tab-desktop-icon,
+  .hub-tab-usage .hub-tab-desktop-icon,
+  .hub-tab-automations .hub-tab-desktop-icon { display: none; }
+  .hub-tab-mobile-icon { display: block; }
+  .hub-mobile-catalog { display: block; margin-bottom: 22px; }
+  .hub-feed-badge { margin-left: auto; min-width: 20px; padding: 2px 6px; border-radius: 999px; color: #0a0a0a; background: #f97316; text-align: center; font-size: 11px; }
 }
 .hub-feed-activity:empty {
   display: none;

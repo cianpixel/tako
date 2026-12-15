@@ -9,6 +9,9 @@ import {
   ArrowLeft,
   ArrowUpRight,
   Activity,
+  CalendarClock,
+  Gauge,
+  ListTodo,
   PowerOff,
   ChevronRight,
   Clipboard,
@@ -156,6 +159,14 @@ export function HubPortalLayout(props: Props) {
   }, []);
   const [page, setPage] = useState<Page>("computers");
   const [tab, setTab] = useState<HomeTabId>("feed");
+  const [mobileNavigation, setMobileNavigation] = useState(() => window.matchMedia("(max-width: 899px)").matches);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 899px)");
+    const update = () => setMobileNavigation(media.matches);
+    update();
+    media.addEventListener("change", update);
+    return () => media.removeEventListener("change", update);
+  }, []);
   const [visited, setVisited] = useState<HomeTabId[]>(["feed"]);
   const scrollPositions = useRef<Record<string, number>>({});
   const selectTab = (next: HomeTabId) => {
@@ -290,7 +301,7 @@ export function HubPortalLayout(props: Props) {
                     />
                   </button>
                   <button
-                    className="hub-icon-button"
+                    className="hub-icon-button hub-topbar-settings"
                     aria-label="Settings"
                     onClick={() => navigate("settings")}
                   >
@@ -330,6 +341,20 @@ export function HubPortalLayout(props: Props) {
                 <h1>Feed</h1>
                 <p>Your computers and active work, all in one place.</p>
               </div>
+              <section className="hub-mobile-catalog" aria-label="Work">
+                <div className="hub-section-heading"><h2>Work</h2></div>
+                <div className="hub-setting-group">
+                  {(["agents", "bots"] as const).map((item) => {
+                    const Icon = HOME_TAB_ICONS[item];
+                    return <button type="button" key={item} className="hub-setting-row" onClick={() => selectTab(item)}>
+                      <Icon size={22} color="#acacac" active={false} />
+                      <span><strong>{item === "agents" ? "Agents" : "Bots"}</strong><small>{item === "agents" ? "View agent activity" : "View your bots"}</small></span>
+                      {item === "agents" && !!props.agentsBadge && <span className="hub-feed-badge">{props.agentsBadge > 99 ? "99+" : props.agentsBadge}</span>}
+                      <ChevronRight size={16} />
+                    </button>;
+                  })}
+                </div>
+              </section>
               <div className="hub-feed-layout">
                 <div className="hub-feed-activity">{props.feedActivity}</div>
                 <section className="hub-feed-computers" aria-label="Computers">
@@ -685,21 +710,25 @@ export function HubPortalLayout(props: Props) {
                 type="button"
                 role="tab"
                 aria-label={value[0].toUpperCase() + value.slice(1)}
-                aria-selected={page === "computers" && value === tab}
+                aria-selected={page === "computers" && (value === tab || (mobileNavigation && value === "feed" && (tab === "agents" || tab === "bots")))}
+                className={`hub-tab-${value}`}
                 key={value}
                 onClick={() => {
                   if (page !== "computers") {
                     history.replaceState(
-                      { ...history.state, takoPage: undefined },
+                      { ...history.state, takoPage: undefined, takoTab: value === "feed" ? undefined : value },
                       "",
                       location.href,
                     );
                     setPage("computers");
+                    setTab(value);
+                    setVisited((old) => old.includes(value) ? old : [...old, value]);
+                    return;
                   }
                   selectTab(value);
                 }}
               >
-                <Icon
+                <span className="hub-tab-desktop-icon"><Icon
                   size={24}
                   color={
                     page === "computers" && value === tab
@@ -707,8 +736,11 @@ export function HubPortalLayout(props: Props) {
                       : "#8f8f8f"
                   }
                   active={page === "computers" && value === tab}
-                />
-                <span>{value[0].toUpperCase() + value.slice(1)}</span>
+                /></span>
+                {value === "feed" && <ListTodo className="hub-tab-mobile-icon" size={24} strokeWidth={2} />}
+                {value === "usage" && <Gauge className="hub-tab-mobile-icon" size={24} strokeWidth={2} />}
+                {value === "automations" && <CalendarClock className="hub-tab-mobile-icon" size={24} strokeWidth={2} />}
+                <span className="hub-tab-label">{value[0].toUpperCase() + value.slice(1)}</span>
                 {value === "agents" && !!props.agentsBadge && (
                   <b className="hub-tab-badge">
                     {props.agentsBadge > 99 ? "99+" : props.agentsBadge}
@@ -717,6 +749,10 @@ export function HubPortalLayout(props: Props) {
               </button>
             );
           })}
+          <button type="button" role="tab" aria-label="Settings" aria-selected={page === "settings"} className="hub-tab-settings" onClick={() => { if (page !== "settings") navigate("settings"); }}>
+            <Settings size={24} strokeWidth={2} />
+            <span className="hub-tab-label">Settings</span>
+          </button>
         </div>
         <div className="hub-sidebar-footer">
           <div className="hub-sidebar-status">
