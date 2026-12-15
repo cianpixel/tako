@@ -67,6 +67,7 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
   const refreshFromEvent = useRef<(host: HubHostInfo) => void>(() => {});
   const active = useRef(true);
   const inFlight = useRef(new Map<string, Promise<void>>());
+  const notificationStates = useRef(new Map<string, string>());
   const [computers, setComputers] = useState<Record<string, ComputerSnapshot>>({});
   const currentHosts = useRef(hosts);
   currentHosts.current = hosts;
@@ -126,6 +127,18 @@ export function useHubComputers(origin: string, hosts: HubHostInfo[]) {
           entry.events.onmessage = (event) => {
             try {
               const value = JSON.parse(event.data);
+              if (!value.replay && document.visibilityState === 'visible' && /TakoHubAndroid\/1\b/.test(navigator.userAgent) && (value.type === 'terminal.activity' || value.type === 'terminal.turn_completed')) {
+                const terminal = value.payload;
+                const state = terminal?.activity_state;
+                if (terminal?.id && typeof state === 'string') {
+                  const key = `${host.id}:${terminal.id}`;
+                  const previous = notificationStates.current.get(key);
+                  notificationStates.current.set(key, state);
+                  if (state !== previous && (state === 'permission' || (state === 'done' && previous === 'working'))) {
+                    window.prompt('tako:agent-notification', state);
+                  }
+                }
+              }
               if (value.type === 'workload.updated')
                 window.dispatchEvent(
                   new CustomEvent('tako:catalog-updated', { detail: { hostId: host.id } }),

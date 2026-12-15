@@ -98,12 +98,14 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
       try {
         const [cfg, meRes, mergedHosts] = await Promise.all([
           hubApi.probeConfig(hubOrigin),
-          hubApi.me(hubOrigin).catch(() => ({ authenticated: false, user: undefined })),
+          hubApi.me(hubOrigin).catch(() => null),
           hubApi.queryMergedHosts(hubOrigin).catch(() => null),
         ]);
         if (cfg) setHubConfig(cfg);
-        setUser(meRes.authenticated && meRes.user ? meRes.user : null);
-        setIsAdmin(meRes.authenticated && 'is_admin' in meRes && meRes.is_admin === true);
+        if (meRes) {
+          setUser(meRes.authenticated && meRes.user ? meRes.user : null);
+          setIsAdmin(meRes.authenticated && 'is_admin' in meRes && meRes.is_admin === true);
+        }
         if (mergedHosts) setHosts(mergedHosts);
       } finally {
         setLoadingInitial(false);
@@ -148,12 +150,26 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   // Initial load + 8-second live status refresh
   useEffect(() => {
     void refreshPortalData(false);
+    let lastWake = 0;
+    const wake = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - lastWake < 1000) return;
+      lastWake = Date.now();
+      void refreshPortalData(true);
+    };
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('online', wake);
+    window.addEventListener('pageshow', wake);
     const id = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void refreshPortalData(true);
       }
     }, 8000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', wake);
+      window.removeEventListener('online', wake);
+      window.removeEventListener('pageshow', wake);
+    };
   }, [refreshPortalData]);
 
   // Handle ?link=ABCD-1234 PC approval flow
