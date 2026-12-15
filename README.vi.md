@@ -107,14 +107,16 @@ Build desktop sử dụng cache cho giao diện, tài nguyên và các thành ph
 
 GitHub CI build bộ cài Windows, gói desktop và CLI Ubuntu amd64. Xem [hướng dẫn Ubuntu](docs/ubuntu.md) để cài đặt và chạy trên máy chủ không có giao diện.
 
-Mở `tako.exe` để chạy ứng dụng desktop. CLI tùy chọn có các lệnh riêng:
+Mở `tako.exe` để chạy ứng dụng desktop. Để mở workspace web bằng CLI:
 
 ```powershell
-.\tako-cli.exe daemon start
-.\tako-cli.exe ui
-# Hoặc sử dụng giao diện terminal:
-.\tako-cli.exe tui
+.\tako-cli.exe
 ```
+
+CLI tự chạy daemon ngầm khi cần và mở workspace web. Trên server không có
+giao diện, CLI in URL đăng nhập một lần và hướng dẫn tạo SSH tunnel. Dùng
+`tako-cli --print-url` để chỉ in URL, hoặc `tako-cli daemon status` và
+`tako-cli daemon stop` để quản lý daemon.
 
 ## Phiên bản ứng dụng
 

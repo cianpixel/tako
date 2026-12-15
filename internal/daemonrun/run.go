@@ -292,7 +292,7 @@ func Run(opts Options) error {
 
 	if !opts.Quiet {
 		fmt.Printf("Tako daemon v%s listening on http://%s\n", config.AppVersion, actualAddr)
-		fmt.Printf("Run 'tako ui' to open the terminal workspace in your browser.\n")
+		fmt.Printf("Run 'tako-cli' to open the workspace in your browser.\n")
 	}
 	// Let initial project/terminal requests use the disk before history reconciliation.
 	go func() {

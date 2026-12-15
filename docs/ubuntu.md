@@ -43,19 +43,19 @@ after the desktop build. It requires `dpkg-deb` and Linux amd64.
 
 Download the `Tako-VERSION-linux-amd64-cli.tar.gz` release archive. It contains
 the CLI and the embedded workspace UI, and does not require GTK or WebKit.
-Install it for your Linux user and start the daemon in the foreground:
+Install it for your Linux user and start the workspace:
 
 ```sh
 tar -xzf Tako-VERSION-linux-amd64-cli.tar.gz
 mkdir -p ~/.local/bin
 install -m 755 tako-cli ~/.local/bin/tako-cli
-~/.local/bin/tako-cli daemon start
+~/.local/bin/tako-cli
 ```
 
-In another SSH session, `~/.local/bin/tako-cli daemon status`,
-`~/.local/bin/tako-cli tui`, and `~/.local/bin/tako-cli daemon stop` work
-without a graphical desktop. Install agent CLIs such as Codex separately on
-the server and authenticate them as the same user.
+The command starts the daemon in the background when needed and prints a
+one-time login URL on a headless server. Use `~/.local/bin/tako-cli daemon status`
+or `~/.local/bin/tako-cli daemon stop` to manage it. Install agent CLIs such as
+Codex separately on the server and authenticate them as the same user.
 
 To open the server workspace from your computer, create an SSH tunnel on your
 computer, keeping it open:
@@ -64,8 +64,8 @@ computer, keeping it open:
 ssh -L 47821:127.0.0.1:47821 user@your-server
 ```
 
-In that SSH session run `~/.local/bin/tako-cli ui --print-url` and open the
-printed URL in your computer's browser. The URL contains a one-time login code;
+Open the URL printed by `tako-cli` in your computer's browser. Use
+`~/.local/bin/tako-cli --print-url` to get a fresh URL. It contains a one-time login code;
 keep it private. The daemon listens on loopback by default.
 
 To run the daemon across logouts, a per-user systemd service can be created:

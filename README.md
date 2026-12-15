@@ -136,15 +136,16 @@ Dependency verification and third-party notices are part of release packaging.
 GitHub CI builds the Windows installer and Ubuntu amd64 desktop and CLI packages.
 See the [Ubuntu guide](docs/ubuntu.md) for installation and headless server usage.
 
-Launch `tako.exe` for the desktop application. The optional CLI has separate
-commands:
+Launch `tako.exe` for the desktop application. To start the CLI web workspace:
 
 ```powershell
-.\tako-cli.exe daemon start
-.\tako-cli.exe ui
-# Or use the terminal interface:
-.\tako-cli.exe tui
+.\tako-cli.exe
 ```
+
+The CLI starts the daemon in the background when needed and opens the web
+workspace. On a headless server it prints a one-time login URL and SSH tunnel
+instructions. Use `tako-cli --print-url` to print only the URL, or
+`tako-cli daemon status` and `tako-cli daemon stop` to manage the daemon.
 
 ## Application version
 

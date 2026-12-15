@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -36,8 +38,15 @@ func main() {
 		_ = daemonrun.RunNotifyClick(os.Args[2:])
 	case "daemon":
 		cmdDaemon(os.Args[2:])
-	case "ui", "desktop", "app":
+	case "ui", "web", "desktop", "app":
 		cmdUI(os.Args[2:])
+	case "--print-url":
+		cmdUI([]string{"--print-url"})
+	case "--daemon-child":
+		if err := daemonrun.Run(daemonrun.Options{ListenAddr: "127.0.0.1:47821", Quiet: true}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "accounts":
 		cmdAccounts(os.Args[2:])
 	case "projects":
@@ -54,6 +63,8 @@ func main() {
 		cmdTUI()
 	case "version", "--version", "-v":
 		fmt.Printf("tako %s (%s/%s)\n", config.AppVersion, runtime.GOOS, runtime.GOARCH)
+	case "help", "--help", "-h":
+		printUsage()
 	default:
 		printUsage()
 		os.Exit(1)
@@ -64,10 +75,11 @@ func printUsage() {
 	fmt.Println(`Tako — Terminal-first AI coding agent workspace
 
 Usage:
-  tako daemon start [--addr 127.0.0.1:47821] [--trusted-origin "*.ts.net"]
-  tako daemon status [--json]
-  tako daemon stop
-  tako ui [--print-url]            Open the Web UI or print its one-time URL
+  tako-cli                         Start the daemon if needed and open the web workspace
+  tako-cli --print-url             Print a one-time web login URL
+  tako-cli daemon start [--addr 127.0.0.1:47821] [--trusted-origin "*.ts.net"]
+  tako-cli daemon status [--json]
+  tako-cli daemon stop
   tako accounts list [--json]
   tako accounts add codex --name <name> [--device-auth]
   tako accounts import codex --home <path> [--name <name>]
@@ -134,17 +146,10 @@ func runDaemon(listenAddr string, trustedOrigins []string) error {
 }
 
 func cmdUI(args []string) {
-	useBrowser := hasFlag(args, "--browser") || hasFlag(args, "--web") || hasFlag(args, "--print-url")
-	if !useBrowser {
-		if desktopBin := findDesktopBinary(); desktopBin != "" {
-			cmd := exec.Command(desktopBin)
-			if err := cmd.Start(); err == nil {
-				fmt.Printf("Opened native Tako Desktop window (%s)\n", desktopBin)
-				return
-			}
-		}
+	if err := ensureDaemon(); err != nil {
+		fmt.Fprintf(os.Stderr, "Could not start Tako daemon: %v\n", err)
+		os.Exit(1)
 	}
-
 	info, body, err := apiCall("POST", "/api/v1/auth/bootstrap-code", nil)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Tako daemon is not running (%v). Start it with: tako daemon start\n", err)
@@ -162,39 +167,76 @@ func cmdUI(args []string) {
 		fmt.Println(openURL)
 		return
 	}
-	fmt.Printf("Opening Tako UI: http://%s\n", info.Addr)
-	openBrowser(openURL)
+	if graphicalSession() && openBrowser(openURL) == nil {
+		fmt.Printf("Opened Tako in your browser (http://%s).\n", info.Addr)
+		return
+	}
+	fmt.Printf("Open this one-time login URL in your browser:\n%s\n", openURL)
+	host, port, splitErr := net.SplitHostPort(info.Addr)
+	if splitErr == nil && (host == "127.0.0.1" || host == "localhost" || host == "::1") {
+		fmt.Printf("\nFor a remote server, run this on your computer and keep it open:\n  ssh -L %s:127.0.0.1:%s USER@SERVER\nThen open the URL above on your computer.\n", port, port)
+	}
 }
 
-func findDesktopBinary() string {
-	exePath, _ := os.Executable()
-	dir := filepath.Dir(exePath)
-	candidates := []string{
-		filepath.Join(dir, "tako-desktop.exe"),
-		"tako-desktop.exe",
+func graphicalSession() bool {
+	if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" {
+		return false
 	}
-	for _, c := range candidates {
-		if info, err := os.Stat(c); err == nil && !info.IsDir() {
-			return c
-		}
-	}
-	if p, err := exec.LookPath("tako-desktop.exe"); err == nil {
-		return p
-	}
-	return ""
+	return runtime.GOOS != "linux" || os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
 }
 
-func openBrowser(u string) {
+func openBrowser(u string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", u)
+		cmd = exec.CommandContext(ctx, "rundll32", "url.dll,FileProtocolHandler", u)
 	case "darwin":
-		cmd = exec.Command("open", u)
+		cmd = exec.CommandContext(ctx, "open", u)
 	default:
-		cmd = exec.Command("xdg-open", u)
+		cmd = exec.CommandContext(ctx, "xdg-open", u)
 	}
-	_ = cmd.Start()
+	return cmd.Run()
+}
+
+func ensureDaemon() error {
+	if _, _, err := apiCall("GET", "/api/v1/health", nil); err == nil {
+		return nil
+	}
+	paths, err := config.DefaultPaths()
+	if err != nil {
+		return err
+	}
+	logPath := filepath.Join(paths.DataDir, "cli-daemon.log")
+	logFile, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		_ = logFile.Close()
+		return err
+	}
+	cmd := exec.Command(executable, "--daemon-child")
+	configureDetachedDaemon(cmd)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	err = cmd.Start()
+	_ = logFile.Close()
+	if err != nil {
+		return err
+	}
+	// Another CLI may be starting the same daemon. The instance lock ensures
+	// only one survives; wait for the shared health endpoint in either case.
+	go func() { _ = cmd.Wait() }()
+	deadline := time.Now().Add(30 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, _, err := apiCall("GET", "/api/v1/health", nil); err == nil {
+			return nil
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
+	return fmt.Errorf("daemon did not become ready; check %s", logPath)
 }
 
 func cmdAccounts(args []string) {
