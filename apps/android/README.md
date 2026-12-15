@@ -12,6 +12,6 @@ pnpm build:android
 
 The generated APK is signed with the local Android debug key. It is for testing, not a release-signed distribution build; updates must use the same signing key.
 
-CI builds a debug APK as the `tako-hub-android-debug` workflow artifact. Each runner has its own debug key, so these APKs are not a reliable upgrade path. For non-pull-request builds, CI also signs the release APK with the repository's Android signing secrets and publishes it with GitHub releases.
+For pull requests, CI builds a debug APK as the `tako-hub-android-debug` workflow artifact. Each runner has its own debug key, so these APKs are not a reliable upgrade path. Other builds produce a release APK signed with the repository's Android signing secrets. A release tag can reuse the verified main-branch APK for the same commit.
 
 On startup the app checks the latest stable GitHub release. It offers a link to the release only if the version is newer and includes an asset named `Tako-<version>-android.apk`. Installation remains manual and Android requires the new APK to have the same signing certificate as the installed one. A debug installation must be removed before installing the signed release.
