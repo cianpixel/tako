@@ -283,6 +283,54 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  build-android:
+    name: Android APK
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || github.sha }}
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - run: gradle -p apps/android assembleDebug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tako-hub-android-debug
+          path: apps/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+      - name: Build signed Android release
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TAKO_ANDROID_KEYSTORE_BASE64 }}
+          TAKO_ANDROID_STORE_PASSWORD: ${{ secrets.TAKO_ANDROID_STORE_PASSWORD }}
+          TAKO_ANDROID_KEY_PASSWORD: ${{ secrets.TAKO_ANDROID_STORE_PASSWORD }}
+          TAKO_ANDROID_KEY_ALIAS: takohub
+          TAKO_ANDROID_KEYSTORE: ${{ runner.temp }}/tako-android-release.p12
+        run: |
+          set -euo pipefail
+          test -n "$KEYSTORE_BASE64" && test -n "$TAKO_ANDROID_STORE_PASSWORD"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TAKO_ANDROID_KEYSTORE"
+          chmod 600 "$TAKO_ANDROID_KEYSTORE"
+          gradle -p apps/android assembleRelease
+          version=$(python3 -c 'import json; print(json.load(open("package.json"))["version"])')
+          mkdir -p dist
+          cp apps/android/app/build/outputs/apk/release/app-release.apk "dist/Tako-${version}-android.apk"
+          rm -f "$TAKO_ANDROID_KEYSTORE"
+      - name: Upload signed Android APK
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/Tako-*-android.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 14
+
   build-linux:
     name: Ubuntu Verify & Build
     needs: find-build
@@ -394,9 +442,10 @@ jobs:
 
   release:
     name: Publish GitHub Release
-    needs: [find-build, build, build-linux]
+    needs: [find-build, build, build-linux, build-android]
     if: >-
       always() && needs.find-build.result == 'success' &&
+      needs.build-android.result == 'success' &&
       (needs.find-build.outputs.run_id != '' || (needs.build.result == 'success' && needs.build-linux.result == 'success')) &&
       ((github.event_name == 'push' && github.ref_type == 'tag') || needs.build.outputs.release_tag != '')
     runs-on: ubuntu-latest
@@ -454,6 +503,13 @@ jobs:
           github-token: ${{ github.token }}
           run-id: ${{ needs.find-build.outputs.run_id || github.run_id }}
 
+      - name: Download signed Android APK
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          pattern: Tako-*-android.apk
+          path: dist
+          merge-multiple: true
+
       - name: Publish release with installer
         env:
           GH_TOKEN: ${{ github.token }}
@@ -468,9 +524,11 @@ jobs:
           deb="dist/Tako-${version}-linux-amd64.deb"
           cli="dist/Tako-${version}-linux-amd64-server.tar.gz"
           hub="dist/Tako-${version}-linux-amd64-hub"
+          android="dist/Tako-${version}-android.apk"
           test -f "$installer"
           test -f "$linux"
           test -f "$deb"
           test -f "$cli"
           test -f "$hub"
-          gh release create "$RELEASE_TAG" "$installer" "$linux" "$deb" "$cli" "$hub" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag
+          test -f "$android"
+          gh release create "$RELEASE_TAG" "$installer" "$linux" "$deb" "$cli" "$hub" "$android" --verify-tag --title "Tako $RELEASE_TAG" --notes-from-tag

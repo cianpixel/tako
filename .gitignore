@@ -19,6 +19,10 @@ tako.exe
 
 # Frontend & Node
 node_modules/
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
 apps/ui/node_modules/
 apps/ui/dist/
 !apps/ui/dist/.gitkeep

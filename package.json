@@ -28,6 +28,7 @@
     "check": "go vet ./... && pnpm typecheck",
     "test": "go test ./...",
     "build:hub:ui": "pnpm --filter @tako/hub build",
+    "build:android": "gradle -p apps/android assembleDebug",
     "build:hub": "pnpm build:hub:ui && go build -o tako-hub.exe ./cmd/tako-hub",
     "build:hub:linux": "pnpm build:hub:ui && node scripts/build-hub-linux-binary.mjs",
     "hub:dev": "pnpm --filter @tako/hub dev --host 127.0.0.1",

@@ -44,11 +44,6 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   }, []);
 
   const [hubOrigin] = useState<string>(initialHubOrigin);
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (!params.has('link') && !window.location.hash.includes('pair='))
-      p2pSession.restoreSavedHost();
-  }, []);
   const [isAdmin, setIsAdmin] = useState(false);
   const [relaySettingsOpen, setRelaySettingsOpen] = useState(false);
   const [hubConfig, setHubConfig] = useState<HubPublicConfig | null>(null);
