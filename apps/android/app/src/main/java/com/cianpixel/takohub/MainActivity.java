@@ -49,6 +49,11 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileSelection;
     private String pendingOpenHost;
     private String pendingOpenTerminal;
+    private String updateStatus = "never";
+    private String availableVersion = "";
+    private String availableTag = "";
+    private long lastUpdateCheck;
+    private boolean updateChecking;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -60,7 +65,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.rgb(10, 10, 10));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1 TakoAppUpdates/1");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         // The system picker grants access only to content URIs selected by the user.
@@ -97,6 +102,14 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                if ("tako:app-update".equals(message) && sameOrigin(Uri.parse(url))) {
+                    if ("check".equals(defaultValue)) checkForUpdates(true);
+                    else if ("open".equals(defaultValue) && !availableTag.isEmpty()) {
+                        try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/cianpixel/tako/releases/tag/" + Uri.encode(availableTag)))); } catch (Exception ignored) { }
+                    }
+                    result.confirm(appUpdateState());
+                    return true;
+                }
                 if ("tako:notification-settings".equals(message) && sameOrigin(Uri.parse(url))) {
                     String action = defaultValue == null ? "status" : defaultValue;
                     if ("enable".equals(action)) {
@@ -143,10 +156,28 @@ public final class MainActivity extends Activity {
         readNotificationIntent(getIntent());
         String saved = getPreferences(MODE_PRIVATE).getString("hub_origin", "");
         if (saved.isEmpty()) showHubAddress(false); else openHub(saved);
-        checkForUpdates();
     }
 
-    private void checkForUpdates() {
+    private String appUpdateState() {
+        JSONObject data = new JSONObject();
+        try {
+            data.put("status", updateStatus);
+            data.put("installed", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+            data.put("available", availableVersion);
+            data.put("checkedAt", lastUpdateCheck);
+        } catch (Exception ignored) { }
+        return data.toString();
+    }
+
+    private void publishUpdateState() {
+        if (web != null && web.getUrl() != null && sameOrigin(Uri.parse(web.getUrl()))) web.evaluateJavascript("window.dispatchEvent(new Event('tako:app-update-changed'))", null);
+    }
+
+    private void checkForUpdates(boolean force) {
+        if (updateChecking || (!force && lastUpdateCheck > 0 && System.currentTimeMillis() - lastUpdateCheck < 6 * 60 * 60 * 1000L)) return;
+        updateChecking = true;
+        updateStatus = "checking";
+        publishUpdateState();
         new Thread(() -> {
             try {
                 HttpURLConnection connection = (HttpURLConnection) new URL("https://api.github.com/repos/cianpixel/tako/releases/latest").openConnection();
@@ -154,25 +185,34 @@ public final class MainActivity extends Activity {
                 connection.setReadTimeout(8000);
                 connection.setRequestProperty("Accept", "application/vnd.github+json");
                 connection.setRequestProperty("User-Agent", "Tako-Hub-Android");
-                if (connection.getResponseCode() != 200) { connection.disconnect(); return; }
+                if (connection.getResponseCode() != 200) { connection.disconnect(); throw new java.io.IOException("Release check failed"); }
                 ByteArrayOutputStream buffer = new ByteArrayOutputStream();
                 try (InputStream input = connection.getInputStream()) {
                     byte[] chunk = new byte[4096]; int count;
                     while ((count = input.read(chunk)) != -1 && buffer.size() < 1024 * 1024) buffer.write(chunk, 0, count);
                 } finally { connection.disconnect(); }
                 JSONObject release = new JSONObject(buffer.toString("UTF-8"));
-                if (release.optBoolean("draft") || release.optBoolean("prerelease")) return;
+                if (release.optBoolean("draft") || release.optBoolean("prerelease")) throw new java.io.IOException("Invalid release");
                 String tag = release.optString("tag_name");
                 String version = tag.startsWith("v") ? tag.substring(1) : tag;
-                if (!newerVersion(version, getPackageManager().getPackageInfo(getPackageName(), 0).versionName)) return;
+                if (!version.matches("\\d+\\.\\d+\\.\\d+")) throw new java.io.IOException("Invalid version");
                 String expected = "Tako-" + version + "-android.apk";
                 JSONArray assets = release.optJSONArray("assets");
                 boolean available = false;
                 if (assets != null) for (int i = 0; i < assets.length(); i++) if (expected.equals(assets.getJSONObject(i).optString("name"))) available = true;
-                if (!available) return;
-                Uri releasePage = Uri.parse("https://github.com/cianpixel/tako/releases/tag/" + Uri.encode(tag));
-                runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) new AlertDialog.Builder(this).setTitle("Update available").setMessage("Tako Hub " + version + " is available.").setNegativeButton("Later", null).setPositiveButton("View release", (dialog, which) -> startActivity(new Intent(Intent.ACTION_VIEW, releasePage))).show(); });
-            } catch (Exception ignored) { /* Check again next launch. */ }
+                boolean newer = newerVersion(version, getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+                if (newer && !available) throw new java.io.IOException("Release has no Android APK");
+                runOnUiThread(() -> {
+                    availableVersion = newer ? version : "";
+                    availableTag = newer ? tag : "";
+                    updateStatus = "current";
+                    lastUpdateCheck = System.currentTimeMillis();
+                    updateChecking = false;
+                    publishUpdateState();
+                });
+            } catch (Exception ignored) {
+                runOnUiThread(() -> { updateStatus = "failed"; updateChecking = false; publishUpdateState(); });
+            }
         }).start();
     }
 
@@ -335,6 +375,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         if (web != null) web.onResume();
+        checkForUpdates(false);
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {

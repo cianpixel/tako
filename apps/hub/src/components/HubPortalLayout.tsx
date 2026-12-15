@@ -106,6 +106,22 @@ function updateSize(bytes: number) {
 }
 
 export function HubPortalLayout(props: Props) {
+  const androidUpdates = /TakoAppUpdates\/1\b/.test(navigator.userAgent);
+  const [appUpdate, setAppUpdate] = useState<{status: string; installed: string; available: string; checkedAt: number} | null>(null);
+  const appUpdateAction = useCallback((action: string) => {
+    if (!androidUpdates) return;
+    try {
+      const response = window.prompt("tako:app-update", action);
+      if (response) setAppUpdate(JSON.parse(response));
+    } catch { /* The native shell may be unavailable while the page is closing. */ }
+  }, [androidUpdates]);
+  useEffect(() => {
+    if (!androidUpdates) return;
+    const refresh = () => appUpdateAction("status");
+    refresh();
+    window.addEventListener("tako:app-update-changed", refresh);
+    return () => window.removeEventListener("tako:app-update-changed", refresh);
+  }, [androidUpdates, appUpdateAction]);
   const androidNotifications = /TakoNotifications\/1\b/.test(navigator.userAgent);
   const [notificationStatus, setNotificationStatus] = useState("");
   const [notificationIntro, setNotificationIntro] = useState(false);
@@ -701,6 +717,14 @@ export function HubPortalLayout(props: Props) {
               </section>
               <section className="hub-settings-section">
                 <h2>About</h2>
+                {androidUpdates && appUpdate && <div className="hub-setting-group">
+                  <div className="hub-setting-row"><span><strong>Tako for Android</strong><small>Installed version {appUpdate.installed}</small></span></div>
+                  {appUpdate.available && <button className="hub-setting-row" onClick={() => appUpdateAction("open")}><span><strong>Update to Tako {appUpdate.available}</strong><small>Open the release to download the APK</small></span><ArrowUpRight size={18} /></button>}
+                  <button className="hub-setting-row" disabled={appUpdate.status === "checking"} onClick={() => appUpdateAction("check")}>
+                    <span><strong>Check for updates</strong><small>{appUpdate.status === "checking" ? "Checking…" : appUpdate.status === "failed" ? "Could not check for updates" : appUpdate.status === "never" ? "Never checked" : appUpdate.available ? "Update available" : "Up to date"}</small></span>
+                    {appUpdate.status === "checking" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
+                  </button>
+                </div>}
                 {props.isAdmin && (
                   <div className="hub-setting-group hub-update-panel">
                     <div className="hub-update-content">
