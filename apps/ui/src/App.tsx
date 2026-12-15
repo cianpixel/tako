@@ -33,6 +33,8 @@ import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSess
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
+import { BotsSidebar } from './components/BotsSidebar';
+const BotsPanel = lazy(() => import('./components/BotsPanel').then((module) => ({ default: module.BotsPanel })));
 
 const ResumeAccountModal=lazy(loadResumeAccountModal);
 const CommandPalette=lazy(loadCommandPalette);
@@ -127,6 +129,9 @@ export default function App() {
   const qc = useQueryClient();
   const { t } = useTranslation();
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
+  const [botsOpen, setBotsOpen] = useState(false);
+  const [selectedBot, setSelectedBot] = useState('');
+  const [createBotRequest, setCreateBotRequest] = useState(0);
   const [desktopLayout, setDesktopLayout] = useState(() => window.matchMedia('(min-width: 768px)').matches);
   useEffect(() => {
     const query = window.matchMedia('(min-width: 768px)');
@@ -861,6 +866,7 @@ export default function App() {
 
   const handleCloseEditorTab = useCallback(
     (tabId: string) => {
+      setBotsOpen(false);
       setOpenEditorTabs((prev) => prev.filter((t) => t.id !== tabId));
       updateWorkspaceLayout(workspaceKey, (prev) => {
         const nextSplit = prev.splitPaneIds.filter((id) => id !== tabId);
@@ -940,6 +946,7 @@ export default function App() {
   }, []);
 
   const selectWorkspace = useCallback((projectId: string, wtPath: string, branch?: string) => {
+    setBotsOpen(false);
     setActiveProjectId(projectId);
     setActiveWorktreePath(wtPath);
     setActiveWorktreeBranch(branch);
@@ -2145,6 +2152,7 @@ export default function App() {
                 resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
+            <BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { setSelectedBot(''); setCreateBotRequest((n) => n + 1); setBotsOpen(true); }} />
             <WorkspaceTreePanel
               hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
@@ -2172,6 +2180,8 @@ export default function App() {
 
         {/* Column 2: Center Terminal & Editor Stage */}
         <main className="flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
+          {botsOpen && <Suspense fallback={null}><BotsPanel key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} selectedBot={selectedBot} createRequest={createBotRequest} onSelected={(id) => { setCreateBotRequest(0); setSelectedBot(id); }} accounts={accountsQ.data?.items ?? []} projects={projectsQ.data?.items ?? []} onClose={() => setBotsOpen(false)} /></Suspense>}
+          <div className="flex-1 min-h-0 flex flex-col" style={{ display: botsOpen ? 'none' : 'flex' }}>
           <div className="flex-1 min-h-0 relative">
             {totalWorkspaceTabCount === 0 && (
               <div className="absolute inset-0 z-10">
@@ -2319,6 +2329,7 @@ export default function App() {
               })}
             </div>
           </div>
+          </div>
         </main>
 
         {/* Column 3: Tako-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
@@ -2435,6 +2446,7 @@ export default function App() {
           </div>
         }
       >
+        <BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); setBotsOpen(true); }} />
         <WorkspaceTreePanel
           hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}

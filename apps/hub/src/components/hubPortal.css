@@ -1135,43 +1135,52 @@
 .hub-usage-totals {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  margin: 24px 0;
+  margin: 0 0 28px;
+  background: var(--hub-group);
+  border-radius: 16px;
+  overflow: hidden;
 }
 .hub-usage-totals > div {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 13px 8px 12px;
+  text-align: center;
 }
+.hub-usage-totals > div + div { border-left: 1px solid #ffffff12; }
 .hub-usage-totals strong {
   font-size: 20px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
 .hub-usage-totals span {
-  font-size: 12px;
-  color: #acacac;
-}
-.hub-quota-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 14px 16px;
-  border-bottom: 1px solid #ffffff12;
-}
-.hub-quota-row > small {
-  color: #8f8f8f;
-  font-size: 12px;
-}
-.hub-quota-row span {
   font-size: 13px;
   color: #acacac;
 }
-.hub-quota-row meter {
-  width: 100%;
-  display: block;
-  accent-color: #86efac;
+.hub-usage-provider { margin-bottom: 24px; }
+.hub-quota-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
 }
+.hub-quota-row + .hub-quota-row { border-top: 1px solid #ffffff12; }
+.hub-quota-head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; min-width: 0; }
+.hub-quota-head strong { font-size: 16px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-quota-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: none; border-radius: 8px; background: #ffffff12; }
+.hub-quota-icon svg { width: 16px; height: 16px; }
+.hub-quota-meter { display: flex; align-items: flex-start; gap: 10px; font-size: 13px; line-height: 18px; }
+.hub-quota-label { min-width: 48px; color: #acacac; }
+.hub-quota-meter-body { flex: 1; min-width: 0; }
+.hub-quota-track-row { display: flex; align-items: center; gap: 10px; }
+.hub-quota-track { flex: 1; height: 6px; border-radius: 99px; background: #ffffff1a; overflow: hidden; }
+.hub-quota-fill { height: 100%; border-radius: inherit; background: #3276f2; }
+.hub-quota-value { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
+.hub-quota-reset { display: block; color: #8f8f8f; font-size: 12px; }
+.hub-quota-error { color: #fca5a5; font-size: 13px; overflow-wrap: anywhere; }
+.hub-usage-empty { padding-top: 36px; }
 .hub-bot-conversation {
   display: flex;
   flex-direction: column;
@@ -1757,15 +1766,6 @@
     height: auto;
     overflow: visible;
     clip-path: none;
-  }
-  .hub-usage-totals {
-    gap: 12px;
-  }
-  .hub-usage-totals > div {
-    padding: 20px;
-    border: 1px solid #ffffff0d;
-    border-radius: 14px;
-    background: #1b1b1b;
   }
   .hub-settings-section {
     max-width: 720px;

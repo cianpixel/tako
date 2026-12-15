@@ -16,7 +16,8 @@ import {
 import type { HubHostInfo } from '@tako/remote/hubStore';
 import { HubPortalDialog, HubField } from './HubPortalDialog';
 import type { HomeTabId } from './HubHomeIcons';
-import type { HubAgent, HubUsage, useHubComputers } from '../useHubComputers';
+import type { HubAgent, HubQuota, HubUsage, useHubComputers } from '../useHubComputers';
+import { AntigravityIcon, OpenAIIcon } from './HubProviderIcons';
 
 type BotRecord = {
   _hostId?: string;
@@ -503,7 +504,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
           {loading && !loaded && (
             <p className="hub-catalog-wait" role="status">
               <Loader2 size={20} className="animate-spin" />
-              Loading {tab}…
+              Loading {tab}â€¦
             </p>
           )}
           {tab === 'agents' && (
@@ -538,7 +539,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
                         agent.provider}
                     </small>
                     <small>
-                      {pc.name} · {agent.activity_state || 'Done'}
+                      {pc.name} Â· {agent.activity_state || 'Done'}
                     </small>
                   </span>
                   <ChevronRight size={16} />
@@ -594,9 +595,9 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
                                 : '',
                             ]
                               .filter(Boolean)
-                              .join(' · ')
+                              .join(' Â· ')
                           : ((item as Automation).enabled ? 'On' : 'Off') +
-                            ' · ' +
+                            ' Â· ' +
                             when((item as Automation).next_run_at)}
                       </small>
                     </span>
@@ -737,7 +738,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
                 className="hub-button hub-primary"
                 disabled={busy || !editor.name.trim()}
               >
-                {busy ? 'Saving…' : 'Save'}
+                {busy ? 'Savingâ€¦' : 'Save'}
               </button>
             </>
           }
@@ -1093,7 +1094,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
               {error && <p className="hub-catalog-error" role="alert">{error}</p>}
               <label className="hub-field">
                 <span className="hub-visually-hidden">Message</span>
-                <textarea aria-label="Message" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask this bot…" rows={2} />
+                <textarea aria-label="Message" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask this botâ€¦" rows={2} />
               </label>
               <button type="submit" className="hub-button hub-primary" disabled={busy || !prompt.trim() || !host.online}>Send</button>
             </div>
@@ -1124,7 +1125,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
                 <article key={run.id}>
                   <p className="hub-bot-prompt">{run.prompt}</p>
                   <small>
-                    {run.status} · {when(run.created_at)}
+                    {run.status} Â· {when(run.created_at)}
                   </small>
                   {run.error && <p role="alert">{run.error}</p>}
                   {run.terminal_id && (
@@ -1240,8 +1241,13 @@ function UsageSummary({ value, all }: { value?: HubUsage; all: HubUsage[] }) {
   const quotas = [...(value.codex_accounts || []), ...(value.antigravity_accounts || [])];
   if (!quotas.some((item) => item.provider === 'antigravity') && value.antigravity)
     quotas.push(value.antigravity);
+  const groups = quotas.reduce<Record<string, HubQuota[]>>((result, item) => {
+    (result[item.provider] ||= []).push(item);
+    return result;
+  }, {});
   return (
     <>
+      <div className="hub-section-heading hub-usage-heading"><h2>Your stats</h2></div>
       <div className="hub-usage-totals">
         <div>
           <strong>{(totals.total_tokens || 0).toLocaleString()}</strong>
@@ -1256,32 +1262,45 @@ function UsageSummary({ value, all }: { value?: HubUsage; all: HubUsage[] }) {
           <span>Sessions</span>
         </div>
       </div>
-      <div className="hub-section-heading">
-        <h2>Accounts</h2>
-        <span>{value.updated_at ? 'Updated ' + when(value.updated_at) : ''}</span>
-      </div>
-      <div className="hub-setting-group">
-        {quotas.map((item) => (
-          <div key={item.account_id} className="hub-quota-row">
-            <strong>{item.display_name}</strong>
-            <small>{item.provider}</small>
-            {item.error && <p>{item.error}</p>}
-            {[
-              ['Session', item.session_window],
-              ['Weekly', item.weekly_window],
-            ].map(([label, window]) =>
-              typeof window === 'object' && window ? (
-                <div key={String(label)}>
-                  <span>
-                    {String(label)} · {Math.round(window.remaining_percent)}% remaining
-                  </span>
-                  <meter min={0} max={100} value={window.remaining_percent} />
-                </div>
-              ) : null,
-            )}
+      {Object.entries(groups).map(([provider, accounts]) => (
+        <section className="hub-usage-provider" key={provider}>
+          <div className="hub-section-heading">
+            <h2>{provider === 'codex' ? 'Codex' : provider === 'antigravity' ? 'Antigravity' : provider}</h2>
+            <span>{value.updated_at ? 'Updated ' + when(value.updated_at) : ''}</span>
           </div>
-        ))}
-      </div>
+          <div className="hub-setting-group">
+            {accounts.map((item) => (
+              <div key={`${provider}-${item.account_id}`} className="hub-quota-row">
+                <div className="hub-quota-head">
+                  <span className="hub-quota-icon" aria-hidden="true">
+                    {provider === 'codex' ? <OpenAIIcon /> : provider === 'antigravity' ? <AntigravityIcon /> : <Gauge size={16} />}
+                  </span>
+                  <strong>{item.display_name || 'System default'}</strong>
+                </div>
+                {([
+                  ['Session', item.session_window],
+                  ['Weekly', item.weekly_window],
+                ] as const).map(([label, window]) => window && (
+                  <div className="hub-quota-meter" key={label}>
+                    <span className="hub-quota-label">{label}</span>
+                    <div className="hub-quota-meter-body">
+                      <div className="hub-quota-track-row">
+                        <div className="hub-quota-track" role="meter" aria-label={`${label} remaining`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.max(0, Math.min(100, Math.round(window.remaining_percent)))}>
+                          <div className="hub-quota-fill" style={{ width: `${Math.max(0, Math.min(100, window.remaining_percent))}%` }} />
+                        </div>
+                        <span className="hub-quota-value">{Math.round(window.remaining_percent)}%</span>
+                      </div>
+                      {window.resets_at && <span className="hub-quota-reset">Resets {new Date(window.resets_at).toLocaleString()}</span>}
+                    </div>
+                  </div>
+                ))}
+                {item.error && <p className="hub-quota-error">{item.error}</p>}
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+      {quotas.length === 0 && <div className="hub-empty hub-usage-empty"><Gauge size={36} /><h2>No usage yet</h2><p>Add an account in Tako on your computer to see its usage.</p></div>}
     </>
   );
 }

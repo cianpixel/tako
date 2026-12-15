@@ -655,7 +655,17 @@ export interface UploadedTerminalFile {
   mime: string;
 }
 
+export interface TakoBot { id: string; name: string; provider: string; account_id: string; project_id: string; cwd: string; instructions: string; group?: string }
+export interface TakoBotRun { id: string; bot_id: string; prompt: string; status: string; terminal_id?: string; error?: string; created_at: number }
+
 export const api = {
+  listBots: () => request<{ items: TakoBot[] }>('/api/v1/mobile/bot'),
+  saveBot: (bot: TakoBot) => request<TakoBot>(`/api/v1/mobile/bot${bot.id ? `/${encodeURIComponent(bot.id)}` : ''}`, { method: bot.id ? 'PUT' : 'POST', body: JSON.stringify(bot) }),
+  deleteBot: (id: string) => request(`/api/v1/mobile/bot/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  listBotRuns: () => request<{ items: TakoBotRun[] }>('/api/v1/mobile/run'),
+  sendBotMessage: (bot_id: string, prompt: string) => request<TakoBotRun>('/api/v1/mobile/run', { method: 'POST', body: JSON.stringify({ bot_id, prompt }) }),
+  stopBotRun: (id: string) => request(`/api/v1/mobile/run/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  botRunOutput: (id: string) => request<{ output: string }>(`/api/v1/mobile/run/${encodeURIComponent(id)}/output`),
   health: () => request<{ status: string; version: string; platform?: string; uptime_sec: number; active_terminals: number }>('/api/v1/health'),
   checkUpdate: () => request<{ current_version: string; latest_version?: string; available: boolean; release_url?: string }>('/api/v1/update'),
   capabilities: () => request<{ codex: ProviderProbe; antigravity: ProviderProbe }>('/api/v1/capabilities'),
