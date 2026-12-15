@@ -9,7 +9,6 @@ import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { WorktreeSettingsSection } from './WorktreeSettingsSection';
 import { useUpdateStatus } from './UpdateCard';
-import { showAlert } from './AppDialog';
 import { p2pSession } from '../p2p/p2pSession';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
@@ -346,8 +345,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     return t('update.description', 'Check GitHub for a new release.');
   };
   const checkForUpdates = async () => {
-    const result = await updateQ.refetch();
-    await showAlert({ title: t('update.title', 'Updates'), description: updateDescription(result) });
+    await updateQ.refetch();
   };
   const remoteUpdate = p2pSession.getState().phase !== 'idle';
   const capQ = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities, enabled: open });
@@ -802,7 +800,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                 {!remoteUpdate && <SettingGroup label={t('update.title', 'Updates')}>
                   <SettingRow stackOnMobile title={t('update.currentVersion', 'Current version')}
-                    description={updateDescription(updateQ)}
+                    description={<span role="status" aria-live="polite">{updateQ.isFetching ? t('update.checking', 'Checking…') : updateDescription(updateQ)}</span>}
                     control={<div className="flex items-center gap-3"><span className="text-xs text-[#acacac]">v{healthQ.data?.version ?? '—'}</span><button type="button" disabled={updateQ.isFetching} onClick={() => void checkForUpdates()} className="rounded-md border border-white/10 px-3 py-1.5 text-xs text-[#e5e5e5] hover:bg-white/5 disabled:opacity-50 cursor-pointer">{updateQ.isFetching ? t('update.checking', 'Checking…') : t('update.check', 'Check for updates')}</button></div>} />
                   <SettingRow stackOnMobile title={t('update.background', 'Check automatically')}
                     description={t('update.backgroundDescription', 'Check GitHub in the background once a day.')}

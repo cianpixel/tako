@@ -10,8 +10,9 @@ import {
   slugifyBranchName,
   suggestWorkspaceName,
 } from '../utils/workspaceNames';
-import { ChevronDown, Dices, Folder, LoaderCircle, X } from 'lucide-react';
+import { ChevronDown, Dices, Folder, LoaderCircle } from 'lucide-react';
 import { TakoSelect } from './TakoSelect';
+import { WorkspaceDialog } from './WorkspaceDialog';
 import { useTranslation } from '../i18n';
 import { showAlert } from './AppDialog';
 
@@ -70,12 +71,6 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  const titleId = React.useId();
   const inputId = React.useId();
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -183,42 +178,6 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
     t,
   ]);
 
-  useEffect(() => {
-    if (!projectId) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const frame = requestAnimationFrame(() => inputRef.current?.focus());
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || document.querySelector('[role="listbox"]'))
-        return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        if (!busyRef.current) closeRef.current();
-      }
-      if (event.key === 'Tab') {
-        const nodes = Array.from(
-          dialogRef.current?.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex="0"]',
-          ) || [],
-        ).filter((node) => node.getClientRects().length);
-        const first = nodes[0],
-          last = nodes[nodes.length - 1];
-        if (event.shiftKey && document.activeElement === first) {
-          event.preventDefault();
-          last?.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
-          event.preventDefault();
-          first?.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => {
-      cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', onKey);
-      if (previous?.isConnected) previous.focus();
-    };
-  }, [projectId]);
-
   if (!projectId) return null;
 
   const effectiveBranch = slugifyBranchName(branchInput) || suggestedName;
@@ -281,35 +240,7 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 sm:p-6"
-      onClick={() => {
-        if (!busyRef.current) closeRef.current();
-      }}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby={titleId}
-        aria-busy={busy}
-        className="worktree-composer tako-dialog flex w-full max-w-lg max-h-[min(85dvh,720px)] flex-col overflow-hidden rounded-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <header className="flex shrink-0 items-center justify-between px-6 pt-5 pb-3">
-          <h2 id={titleId} className="text-base font-semibold">
-            {t('worktree.modalTitle', 'New Workspace')}
-          </h2>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onClose}
-            aria-label={t('common.close', 'Close')}
-            className="wt-icon-button"
-          >
-            <X size={16} />
-          </button>
-        </header>
+    <WorkspaceDialog title={t('worktree.modalTitle', 'New Workspace')} closeLabel={t('common.close', 'Close')} busy={busy} onClose={onClose} initialFocus={inputRef}>
         <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col">
           <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-5">
             <fieldset disabled={busy} className="space-y-4 border-0 min-w-0">
@@ -529,7 +460,6 @@ export const CreateWorktreeModal: React.FC<CreateWorktreeModalProps> = ({
             </div>
           </footer>
         </form>
-      </div>
-    </div>
+    </WorkspaceDialog>
   );
 };

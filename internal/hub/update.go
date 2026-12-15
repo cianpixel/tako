@@ -52,6 +52,33 @@ type hubUpdateInfo struct {
 	CanApply       bool   `json:"can_apply"`
 	Reason         string `json:"reason,omitempty"`
 	ReleaseURL     string `json:"release_url"`
+	Size           int64  `json:"size,omitempty"`
+}
+
+type hubUpdateProgress struct {
+	Phase      string `json:"phase"`
+	Downloaded int64  `json:"downloaded"`
+	Total      int64  `json:"total"`
+}
+
+func (s *Server) setUpdateProgress(progress hubUpdateProgress) {
+	s.updateProgressMu.Lock()
+	s.updateProgress = progress
+	s.updateProgressMu.Unlock()
+}
+
+func (s *Server) handleUpdateProgress(w http.ResponseWriter, r *http.Request) {
+	if !s.adminUpdate(w, r) {
+		return
+	}
+	s.updateProgressMu.RLock()
+	progress := s.updateProgress
+	s.updateProgressMu.RUnlock()
+	if progress.Phase == "" {
+		progress.Phase = "idle"
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeHubJSON(w, 200, progress)
 }
 
 func hubVersion(v string) ([3]uint64, error) {
@@ -167,6 +194,9 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info.CanApply, info.Reason = s.updateCapability(release)
+	if _, _, size, err := hubAsset(release); err == nil {
+		info.Size = size
+	}
 	writeHubJSON(w, 200, info)
 }
 func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
@@ -208,10 +238,16 @@ func (s *Server) handleApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		writeHubErr(w, 409, "UPDATE_UNAVAILABLE", reasonOr(reason, "The selected update is no longer available"))
 		return
 	}
-	if err = s.installHubRelease(r.Context(), release, info.LatestVersion); err != nil {
+	_, _, total, _ := hubAsset(release)
+	s.setUpdateProgress(hubUpdateProgress{Phase: "downloading", Total: total})
+	if err = s.installHubRelease(r.Context(), release, info.LatestVersion, func(phase string, downloaded, total int64) {
+		s.setUpdateProgress(hubUpdateProgress{Phase: phase, Downloaded: downloaded, Total: total})
+	}); err != nil {
+		s.setUpdateProgress(hubUpdateProgress{Phase: "failed"})
 		writeHubErr(w, 500, "UPDATE_FAILED", err.Error())
 		return
 	}
+	s.setUpdateProgress(hubUpdateProgress{Phase: "restarting", Downloaded: total, Total: total})
 	writeHubJSON(w, 200, map[string]any{"restarting": true, "version": info.LatestVersion})
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
@@ -224,15 +260,32 @@ func reasonOr(reason, fallback string) string {
 	}
 	return fallback
 }
-func (s *Server) installHubRelease(ctx context.Context, release hubRelease, version string) error {
+func (s *Server) installHubRelease(ctx context.Context, release hubRelease, version string, progress func(string, int64, int64)) error {
 	executable, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	return installHubAsset(ctx, release, version, executable, hubUpdateClient)
+	return installHubAssetWithProgress(ctx, release, version, executable, hubUpdateClient, progress)
 }
 
 func installHubAsset(ctx context.Context, release hubRelease, version, executable string, client *http.Client) error {
+	return installHubAssetWithProgress(ctx, release, version, executable, client, nil)
+}
+
+type updateProgressWriter struct {
+	downloaded, total int64
+	report            func(string, int64, int64)
+}
+
+func (w *updateProgressWriter) Write(p []byte) (int, error) {
+	w.downloaded += int64(len(p))
+	if w.report != nil {
+		w.report("downloading", w.downloaded, w.total)
+	}
+	return len(p), nil
+}
+
+func installHubAssetWithProgress(ctx context.Context, release hubRelease, version, executable string, client *http.Client, progress func(string, int64, int64)) error {
 	assetURL, digest, size, err := hubAsset(release)
 	if err != nil {
 		return err
@@ -261,9 +314,13 @@ func installHubAsset(ctx context.Context, release hubRelease, version, executabl
 		return fmt.Errorf("download returned HTTP %d", resp.StatusCode)
 	}
 	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, hash), io.LimitReader(resp.Body, size+1))
+	counter := &updateProgressWriter{total: size, report: progress}
+	n, err := io.Copy(io.MultiWriter(tmp, hash, counter), io.LimitReader(resp.Body, size+1))
 	if err != nil || n != size || !strings.EqualFold(hex.EncodeToString(hash.Sum(nil)), digest) {
 		return errors.New("download integrity check failed")
+	}
+	if progress != nil {
+		progress("verifying", n, size)
 	}
 	if err = tmp.Chmod(0755); err != nil {
 		return err

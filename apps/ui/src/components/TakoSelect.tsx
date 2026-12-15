@@ -9,6 +9,7 @@ export interface TakoSelectOption {
 }
 
 interface TakoSelectProps {
+  ariaLabel?: string;
   value: string;
   options: TakoSelectOption[];
   onChange: (value: string) => void;
@@ -22,6 +23,7 @@ interface TakoSelectProps {
 }
 
 export const TakoSelect: React.FC<TakoSelectProps> = ({
+  ariaLabel,
   value,
   options,
   onChange,
@@ -132,6 +134,7 @@ export const TakoSelect: React.FC<TakoSelectProps> = ({
         ref={triggerRef}
         type="button"
         disabled={disabled}
+        aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => {

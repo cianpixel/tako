@@ -34,7 +34,8 @@ import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
 import { BotsSidebar } from './components/BotsSidebar';
-const BotsPanel = lazy(() => import('./components/BotsPanel').then((module) => ({ default: module.BotsPanel })));
+const loadBotsPanel = () => import('./components/BotsPanel').then((module) => ({ default: module.BotsPanel }));
+const BotsPanel = lazy(loadBotsPanel);
 
 const ResumeAccountModal=lazy(loadResumeAccountModal);
 const CommandPalette=lazy(loadCommandPalette);
@@ -2152,8 +2153,8 @@ export default function App() {
                 resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
-            <BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { setSelectedBot(''); setCreateBotRequest((n) => n + 1); setBotsOpen(true); }} />
             <WorkspaceTreePanel
+              botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); }} />}
               hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
               activeProjectId={activeProjectId}
@@ -2180,7 +2181,7 @@ export default function App() {
 
         {/* Column 2: Center Terminal & Editor Stage */}
         <main className="flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
-          {botsOpen && <Suspense fallback={null}><BotsPanel key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} selectedBot={selectedBot} createRequest={createBotRequest} onSelected={(id) => { setCreateBotRequest(0); setSelectedBot(id); }} accounts={accountsQ.data?.items ?? []} projects={projectsQ.data?.items ?? []} onClose={() => setBotsOpen(false)} /></Suspense>}
+          {(botsOpen || createBotRequest > 0) && <Suspense fallback={null}><BotsPanel key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} modalOnly={!botsOpen} selectedBot={selectedBot} createRequest={createBotRequest} onEditorClose={() => setCreateBotRequest(0)} onSelected={(id) => { setCreateBotRequest(0); setSelectedBot(id); if (id) setBotsOpen(true); }} accounts={accountsQ.data?.items ?? []} projects={projectsQ.data?.items ?? []} onClose={() => { setCreateBotRequest(0); if (botsOpen) setBotsOpen(false); }} /></Suspense>}
           <div className="flex-1 min-h-0 flex flex-col" style={{ display: botsOpen ? 'none' : 'flex' }}>
           <div className="flex-1 min-h-0 relative">
             {totalWorkspaceTabCount === 0 && (
@@ -2446,8 +2447,8 @@ export default function App() {
           </div>
         }
       >
-        <BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); setBotsOpen(true); }} />
         <WorkspaceTreePanel
+          botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); }} />}
           hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}
           activeProjectId={activeProjectId}

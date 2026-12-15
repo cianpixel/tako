@@ -76,6 +76,24 @@ func TestHubUpdateRequiresAdministrator(t *testing.T) {
 			}
 		}
 	}
+	req := httptest.NewRequest("GET", "/api/hub/v1/update/progress", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != 401 {
+		t.Fatalf("progress requires authentication: %d", rec.Code)
+	}
+}
+
+func TestUpdateProgressWriterCountsBytes(t *testing.T) {
+	var got hubUpdateProgress
+	w := &updateProgressWriter{total: 10, report: func(phase string, downloaded, total int64) {
+		got = hubUpdateProgress{Phase: phase, Downloaded: downloaded, Total: total}
+	}}
+	_, _ = w.Write([]byte("abc"))
+	_, _ = w.Write([]byte("defg"))
+	if got.Phase != "downloading" || got.Downloaded != 7 || got.Total != 10 {
+		t.Fatalf("unexpected progress: %+v", got)
+	}
 }
 
 func TestHubUpdateRejectsCrossOrigin(t *testing.T) {
@@ -139,8 +157,14 @@ func TestInstallHubAssetVerifiesBeforeReplacing(t *testing.T) {
 		t.Fatal("corrupt download replaced original")
 	}
 	payload = binary
-	if err := installHubAsset(context.Background(), release, "1.2.3", target, client); err != nil {
+	var observed []hubUpdateProgress
+	if err := installHubAssetWithProgress(context.Background(), release, "1.2.3", target, client, func(phase string, downloaded, total int64) {
+		observed = append(observed, hubUpdateProgress{Phase: phase, Downloaded: downloaded, Total: total})
+	}); err != nil {
 		t.Fatal(err)
+	}
+	if len(observed) < 2 || observed[0].Phase != "downloading" || observed[len(observed)-1] != (hubUpdateProgress{Phase: "verifying", Downloaded: int64(len(binary)), Total: int64(len(binary))}) {
+		t.Fatalf("unexpected download progress: %+v", observed)
 	}
 	got, _ = os.ReadFile(target)
 	if !bytes.Equal(got, binary) {

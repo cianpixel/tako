@@ -1,6 +1,6 @@
 async page => {
   const assert = (value, message) => { if (!value) throw new Error(message); };
-  const navigate = label => label === 'Connect' ? page.getByRole('button', {name:'Pair a computer',exact:true}).click() : page.getByRole('button', {name:label,exact:true}).click();
+  const navigate = label => label === 'Connect' ? page.getByRole('button', {name:'Pair a computer',exact:true}).click() : page.getByRole('tab', {name:label,exact:true}).click();
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.goto('http://127.0.0.1:5184/tests/fixtures/hub-relay-portal.html?hosts');
   await page.getByRole('button', { name: 'Open Example-PC', exact: true }).waitFor();
@@ -35,7 +35,7 @@ async page => {
   }
   await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 390, height: 740 });
-  await page.getByRole('button', {name:'Back to Feed'}).click();
+  await page.getByRole('tab', {name:'Feed', exact:true}).click();
   await navigate('Connect');
   await page.getByRole('dialog', { name: 'Scan pairing code' }).waitFor();
   await page.screenshot({ path: 'output/playwright/hub-redesign-pair-mobile.png' });

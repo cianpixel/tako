@@ -30,12 +30,13 @@ export const TakoLogo: React.FC<TakoLogoProps> = ({ className = 'w-5 h-5' }) => 
         >
           <path
             fill="none"
-            d="M34 49 Q30 65 18 60 L13 55 M66 49 Q70 65 82 60 L87 55 M39 57 Q39 76 25 77 M61 57 Q61 76 75 77"
+            d="M34 49 Q30 65 18 60 L13 55 M66 49 Q70 65 82 60 L87 55 M39 57 Q39 76 25 77 M61 57 Q61 76 75 77 M50 59 V84"
           />
           <circle cx="13" cy="55" r="4.5" />
           <circle cx="87" cy="55" r="4.5" />
           <circle cx="25" cy="77" r="5" />
           <circle cx="75" cy="77" r="5" />
+          <circle cx="50" cy="84" r="5" />
         </g>
         <path
           fill="#FF5418"

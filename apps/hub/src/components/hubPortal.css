@@ -75,15 +75,6 @@
   opacity: var(--hub-title-opacity);
   pointer-events: none;
 }
-.hub-nav-back {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  color: var(--hub-accent);
-  font-size: 16px;
-  min-height: 44px;
-  padding: 0 8px;
-}
 .hub-main {
   width: 100%;
   max-width: 720px;
@@ -951,6 +942,11 @@
 .hub-update-content strong { font-size: 15px; }
 .hub-update-content small { color: #acacac; line-height: 1.5; }
 .hub-update-content a { color: #8ab4ff; text-decoration: underline; }
+.hub-update-progress { width: 100%; margin-top: 6px; }
+.hub-update-progress > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }
+.hub-update-progress progress { display: block; width: 100%; height: 6px; margin: 7px 0 3px; border: 0; border-radius: 99px; overflow: hidden; accent-color: #3276f2; }
+.hub-update-progress progress::-webkit-progress-bar { background: #ffffff1a; }
+.hub-update-progress progress::-webkit-progress-value { background: #3276f2; border-radius: 99px; }
 .hub-update-actions { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: 8px; }
 .hub-update-actions .hub-button {
   flex: 1 1 180px;

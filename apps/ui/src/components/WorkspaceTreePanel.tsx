@@ -30,6 +30,8 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Circle,
   CircleCheck,
   CircleDashed,
@@ -686,6 +688,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
 };
 
 interface WorkspaceTreePanelProps {
+  botsSection?: React.ReactNode;
   hostPlatform?: string;
   projects: Project[];
   activeProjectId?: string;
@@ -760,6 +763,8 @@ const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }>
 };
 
 const ProjectWorkspacesGroup: React.FC<{
+  expanded: boolean;
+  onExpandedChange: (expanded: boolean) => void;
   hostPlatform?: string;
   project: Project;
   meta: ProjectUIMeta;
@@ -785,6 +790,8 @@ const ProjectWorkspacesGroup: React.FC<{
   onOpenProjectSettings: (projectId: string) => void;
   onRemoveProject: (project: Project) => Promise<void>;
 }> = ({
+  expanded,
+  onExpandedChange,
   hostPlatform,
   project,
   meta,
@@ -824,7 +831,6 @@ const ProjectWorkspacesGroup: React.FC<{
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  const [expanded, setExpanded] = useState(true);
   const [quickBusy, setQuickBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [iconPickerOpen, setIconPickerOpen] = useState(false);
@@ -1137,7 +1143,7 @@ const ProjectWorkspacesGroup: React.FC<{
       {/* Tako-Style Project Section Header */}
       <div
         data-project-header="true"
-        onClick={() => setExpanded((v) => !v)}
+        onClick={() => onExpandedChange(!expanded)}
         onContextMenu={(e) => {
           e.preventDefault();
           e.stopPropagation();
@@ -2393,6 +2399,7 @@ const ProjectWorkspacesGroup: React.FC<{
 };
 
 export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
+  botsSection,
   hostPlatform,
   projects,
   activeProjectId,
@@ -2449,6 +2456,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   }, []);
   const [showHiddenProjects, setShowHiddenProjects] = useState(false);
   const [projectsSectionCollapsed, setProjectsSectionCollapsed] = useState(false);
+  const [projectExpanded, setProjectExpanded] = useState<Record<string, boolean>>({});
   const [agentsViewActive, setAgentsViewActive] = useState(false);
   const [activityFilter, setActivityFilter] = useState('');
   const [selectedActivityKey, setSelectedActivityKey] = useState<string | null>(null);
@@ -3246,8 +3254,11 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           )}
         </div>
 
+      </div>
+      {botsSection}
+      <div className="shrink-0 px-2 pb-0">
         {/* SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
-        <div className="mt-3 flex h-8 items-center justify-between gap-1.5 px-0.5">
+        <div className="group/sidebar-header mt-2 flex h-8 items-center justify-between gap-1.5">
           {agentsViewActive ? (
             <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#acacac]/90 pl-1">
               {t('sidebar.projectsHeader', 'Projects')}
@@ -3261,18 +3272,23 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   ? t('sidebar.expandProjects', 'Expand Projects')
                   : t('sidebar.collapseProjects', 'Collapse Projects')
               }
-              className="flex min-w-0 flex-1 items-center gap-1 text-left text-xs font-semibold text-[#acacac]/80 hover:text-[#f0f0f0] transition-colors cursor-pointer"
+              className="group/fold flex h-full min-w-0 items-center gap-1 rounded-md text-left text-xs font-semibold text-[#acacac]/80 cursor-pointer"
             >
-              <ChevronDown
-                className={`w-3.5 h-3.5 text-[#808080] transition-transform duration-150 ${
-                  projectsSectionCollapsed ? '-rotate-90' : ''
-                }`}
-              />
-              <span className="truncate">
+              <span className="truncate pl-2 pr-0.5">
                 {t('sidebar.projectsHeader', 'Projects')}
               </span>
+              <span className={`flex size-5 shrink-0 items-center justify-center rounded-md transition-opacity duration-200 group-hover/fold:bg-white/10 group-hover/fold:text-white ${projectsSectionCollapsed ? '' : '[@media(hover:hover)]:opacity-0 group-hover/sidebar-header:opacity-100 group-focus-visible/fold:opacity-100'}`}><ChevronDown size={12} className={projectsSectionCollapsed ? '-rotate-90' : ''} /></span>
             </button>
           )}
+
+          {!agentsViewActive && !projectsSectionCollapsed && projects.length > 0 && (
+            <TakoTooltip content={projects.every((project) => projectExpanded[project.id] === false) ? 'Expand all projects' : 'Collapse all projects'}>
+              <button type="button" aria-label={projects.every((project) => projectExpanded[project.id] === false) ? 'Expand all projects' : 'Collapse all projects'} className="flex size-6 shrink-0 items-center justify-center rounded-md text-[#acacac]/80 transition-opacity [@media(hover:hover)]:opacity-0 group-hover/sidebar-header:opacity-100 focus-visible:opacity-100 hover:bg-white/10 hover:text-white" onClick={() => { const expand = projects.every((project) => projectExpanded[project.id] === false); setProjectExpanded(Object.fromEntries(projects.map((project) => [project.id, expand]))); }}>
+                {projects.every((project) => projectExpanded[project.id] === false) ? <ChevronsUpDown size={10} /> : <ChevronsDownUp size={10} />}
+              </button>
+            </TakoTooltip>
+          )}
+          {!agentsViewActive && <span className="min-w-0 flex-1" />}
 
           <div className="flex shrink-0 items-center gap-1">
             {/* 1. Tako Activity Bell Button with Status Dot & Superscript Count */}
@@ -3287,14 +3303,15 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 type="button"
                 onClick={() => setAgentsViewActive((v) => !v)}
                 aria-pressed={agentsViewActive}
-                className={`relative flex h-6 w-8 items-center justify-center rounded-md outline-none focus-visible:ring-1 focus-visible:ring-white/30 transition-colors cursor-pointer ${
+                className={`order-3 relative flex h-6 w-6 items-center justify-center rounded-md outline-none focus-visible:ring-1 focus-visible:ring-white/30 transition-colors cursor-pointer ${
                   agentsViewActive
                     ? 'bg-white/[0.12] text-[#f0f0f0] hover:bg-white/[0.15]'
                     : 'text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0]'
                 }`}
               >
-                <span className="relative h-5 w-6 shrink-0">
-                  <Bell className="absolute left-0 top-1 size-3" />
+                <span className="relative h-5 w-5 shrink-0">
+                  <Bell className="absolute left-0.5 top-1 size-3.5" />
+                  {activityBadgeCount > 0 && (
                   <span className="pointer-events-none absolute inset-0">
                     <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
                       {attentionAgentCount > 0 ? (
@@ -3321,12 +3338,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       </span>
                     </span>
                   </span>
+                  )}
                 </span>
               </button>
             </TakoTooltip>
 
             {/* 2. Tako Workspace Options Button (SlidersHorizontal) */}
-            <div ref={optionsMenuRef} className="relative flex items-center">
+            <div ref={optionsMenuRef} className={`order-1 relative flex items-center transition-opacity ${optionsMenuOpen ? '' : '[@media(hover:hover)]:opacity-0 group-hover/sidebar-header:opacity-100 focus-within:opacity-100'}`}>
               <TakoTooltip
                 content={
                   activeFilterCount > 0
@@ -3461,7 +3479,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             </div>
 
             {/* 3. Tako Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
-            <div ref={addProjectMenuRef} className="relative flex items-center">
+            <div ref={addProjectMenuRef} className={`order-2 relative flex items-center transition-opacity ${addProjectMenuOpen ? '' : '[@media(hover:hover)]:opacity-0 group-hover/sidebar-header:opacity-100 focus-within:opacity-100'}`}>
               <TakoTooltip content={t('addProject.menuHeader', 'Add project')}>
                 <button {...onCodeIntent(loadAddProjectModal)}
                   type="button"
@@ -3707,7 +3725,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     void onNativePickFolder();
                   }
                 }}
-                className="flex h-6 w-6 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
+                className="order-4 flex h-6 w-6 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0] transition-colors cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" strokeWidth={2.25} />
               </button>
@@ -4228,6 +4246,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                         </div>
                       )}
                       <ProjectWorkspacesGroup
+                        expanded={projectExpanded[p.id] !== false}
+                        onExpandedChange={(expanded) => setProjectExpanded((previous) => ({ ...previous, [p.id]: expanded }))}
                         hostPlatform={hostPlatform}
                         project={p}
                         meta={metaMap[p.id] ?? {}}
@@ -4295,6 +4315,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     </div>
                   )}
                   <ProjectWorkspacesGroup
+                    expanded={projectExpanded[p.id] !== false}
+                    onExpandedChange={(expanded) => setProjectExpanded((previous) => ({ ...previous, [p.id]: expanded }))}
                     hostPlatform={hostPlatform}
                     project={p}
                     meta={metaMap[p.id] ?? {}}

@@ -14,8 +14,14 @@ export interface HubUpdateInfo {
   latest_version: string;
   available: boolean;
   can_apply: boolean;
+  size?: number;
   reason?: string;
   release_url: string;
+}
+export interface HubUpdateProgress {
+  phase: 'idle' | 'downloading' | 'verifying' | 'restarting' | 'failed';
+  downloaded: number;
+  total: number;
 }
 
 export interface HubUser {
@@ -167,6 +173,7 @@ async function hubFetch<T>(hubOrigin: string, path: string, init?: RequestInit):
 
 export const hubApi = {
   checkHubUpdate: (origin: string) => hubFetch<HubUpdateInfo>(origin, '/api/hub/v1/update'),
+  hubUpdateProgress: (origin: string) => hubFetch<HubUpdateProgress>(origin, '/api/hub/v1/update/progress'),
   applyHubUpdate: (origin: string, version: string) => hubFetch<{ restarting: boolean; version: string }>(origin, '/api/hub/v1/update', { method: 'POST', body: JSON.stringify({ version }) }),
   saveRelaySettings: (origin:string,relay_settings:RelaySettings)=>hubFetch<{relay_settings:RelaySettings}>(origin,'/api/hub/v1/relay-settings',{method:'PUT',body:JSON.stringify(relay_settings)}),
   probeConfig: async (hubOrigin = window.location.origin): Promise<HubPublicConfig | null> => {

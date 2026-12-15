@@ -102,11 +102,13 @@ type Server struct {
 	Store *Store
 	Cfg   Config
 
-	mu             sync.RWMutex
-	updateMu       sync.Mutex
-	hosts          map[string]*activeHostConn     // hostID -> activeHostConn
-	signalSessions map[string]*activeSignalClient // sessionID -> activeSignalClient
-	oauthStates    map[string]time.Time           // state -> expiresAt
+	mu               sync.RWMutex
+	updateMu         sync.Mutex
+	updateProgressMu sync.RWMutex
+	updateProgress   hubUpdateProgress
+	hosts            map[string]*activeHostConn     // hostID -> activeHostConn
+	signalSessions   map[string]*activeSignalClient // sessionID -> activeSignalClient
+	oauthStates      map[string]time.Time           // state -> expiresAt
 }
 
 func NewServer(store *Store, cfg Config) *Server {
@@ -125,6 +127,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/hub/v1/config", s.handleConfig)
 	mux.HandleFunc("PUT /api/hub/v1/relay-settings", s.handleRelaySettings)
 	mux.HandleFunc("GET /api/hub/v1/update", s.handleCheckUpdate)
+	mux.HandleFunc("GET /api/hub/v1/update/progress", s.handleUpdateProgress)
 	mux.HandleFunc("POST /api/hub/v1/update", s.handleApplyUpdate)
 	mux.HandleFunc("GET /api/hub/v1/me", s.handleMe)
 	mux.HandleFunc("POST /api/hub/v1/auth/login", s.handleLogin)

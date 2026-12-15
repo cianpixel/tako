@@ -6,7 +6,6 @@ import React, {
   useState,
 } from "react";
 import {
-  ArrowLeft,
   ArrowUpRight,
   Activity,
   CalendarClock,
@@ -33,7 +32,7 @@ import {
 import { HubPortalDialog } from "./HubPortalDialog";
 import { HubQRScanner } from "./HubQRScanner";
 import { HOME_TAB_ICONS, type HomeTabId } from "./HubHomeIcons";
-import { parseQRPairOffer, hubApi, type HubUpdateInfo } from "@tako/remote/hubStore";
+import { parseQRPairOffer, hubApi, type HubUpdateInfo, type HubUpdateProgress } from "@tako/remote/hubStore";
 import { TakoLogo } from "../../../ui/src/components/TakoLogo";
 import type {
   HubHostInfo,
@@ -99,10 +98,18 @@ function lastSeen(time: number) {
         : `Seen ${Math.floor(minutes / 1440)}d ago`;
 }
 
+function updateSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function HubPortalLayout(props: Props) {
   const [update, setUpdate] = useState<HubUpdateInfo | null>(null);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateMessage, setUpdateMessage] = useState("");
+  const [updateProgress, setUpdateProgress] = useState<HubUpdateProgress | null>(null);
+  const [confirmUpdate, setConfirmUpdate] = useState(false);
   const checkUpdate = useCallback(async (silent = false) => {
     if (!silent) { setUpdateBusy(true); setUpdateMessage(""); }
     try {
@@ -122,11 +129,22 @@ export function HubPortalLayout(props: Props) {
     return () => window.clearInterval(timer);
   }, [props.isAdmin, checkUpdate]);
   const applyUpdate = async () => {
-    if (!update?.available || !update.can_apply || !window.confirm(`Update Tako Hub to ${update.latest_version}? The Hub will restart and temporarily disconnect active sessions.`)) return;
+    if (!update?.available || !update.can_apply || updateBusy) return;
+    setConfirmUpdate(false);
     setUpdateBusy(true);
+    setUpdateProgress({ phase: "downloading", downloaded: 0, total: update.size || 0 });
     setUpdateMessage("Downloading and verifying the update…");
+    let polling = true;
+    const pollProgress = async () => {
+      try {
+        const progress = await hubApi.hubUpdateProgress(props.hubOrigin);
+        if (polling && progress.phase !== "idle") setUpdateProgress(progress);
+      } catch { /* The Hub can be unavailable while it restarts. */ }
+    };
+    const progressTimer = window.setInterval(() => void pollProgress(), 500);
     try {
       await hubApi.applyHubUpdate(props.hubOrigin, update.latest_version);
+      setUpdateProgress((old) => old ? { ...old, phase: "restarting" } : null);
       setUpdateMessage("Restarting Hub…");
       for (let attempt = 0; attempt < 60; attempt++) {
         await new Promise(resolve => window.setTimeout(resolve, 2000));
@@ -136,7 +154,7 @@ export function HubPortalLayout(props: Props) {
       setUpdateMessage("The Hub has not returned yet. Check the service logs on the server.");
     } catch (error) {
       setUpdateMessage(error instanceof Error ? error.message : "Update failed.");
-    } finally { setUpdateBusy(false); }
+    } finally { polling = false; window.clearInterval(progressTimer); setUpdateProgress(null); setUpdateBusy(false); }
   };
   const [scannerOpen, setScannerOpen] = useState<"scan" | "paste" | null>(
     props.initialPairCode ? "paste" : null,
@@ -272,18 +290,7 @@ export function HubPortalLayout(props: Props) {
       >
         <header className="hub-topbar">
           <div className="hub-navbar-content">
-            {page !== "computers" ? (
-              <button
-                className="hub-nav-back"
-                aria-label="Back to Feed"
-                onClick={() => navigate("computers")}
-              >
-                <ArrowLeft size={20} />
-                <span>Feed</span>
-              </button>
-            ) : (
-              <span className="hub-navbar-spacer" />
-            )}
+            <span className="hub-navbar-spacer" />
             <span className="hub-navbar-title">{title}</span>
             <div className="hub-navbar-trailing">
               {page === "computers" && (
@@ -664,12 +671,20 @@ export function HubPortalLayout(props: Props) {
                     <div className="hub-update-content">
                       <strong>Hub updates</strong>
                       <small>{update?.available ? `Version ${update.latest_version} is available · Installed ${update.current_version}` : `Installed version ${props.config?.version || "unknown"}`}</small>
+                      {update?.available && !!update.size && !updateProgress && <small>Download size: {updateSize(update.size)}</small>}
                       {update?.available && !update.can_apply && <small>{update.reason} <a href={update.release_url} target="_blank" rel="noreferrer">View release</a></small>}
                       {updateMessage && <small role="status">{updateMessage}</small>}
+                      {updateProgress && updateProgress.total > 0 && (
+                        <div className="hub-update-progress">
+                          <div><span>{updateProgress.phase === "downloading" ? "Downloading" : updateProgress.phase === "verifying" ? "Verifying" : "Restarting"}</span><span>{Math.min(100, Math.round(updateProgress.downloaded / updateProgress.total * 100))}%</span></div>
+                          <progress aria-label="Hub update download" max={updateProgress.total} value={Math.min(updateProgress.downloaded, updateProgress.total)} />
+                          <small>{updateSize(updateProgress.downloaded)} / {updateSize(updateProgress.total)}</small>
+                        </div>
+                      )}
                     </div>
                     <div className="hub-update-actions">
                       <button type="button" className="hub-button" disabled={updateBusy} onClick={() => void checkUpdate()}>Check for updates</button>
-                      {update?.available && update.can_apply && <button type="button" className="hub-button hub-primary" disabled={updateBusy} onClick={() => void applyUpdate()}>Update and restart</button>}
+                      {update?.available && update.can_apply && <button type="button" className="hub-button hub-primary" disabled={updateBusy} onClick={() => setConfirmUpdate(true)}>Update and restart</button>}
                     </div>
                   </div>
                 )}
@@ -798,6 +813,21 @@ export function HubPortalLayout(props: Props) {
             return props.onPair(offer, signal);
           }}
         />
+      )}
+      {confirmUpdate && update && (
+        <HubPortalDialog
+          variant="confirm"
+          title="Update Tako Hub?"
+          description={`Update to version ${update.latest_version}. The Hub will restart and temporarily disconnect active sessions.`}
+          onClose={() => setConfirmUpdate(false)}
+          onSubmit={(event) => { event.preventDefault(); void applyUpdate(); }}
+          footer={<>
+            <button type="button" className="hub-button" onClick={() => setConfirmUpdate(false)}>Cancel</button>
+            <button type="submit" className="hub-button hub-primary">Update and restart</button>
+          </>}
+        >
+          {update.size ? <p className="hub-settings-hint">Download size: {updateSize(update.size)}</p> : null}
+        </HubPortalDialog>
       )}
       {actionHost && (
         <HubPortalDialog
