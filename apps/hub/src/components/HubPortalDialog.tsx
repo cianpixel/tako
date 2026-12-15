@@ -151,7 +151,7 @@ export function HubPortalDialog({
             )}
             {children}
           </div>
-          {variant === 'confirm' && footer && <div className="hub-modal-footer">{footer}</div>}
+          {variant !== 'form' && footer && <div className="hub-modal-footer">{footer}</div>}
         </form>
       </div>
     </div>,

@@ -1082,11 +1082,22 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
           title={selectedBot.name}
           description={selectedBot.group || host.name}
           variant="actions"
+          layerClassName="hub-bot-chat"
           onClose={() => setSelectedBot(null)}
           onSubmit={(event) => {
             event.preventDefault();
             void newRun();
           }}
+          footer={
+            <div className="hub-bot-composer">
+              {error && <p className="hub-catalog-error" role="alert">{error}</p>}
+              <label className="hub-field">
+                <span className="hub-visually-hidden">Message</span>
+                <textarea aria-label="Message" value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Ask this bot…" rows={2} />
+              </label>
+              <button type="submit" className="hub-button hub-primary" disabled={busy || !prompt.trim() || !host.online}>Send</button>
+            </div>
+          }
         >
           <button
             type="button"
@@ -1100,6 +1111,13 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
             Edit bot
           </button>
           <div className="hub-bot-conversation">
+            {!runs.some((item) => item.bot_id === selectedBot.id) && (
+              <div className="hub-bot-chat-empty">
+                <Bot size={32} />
+                <strong>Start a conversation</strong>
+                <span>Send a message to {selectedBot.name}.</span>
+              </div>
+            )}
             {runs
               .filter((item) => item.bot_id === selectedBot.id)
               .map((run) => (
@@ -1164,26 +1182,6 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
                 </article>
               ))}
           </div>
-          <label className="hub-field">
-            <span>Message</span>
-            <textarea
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder="Ask this bot…"
-            />
-          </label>
-          {error && (
-            <p className="hub-catalog-error" role="alert">
-              {error}
-            </p>
-          )}
-          <button
-            type="submit"
-            className="hub-button hub-primary"
-            disabled={busy || !prompt.trim() || !host.online}
-          >
-            Send
-          </button>
         </HubPortalDialog>
       )}
       {remove && (

@@ -11,6 +11,7 @@ P2PSessionController.prototype.isActive=function(){return this.state.phase==='co
 P2PSessionController.prototype.connect=async function(_origin,host){if(this===p2pSession){state.opened=host.id;return;}this.state={phase:'connected',host,routeMode:'hub',hubOrigin:location.origin};};
 P2PSessionController.prototype.fetchOverP2P=async function(path,init={}){
  const host=this.state.host,id=host.id,method=init.method||'GET';state.requests.push({host:id,path,method});const db=state.db[id];
+ if(path==='/api/v1/health')return Response.json({status:'ok'});
  if(path.startsWith('/api/v1/mobile/')){
   const [,kind,item,action]=path.split('/mobile/')[1].match(/^([^/]+)(?:\/([^/]+))?(?:\/(.+))?$/)||[];
   const body=init.body?JSON.parse(init.body):{};
