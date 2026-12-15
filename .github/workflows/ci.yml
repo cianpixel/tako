@@ -349,7 +349,9 @@ jobs:
 
       - name: Install desktop dependencies
         run: |
-          sudo apt-get update
+          # Only Ubuntu's official repositories are needed here. Hosted runners
+          # can include unrelated third-party sources that fail independently.
+          sudo apt-get -o Dir::Etc::sourcelist="sources.list.d/ubuntu.sources" -o Dir::Etc::sourceparts="-" update
           sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
