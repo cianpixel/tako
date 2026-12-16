@@ -48,6 +48,7 @@ import {
   GitBranch,
   Globe,
   Kanban,
+  LayoutDashboard,
   MessageCircleQuestion,
   Moon,
   MoreHorizontal,
@@ -567,8 +568,8 @@ const ImportedWorktreesVisibilityLine: React.FC<{
   const PREVIEW_LIMIT = 3;
 
   return (
-    <section className="mx-1 my-0.5 ml-1 text-[#c4c4cc]">
-      <div className="flex min-h-7 min-w-0 items-center gap-1 rounded-md px-1.5 text-[11px] leading-none text-[#acacac] hover:bg-white/[0.04] hover:text-[#e5e5e5] transition-colors">
+    <section className="mx-1 my-0.5 ml-3 text-[#f0f0f0]">
+      <div className="flex min-h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[11px] leading-none text-[#acacac] hover:bg-[#353535] hover:text-[#f0f0f0] transition-colors">
         <button
           type="button"
           onClick={() => setIsExpanded((v) => !v)}
@@ -578,7 +579,8 @@ const ImportedWorktreesVisibilityLine: React.FC<{
               ? `Collapse hidden worktrees for ${repoDisplayName}`
               : `Expand hidden worktrees for ${repoDisplayName}`
           }
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
+          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} hidden worktrees for ${repoDisplayName}`}
+          className="order-2 flex h-5 w-5 shrink-0 items-center justify-center rounded-[4px] text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
         >
           <ChevronRight
             className={`w-3 h-3 transition-transform duration-150 ${isExpanded ? 'rotate-90' : ''}`}
@@ -587,7 +589,8 @@ const ImportedWorktreesVisibilityLine: React.FC<{
         <button
           type="button"
           onClick={() => setIsExpanded((v) => !v)}
-          className="min-w-0 flex-1 truncate text-left cursor-pointer py-1"
+          aria-expanded={isExpanded}
+          className="order-1 min-w-0 truncate text-left cursor-pointer py-1"
         >
           {hiddenCount === 1
             ? t('sidebar.hidingDiscoveredWorktreesOne', 'Hiding {{count}} discovered worktree', {
@@ -601,7 +604,8 @@ const ImportedWorktreesVisibilityLine: React.FC<{
           type="button"
           onClick={onKeepHidden}
           title="Keep hidden - recover from the project menu"
-          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
+          aria-label={`Keep discovered worktrees hidden for ${repoDisplayName}`}
+          className="order-3 ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.08] hover:text-[#f0f0f0] cursor-pointer"
         >
           <X className="w-3 h-3" />
         </button>
@@ -1139,7 +1143,7 @@ const ProjectWorkspacesGroup: React.FC<{
   const agyAccounts = accounts.filter((a) => a.provider === 'antigravity');
 
   return (
-    <div ref={projectElementRef} className="space-y-1 relative">
+    <div ref={projectElementRef} className="workspace-project space-y-1 relative">
       {/* Tako-Style Project Section Header */}
       <div
         data-project-header="true"
@@ -1149,7 +1153,14 @@ const ProjectWorkspacesGroup: React.FC<{
           e.stopPropagation();
           setMenuOpen((v) => !v);
         }}
-        className="group flex items-center justify-between gap-1.5 pl-[10px] pr-1.5 py-1 rounded-md cursor-grab active:cursor-grabbing text-[#f0f0f0] hover:bg-white/[0.05] transition-colors"
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-label={project.name}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onExpandedChange(!expanded); }
+        }}
+        className="group flex h-7 items-center justify-between gap-1.5 pl-[10px] pr-2 rounded-md cursor-grab active:cursor-grabbing text-[#f0f0f0] hover:bg-white/[0.05]"
       >
         <div className="flex items-center gap-1.5 min-w-0">
           <button
@@ -1166,7 +1177,7 @@ const ProjectWorkspacesGroup: React.FC<{
           <span className="hidden shrink-0 md:inline-flex">
             {renderProjectIcon(meta.icon, isActiveProject, project.name)}
           </span>
-          <span className="font-semibold tracking-tight truncate text-[13px] text-[#f0f0f0]">
+          <span className="font-semibold leading-4 truncate text-[13px] text-[#f0f0f0]">
             {project.name}
           </span>
           {discoveredExternalWorktrees.length > 0 && (
@@ -1185,7 +1196,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 }
               }}
               title={`${discoveredExternalWorktrees.length} discovered worktrees (${externalVisibility === 'hide' ? 'hidden' : 'shown'})`}
-              className="inline-flex shrink-0 items-center text-[#acacac] hover:text-[#e5e5e5] cursor-pointer"
+              className="hidden group-hover:inline-flex group-focus-within:inline-flex shrink-0 items-center text-[#acacac] hover:text-[#e5e5e5] cursor-pointer"
             >
               <GitFork className="w-3 h-3" />
             </button>
@@ -1196,7 +1207,7 @@ const ProjectWorkspacesGroup: React.FC<{
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
-          <span className="p-0.5 text-[#737373] group-hover:text-[#c4c4c4]">
+          <span className="p-0.5 text-[#737373] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 group-hover:text-[#c4c4c4]">
             {expanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
           </span>
 
@@ -1418,22 +1429,19 @@ const ProjectWorkspacesGroup: React.FC<{
 
             for (const term of runningTerms) {
               const provider = resolveTerminalProvider(term, accounts) || 'shell';
+              if (provider === 'shell') continue;
               const matchedSession = terminalActivitySession(term, wtSessions, accounts);
               if (matchedSession) {
                 usedSessionIds.add(matchedSession.id);
               }
 
-              const dotState: AgentDotState =
-                provider !== 'shell' ? resolveEffectiveAgentState(term) : 'idle';
+              const dotState: AgentDotState = resolveEffectiveAgentState(term);
 
               agentRows.push({
                 id: term.id,
                 provider,
                 state: dotState,
-                title:
-                  provider !== 'shell'
-                    ? resolveTerminalDisplayTitle(term.title, matchedSession?.title)
-                    : term.title,
+                title: resolveTerminalDisplayTitle(term.title, matchedSession?.title),
                 model: matchedSession?.model || '',
                 time: formatShortTimeAgo(
                   term.last_active_at || term.created_at || matchedSession?.last_active_at,
@@ -1615,12 +1623,12 @@ const ProjectWorkspacesGroup: React.FC<{
                     onSelectWorktree(project.id, wt.path, wt.branch);
                   }
                 }}
-                className={`group relative mx-0.5 flex flex-col gap-0.5 pl-2.5 pr-1.5 pt-[5px] pb-[6px] rounded-lg cursor-pointer transition-[background-color,border-color,opacity,box-shadow] duration-150 border ${
+                className={`workspace-card group relative ml-1 flex flex-col gap-0.5 pl-2.5 pr-1.5 pt-[5px] pb-[6px] rounded-lg cursor-pointer transition-opacity duration-200 border ${
                   hasNestedParent ? 'ml-4 border-l-2 border-l-white/[0.16]' : ''
                 } ${
                   isSelected
-                    ? 'bg-white/[0.1] border-white/[0.2] text-[#f0f0f0] shadow-[0_1px_2px_rgba(240,240,240,0.03)]'
-                    : 'bg-transparent border-transparent text-[#acacac] hover:bg-[#262626]/40 hover:text-[#f0f0f0]'
+                    ? 'bg-white/[0.1] border-white/[0.2] text-[#f0f0f0]'
+                    : 'bg-transparent border-transparent text-[#acacac] hover:bg-[#353535] hover:text-[#f0f0f0]'
                 } ${isHiddenWT || wm.sleeping ? 'opacity-60' : ''}`}
               >
                 {/* Line 1: Exact Tako WorktreeCardStatusSlot + Workspace Name + Badges + Hover Actions */}
@@ -1663,7 +1671,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       {cardTitle}
                     </span>
                     {wt.is_main && (
-                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-[#acacac] font-normal">
+                      <span className="shrink-0 border border-white/[0.15] text-[10px] leading-[14px] px-1 rounded-sm bg-white/[0.05] text-[#acacac] font-normal">
                         primary
                       </span>
                     )}
@@ -1733,7 +1741,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 </div>
 
                 {/* Line 2: Git Branch Subtitle */}
-                <div className="flex items-center justify-between gap-2 pl-[22px] text-[11px] text-[#acacac]/80 font-mono">
+                <div className="flex items-center justify-between gap-2 pl-[18px] text-[11px] leading-4 text-[#acacac]">
                   <span className="truncate">
                     {wm.comment ? `${wt.branch || 'main'} · ${wm.comment}` : wt.branch || 'main'}
                   </span>
@@ -3253,7 +3261,15 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             </span>
           )}
         </div>
-
+        <button
+          type="button"
+          aria-pressed={agentsViewActive}
+          onClick={() => setAgentsViewActive((value) => !value)}
+          className={`mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] font-medium text-[#acacac] hover:bg-[#353535] hover:text-[#f0f0f0] ${agentsViewActive ? 'bg-white/10 text-[#f0f0f0]' : 'bg-white/[0.03]'}`}
+        >
+          <LayoutDashboard className="size-4 shrink-0" />
+          <span className="truncate">{t('sidebar.agentDashboard', 'Agent Dashboard')}</span>
+        </button>
       </div>
       {botsSection}
       <div className="shrink-0 px-2 pb-0">

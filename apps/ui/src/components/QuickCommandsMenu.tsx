@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Ellipsis,
   Pencil,
   Play,
   Plus,
@@ -48,12 +49,16 @@ function saveQuickCommands(items: QuickCommandItem[]) {
 }
 
 interface QuickCommandsMenuProps {
+  paneActions?: boolean;
+  onClosePane?: () => void;
   activeProjectId?: string;
   activeProjectName?: string;
   onRunCommand: (command: string, label: string) => void;
 }
 
 export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
+  paneActions = false,
+  onClosePane,
   activeProjectId,
   activeProjectName,
   onRunCommand,
@@ -82,6 +87,12 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
   const ctxMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!paneActions || !menuOpen) return;
+    const frame = requestAnimationFrame(() => popoverRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [paneActions, menuOpen]);
+
+  useEffect(() => {
     if (!menuOpen && !ctxMenu) return;
     const onDown = (e: MouseEvent) => {
       const target = e.target as Node;
@@ -102,6 +113,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
       if (e.key === 'Escape') {
         setCtxMenu(null);
         setMenuOpen(false);
+        if (paneActions) containerRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
       }
     };
     const onResize = () => {
@@ -230,6 +242,9 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
   const renderCommandRow = (item: QuickCommandItem) => (
     <div
       key={item.id}
+      role="menuitem"
+      tabIndex={0}
+      onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); executeCommand(item); } }}
       onClick={() => executeCommand(item)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -283,8 +298,26 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
 
   return (
     <>
-      <div ref={containerRef} className="relative hidden sm:inline-flex items-center mr-1">
-        {visibleCommands.length === 0 ? (
+      <div ref={containerRef} className={`relative hidden sm:inline-flex items-center ${paneActions ? '' : 'mr-1'}`}>
+        {paneActions ? (
+          <TakoTooltip content={t('app.paneActions', 'Pane Actions')}>
+            <button
+              type="button"
+              data-pane-actions-menu-trigger=""
+              aria-label={t('app.paneActions', 'Pane Actions')}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                const rect = containerRef.current!.getBoundingClientRect();
+                const width = visibleCommands.length ? 320 : 224;
+                setMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.right - width) });
+                setQuery('');
+                setMenuOpen((value) => !value);
+              }}
+              className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0] cursor-pointer"
+            ><Ellipsis className="size-4" /></button>
+          </TakoTooltip>
+        ) : visibleCommands.length === 0 ? (
           <TakoTooltip content={t('quickCommands.addTooltip', 'Add a quick shell command')}>
             <button
               type="button"
@@ -357,8 +390,18 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
         createPortal(
           <div
             ref={popoverRef}
+            role="menu"
+            aria-label={paneActions ? t('app.paneActions', 'Pane Actions') : t('quickCommands.moreTooltip', 'Quick commands')}
+            onKeyDown={(event) => {
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.target instanceof HTMLInputElement) return;
+              event.preventDefault();
+              const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+              const index = items.indexOf(document.activeElement as HTMLElement);
+              const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+              items[next]?.focus();
+            }}
             style={{ position: 'fixed', top: menuPos.top, left: menuPos.left }}
-            className="z-[90] w-80 rounded-[10px] p-1.5 tako-menu tako-menu-enter text-xs text-[#e5e5e5]"
+            className={`z-[90] ${paneActions && !visibleCommands.length ? 'w-56' : 'w-80'} rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5]`}
           >
             {visibleCommands.length > 1 && (
               <div className="flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#171717] px-2 mb-1.5">
@@ -399,16 +442,17 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                   <div className="space-y-0.5">{filteredGlobal.map(renderCommandRow)}</div>
                 </div>
               )}
-              {filteredProject.length === 0 && filteredGlobal.length === 0 && (
+              {(!paneActions || visibleCommands.length > 0) && filteredProject.length === 0 && filteredGlobal.length === 0 && (
                 <div className="py-3 text-center text-[11px] text-[#737373]">
                   {t('quickCommands.empty', 'No matching commands.')}
                 </div>
               )}
             </div>
 
-            <div className="mt-1.5 pt-1.5 border-t border-white/[0.08]">
+            <div className={visibleCommands.length ? 'mt-1 pt-1 border-t border-white/[0.08]' : ''}>
               <button
                 type="button"
+                role="menuitem"
                 onClick={openAddDialog}
                 className="w-full flex items-center gap-2 rounded-md px-2 py-1.5 text-xs font-medium text-[#d4d4d4] hover:text-[#f0f0f0] hover:bg-white/[0.08] cursor-pointer"
               >
@@ -416,6 +460,12 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                 <span>{t('quickCommands.addCommand', 'Add command')}</span>
               </button>
             </div>
+            {onClosePane && <>
+              <div role="separator" className="my-1 h-px bg-white/[0.08]" />
+              <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); onClosePane(); }} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[#ff6568] hover:bg-white/[0.08] cursor-pointer">
+                <X className="size-4" />{t('app.closeSplitPane', 'Close split pane')}
+              </button>
+            </>}
           </div>,
           document.body,
         )}

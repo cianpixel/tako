@@ -36,6 +36,11 @@
   --bg-tab-bar: #171717;
   --bg-tab-active: color-mix(in srgb, #f0f0f0 11%, #171717);
   --bg-tab-inactive: #171717;
+  --pane-header-height: 24px;
+  --tab-pill-height: 26px;
+  --tab-strip-gap: 6px;
+  --tab-strip-inset: 6px;
+  --terminal-pane-surface: #282c34;
   --bg-hover: rgba(255, 255, 255, 0.05);
   --bg-active: rgba(255, 255, 255, 0.1);
   --border-subtle: rgb(255 255 255 / 0.07);
@@ -60,6 +65,189 @@
   --git-decoration-untracked: #73c991;
   --git-decoration-copied: #73c991;
   --git-decoration-ignored: #808080;
+}
+
+/* Orca's compact content-sized pills share one strip with editor tabs. */
+.workspace-tab-bar {
+  background: var(--terminal-pane-surface);
+  border-bottom: 1px solid rgb(255 255 255 / 7%);
+}
+
+.workspace-tab-strip {
+  gap: var(--tab-strip-gap);
+  padding-inline: var(--tab-strip-inset);
+}
+
+.workspace-tab {
+  height: var(--tab-pill-height);
+  flex: 0 1 auto;
+  min-width: 88px;
+  max-width: 220px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+
+.workspace-tab:has([data-tab-rename-input]) {
+  flex: none;
+  width: 220px;
+}
+
+.workspace-tab[data-tab-drop]::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: #3b82f6;
+}
+
+.workspace-tab[data-tab-drop='before']::before { left: -4px; }
+.workspace-tab[data-tab-drop='after']::before { right: -4px; }
+
+.workspace-tab-scroll {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 26px;
+  border-radius: 6px;
+  color: var(--fg-secondary);
+  cursor: pointer;
+}
+.workspace-tab-scroll:hover { background: var(--bg-hover); }
+.workspace-tab-scroll:disabled { opacity: 0.3; cursor: default; }
+
+.inline-title-input {
+  min-width: 0;
+  flex: 1;
+  width: 100%;
+  height: 20px;
+  padding: 0 4px;
+  border: 1px solid rgb(255 255 255 / 26%);
+  border-radius: 3px;
+  outline: none;
+  color: rgb(255 255 255 / 70%);
+  background: rgb(255 255 255 / 4%);
+  font: inherit;
+}
+
+.workspace-tab:hover {
+  background: rgb(240 240 240 / 6%);
+}
+
+.workspace-tab-active,
+.workspace-tab-active:hover {
+  background: color-mix(in srgb, var(--fg-primary) 20%, var(--terminal-pane-surface));
+}
+
+.workspace-tab:focus-visible {
+  outline: 1px solid var(--fg-secondary);
+  outline-offset: -1px;
+}
+
+.terminal-pane-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: var(--pane-header-height);
+  padding: 0 8px 0 4px;
+  background: var(--terminal-pane-surface);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgb(255 255 255 / 49%);
+  user-select: none;
+  container-type: inline-size;
+}
+
+.terminal-pane-identity {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.terminal-pane-header[data-focused] .terminal-pane-identity {
+  color: rgb(255 255 255 / 58%);
+}
+
+.terminal-pane-title {
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+  height: var(--pane-header-height);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  cursor: pointer;
+}
+
+.terminal-pane-labels {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  column-gap: 6px;
+  row-gap: 4px;
+  min-width: 0;
+  height: var(--pane-header-height);
+  overflow: hidden;
+}
+
+.terminal-pane-shell {
+  flex: 1 0 48px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+  height: var(--pane-header-height);
+  line-height: var(--pane-header-height);
+  color: rgb(255 255 255 / 28%);
+}
+
+.terminal-pane-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0;
+  margin-left: 8px;
+}
+
+.terminal-pane-actions button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.terminal-pane-header:is([data-focused], :hover, :focus-within) .terminal-pane-actions button { opacity: 1; }
+
+.terminal-pane-actions button:hover {
+  color: var(--fg-primary);
+  background: rgb(255 255 255 / 8%);
+}
+
+.terminal-pane-actions button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+@container (max-width: 120px) {
+  .terminal-pane-shell, .terminal-pane-actions { display: none; }
+}
+
+@media (max-width: 767px) {
+  .terminal-pane-header { display: none; }
 }
 
 /* Exact Tako modal scrim, dialog surface, and floating menu/popover elevation + animations */
@@ -275,7 +463,7 @@ html, body, #root {
 .xterm {
   --terminal-scrollbar-width: 5px;
   --terminal-scroll-gap: 1px;
-  padding: 4px 1px;
+  padding: 4px;
   height: 100%;
   width: 100%;
   box-sizing: border-box;
@@ -285,7 +473,7 @@ html, body, #root {
   /* Keep the rail next to the grid and 1px from the pane edge. */
   box-sizing: content-box;
   width: max-content;
-  margin-left: auto;
+  margin-left: 0;
   padding-right: calc(var(--terminal-scrollbar-width) + var(--terminal-scroll-gap));
 }
 

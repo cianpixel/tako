@@ -15,7 +15,7 @@ import {scheduleIdlePrewarm} from './utils/idlePrewarm';
 import { DeferredTerminalView } from './components/DeferredTerminalView';
 import { markStartup, releaseStartupBackground, useStartupBackground } from './utils/startup';
 import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
-import { AppDialogHost, showAlert, showConfirm, showPrompt } from './components/AppDialog';
+import { AppDialogHost, showAlert, showConfirm } from './components/AppDialog';
 import {
   WorkspaceTreePanel,
   AgentStateDot,
@@ -56,6 +56,9 @@ import {
 import { splitPathDisplay } from './components/editor/syntax';
 import { TakoTooltip } from './components/TakoTooltip';
 import { AntigravityIcon, CmdIcon, GitBashIcon, OpenAIIcon, PowerShellIcon } from './components/ProviderIcons';
+import { WorkspaceTabStrip } from './components/WorkspaceTabStrip';
+import { InlineTitleInput } from './components/InlineTitleInput';
+import { TerminalPaneHeader, terminalWorkspaceTitle } from './components/TerminalPaneHeader';
 import { TakoLogo } from './components/TakoLogo';
 import { PairingScreen } from './components/PairingScreen';
 import { p2pSession } from './p2p/p2pSession';
@@ -80,7 +83,6 @@ import {
   ChevronRight,
   Columns2,
   Copy,
-  ExternalLink,
   FileText,
   GitBranch,
   GitCompareArrows,
@@ -89,7 +91,6 @@ import {
   Pin,
   Play,
   Plus,
-  Rows2,
   Settings,
   SquareTerminal,
   Terminal as TerminalIcon,
@@ -111,6 +112,7 @@ const TAB_COLOR_PALETTE = [
 ];
 
 interface TabUIMeta {
+  paneTitle?: string;
   pinned?: boolean;
   color?: string;
 }
@@ -186,7 +188,7 @@ export default function App() {
       if (!nextEntry.pinned) delete nextEntry.pinned;
       if (!nextEntry.color) delete nextEntry.color;
       const next = { ...prev };
-      if (!nextEntry.pinned && !nextEntry.color) {
+      if (!nextEntry.pinned && !nextEntry.color && !nextEntry.paneTitle) {
         delete next[tabId];
       } else {
         next[tabId] = nextEntry;
@@ -1282,23 +1284,17 @@ export default function App() {
     }
   };
 
-  const handleRenameTab = async (tab: TerminalInfo) => {
-    const next = await showPrompt({
-      title: t('app.renameTabTitle', 'Rename Terminal Tab'),
-      description: t('app.renameTabDesc', 'Enter a new display name for this tab:'),
-      defaultValue: tab.title,
-      placeholder: t('app.renameTabPlaceholder', 'Tab name...'),
-      confirmLabel: t('app.saveName', 'Save name'),
-    });
-    if (!next || !next.trim() || next.trim() === tab.title) return;
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
+  const handleRenameTab = (tab: TerminalInfo) => { setRenamingTabId(tab.id); };
+  const commitTabTitle = async (tab: TerminalInfo, next: string) => {
+    setRenamingTabId(null);
+    if (!next || next === tab.title) return;
     try {
-      const updated = await api.renameTerminal(tab.id, next.trim());
-      setOpenTabs((prev) => prev.map((tabItem) => (tabItem.id === tab.id ? { ...tabItem, title: updated.title } : tabItem)));
+      const updated = await api.renameTerminal(tab.id, next);
+      setOpenTabs((prev) => prev.map((item) => item.id === tab.id ? { ...item, title: updated.title } : item));
+      qc.setQueryData<{ items: TerminalInfo[] }>(['terminals'], (prev) => prev ? { ...prev, items: prev.items.map((item) => item.id === tab.id ? { ...item, title: updated.title } : item) } : prev);
     } catch (err) {
-      void showAlert({
-        title: t('app.renameTabTitle', 'Rename Terminal Tab'),
-        description: err instanceof Error ? err.message : String(err),
-      });
+      void showAlert({ title: t('app.renameTabTitle', 'Rename Terminal Tab'), description: err instanceof Error ? err.message : String(err) });
     }
   };
 
@@ -1429,9 +1425,11 @@ export default function App() {
   );
 
   const requestCloseOtherTabs = useCallback(
-    async (keepTabId: string) => {
+    async (keepTabId: string, side: 'others' | 'left' | 'right' = 'others') => {
+      const orderedIds = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].map((el) => el.dataset.tabId!);
+      const anchor = orderedIds.indexOf(keepTabId);
       const initialTargets = workspaceTabs.filter(
-        (other) => other.id !== keepTabId && !tabMeta[other.id]?.pinned,
+        (other) => other.id !== keepTabId && !tabMeta[other.id]?.pinned && (side === 'others' || (side === 'left' ? orderedIds.indexOf(other.id) < anchor : orderedIds.indexOf(other.id) > anchor)),
       );
       if (initialTargets.length === 0) return;
       const targetIds = new Set(initialTargets.map((t) => t.id));
@@ -1459,6 +1457,23 @@ export default function App() {
   // Global keyboard shortcuts with strict pass-through
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.keyCode === 229) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Tab') {
+        const ids = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].map((el) => el.dataset.tabId!);
+        if (ids.length) {
+          e.preventDefault();
+          const i = ids.indexOf(activeTabId || '');
+          handleSelectTab(ids[(i + (e.shiftKey ? -1 : 1) + ids.length) % ids.length]);
+        }
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'w') {
+        e.preventDefault();
+        const tab = workspaceTabs.find((entry) => entry.id === activeTabId);
+        if (tab) requestCloseTab(tab);
+        else if (activeTabId) handleCloseEditorTab(activeTabId);
+        return;
+      }
       if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === ',') {
         e.preventDefault();
         openSettings('general');
@@ -1510,9 +1525,10 @@ export default function App() {
         }
       } else if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key >= '1' && e.key <= '9') {
         const idx = parseInt(e.key, 10) - 1;
-        if (workspaceTabs[idx]) {
+        const id = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')][idx]?.dataset.tabId;
+        if (id) {
           e.preventDefault();
-          handleSelectTab(workspaceTabs[idx].id);
+          handleSelectTab(id);
         }
       }
     };
@@ -1601,13 +1617,13 @@ export default function App() {
         </div>
 
         {/* Desktop tab strip and controls. */}
-        <div className="flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]">
-          <div className="hidden md:flex items-stretch min-w-0 flex-1 h-full overflow-x-auto no-scrollbar">
+        <div className="workspace-tab-bar flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden">
+          <WorkspaceTabStrip workspace={`${workspaceLayoutsHostId || 'local'}:${workspaceKey}`} activeId={activeTabId} onActivate={handleSelectTab} label={t('app.workspaceTabs', 'Workspace tabs')}>
             {/* Workspace-Scoped Terminal Tabs */}
-            {workspaceTabs.map((tab, tabIdx) => {
+            {workspaceTabs.map((tab) => {
               const inSplit = visiblePanes.includes(tab.id);
               const isFocused = tab.id === activeTabId;
-              const cmdLower = (tab.command ?? '').toLowerCase();
+              const cmdLower = `${tab.shell || ''} ${tab.command || ''}`.trim().toLowerCase();
               const titleLower = tab.title.toLowerCase();
               const provider = resolveTerminalProvider(tab, accountsQ.data?.items);
               const isCodex = provider === 'codex';
@@ -1636,6 +1652,17 @@ export default function App() {
               return (
                 <div
                   key={tab.id}
+                  role="tab"
+                  aria-selected={isFocused}
+                  tabIndex={0}
+                  data-workspace-tab="terminal"
+                  data-tab-id={tab.id}
+                  data-pinned={isPinned || undefined}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handleSelectTab(tab.id); }
+                  }}
+                  onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); requestCloseTab(tab); } }}
                   onClick={() => {
                     if (tabLongPressTriggeredRef.current) {
                       tabLongPressTriggeredRef.current = false;
@@ -1694,21 +1721,15 @@ export default function App() {
                           cwd: tab.cwd,
                         })
                   }
-                  className={`group relative h-full flex items-center px-2 border-r border-white/[0.07] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)] ${
-                    tabIdx === 0 && !leftSidebarOpen ? 'border-l' : ''
-                  } text-xs font-normal cursor-pointer select-none transition-colors w-[300px] min-w-[144px] max-w-[300px] flex-initial ${
+                  className={`workspace-tab group relative flex items-center px-2 text-xs font-normal cursor-pointer select-none ${
                     isFocused
-                      ? 'bg-[#2f2f2f] text-[#f0f0f0]'
+                      ? 'workspace-tab-active text-[#f0f0f0]'
                       : inSplit
-                        ? 'bg-[#232323] text-[#d4d4d4]'
-                        : 'bg-[#171717] text-[#acacac] hover:text-[#f0f0f0]'
+                        ? 'text-[#d4d4d4]'
+                        : 'text-[#acacac] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  {isFocused && workspaceTabs.length > 1 && (
-                    <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#f0f0f0] z-20" />
-                  )}
                   <span className="mr-1 inline-flex shrink-0 items-center gap-1">
-                    {isPinned && <Pin className="w-2.5 h-2.5 text-[#acacac] shrink-0" />}
                     {(() => {
                       if (tab.status !== 'running' || (!isCodex && !isAgy)) return null;
                       const effState = resolveEffectiveAgentState(tab);
@@ -1731,7 +1752,12 @@ export default function App() {
                       )}
                     </span>
                   </span>
-                  <span className="flex-1 min-w-0 truncate mr-1">{tab.title}</span>
+                  {renamingTabId === tab.id ? <InlineTitleInput
+                    value={terminalWorkspaceTitle(tab.title, tab.cwd)}
+                    label={t('app.changeTitle', 'Change Title')}
+                    onCommit={(next) => { void commitTabTitle(tab, next); }}
+                    onCancel={() => setRenamingTabId(null)}
+                  /> : <span className="flex-1 min-w-0 truncate mr-1">{terminalWorkspaceTitle(tab.title, tab.cwd)}</span>}
                   {tabColor && (
                     <span
                       className="mr-1.5 size-2 rounded-full shrink-0"
@@ -1739,24 +1765,27 @@ export default function App() {
                     />
                   )}
                   <button
+                    type="button"
+                    aria-label={`${t('app.closeTab', 'Close Tab')}: ${tab.title}`}
+                    onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }}
                     onClick={(e) => {
                       e.stopPropagation();
                       requestCloseTab(tab);
                     }}
                     className={`relative z-10 flex items-center justify-center w-4 h-4 rounded-sm shrink-0 cursor-pointer ${
-                      isFocused
+                      isFocused || isPinned
                         ? 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#262626]'
-                        : 'text-transparent group-hover:text-[#acacac] hover:!text-[#f0f0f0] hover:!bg-[#262626]'
+                        : 'pointer-events-none opacity-0 text-[#acacac] group-hover:pointer-events-auto group-hover:opacity-100 focus-visible:pointer-events-auto focus-visible:opacity-100 hover:!text-[#f0f0f0] hover:!bg-[#262626]'
                     }`}
                   >
-                    <X className="w-3 h-3" />
+                    {isPinned ? <><Pin className="w-3 h-3 group-hover:hidden" /><X className="w-3 h-3 hidden group-hover:block" /></> : <X className="w-3 h-3" />}
                   </button>
                 </div>
               );
             })}
 
             {/* Editor & Diff Tabs right alongside Terminal Tabs in the unified tab bar */}
-            {workspaceEditorTabs.map((etab, eIdx) => {
+            {workspaceEditorTabs.map((etab) => {
               const isFocused = etab.id === activeTabId;
               const inSplit = visiblePanes.includes(etab.id);
               const baseLabel =
@@ -1791,19 +1820,18 @@ export default function App() {
                       handleCloseEditorTab(etab.id);
                     }
                   }}
-                  className={`group relative h-full flex items-center px-2 border-r border-white/[0.07] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)] ${
-                    workspaceTabs.length === 0 && eIdx === 0 && !leftSidebarOpen ? 'border-l' : ''
-                  } text-xs font-normal cursor-pointer select-none transition-colors w-[220px] min-w-[130px] max-w-[260px] flex-initial ${
+                  role="tab"
+                  aria-selected={isFocused}
+                  data-workspace-tab="editor"
+                  data-tab-id={etab.id}
+                  className={`workspace-tab group relative flex items-center px-2 text-xs font-normal cursor-pointer select-none ${
                     isFocused
-                      ? 'bg-[#2f2f2f] text-[#f0f0f0]'
+                      ? 'workspace-tab-active text-[#f0f0f0]'
                       : inSplit
-                        ? 'bg-[#232323] text-[#d4d4d4]'
-                        : 'bg-[#171717] text-[#acacac] hover:text-[#f0f0f0]'
+                        ? 'text-[#d4d4d4]'
+                        : 'text-[#acacac] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  {isFocused && totalWorkspaceTabCount > 1 && (
-                    <span className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-[#f0f0f0] z-20" />
-                  )}
                   <span className={`mr-1.5 inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
                     {etab.mode === 'edit' ? (
                       <FileText className="w-3 h-3 text-sky-400" />
@@ -1848,13 +1876,14 @@ export default function App() {
             })}
 
             {/* "+" Create Tab Menu flush next to the last tab */}
-            <div className="relative flex items-stretch shrink-0">
+            <div className="relative flex items-center shrink-0">
               <TakoTooltip content={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}>
                 <button
                   ref={plusBtnRef}
                   onMouseDown={(e) => e.stopPropagation()}
                   onClick={togglePlusMenu}
-                  className={`h-full px-2.5 flex items-center justify-center transition-colors cursor-pointer ${
+                  aria-label={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}
+                  className={`workspace-tab-add size-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer ${
                     plusMenuOpen
                       ? 'bg-white/[0.09] text-[#f0f0f0]'
                       : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.04]'
@@ -1864,105 +1893,23 @@ export default function App() {
                 </button>
               </TakoTooltip>
             </div>
-          </div>
+          </WorkspaceTabStrip>
 
-          {/* Right side of Center Tab Bar: Quick Commands, Pane Split Controls & External Terminal */}
-          <div className="flex items-center gap-0.5 shrink-0 px-2 border-l border-white/[0.07]">
-            {isP2PConnected && p2pState.host && (
-              <TakoTooltip
-                content={
-                  p2pState.routeMode === 'lan' ? 'LAN connection' : p2pState.routeMode === 'tailscale' ? 'Tailscale connection' : p2pState.routeMode === 'hub' ? 'Encrypted Hub relay · Click to switch computer'
-                    : `Direct WebRTC P2P · Click to switch computer`
-                }
-              >
-                <button
-                  type="button"
-                  onClick={handleSwitchP2PHost}
-                  className={`mr-1.5 px-2 py-0.5 rounded-md text-[11px] font-medium border flex items-center gap-1.5 cursor-pointer transition-colors ${
-                    p2pState.routeMode === 'hub'
-                      ? 'bg-amber-500/15 text-amber-200 border-amber-500/30 hover:bg-amber-500/25'
-                      : 'bg-emerald-500/15 text-emerald-200 border-emerald-500/30 hover:bg-emerald-500/25'
-                  }`}
-                >
-                  <span
-                    className={`w-1.5 h-1.5 rounded-full ${
-                      p2pState.routeMode === 'hub' ? 'bg-amber-400' : 'bg-emerald-400'
-                    }`}
-                  />
-                  <span className="max-w-[120px] truncate">
-                    {p2pState.routeMode === 'lan' ? 'LAN' : p2pState.routeMode === 'tailscale' ? 'Tailscale' : p2pState.routeMode === 'hub' ? 'Hub Relay' : 'P2P'} · {p2pState.host.name}
-                  </span>
-                </button>
-              </TakoTooltip>
-            )}
+          <div className="flex shrink-0 items-center pr-1">
             <QuickCommandsMenu
+              key={`${activeP2PHostId || 'local'}:${workspaceKey}`}
+              paneActions
               activeProjectId={activeProjectId}
               activeProjectName={activeProject?.name}
               onRunCommand={(cmd, label) => {
                 void handleNewTerminal(cmd, undefined, false, undefined, undefined, undefined, undefined, label);
               }}
+              onClosePane={visiblePanes.length > 1 && activeTabId ? () => {
+                const tab = openTabs.find((entry) => entry.id === activeTabId);
+                if (tab) requestCloseTab(tab);
+                else handleCloseEditorTab(activeTabId);
+              } : undefined}
             />
-            {visiblePanes.length > 1 && (
-              <button
-                onClick={() =>
-                  activeTabId &&
-                  updateWorkspaceLayout(workspaceKey, (prev) => ({
-                    ...prev,
-                    splitPaneIds: [activeTabId],
-                  }))
-                }
-                className="text-[11px] text-[#e5e5e5] hover:bg-white/[0.1] px-2 py-0.5 rounded bg-white/[0.06] border border-white/[0.08] cursor-pointer mr-1"
-              >
-                Unsplit ({visiblePanes.length})
-              </button>
-            )}
-
-            <TakoTooltip content={t('app.splitVertical', 'Split Pane Vertically (Ctrl+Shift+\\)')}>
-              <button
-                onClick={() => handleSplit('vertical')}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <Columns2 className="w-3.5 h-3.5" />
-              </button>
-            </TakoTooltip>
-            <TakoTooltip content={t('app.splitHorizontal', 'Split Pane Horizontally (Ctrl+Shift+-)')}>
-              <button
-                onClick={() => handleSplit('horizontal')}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <Rows2 className="w-3.5 h-3.5" />
-              </button>
-            </TakoTooltip>
-            <TakoTooltip content={t('app.openExternalTerminalPortable', 'Open workspace folder in an external terminal')}>
-              <button
-                onClick={handleOpenExternal}
-                className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-              </button>
-            </TakoTooltip>
-            {!rightSidebarOpen && (
-              <>
-                <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
-                  <button
-                    {...onCodeIntent(loadSettingsModal)} onClick={() => openSettings('general')}
-                    className="hidden md:inline-flex p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                  </button>
-                </TakoTooltip>
-
-                <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}>
-                  <button
-                    aria-label={t('app.openRightInspector', 'Open Right Inspector (Agent Session History)')}
-                    onClick={() => setRightSidebarOpen(true)}
-                    className="hidden md:inline-flex items-center justify-center px-1.5 py-1 rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#353535] transition-colors cursor-pointer"
-                  >
-                    <SidebarToggleIcon side="right" size={16} />
-                  </button>
-                </TakoTooltip>
-              </>
-            )}
           </div>
         </div>
 
@@ -1972,14 +1919,6 @@ export default function App() {
             style={{ width: rightSidebarWidth }}
             className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
           >
-            <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')}>
-              <button
-                {...onCodeIntent(loadSettingsModal)} onClick={() => openSettings('general')}
-                className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
-              >
-                <Settings className="w-3.5 h-3.5" />
-              </button>
-            </TakoTooltip>
             <TakoTooltip content={t('app.hideRightInspector', 'Hide Right Inspector')}>
               <button
                 onClick={() => setRightSidebarOpen(false)}
@@ -2252,6 +2191,20 @@ export default function App() {
                       visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
                     }`}
                   >
+                    <TerminalPaneHeader
+                      title={liveTerminalMap.get(tab.id)?.title ?? tab.title}
+                      shell={tab.shell}
+                      paneTitle={tabMeta[tab.id]?.paneTitle}
+                      command={liveTerminalMap.get(tab.id)?.command ?? tab.command}
+                      provider={resolveTerminalProvider(liveTerminalMap.get(tab.id) ?? tab, accountsQ.data?.items)}
+                      cwd={tab.cwd}
+                      focused={isFocused}
+                      pinned={Boolean(tabMeta[tab.id]?.pinned)}
+                      onRename={(paneTitle) => updateTabMeta(tab.id, { paneTitle: paneTitle || undefined })}
+                      onSplit={() => handleSplit('vertical')}
+                      onClose={() => requestCloseTab(tab)}
+                    />
+                    <div className="flex-1 min-h-0 overflow-hidden">
                     <DeferredTerminalView
                       terminalId={tab.id}
                       cwd={tab.cwd}
@@ -2273,6 +2226,7 @@ export default function App() {
                         setOpenTabs((prev) => prev.map((t) => (t.id === tab.id ? { ...t, status: st } : t)));
                       }}
                     />
+                    </div>
                   </div>
                 );
               })}
@@ -2869,6 +2823,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setTabCtxMenu(null);
+                      handleSelectTab(ctxTab.id);
                       handleSplit('vertical');
                     }}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
@@ -2879,6 +2834,7 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setTabCtxMenu(null);
+                      handleSelectTab(ctxTab.id);
                       handleSplit('horizontal');
                     }}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
@@ -2949,6 +2905,16 @@ export default function App() {
                 <span>{t('app.closeOtherTabs', 'Close Others')}</span>
               </button>
             )}
+            {(['left', 'right'] as const).map((side) => <button
+              key={side}
+              type="button"
+              onMouseEnter={() => setTabCtxSub(null)}
+              onClick={() => { setTabCtxMenu(null); void requestCloseOtherTabs(ctxTab.id, side); }}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
+            >
+              <XSquare className="w-3.5 h-3.5 text-[#acacac]" />
+              <span>{side === 'left' ? t('app.closeTabsToLeft', 'Close Tabs to the Left') : t('app.closeTabsToRight', 'Close Tabs to the Right')}</span>
+            </button>)}
 
             <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
 
