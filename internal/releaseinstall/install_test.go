@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -18,6 +19,9 @@ func TestBundledInstallerMatchesPublicInstaller(t *testing.T) {
 }
 
 func TestTakoKindRejectsOtherInstallations(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux installation paths")
+	}
 	home := t.TempDir()
 	path := filepath.Join(home, ".local", "bin", "tako")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {

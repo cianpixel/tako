@@ -226,7 +226,7 @@ jobs:
           node --test "apps/hub/tests/*.test.mjs" "scripts/*.test.mjs" "deploy/cloudflare-hub/*.test.mjs"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-      - name: Go test and vet (bundled ConPTY)
+      - name: Go tests & vet (ConPTY)
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
