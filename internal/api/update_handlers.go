@@ -32,6 +32,8 @@ type updateInfo struct {
 	LatestVersion  string `json:"latest_version,omitempty"`
 	Available      bool   `json:"available"`
 	ReleaseURL     string `json:"release_url,omitempty"`
+	CanApply       bool   `json:"can_apply"`
+	ApplyReason    string `json:"apply_reason,omitempty"`
 }
 
 func releaseVersion(value string) ([3]uint64, error) {
@@ -113,11 +115,35 @@ func (s *Server) handleCheckUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "UPDATE_CHECK_FAILED", "Could not check GitHub releases")
 		return
 	}
+	info.CanApply, info.ApplyReason = canApplyServerUpdate()
 	writeJSON(w, http.StatusOK, info)
 }
 
+func canApplyServerUpdate() (bool, string) {
+	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
+		return false, "Run tako update on the computer and complete installation there."
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		return false, "Cannot identify the Tako installation."
+	}
+	kind, err := releaseinstall.TakoKind(executable, os.Getenv("HOME"))
+	if err != nil || kind != "server" {
+		return false, "Update Tako on the computer; desktop installation requires local confirmation."
+	}
+	return true, ""
+}
+
+func (s *Server) requireUpdateAccess(w http.ResponseWriter, r *http.Request) bool {
+	if s.Auth == nil || !s.Auth.AuthenticateRequest(r, false) {
+		writeErr(w, http.StatusForbidden, "SESSION_REQUIRED", "An authenticated Tako session is required")
+		return false
+	}
+	return true
+}
+
 func (s *Server) handleStartLinuxUpdate(w http.ResponseWriter, r *http.Request) {
-	if !s.requireLocalDesktop(w, r) {
+	if !s.requireUpdateAccess(w, r) {
 		return
 	}
 	if runtime.GOOS != "linux" || runtime.GOARCH != "amd64" {
@@ -196,7 +222,7 @@ func (s *Server) handleStartLinuxUpdate(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleLinuxUpdateProgress(w http.ResponseWriter, r *http.Request) {
-	if !s.requireLocalDesktop(w, r) {
+	if !s.requireUpdateAccess(w, r) {
 		return
 	}
 	paths, err := config.DefaultPaths()

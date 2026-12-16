@@ -138,6 +138,8 @@ On a headless server installed in `~/.local/bin`, the local web workspace also
 offers **Settings → Updates → Update and restart**. The browser may need a fresh
 one-time login URL after the restart. If an update fails, inspect
 `$TAKO_HOME/web-update.log` (or `~/.tako/web-update.log` by default).
+Authenticated paired devices can also start this update through Hub; desktop
+installations may require using the installer on the target computer.
 Run `tako` for the web workspace or an SSH tunnel URL. If `~/.local/bin` was not
 on PATH during installation, the installer configures it for new shell sessions
 and prints the command to use it in the current shell. Use `tako serve` to

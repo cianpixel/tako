@@ -274,7 +274,7 @@ export const hubApi = {
     return res;
   },
 
-  queryMergedHosts: async (hubOrigin: string): Promise<HubHostInfo[]> => {
+  queryMergedHosts: async (hubOrigin: string, checkOnline = false): Promise<HubHostInfo[]> => {
     const qrList = loadSavedQRCredentials(hubOrigin);
     const resumeTokens = qrList.map((c) => c.resumeToken);
     const res = await hubFetch<{ hosts: HubHostInfo[]; revoked_tokens: string[] }>(
@@ -282,7 +282,7 @@ export const hubApi = {
       '/api/hub/v1/hosts/query',
       {
         method: 'POST',
-        body: JSON.stringify({ resume_tokens: resumeTokens }),
+        body: JSON.stringify({ resume_tokens: resumeTokens, check_online: checkOnline }),
       },
     );
     if (res.revoked_tokens?.length) {

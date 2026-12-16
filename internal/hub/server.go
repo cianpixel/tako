@@ -64,6 +64,8 @@ type activeHostConn struct {
 	connectedAt     int64
 	routesVersion   int
 	relayVersion    int
+	unresponsive    bool
+	lastPresence    time.Time
 }
 
 func (hc *activeHostConn) SendJSON(ctx context.Context, v any) error {
@@ -232,10 +234,10 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, r *http.Request, rawTok
 
 func (s *Server) decorateLiveHost(h *HostRecord) {
 	s.mu.RLock()
+	defer s.mu.RUnlock()
 	conn := s.hosts[h.ID]
-	s.mu.RUnlock()
 	if conn != nil {
-		h.Online = true
+		h.Online = !conn.unresponsive
 		h.ActiveTerminals = conn.activeTerminals
 		if conn.version != "" {
 			h.Version = conn.version
@@ -631,6 +633,7 @@ func (s *Server) handleRedeemPairInvite(w http.ResponseWriter, r *http.Request) 
 func (s *Server) handleQueryHosts(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ResumeTokens []string `json:"resume_tokens"`
+		CheckOnline  bool     `json:"check_online"`
 	}
 	_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&body)
 
@@ -643,6 +646,9 @@ func (s *Server) handleQueryHosts(w http.ResponseWriter, r *http.Request) {
 		writeHubErr(w, http.StatusInternalServerError, "QUERY_FAILED", err.Error())
 		return
 	}
+	if body.CheckOnline {
+		s.probeHosts(r.Context(), hosts, func(ctx context.Context, hc *activeHostConn) error { return hc.ws.Ping(ctx) })
+	}
 	for i := range hosts {
 		s.decorateLiveHost(&hosts[i])
 	}
@@ -653,6 +659,43 @@ func (s *Server) handleQueryHosts(w http.ResponseWriter, r *http.Request) {
 		"hosts":          hosts,
 		"revoked_tokens": revoked,
 	})
+}
+
+// probeHosts checks only authorized hosts, with bounded parallelism and a shared deadline.
+func (s *Server) probeHosts(parent context.Context, hosts []HostRecord, ping func(context.Context, *activeHostConn) error) {
+	ctx, cancel := context.WithTimeout(parent, 4*time.Second)
+	defer cancel()
+	limit := make(chan struct{}, 16)
+	var wg sync.WaitGroup
+	for _, host := range hosts {
+		s.mu.RLock()
+		hc := s.hosts[host.ID]
+		s.mu.RUnlock()
+		if hc == nil {
+			continue
+		}
+		wg.Add(1)
+		go func(id string, conn *activeHostConn) {
+			defer wg.Done()
+			select {
+			case limit <- struct{}{}:
+				defer func() { <-limit }()
+			case <-ctx.Done():
+				return
+			}
+			started := time.Now()
+			err := ping(ctx, conn)
+			if parent.Err() != nil {
+				return
+			}
+			s.mu.Lock()
+			if s.hosts[id] == conn && (err == nil || !conn.lastPresence.After(started)) {
+				conn.unresponsive = err != nil
+			}
+			s.mu.Unlock()
+		}(host.ID, hc)
+	}
+	wg.Wait()
 }
 
 func (s *Server) handleRenameHost(w http.ResponseWriter, r *http.Request) {
@@ -767,6 +810,8 @@ func (s *Server) handleHostWS(w http.ResponseWriter, r *http.Request) {
 		switch env.Type {
 		case "presence":
 			s.mu.Lock()
+			hc.unresponsive = false
+			hc.lastPresence = time.Now()
 			hc.activeTerminals = env.ActiveTerminals
 			hc.relayVersion = env.RelayVersion
 			hc.routesVersion = env.RoutesVersion

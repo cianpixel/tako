@@ -121,7 +121,7 @@ func TestHubLinkAllowsBootstrapSessionButRejectsPairedDevice(t *testing.T) {
 	}
 }
 
-func TestWebUpdateRejectsPairedSession(t *testing.T) {
+func TestWebUpdateAccessRequiresAuthenticatedSession(t *testing.T) {
 	manager, err := auth.NewManager("127.0.0.1:47821", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -131,14 +131,59 @@ func TestWebUpdateRejectsPairedSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{Auth: manager}
-	for _, handler := range []http.HandlerFunc{s.handleStartLinuxUpdate, s.handleLinuxUpdateProgress} {
+	check := func(session string) bool {
 		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47821/api/v1/update", nil)
-		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: paired})
-		out := httptest.NewRecorder()
-		handler(out, req)
-		if out.Code != http.StatusForbidden {
-			t.Fatalf("paired session got %d", out.Code)
+		if session != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: session})
 		}
+		return s.requireUpdateAccess(httptest.NewRecorder(), req)
+	}
+	if !check(paired) {
+		t.Fatal("authenticated P2P session was rejected")
+	}
+	if check("") || check("invalid") {
+		t.Fatal("unauthenticated session was accepted")
+	}
+	manager.RevokeDeviceSessions("@p2p")
+	if check(paired) {
+		t.Fatal("revoked session was accepted")
+	}
+}
+
+func TestWebUpdateProgressThroughPairedSession(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TAKO_HOME", dir)
+	manager, err := auth.NewManager("127.0.0.1:47821", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired, err := manager.CreateDeviceSession("@p2p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web-update.log"), []byte("Downloading: 42% (42 / 100 bytes)\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Auth: manager}
+	handler := manager.GuardMiddleware(http.HandlerFunc(s.handleLinuxUpdateProgress))
+	request := func(cookie string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47821/api/v1/update/progress", nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookie})
+		}
+		out := httptest.NewRecorder()
+		handler.ServeHTTP(out, req)
+		return out
+	}
+	if out := request(paired); out.Code != http.StatusOK || !strings.Contains(out.Body.String(), `"percent":42`) {
+		t.Fatalf("paired response: %d %s", out.Code, out.Body.String())
+	}
+	manager.RevokeDeviceSessions("@p2p")
+	if out := request(paired); out.Code == http.StatusOK {
+		t.Fatal("revoked session could read update progress")
+	}
+	if out := request(""); out.Code == http.StatusOK {
+		t.Fatal("anonymous request could read update progress")
 	}
 }
 

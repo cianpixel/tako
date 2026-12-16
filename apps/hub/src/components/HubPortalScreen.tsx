@@ -2,7 +2,7 @@ import { HubRelaySettingsDialog } from './HubRelaySettingsDialog';
 import { HubPortalLayout } from './HubPortalLayout';
 import { HubCatalog } from './HubCatalog';
 import { useHubComputers } from '../useHubComputers';
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Computer, CodeXml, KeyRound, Loader2, Lock, X } from 'lucide-react';
 import { HubPortalDialog, HubField } from './HubPortalDialog';
 import {
@@ -93,15 +93,21 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const [linkBusy, setLinkBusy] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
 
+  const refreshGeneration = useRef(0);
+  const manualRefresh = useRef(false);
   const refreshPortalData = useCallback(
-    async (silent = false) => {
+    async (silent = false, checkOnline = false) => {
+      if (silent && manualRefresh.current) return;
+      const generation = ++refreshGeneration.current;
+      if (checkOnline) manualRefresh.current = true;
       if (!silent) setRefreshing(true);
       try {
         const [cfg, meRes, mergedHosts] = await Promise.all([
           hubApi.probeConfig(hubOrigin),
           hubApi.me(hubOrigin).catch(() => null),
-          hubApi.queryMergedHosts(hubOrigin).catch(() => null),
+          hubApi.queryMergedHosts(hubOrigin, checkOnline).catch(() => null),
         ]);
+        if (generation !== refreshGeneration.current) return;
         if (cfg) setHubConfig(cfg);
         if (meRes) {
           setUser(meRes.authenticated && meRes.user ? meRes.user : null);
@@ -109,6 +115,8 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         }
         if (mergedHosts) setHosts(mergedHosts);
       } finally {
+        if (checkOnline) manualRefresh.current = false;
+        if (generation !== refreshGeneration.current) return;
         setLoadingInitial(false);
         setRefreshing(false);
       }
@@ -419,7 +427,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         justPairedHostId={justPairedHostId}
         banner={portalBanner}
         onDismissBanner={() => setPortalBanner(null)}
-        onRefresh={() => void refreshPortalData(false)}
+        onRefresh={() => void refreshPortalData(false, true)}
         onConnect={(host) => void handleConnectHost(host)}
         onRename={(host, event) => void handleRenameHost(host, event)}
         onRemove={(host, event) => void handleRemoveHost(host, event)}
