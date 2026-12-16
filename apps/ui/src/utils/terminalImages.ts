@@ -6,25 +6,26 @@ export function attachTerminalImages(term: Terminal, isMobile: boolean) {
     sixelSupport: true,
     iipSupport: true,
     kittySupport: true,
-    storageLimit: isMobile ? 16 : 64,
+    showPlaceholder: false,
+    storageLimit: isMobile ? 16 : 32,
+    pixelLimit: ((isMobile ? 16 : 32) * 1_000_000) / 4,
+    sixelSizeLimit: 8 * 1024 * 1024,
+    iipSizeLimit: 8 * 1024 * 1024,
+    kittySizeLimit: 8 * 1024 * 1024,
   });
   term.loadAddon(images);
-  // The addon initializes its WASM decoder asynchronously and silently drops SIXEL
-  // received before it finishes. Wait before replaying the websocket backlog.
-  // This pinned-version adapter is needed because the addon exposes no ready API.
-  const handler = (images as unknown as {
-    _handlers: Map<string, { _dec?: unknown }>;
-  })._handlers.get('sixel');
-  const ready = new Promise<void>((resolve) => {
-    const deadline = performance.now() + 3000;
-    const check = () => {
-      if (handler?._dec || performance.now() >= deadline) {
-        resolve();
-      } else {
-        window.setTimeout(check, 5);
-      }
-    };
-    check();
+  let disposed = false;
+  let repaintQueued = false;
+  const repaint = images.onImageAdded(() => {
+    if (repaintQueued || disposed) return;
+    repaintQueued = true;
+    queueMicrotask(() => {
+      repaintQueued = false;
+      if (disposed || term.rows < 1) return;
+      term.refresh(0, term.rows - 1);
+    });
   });
-  return { images, ready };
+  // Orca's patched handler acquires a decoder synchronously on the first SIXEL.
+  const ready = Promise.resolve();
+  return { images, ready, dispose: () => { disposed = true; repaint.dispose(); images.dispose(); } };
 }

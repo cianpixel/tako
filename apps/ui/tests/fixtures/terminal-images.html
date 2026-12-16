@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;background:#282c34"><div id="terminal" style="width:640px;height:400px"></div><script type="module">
+import {Terminal} from '@xterm/xterm';
+import {WebglAddon} from '@xterm/addon-webgl';
+import {attachTerminalImages} from '/src/utils/terminalImages.ts';
+import '/src/index.css';
+const term=new Terminal({allowProposedApi:true,cols:60,rows:18,fontSize:14,theme:{background:'#282c34',foreground:'#ffffff'}});
+term.open(document.getElementById('terminal'));
+if(!location.search.includes('dom'))term.loadAddon(new WebglAddon());
+const {images,ready}=attachTerminalImages(term,false);await ready;
+const responses=[];term.onData(data=>responses.push(data));
+const write=data=>new Promise(resolve=>term.write(data,resolve));
+const kitty=controls=>`\x1b_G${controls}\x1b\\`;
+const canvas=document.createElement('canvas');canvas.width=80;canvas.height=48;
+const context=canvas.getContext('2d');context.fillStyle='#e53935';context.fillRect(0,0,40,48);context.fillStyle='#43a047';context.fillRect(40,0,40,48);
+const png=canvas.toDataURL().split(',')[1];
+window.imageTest={term,images,responses,write,kitty,png};
+</script></body></html>

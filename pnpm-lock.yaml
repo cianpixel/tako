@@ -181,6 +181,9 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  '@xterm/addon-image@0.10.0-beta.335': 0e59fbda613df16cdfeaeca8b8d812c87dd612b585ce0a417a41f0848a9ef003
+
 importers:
 
   .:
@@ -266,7 +269,7 @@ importers:
         version: 0.12.0-beta.336(@xterm/xterm@6.1.0-beta.340)
       '@xterm/addon-image':
         specifier: 0.10.0-beta.335
-        version: 0.10.0-beta.335(@xterm/xterm@6.1.0-beta.340)
+        version: 0.10.0-beta.335(patch_hash=0e59fbda613df16cdfeaeca8b8d812c87dd612b585ce0a417a41f0848a9ef003)(@xterm/xterm@6.1.0-beta.340)
       '@xterm/addon-webgl':
         specifier: 0.20.0-beta.333
         version: 0.20.0-beta.333(@xterm/xterm@6.1.0-beta.340)
@@ -2179,7 +2182,7 @@ snapshots:
     dependencies:
       '@xterm/xterm': 6.1.0-beta.340
 
-  '@xterm/addon-image@0.10.0-beta.335(@xterm/xterm@6.1.0-beta.340)':
+  '@xterm/addon-image@0.10.0-beta.335(patch_hash=0e59fbda613df16cdfeaeca8b8d812c87dd612b585ce0a417a41f0848a9ef003)(@xterm/xterm@6.1.0-beta.340)':
     dependencies:
       '@xterm/xterm': 6.1.0-beta.340
 

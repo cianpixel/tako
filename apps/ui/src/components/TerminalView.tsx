@@ -796,7 +796,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       fontWeightBold: '700',
       drawBoldTextInBrightColors: true,
       scrollSensitivity: 1.15,
-      scrollbar: { width: isMobile ? 3 : 5 },
+      scrollbar: { width: isMobile ? 3 : 7 },
       fastScrollSensitivity: 5,
       scrollOnUserInput: true,
       allowTransparency: false,
@@ -805,8 +805,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         background: '#282c34',
         // Setting scrollbar.width also enables xterm's overview ruler border.
         overviewRulerBorder: 'transparent',
-        foreground: '#e6e8ec',
-        cursor: '#e6e8ec',
+        foreground: '#ffffff',
+        cursor: '#ffffff',
         cursorAccent: '#282c34',
         selectionBackground: '#5a7898',
         selectionForeground: '#ffffff',
@@ -832,7 +832,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const fitAddon = new FitAddon();
     term.loadAddon(fitAddon);
     term.open(el);
-    term.element?.style.setProperty('--terminal-scrollbar-width', `${term.options.scrollbar?.width ?? 5}px`);
+    term.element?.style.setProperty('--terminal-scrollbar-width', `${term.options.scrollbar?.width ?? 7}px`);
 
     let webglAddon: WebglAddon | null = null;
     try {
@@ -852,7 +852,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     // Load after the renderer so image tiles follow the active canvas, including
     // alternate-screen changes, scrolling, and terminal resizes. Terminal.dispose
     // owns the addon's parser handlers and image storage.
-    const { images, ready: imagesReady } = attachTerminalImages(term, isMobile);
+    const { dispose: disposeImages, ready: imagesReady } = attachTerminalImages(term, isMobile);
     fitTerminalToContainer(term, fitAddon);
 
     termRef.current = term;
@@ -1548,7 +1548,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (core?.viewport) {
         core.viewport.syncScrollArea = () => {};
       }
-      images.dispose();
+      disposeImages();
       try {
         webglAddon?.dispose();
       } catch {
