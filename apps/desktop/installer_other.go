@@ -5,5 +5,5 @@ package main
 import "os/exec"
 
 func launchInstaller(path string) error {
-	return exec.Command(path).Start()
+	return exec.Command("xdg-open", path).Start()
 }

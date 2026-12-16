@@ -20,10 +20,12 @@ import (
 )
 
 type desktopUpdateStatus struct {
-	State   string `json:"state"`
-	Version string `json:"version,omitempty"`
-	Percent int    `json:"percent,omitempty"`
-	Error   string `json:"error,omitempty"`
+	State      string `json:"state"`
+	Version    string `json:"version,omitempty"`
+	Percent    int    `json:"percent,omitempty"`
+	Downloaded int64  `json:"downloaded"`
+	Total      int64  `json:"total"`
+	Error      string `json:"error,omitempty"`
 }
 
 type desktopUpdater struct {
@@ -106,14 +108,15 @@ func (u *desktopUpdater) download(version string) error {
 			return
 		}
 		u.path, u.digest = path, digest
-		u.status = desktopUpdateStatus{State: "downloaded", Version: version, Percent: 100}
+		u.status.State = "downloaded"
+		u.status.Percent = 100
 	}()
 	return nil
 }
 
 func (u *desktopUpdater) downloadRelease(version string) (string, string, error) {
-	if runtime.GOOS != "windows" {
-		return "", "", fmt.Errorf("automatic download is only available on Windows")
+	if runtime.GOOS != "windows" && (runtime.GOOS != "linux" || runtime.GOARCH != "amd64") {
+		return "", "", fmt.Errorf("automatic download is available on Windows and Linux amd64")
 	}
 	req, err := http.NewRequest(http.MethodGet, "https://api.github.com/repos/cianpixel/tako/releases/latest", nil)
 	if err != nil {
@@ -147,6 +150,9 @@ func (u *desktopUpdater) downloadRelease(version string) (string, string, error)
 		return "", "", fmt.Errorf("release changed; check for updates again")
 	}
 	name := fmt.Sprintf("Tako-%s-%s-setup.exe", version, runtime.GOARCH)
+	if runtime.GOOS == "linux" {
+		name = fmt.Sprintf("Tako-%s-linux-amd64.deb", version)
+	}
 	var targetURL, digest string
 	var size int64
 	for _, asset := range release.Assets {
@@ -160,6 +166,9 @@ func (u *desktopUpdater) downloadRelease(version string) (string, string, error)
 	if err != nil || parsed.Scheme != "https" || parsed.Host != "github.com" || !strings.HasPrefix(parsed.Path, "/cianpixel/tako/releases/download/") || len(hashBytes) != sha256.Size || hashErr != nil || size <= 0 || size > 1<<30 {
 		return "", "", fmt.Errorf("no verifiable installer for this release")
 	}
+	u.mu.Lock()
+	u.status.Total = size
+	u.mu.Unlock()
 	req, _ = http.NewRequest(http.MethodGet, targetURL, nil)
 	req.Header.Set("User-Agent", "Tako-update")
 	resp2, err := updateClient.Do(req)
@@ -174,7 +183,7 @@ func (u *desktopUpdater) downloadRelease(version string) (string, string, error)
 	if err != nil {
 		return "", "", err
 	}
-	path := filepath.Join(dir, "setup.exe")
+	path := filepath.Join(dir, name)
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		_ = os.RemoveAll(dir)
@@ -202,6 +211,7 @@ func (u *desktopUpdater) downloadRelease(version string) (string, string, error)
 			}
 			u.mu.Lock()
 			u.status.Percent = int(written * 100 / size)
+			u.status.Downloaded = written
 			u.mu.Unlock()
 		}
 		if readErr == io.EOF {

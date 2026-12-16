@@ -425,6 +425,12 @@
 .hub-android-updates {
   margin-bottom: 12px;
 }
+.hub-android-update-progress {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 0 16px 8px;
+  accent-color: #f0f0f0;
+}
 .hub-android-updates .hub-setting-row > span:first-child {
   flex: 1;
   min-width: 0;

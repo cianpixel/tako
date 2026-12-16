@@ -107,7 +107,8 @@ function updateSize(bytes: number) {
 
 export function HubPortalLayout(props: Props) {
   const androidUpdates = /TakoAppUpdates\/1\b/.test(navigator.userAgent);
-  const [appUpdate, setAppUpdate] = useState<{status: string; installed: string; available: string; checkedAt: number} | null>(null);
+  const androidInstall = /TakoAppInstall\/1\b/.test(navigator.userAgent);
+  const [appUpdate, setAppUpdate] = useState<{status: string; installed: string; available: string; checkedAt: number; downloaded?: number; total?: number; ready?: boolean; installAllowed?: boolean; error?: string} | null>(null);
   const appUpdateAction = useCallback((action: string) => {
     if (!androidUpdates) return;
     try {
@@ -726,9 +727,11 @@ export function HubPortalLayout(props: Props) {
                 <h2>About</h2>
                 {androidUpdates && appUpdate && <div className="hub-setting-group hub-android-updates">
                   <div className="hub-setting-row"><span><strong>Android app</strong><small>Installed version {appUpdate.installed}</small></span></div>
-                  {appUpdate.available && <button className="hub-setting-row" onClick={() => appUpdateAction("open")}><span><strong>Update Android app to {appUpdate.available}</strong><small>Open the release to download the APK</small></span><ArrowUpRight size={18} /></button>}
-                  <button className="hub-setting-row" disabled={appUpdate.status === "checking"} onClick={() => appUpdateAction("check")}>
-                    <span><strong>Check for updates</strong><small>{appUpdate.status === "checking" ? "Checking…" : appUpdate.status === "failed" ? "Could not check for updates" : appUpdate.status === "never" ? "Never checked" : appUpdate.available ? "Update available" : "Up to date"}</small></span>
+                  {appUpdate.available && <button className="hub-setting-row" disabled={appUpdate.status === "downloading"} onClick={() => appUpdateAction(!androidInstall ? "open" : appUpdate.ready ? "install" : "download")}><span><strong>{appUpdate.ready ? (appUpdate.installAllowed ? "Install update" : "Allow installation") : `Update Android app to ${appUpdate.available}`}</strong><small>{!androidInstall ? "Open the release to download the APK" : appUpdate.ready ? (appUpdate.installAllowed ? "Open the Android installer" : "Allow installs from Tako Hub in Android settings") : appUpdate.status === "downloading" && appUpdate.total ? `Downloading ${Math.min(100, Math.floor((appUpdate.downloaded || 0) / appUpdate.total * 100))}% · ${updateSize(appUpdate.downloaded || 0)} / ${updateSize(appUpdate.total)}` : `Download and install${appUpdate.total ? ` · ${updateSize(appUpdate.total)}` : ""}`}</small></span>{appUpdate.status === "downloading" ? <Loader2 size={18} className="animate-spin" /> : <ArrowUpRight size={18} />}</button>}
+                  {androidInstall && appUpdate.status === "downloading" && !!appUpdate.total && <progress aria-label="Android update download" className="hub-android-update-progress" max={appUpdate.total} value={Math.min(appUpdate.downloaded || 0, appUpdate.total)} />}
+                  {appUpdate.error && <p className="hub-settings-hint" role="alert">{appUpdate.error}</p>}
+                  <button className="hub-setting-row" disabled={appUpdate.status === "checking" || appUpdate.status === "downloading"} onClick={() => appUpdateAction("check")}>
+                    <span><strong>Check for updates</strong><small>{appUpdate.status === "checking" ? "Checking…" : appUpdate.status === "failed" ? "Could not check for updates" : appUpdate.status === "download_failed" ? "Download failed; tap the update to retry" : appUpdate.status === "never" ? "Never checked" : appUpdate.available ? "Update available" : "Up to date"}</small></span>
                     {appUpdate.status === "checking" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
                   </button>
                 </div>}

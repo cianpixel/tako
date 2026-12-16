@@ -8,7 +8,7 @@ export interface DesktopBridge {
   DownloadUpdate(version: string): Promise<void>;
   InstallUpdate(): Promise<void>;
 }
-export interface DesktopUpdateStatus { state: 'idle' | 'downloading' | 'downloaded' | 'installing' | 'error'; version?: string; percent?: number; error?: string }
+export interface DesktopUpdateStatus { state: 'idle' | 'downloading' | 'downloaded' | 'installing' | 'error'; version?: string; percent?: number; downloaded?: number; total?: number; error?: string }
 declare global {
   interface Window {
     takoDesktop?: DesktopBridge;

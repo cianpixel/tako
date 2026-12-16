@@ -39,6 +39,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.security.MessageDigest;
 
 public final class MainActivity extends Activity {
     private static final String DEFAULT_HUB = "https://tako-hub.cianpixel.cv";
@@ -54,6 +58,13 @@ public final class MainActivity extends Activity {
     private String availableTag = "";
     private long lastUpdateCheck;
     private boolean updateChecking;
+    private boolean updateDownloading;
+    private String updateURL = "";
+    private String updateDigest = "";
+    private long updateSize;
+    private long updateDownloaded;
+    private String updateError = "";
+    private boolean updateReady;
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -65,7 +76,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.rgb(10, 10, 10));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1 TakoAppUpdates/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1 TakoAppUpdates/1 TakoAppInstall/1");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         // The system picker grants access only to content URIs selected by the user.
@@ -104,6 +115,8 @@ public final class MainActivity extends Activity {
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
                 if ("tako:app-update".equals(message) && sameOrigin(Uri.parse(url))) {
                     if ("check".equals(defaultValue)) checkForUpdates(true);
+                    else if ("download".equals(defaultValue)) downloadUpdate();
+                    else if ("install".equals(defaultValue)) installUpdate();
                     else if ("open".equals(defaultValue) && !availableTag.isEmpty()) {
                         try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/cianpixel/tako/releases/tag/" + Uri.encode(availableTag)))); } catch (Exception ignored) { }
                     }
@@ -165,6 +178,11 @@ public final class MainActivity extends Activity {
             data.put("installed", getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
             data.put("available", availableVersion);
             data.put("checkedAt", lastUpdateCheck);
+            data.put("downloaded", updateDownloaded);
+            data.put("total", updateSize);
+            data.put("ready", updateReady);
+            data.put("installAllowed", Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls());
+            data.put("error", updateError);
         } catch (Exception ignored) { }
         return data.toString();
     }
@@ -174,7 +192,7 @@ public final class MainActivity extends Activity {
     }
 
     private void checkForUpdates(boolean force) {
-        if (updateChecking || (!force && lastUpdateCheck > 0 && System.currentTimeMillis() - lastUpdateCheck < 6 * 60 * 60 * 1000L)) return;
+        if (updateChecking || updateDownloading || (!force && lastUpdateCheck > 0 && System.currentTimeMillis() - lastUpdateCheck < 6 * 60 * 60 * 1000L)) return;
         updateChecking = true;
         updateStatus = "checking";
         publishUpdateState();
@@ -198,13 +216,22 @@ public final class MainActivity extends Activity {
                 if (!version.matches("\\d+\\.\\d+\\.\\d+")) throw new java.io.IOException("Invalid version");
                 String expected = "Tako-" + version + "-android.apk";
                 JSONArray assets = release.optJSONArray("assets");
-                boolean available = false;
-                if (assets != null) for (int i = 0; i < assets.length(); i++) if (expected.equals(assets.getJSONObject(i).optString("name"))) available = true;
+                JSONObject asset = null;
+                if (assets != null) for (int i = 0; i < assets.length(); i++) if (expected.equals(assets.getJSONObject(i).optString("name"))) { if (asset != null) throw new IOException("Duplicate APK"); asset = assets.getJSONObject(i); }
                 boolean newer = newerVersion(version, getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
-                if (newer && !available) throw new java.io.IOException("Release has no Android APK");
+                if (newer && asset == null) throw new IOException("Release has no Android APK");
+                String assetURL = newer ? asset.optString("browser_download_url") : "";
+                String digest = newer ? asset.optString("digest") : "";
+                long size = newer ? asset.optLong("size") : 0;
+                if (newer && (!assetURL.equals("https://github.com/cianpixel/tako/releases/download/" + tag + "/" + expected) || !digest.matches("sha256:[0-9a-fA-F]{64}") || size <= 0 || size > 1024L * 1024 * 1024)) throw new IOException("APK verification data unavailable");
                 runOnUiThread(() -> {
+                    if (!availableVersion.equals(newer ? version : "")) { updateReady = false; updateDownloaded = 0; }
                     availableVersion = newer ? version : "";
                     availableTag = newer ? tag : "";
+                    updateURL = assetURL;
+                    updateDigest = digest;
+                    updateSize = size;
+                    updateError = "";
                     updateStatus = "current";
                     lastUpdateCheck = System.currentTimeMillis();
                     updateChecking = false;
@@ -223,6 +250,74 @@ public final class MainActivity extends Activity {
             for (int i = 0; i < 3; i++) { long left = Long.parseLong(a[i]), right = Long.parseLong(b[i]); if (left != right) return left > right; }
         } catch (NumberFormatException ignored) { }
         return false;
+    }
+
+    private void downloadUpdate() {
+        if (updateDownloading || updateChecking || updateURL.isEmpty() || updateSize <= 0) return;
+        final String url = updateURL, digest = updateDigest, version = availableVersion;
+        final long size = updateSize;
+        updateDownloading = true; updateReady = false; updateDownloaded = 0; updateError = ""; updateStatus = "downloading";
+        publishUpdateState();
+        new Thread(() -> {
+            File partial = new File(getCacheDir(), "update-download.apk");
+            File target = new File(getCacheDir(), "update.apk");
+            HttpURLConnection connection = null;
+            try {
+                URL current = new URL(url);
+                for (int redirect = 0; ; redirect++) {
+                    if (!"https".equalsIgnoreCase(current.getProtocol()) || redirect > 5) throw new IOException("Invalid download redirect");
+                    connection = (HttpURLConnection) current.openConnection();
+                    connection.setInstanceFollowRedirects(false); connection.setConnectTimeout(15000); connection.setReadTimeout(30000);
+                    connection.setRequestProperty("User-Agent", "Tako-Hub-Android");
+                    int code = connection.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String location = connection.getHeaderField("Location");
+                        if (location == null) throw new IOException("Invalid download redirect");
+                        URL next = new URL(current, location); connection.disconnect(); connection = null; current = next; continue;
+                    }
+                    if (code != 200) throw new IOException("Download failed (HTTP " + code + ")");
+                    break;
+                }
+                MessageDigest hash = MessageDigest.getInstance("SHA-256");
+                long written = 0, lastReport = 0;
+                try (InputStream input = connection.getInputStream(); FileOutputStream output = new FileOutputStream(partial)) {
+                    byte[] bytes = new byte[65536]; int count;
+                    while ((count = input.read(bytes)) != -1) {
+                        written += count;
+                        if (written > size) throw new IOException("APK size mismatch");
+                        output.write(bytes, 0, count); hash.update(bytes, 0, count);
+                        if (android.os.SystemClock.elapsedRealtime() - lastReport >= 250) {
+                            final long progress = written; lastReport = android.os.SystemClock.elapsedRealtime();
+                            runOnUiThread(() -> { updateDownloaded = progress; publishUpdateState(); });
+                        }
+                    }
+                    output.getFD().sync();
+                }
+                StringBuilder actual = new StringBuilder();
+                for (byte b : hash.digest()) actual.append(String.format(java.util.Locale.ROOT, "%02x", b & 0xff));
+                if (written != size || !digest.substring(7).equalsIgnoreCase(actual.toString())) throw new IOException("APK verification failed");
+                android.content.pm.PackageInfo packageInfo = getPackageManager().getPackageArchiveInfo(partial.getAbsolutePath(), 0);
+                if (packageInfo == null || !getPackageName().equals(packageInfo.packageName) || !version.equals(packageInfo.versionName)) throw new IOException("APK package or version mismatch");
+                if (!partial.renameTo(target)) throw new IOException("Could not save APK");
+                runOnUiThread(() -> { updateDownloaded = size; updateReady = true; updateDownloading = false; updateStatus = "downloaded"; publishUpdateState(); });
+            } catch (Exception error) {
+                partial.delete();
+                runOnUiThread(() -> { updateDownloading = false; updateStatus = "download_failed"; updateError = error.getMessage() == null ? "Download failed" : error.getMessage(); publishUpdateState(); });
+            } finally { if (connection != null) connection.disconnect(); }
+        }).start();
+    }
+
+    private void installUpdate() {
+        if (!updateReady || !new File(getCacheDir(), "update.apk").isFile()) return;
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            try { startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception error) { updateError = "Open Android settings to allow installs from Tako Hub."; publishUpdateState(); }
+            return;
+        }
+        Uri apk = new Uri.Builder().scheme("content").authority(getPackageName() + ".update").path("/update.apk").build();
+        Intent install = new Intent(Intent.ACTION_VIEW).setDataAndType(apk, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try { startActivity(install); }
+        catch (Exception error) { updateError = "Could not open the Android package installer."; publishUpdateState(); }
     }
 
     private boolean sameOrigin(Uri uri) {
@@ -375,6 +470,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         if (web != null) web.onResume();
+        if (web != null) publishUpdateState();
         checkForUpdates(false);
     }
 

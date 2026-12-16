@@ -15,6 +15,7 @@ import (
 
 	"github.com/cianpixel/tako/internal/config"
 	"github.com/cianpixel/tako/internal/hub"
+	"github.com/cianpixel/tako/internal/releaseinstall"
 )
 
 func envOr(key, fallback string) string {
@@ -25,12 +26,37 @@ func envOr(key, fallback string) string {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "update" {
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "Usage: takohub update")
+			os.Exit(1)
+		}
+		executable, err := os.Executable()
+		if err == nil {
+			err = releaseinstall.HubPath(executable)
+		}
+		if err == nil {
+			err = releaseinstall.Run("hub")
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "service" {
 		if err := hubService(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		return
+	}
+	flag.Usage = func() {
+		fmt.Fprintln(flag.CommandLine.Output(), "Usage: takohub [flags]")
+		fmt.Fprintln(flag.CommandLine.Output(), "       takohub update")
+		fmt.Fprintln(flag.CommandLine.Output(), "       takohub service <install|start|stop|status|restart|uninstall>")
+		fmt.Fprintln(flag.CommandLine.Output(), "\nFlags:")
+		flag.PrintDefaults()
 	}
 	version := flag.Bool("version", false, "Print the Hub version")
 	initAdmin := flag.Bool("init-admin", false, "Initialize the Hub administrator and exit")

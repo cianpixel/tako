@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/cianpixel/tako/internal/auth"
@@ -115,5 +118,76 @@ func TestHubLinkAllowsBootstrapSessionButRejectsPairedDevice(t *testing.T) {
 				t.Fatalf("got %d, want %d", out.Code, tc.want)
 			}
 		})
+	}
+}
+
+func TestWebUpdateRejectsPairedSession(t *testing.T) {
+	manager, err := auth.NewManager("127.0.0.1:47821", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paired, err := manager.CreateDeviceSession("@p2p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Auth: manager}
+	for _, handler := range []http.HandlerFunc{s.handleStartLinuxUpdate, s.handleLinuxUpdateProgress} {
+		req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47821/api/v1/update", nil)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: paired})
+		out := httptest.NewRecorder()
+		handler(out, req)
+		if out.Code != http.StatusForbidden {
+			t.Fatalf("paired session got %d", out.Code)
+		}
+	}
+}
+
+func TestWebUpdateProgressReadsResult(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TAKO_HOME", dir)
+	manager, err := auth.NewManager("127.0.0.1:47821", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &Server{Auth: manager}
+	for _, tc := range []struct{ log, want string }{
+		{"Downloading\n", "running"},
+		{"done\nTAKO_UPDATE_EXIT=0\n", "finished"},
+		{"failed\nTAKO_UPDATE_EXIT=1\n", "failed"},
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "web-update.log"), []byte(tc.log), 0600); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47821/api/v1/update/progress", nil)
+		req.Header.Set("Authorization", "Bearer "+manager.LocalToken())
+		out := httptest.NewRecorder()
+		server.handleLinuxUpdateProgress(out, req)
+		if out.Code != 200 || !strings.Contains(out.Body.String(), `"status":"`+tc.want+`"`) {
+			t.Fatalf("result: %d %s", out.Code, out.Body.String())
+		}
+	}
+}
+
+func TestWebUpdateProgressIncludesDownloadSizes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("TAKO_HOME", dir)
+	manager, err := auth.NewManager("127.0.0.1:47821", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web-update.log"), []byte("Downloading: 10% (10 / 100 bytes)\nDownloading: 42% (42 / 100 bytes)\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:47821/api/v1/update/progress", nil)
+	req.Header.Set("Authorization", "Bearer "+manager.LocalToken())
+	out := httptest.NewRecorder()
+	(&Server{Auth: manager}).handleLinuxUpdateProgress(out, req)
+	var result struct {
+		Percent    int `json:"percent"`
+		Downloaded int `json:"downloaded"`
+		Total      int `json:"total"`
+	}
+	if json.Unmarshal(out.Body.Bytes(), &result) != nil || result.Percent != 42 || result.Downloaded != 42 || result.Total != 100 {
+		t.Fatalf("invalid progress: %s", out.Body.String())
 	}
 }

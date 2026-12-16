@@ -187,6 +187,8 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux := http.NewServeMux()
 	apiMux.HandleFunc("GET /api/v1/health", s.handleHealth)
 	apiMux.HandleFunc("GET /api/v1/update", s.handleCheckUpdate)
+	apiMux.HandleFunc("POST /api/v1/update", s.handleStartLinuxUpdate)
+	apiMux.HandleFunc("GET /api/v1/update/progress", s.handleLinuxUpdateProgress)
 	apiMux.HandleFunc("GET /api/v1/ui-bundle/manifest", s.handleUIBundleManifest)
 	apiMux.HandleFunc("GET /api/v1/ui-bundle/asset", s.handleUIBundleAsset)
 	apiMux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)

@@ -125,7 +125,13 @@ exit 0
     const userHome = path.join(dir, 'user-home');
     fs.mkdirSync(serverDir);
     fs.mkdirSync(userHome);
-    fs.writeFileSync(path.join(serverDir, 'tako'), `#!/bin/sh\necho 'tako ${version} (linux/amd64)'\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(serverDir, 'tako'), `#!/bin/sh
+case "$1" in
+  --version) echo 'tako ${version} (linux/amd64)' ;;
+  --help) echo 'tako daemon restart' ;;
+  daemon) echo "$*" >> "$MOCK_RESTART_LOG" ;;
+esac
+`, { mode: 0o755 });
     const archive = path.join(dir, 'server.tar.gz');
     execFileSync('tar', ['-C', serverDir, '-czf', archive, 'tako']);
     const archiveData = fs.readFileSync(archive);
@@ -136,15 +142,36 @@ exit 0
       browser_download_url: `https://github.com/cianpixel/tako/releases/download/v${version}/${serverName}`,
     }] }));
     const serviceCalls = fs.readFileSync(env.MOCK_SYSTEMCTL_LOG, 'utf8');
-    const serverEnv = { ...env, HOME: userHome, MOCK_UID: '1000', MOCK_BINARY: archive };
+    const serverEnv = { ...env, HOME: userHome, MOCK_UID: '1000', MOCK_BINARY: archive, MOCK_RESTART_LOG: path.join(dir, 'restart.log') };
     const server = spawnSync('sh', [path.join(root, 'install.sh'), 'server'], { env: serverEnv, encoding: 'utf8' });
     assert.equal(server.status, 0, server.stderr);
     assert.equal(execFileSync(path.join(userHome, '.local/bin/tako'), ['--version'], { encoding: 'utf8' }).trim(), `tako ${version} (linux/amd64)`);
+    assert.equal(fs.readFileSync(serverEnv.MOCK_RESTART_LOG, 'utf8').trim(), 'daemon restart');
+    const skipRestart = spawnSync('sh', [path.join(root, 'install.sh'), 'server'], { env: { ...serverEnv, TAKO_INSTALL_SKIP_RESTART: '1' }, encoding: 'utf8' });
+    assert.equal(skipRestart.status, 0, skipRestart.stderr);
+    assert.equal(fs.readFileSync(serverEnv.MOCK_RESTART_LOG, 'utf8').trim(), 'daemon restart');
     assert.equal(fs.readFileSync(env.MOCK_SYSTEMCTL_LOG, 'utf8'), serviceCalls, 'server install must not create a service');
     const autoServer = spawnSync('sh', [path.join(root, 'install.sh')], { env: {
       ...serverEnv, SSH_CONNECTION: 'remote', DISPLAY: ':0',
     }, encoding: 'utf8' });
     assert.equal(autoServer.status, 0, autoServer.stderr);
+    for (const [shell, files] of [
+      ['/bin/bash', ['.bashrc', '.profile']],
+      ['/bin/zsh', ['.zshrc']],
+      ['/usr/bin/fish', ['.config/fish/config.fish']],
+    ]) {
+      const shellHome = path.join(dir, path.basename(shell) + '-home');
+      fs.mkdirSync(shellHome);
+      const shellEnv = { ...serverEnv, HOME: shellHome, SHELL: shell, XDG_CONFIG_HOME: path.join(shellHome, '.config'), ZDOTDIR: shellHome };
+      for (let i = 0; i < 2; i++) {
+        const result = spawnSync('sh', [path.join(root, 'install.sh'), 'server'], { env: shellEnv, encoding: 'utf8' });
+        assert.equal(result.status, 0, result.stderr);
+      }
+      for (const name of files) {
+        const content = fs.readFileSync(path.join(shellHome, name), 'utf8');
+        assert.equal(content.split('# Tako: add ~/.local/bin to PATH').length - 1, 1, `${shell}: duplicate PATH entry`);
+      }
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

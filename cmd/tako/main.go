@@ -22,6 +22,7 @@ import (
 	"github.com/cianpixel/tako/internal/config"
 	"github.com/cianpixel/tako/internal/daemon"
 	"github.com/cianpixel/tako/internal/daemonrun"
+	"github.com/cianpixel/tako/internal/releaseinstall"
 	"github.com/cianpixel/tako/internal/tui"
 )
 
@@ -73,6 +74,38 @@ func main() {
 		cmdSessions(os.Args[2:])
 	case "remote":
 		cmdRemote(os.Args[2:])
+	case "update":
+		if len(os.Args) != 2 {
+			fmt.Fprintln(os.Stderr, "Usage: tako update")
+			os.Exit(1)
+		}
+		if runtime.GOOS == "windows" {
+			if err := releaseinstall.UpdateWindows(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		}
+		restart, err := planUpdateRestart()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		executable, err := os.Executable()
+		if err == nil {
+			var kind string
+			kind, err = releaseinstall.TakoKind(executable, os.Getenv("HOME"))
+			if err == nil {
+				err = releaseinstall.Run(kind)
+				if err == nil && restart != nil {
+					err = restart(executable)
+				}
+			}
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "tui":
 		cmdTUI()
 	case "version", "--version", "-v":
@@ -92,12 +125,15 @@ Usage:
   tako                             Open desktop if installed, otherwise the web workspace
   tako web                         Start the daemon if needed and open the web workspace
   tako --print-url                 Print a one-time web login URL
+  tako update                      Update Tako on Linux or Windows
   tako serve [--addr 127.0.0.1:47821]  Run the server in the foreground
   tako serve service install       Install and start the user service
   tako serve service status        Show service status
   tako serve service uninstall     Stop and remove the user service
+  tako daemon start [--addr <addr>] Run the daemon in the foreground
   tako daemon status [--json]
   tako daemon stop
+  tako daemon restart              Restart the running daemon
   tako accounts list [--json]
   tako accounts add codex --name <name> [--device-auth]
   tako accounts import codex --home <path> [--name <name>]
@@ -108,13 +144,19 @@ Usage:
   tako history list [--project <id>] [--json]
   tako history search <query> [--json]
   tako sessions resume <session-id> [--account <id>]
+  tako remote pair                       Create a device pairing code
+  tako remote devices                    List paired devices
+  tako remote revoke <device-id>         Revoke a paired device
   tako remote hub link <https://hub-url>  Link this computer to Tako Hub
-  tako remote hub status                 Show Hub connection status`)
+  tako remote hub status                 Show Hub connection status
+  tako tui                               Open the terminal interface
+  tako version                           Show the installed version
+  tako help                              Show this help`)
 }
 
 func cmdDaemon(args []string) {
 	if len(args) < 1 {
-		fmt.Println("Usage: tako daemon <start|status|stop>")
+		fmt.Println("Usage: tako daemon <start|status|stop|restart>")
 		os.Exit(1)
 	}
 	switch args[0] {
@@ -138,8 +180,26 @@ func cmdDaemon(args []string) {
 			os.Exit(1)
 		}
 		fmt.Println(string(body))
+	case "restart":
+		restart, err := planUpdateRestart()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if restart == nil {
+			fmt.Println("Tako daemon is not running.")
+			return
+		}
+		executable, err := os.Executable()
+		if err == nil {
+			err = restart(executable)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	default:
-		fmt.Println("Usage: tako daemon <start|status|stop>")
+		fmt.Println("Usage: tako daemon <start|status|stop|restart>")
 		os.Exit(1)
 	}
 }

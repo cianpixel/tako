@@ -8,7 +8,8 @@ import { MobileShortcutSettingsSection } from './MobileShortcutSettingsSection';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { WorktreeSettingsSection } from './WorktreeSettingsSection';
-import { useUpdateStatus } from './UpdateCard';
+import { formatUpdateSize, useUpdateStatus } from './UpdateCard';
+import { showConfirm } from './AppDialog';
 import { p2pSession } from '../p2p/p2pSession';
 import { SUPPORTED_LANGUAGES, UILanguage, useTranslation } from '../i18n';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
@@ -333,6 +334,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const healthQ = useQuery({ queryKey: ['health'], queryFn: api.health, enabled: open });
   const { release: updateQ, native: nativeUpdate, download: updateDownload, install: installUpdate, openRelease } = useUpdateStatus();
+  const [linuxUpdateBusy, setLinuxUpdateBusy] = useState(false);
+  const [linuxUpdateMessage, setLinuxUpdateMessage] = useState('');
+  const [linuxProgress, setLinuxProgress] = useState<{percent: number; downloaded: number; total: number} | null>(null);
+  useEffect(() => {
+    if (!linuxUpdateBusy) return;
+    const timer = window.setInterval(() => {
+      void api.linuxUpdateProgress().then((progress) => {
+        if (progress.total && progress.downloaded !== undefined && progress.percent !== undefined) setLinuxProgress({percent: progress.percent, downloaded: progress.downloaded, total: progress.total});
+        if (progress.status === 'finished') { setLinuxUpdateMessage('Update complete.'); setLinuxUpdateBusy(false); }
+        if (progress.status === 'failed') { setLinuxUpdateMessage('Update failed. Check web-update.log in the Tako data directory on the server.'); setLinuxUpdateBusy(false); }
+      }).catch(() => { setLinuxUpdateMessage('Tako is restarting. Reopen the workspace if it does not reconnect.'); });
+    }, 2500);
+    return () => window.clearInterval(timer);
+  }, [linuxUpdateBusy]);
+  const startLinuxUpdate = async () => {
+    if (!await showConfirm({ title: 'Update Tako?', description: 'Tako will restart after the download. Active terminals will stop and this page will disconnect.', confirmLabel: 'Update and restart' })) return;
+    setLinuxUpdateBusy(true);
+    setLinuxProgress(null);
+    setLinuxUpdateMessage('Starting update…');
+    try {
+      const result = await api.startLinuxUpdate();
+      setLinuxUpdateMessage(`Update started. The daemon will restart after installation. If it does not return, check ${result.log}.`);
+    } catch (error) {
+      setLinuxUpdateMessage(error instanceof Error ? error.message : 'Could not start update.');
+      setLinuxUpdateBusy(false);
+    }
+  };
   const updateDescription = (result: {
     data?: Awaited<ReturnType<typeof api.checkUpdate>>;
     isError: boolean;
@@ -806,10 +834,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     description={t('update.backgroundDescription', 'Check GitHub in the background once a day.')}
                     control={<input type="checkbox" checked={settings.checkForUpdates} onChange={(event) => updateField('checkForUpdates', event.target.checked)} aria-label={t('update.background', 'Check automatically')} />} />
                   {nativeUpdate.data?.state === 'downloading' && <p role="status" className="px-4 py-2 text-xs text-[#acacac]">{t('update.downloading', 'Downloading {{percent}}%', { percent: nativeUpdate.data.percent ?? 0 })}</p>}
+                  {nativeUpdate.data?.state === 'downloading' && !!nativeUpdate.data.total && <p className="px-4 pb-2 text-xs text-[#acacac]">{formatUpdateSize(nativeUpdate.data.downloaded ?? 0)} / {formatUpdateSize(nativeUpdate.data.total)}</p>}
                   {nativeUpdate.data?.state === 'error' && <p role="alert" className="px-4 py-2 text-xs text-red-300">{nativeUpdate.data.error}</p>}
                   {updateDownload.isError && <p role="alert" className="px-4 py-2 text-xs text-red-300">{String(updateDownload.error)}</p>}
                   {nativeUpdate.data?.state === 'downloaded' && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" onClick={() => void installUpdate()}>{t('update.install', 'Install update')}</button>}
-                  {healthQ.data?.platform === 'windows' && updateQ.data?.available && updateQ.data.latest_version && window.takoDesktop && (!nativeUpdate.data || nativeUpdate.data.state === 'idle' || nativeUpdate.data.state === 'error') && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" disabled={updateDownload.isPending} onClick={() => updateDownload.mutate(updateQ.data!.latest_version!)}>{t('update.download', 'Download update')}</button>}
+                  {(healthQ.data?.platform === 'windows' || healthQ.data?.platform === 'linux') && updateQ.data?.available && updateQ.data.latest_version && window.takoDesktop && (!nativeUpdate.data || nativeUpdate.data.state === 'idle' || nativeUpdate.data.state === 'error') && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black" disabled={updateDownload.isPending} onClick={() => updateDownload.mutate(updateQ.data!.latest_version!)}>{t('update.download', 'Download update')}</button>}
+                  {healthQ.data?.platform === 'linux' && !window.takoDesktop && updateQ.data?.available && <button type="button" className="m-4 rounded-md bg-white px-3 py-2 text-xs text-black disabled:opacity-50" disabled={linuxUpdateBusy} onClick={() => void startLinuxUpdate()}>{linuxUpdateBusy ? 'Updating…' : 'Update and restart'}</button>}
+                  {linuxUpdateMessage && <p role="status" className="px-4 pb-3 text-xs text-[#acacac]">{linuxUpdateMessage}</p>}
+                  {linuxUpdateBusy && linuxProgress && <div className="px-4 pb-3 text-xs text-[#acacac]"><p>Downloading {linuxProgress.percent}% · {formatUpdateSize(linuxProgress.downloaded)} / {formatUpdateSize(linuxProgress.total)}</p><progress className="mt-2 w-full" max={100} value={linuxProgress.percent} /></div>}
                   {updateQ.data?.available && updateQ.data.release_url && <button type="button" className="m-4 text-xs text-emerald-300 underline cursor-pointer" onClick={openRelease}>{t('update.viewRelease', 'View release')}</button>}
                 </SettingGroup>}
 

@@ -90,6 +90,7 @@ sudo journalctl -u tako-hub -f
 
 Use `takohub service install` to enable the service and `takohub service uninstall`
 to stop and remove it while preserving Hub data. Commands request sudo when needed.
+Run `takohub update` to update the standard installation and restart its service.
 For a Hub installed before the `takohub` command was added, update the Hub and
 run `sudo ln -s /opt/tako-hub/tako-hub /usr/local/bin/takohub` once.
 
@@ -119,6 +120,8 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/ins
 
 Open the desktop app from the application menu or run `tako`. Use `tako web`
 for the web workspace and `tako serve` to run the server from a terminal.
+Desktop updates download the `.deb` and open the system package installer; a
+graphical application associated with `.deb` files is required.
 
 ### Tako on a headless Ubuntu server
 
@@ -127,8 +130,17 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/ins
 ```
 
 This installs `tako` into `~/.local/bin` without GTK/WebKit or a service.
-Run `tako` for the web workspace or an SSH tunnel URL. If it is not on PATH,
-run `~/.local/bin/tako` or add `~/.local/bin` to PATH. Use `tako serve` to
+Re-running the installer restarts a running daemon to apply the new version;
+active terminals will stop.
+Run `tako update` to update the installed binary and restart a running daemon or
+user service. Restarting stops active terminal sessions.
+On a headless server installed in `~/.local/bin`, the local web workspace also
+offers **Settings → Updates → Update and restart**. The browser may need a fresh
+one-time login URL after the restart. If an update fails, inspect
+`$TAKO_HOME/web-update.log` (or `~/.tako/web-update.log` by default).
+Run `tako` for the web workspace or an SSH tunnel URL. If `~/.local/bin` was not
+on PATH during installation, the installer configures it for new shell sessions
+and prints the command to use it in the current shell. Use `tako serve` to
 run the server in the foreground. To connect a headless server to your Hub, run
 `tako remote hub link https://your-hub.example`, then open the printed approval
 link on any device. Use `tako remote hub status` to inspect the connection.

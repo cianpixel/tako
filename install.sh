@@ -43,9 +43,11 @@ target=''
 backup=''
 staged=''
 changed=0
+download_pid=''
 cleanup() {
   status=$?
   trap - 0
+  if [ -n "$download_pid" ]; then kill "$download_pid" 2>/dev/null || true; fi
   if [ "$status" -ne 0 ] && [ "$changed" -eq 1 ] && [ -n "$backup" ] && [ -f "$backup" ]; then
     mv -f "$backup" "$target"
     systemctl restart tako-hub.service || true
@@ -78,11 +80,59 @@ case "$size" in ''|*[!0-9]*) echo "Invalid release size." >&2; exit 1 ;; esac
 [ "$size" -gt 0 ] && [ "$size" -le 1073741824 ] || { echo "Invalid release size." >&2; exit 1; }
 file="$temp_dir/$name"
 echo "Downloading Tako $version..."
-curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize "$size" -H 'User-Agent: Tako-installer' "$asset_url" -o "$file"
+curl -fsSL --proto '=https' --proto-redir '=https' --max-filesize "$size" -H 'User-Agent: Tako-installer' "$asset_url" -o "$file" &
+download_pid=$!
+while kill -0 "$download_pid" 2>/dev/null; do
+  downloaded=0
+  if [ -f "$file" ]; then downloaded=$(wc -c < "$file" | tr -d ' '); fi
+  percent=$((downloaded * 100 / size))
+  printf 'Downloading: %s%% (%s / %s bytes)\n' "$percent" "$downloaded" "$size"
+  sleep 1
+done
+wait "$download_pid"
+download_pid=''
+downloaded=$(wc -c < "$file" | tr -d ' ')
+printf 'Downloading: %s%% (%s / %s bytes)\n' "$((downloaded * 100 / size))" "$downloaded" "$size"
 [ "$(wc -c < "$file" | tr -d ' ')" = "$size" ] || { echo "Download size mismatch." >&2; exit 1; }
 actual=$(sha256sum "$file" | cut -d ' ' -f 1)
 expected=$(printf '%s' "${digest#sha256:}" | tr 'A-F' 'a-f')
 [ "$actual" = "$expected" ] || { echo "Download SHA-256 mismatch." >&2; exit 1; }
+
+configure_server_path() {
+  marker='# Tako: add ~/.local/bin to PATH'
+  shell_name=${SHELL##*/}
+  if [ "$shell_name" = fish ]; then
+    fish_dir=${XDG_CONFIG_HOME:-"$HOME/.config"}/fish
+    if ! mkdir -p "$fish_dir"; then echo "Could not configure PATH; add $install_dir manually." >&2; return; fi
+    path_file="$fish_dir/config.fish"
+    if ! grep -Fqx "$marker" "$path_file" 2>/dev/null; then
+      if ! printf '\n%s\n%s\n' "$marker" 'contains -- "$HOME/.local/bin" $PATH; or set -gx PATH "$HOME/.local/bin" $PATH' >> "$path_file"; then echo "Could not update $path_file; add $install_dir to PATH manually." >&2; return; fi
+    fi
+    echo "PATH configured in $path_file for new shells."
+    echo 'For this shell, run: set -gx PATH "$HOME/.local/bin" $PATH'
+    return
+  fi
+  case "$shell_name" in
+    zsh) path_files=${ZDOTDIR:-"$HOME"}/.zshrc ;;
+    bash)
+      if [ -f "$HOME/.bash_profile" ]; then login_file="$HOME/.bash_profile"; elif [ -f "$HOME/.bash_login" ]; then login_file="$HOME/.bash_login"; else login_file="$HOME/.profile"; fi
+      path_files='bash'
+      ;;
+    *) path_files=${HOME}/.profile ;;
+  esac
+  if [ "$path_files" = bash ]; then
+    set -- "$HOME/.bashrc" "$login_file"
+  else
+    set -- "$path_files"
+  fi
+  for path_file do
+    if ! grep -Fqx "$marker" "$path_file" 2>/dev/null; then
+      if ! printf '\n%s\n%s\n' "$marker" 'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac' >> "$path_file"; then echo "Could not update $path_file; add $install_dir to PATH manually." >&2; continue; fi
+    fi
+    echo "PATH configured in $path_file for new shells."
+  done
+  echo 'For this shell, run: export PATH="$HOME/.local/bin:$PATH"'
+}
 
 if [ "$kind" = desktop ]; then
   command -v apt-get >/dev/null 2>&1 || { echo "Ubuntu with apt is required." >&2; exit 1; }
@@ -104,9 +154,16 @@ if [ "$kind" = server ]; then
   [ "$("$staged" --version)" = "tako $version (linux/amd64)" ] || { echo "Downloaded Tako version mismatch." >&2; exit 1; }
   mv -f "$staged" "$install_dir/tako"
   echo "Tako $version installed at $install_dir/tako."
+  if [ "${TAKO_INSTALL_SKIP_RESTART:-0}" != 1 ]; then
+    if "$install_dir/tako" --help | grep -Fq 'tako daemon restart'; then
+      "$install_dir/tako" daemon restart || { echo 'Installed the new binary, but could not restart the daemon.' >&2; exit 1; }
+    else
+      echo 'This release cannot restart the daemon automatically; restart it to use the new version.'
+    fi
+  fi
   case ":${PATH:-}:" in
     *":$install_dir:"*) echo "Run: tako" ;;
-    *) echo "Run: $install_dir/tako"; echo 'To use tako in this shell: export PATH="$HOME/.local/bin:$PATH"' ;;
+    *) echo "Run: $install_dir/tako"; configure_server_path ;;
   esac
   echo "To run in the foreground under a service manager: tako serve"
   exit 0
