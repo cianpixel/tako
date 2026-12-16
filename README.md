@@ -129,7 +129,11 @@ curl -fsSLo install.sh https://raw.githubusercontent.com/cianpixel/tako/main/ins
 This installs `tako` into `~/.local/bin` without GTK/WebKit or a service.
 Run `tako` for the web workspace or an SSH tunnel URL. If it is not on PATH,
 run `~/.local/bin/tako` or add `~/.local/bin` to PATH. Use `tako serve` to
-run the server in the foreground. Install and manage a systemd user service with:
+run the server in the foreground. To connect a headless server to your Hub, run
+`tako remote hub link https://your-hub.example`, then open the printed approval
+link on any device. Use `tako remote hub status` to inspect the connection.
+
+Install and manage a systemd user service with:
 
 ```sh
 tako serve service install

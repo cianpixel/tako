@@ -261,7 +261,14 @@ export function HubPortalLayout(props: Props) {
       );
     };
     window.addEventListener("popstate", back);
-    return () => window.removeEventListener("popstate", back);
+    const feed = () => {
+      setScannerOpen(null);
+      setPage("computers");
+      setTab("feed");
+      history.replaceState({ ...history.state, takoPage: undefined, takoTab: undefined }, "", location.href);
+    };
+    window.addEventListener("tako:show-feed", feed);
+    return () => { window.removeEventListener("popstate", back); window.removeEventListener("tako:show-feed", feed); };
   }, []);
   const [search, setSearch] = useState("");
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -717,9 +724,9 @@ export function HubPortalLayout(props: Props) {
               </section>
               <section className="hub-settings-section">
                 <h2>About</h2>
-                {androidUpdates && appUpdate && <div className="hub-setting-group">
-                  <div className="hub-setting-row"><span><strong>Tako for Android</strong><small>Installed version {appUpdate.installed}</small></span></div>
-                  {appUpdate.available && <button className="hub-setting-row" onClick={() => appUpdateAction("open")}><span><strong>Update to Tako {appUpdate.available}</strong><small>Open the release to download the APK</small></span><ArrowUpRight size={18} /></button>}
+                {androidUpdates && appUpdate && <div className="hub-setting-group hub-android-updates">
+                  <div className="hub-setting-row"><span><strong>Android app</strong><small>Installed version {appUpdate.installed}</small></span></div>
+                  {appUpdate.available && <button className="hub-setting-row" onClick={() => appUpdateAction("open")}><span><strong>Update Android app to {appUpdate.available}</strong><small>Open the release to download the APK</small></span><ArrowUpRight size={18} /></button>}
                   <button className="hub-setting-row" disabled={appUpdate.status === "checking"} onClick={() => appUpdateAction("check")}>
                     <span><strong>Check for updates</strong><small>{appUpdate.status === "checking" ? "Checking…" : appUpdate.status === "failed" ? "Could not check for updates" : appUpdate.status === "never" ? "Never checked" : appUpdate.available ? "Update available" : "Up to date"}</small></span>
                     {appUpdate.status === "checking" ? <Loader2 size={18} className="animate-spin" /> : <RefreshCw size={18} />}
@@ -874,6 +881,7 @@ export function HubPortalLayout(props: Props) {
         />
       )}
       {notificationIntro && <HubPortalDialog
+        variant="confirm"
         title="Don't miss when an agent needs you"
         description="Get notified when an agent finishes or needs your attention while Tako is open. You can change this in Settings."
         onClose={() => { notificationAction("disable"); setNotificationIntro(false); }}

@@ -422,6 +422,16 @@
   color: var(--hub-muted);
   flex-shrink: 0;
 }
+.hub-android-updates {
+  margin-bottom: 12px;
+}
+.hub-android-updates .hub-setting-row > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.hub-android-updates .hub-setting-row:not(:last-child)::after {
+  left: 16px;
+}
 .hub-setting-value {
   font-size: 13px;
   color: var(--hub-muted);

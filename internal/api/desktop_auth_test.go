@@ -77,3 +77,43 @@ func TestDesktopSessionRequiresLocalTokenAndInstallsCookieWithoutExpiry(t *testi
 		t.Fatal("session survived daemon restart")
 	}
 }
+
+func TestHubLinkAllowsBootstrapSessionButRejectsPairedDevice(t *testing.T) {
+	manager, err := auth.NewManager("127.0.0.1:47821", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := manager.CreateBootstrapCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	local, ok := manager.ExchangeBootstrapCode(code)
+	if !ok {
+		t.Fatal("bootstrap failed")
+	}
+	paired, err := manager.CreateDeviceSession("@p2p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Auth: manager}
+	for _, tc := range []struct {
+		name, session string
+		want          int
+	}{
+		{"bootstrap", local, http.StatusNotImplemented},
+		{"paired", paired, http.StatusForbidden},
+		{"unauthenticated", "", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:47821/api/v1/remote/hub/connect", nil)
+			if tc.session != "" {
+				req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tc.session})
+			}
+			out := httptest.NewRecorder()
+			s.handleHubConnect(out, req)
+			if out.Code != tc.want {
+				t.Fatalf("got %d, want %d", out.Code, tc.want)
+			}
+		})
+	}
+}

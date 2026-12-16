@@ -11,9 +11,11 @@ export function HubApp() {
     Record<string, { loaded: number; complete: boolean; cached: boolean }>
   >({});
   const frame = useRef<HTMLIFrameElement>(null);
+  const [workspaceVisible, setWorkspaceVisible] = useState(true);
   const target = useRef<Record<string, string> | null>(null);
   useEffect(() => {
     const open = (event: Event) => {
+      setWorkspaceVisible(true);
       const next = (event as CustomEvent).detail;
       if (next?.hostId === p2pSession.getState().host?.id && frame.current?.contentWindow && !loading) {
         frame.current.contentWindow.postMessage({ type: 'TAKO_OPEN_WORKSPACE', ...next }, location.origin);
@@ -26,6 +28,32 @@ export function HubApp() {
   useEffect(() => p2pSession.subscribe(setState), []);
   const showWorkspace =
     !!state.hostUiUrl && (state.phase === 'connected' || state.phase === 'reconnecting');
+  useEffect(() => {
+    const open = () => setWorkspaceVisible(true);
+    window.addEventListener('tako:show-workspace', open);
+    return () => window.removeEventListener('tako:show-workspace', open);
+  }, []);
+  useEffect(() => {
+    if (!showWorkspace) setWorkspaceVisible(true);
+  }, [showWorkspace]);
+  useEffect(() => {
+    const holder = window as Window & { takoAndroidBack?: () => boolean };
+    holder.takoAndroidBack = () => {
+      if ((!showWorkspace || !workspaceVisible) && document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return true;
+      }
+      if (!showWorkspace || !workspaceVisible) return false;
+      try {
+        const child = frame.current?.contentWindow as (Window & { takoHandleBack?: () => boolean }) | null;
+        if (child?.takoHandleBack?.()) return true;
+      } catch { /* Return to Feed if the workspace is still loading. */ }
+      setWorkspaceVisible(false);
+      window.dispatchEvent(new Event('tako:show-feed'));
+      return true;
+    };
+    return () => { delete holder.takoAndroidBack; };
+  }, [showWorkspace, workspaceVisible]);
   useLayoutEffect(() => {
     if (!showWorkspace) return;
     setLoading(true);
@@ -122,11 +150,11 @@ export function HubApp() {
     });
   return (
     <>
-      <div hidden={showWorkspace}>
+      <div hidden={showWorkspace && workspaceVisible}>
         <HubPortalScreen p2pState={state} />
       </div>
       {showWorkspace && (
-        <div className="hub-host-container">
+        <div className="hub-host-container" style={{ display: workspaceVisible ? undefined : 'none' }}>
           <iframe
             ref={frame}
             key={`${state.hostUiUrl}:${attempt}`}

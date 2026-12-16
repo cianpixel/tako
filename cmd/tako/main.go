@@ -107,7 +107,9 @@ Usage:
   tako terminal new [--project <id>] [--account <id>] [--shell <sh>] [--command <cmd>]
   tako history list [--project <id>] [--json]
   tako history search <query> [--json]
-  tako sessions resume <session-id> [--account <id>]`)
+  tako sessions resume <session-id> [--account <id>]
+  tako remote hub link <https://hub-url>  Link this computer to Tako Hub
+  tako remote hub status                 Show Hub connection status`)
 }
 
 func cmdDaemon(args []string) {
@@ -426,10 +428,42 @@ func cmdSessions(args []string) {
 
 func cmdRemote(args []string) {
 	if len(args) < 1 {
-		fmt.Println("Usage: tako remote <pair|devices|revoke>")
+		fmt.Println("Usage: tako remote <pair|devices|revoke|hub>")
 		os.Exit(1)
 	}
 	switch args[0] {
+	case "hub":
+		if len(args) < 2 || (args[1] != "link" && args[1] != "status") {
+			fmt.Fprintln(os.Stderr, "Usage: tako remote hub link <https://hub-url> | tako remote hub status")
+			os.Exit(1)
+		}
+		if args[1] == "status" {
+			_, body, err := apiCall("GET", "/api/v1/remote/hub/status", nil)
+			mustPrint(body, err)
+			return
+		}
+		if len(args) != 3 {
+			fmt.Fprintln(os.Stderr, "Usage: tako remote hub link <https://hub-url>")
+			os.Exit(1)
+		}
+		if err := ensureDaemon(); err != nil {
+			fmt.Fprintf(os.Stderr, "Could not start Tako daemon: %v\n", err)
+			os.Exit(1)
+		}
+		_, body, err := apiCall("POST", "/api/v1/remote/hub/connect", map[string]string{"hub_url": args[2]})
+		if err != nil {
+			mustPrint(nil, err)
+			return
+		}
+		var link struct {
+			UserCode  string `json:"user_code"`
+			VerifyURL string `json:"verify_url"`
+		}
+		if json.Unmarshal(body, &link) != nil || link.UserCode == "" || link.VerifyURL == "" {
+			fmt.Fprintln(os.Stderr, "Invalid response from Tako daemon")
+			os.Exit(1)
+		}
+		fmt.Printf("Open this URL on any device and approve this computer:\n%s\n\nCode: %s\n", link.VerifyURL, link.UserCode)
 	case "pair":
 		_, body, err := apiCall("POST", "/api/v1/remote/pair/start", nil)
 		mustPrint(body, err)

@@ -691,6 +691,22 @@ export default function App() {
 
   const [remoteTarget, setRemoteTarget] = useState<{terminalId?:string;sessionId?:string;projectId?:string;cwd?:string;fromNotification?:boolean}|null>(null);
   useEffect(() => {
+    const holder = window as Window & { takoHandleBack?: () => boolean };
+    holder.takoHandleBack = () => {
+      if (tabSheet) { setTabSheet(null); return true; }
+      if (mobileDrawerOpen) { setMobileDrawerOpen(false); return true; }
+      if (mobileRightDrawerOpen) { setMobileRightDrawerOpen(false); return true; }
+      if (settingsOpen) { setSettingsOpen(false); return true; }
+      if (plusMenuOpen) { setPlusMenuOpen(false); return true; }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return true;
+      }
+      return false;
+    };
+    return () => { delete holder.takoHandleBack; };
+  }, [tabSheet, mobileDrawerOpen, mobileRightDrawerOpen, settingsOpen, plusMenuOpen]);
+  useEffect(() => {
     const open = (event: MessageEvent) => {
       if (window.parent===window || event.source!==window.parent || event.origin!==window.location.origin || event.data?.type!=='TAKO_OPEN_WORKSPACE' || event.data.hostId!==p2pSession.getState().host?.id) return;
       setRemoteTarget(event.data);

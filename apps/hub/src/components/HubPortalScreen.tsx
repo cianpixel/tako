@@ -292,6 +292,11 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
   const handleConnectHost = async (host: HubHostInfo) => {
     if (!host.online) return;
     setPortalBanner(null);
+    const current = p2pSession.getState();
+    if (current.host?.id === host.id && (current.phase === 'connected' || current.phase === 'reconnecting')) {
+      window.dispatchEvent(new Event('tako:show-workspace'));
+      return;
+    }
     try {
       await p2pSession.connect(hubOrigin, host);
     } catch (err) {

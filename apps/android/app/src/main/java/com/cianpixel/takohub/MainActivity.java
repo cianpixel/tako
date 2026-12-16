@@ -431,10 +431,53 @@ public final class MainActivity extends Activity {
         manager.notify(id, "permission".equals(kind) ? 1 : 2, notification);
     }
     @Override public void onBackPressed() {
-        if (web.canGoBack()) web.goBack();
-        else new AlertDialog.Builder(this).setTitle("Tako Hub").setItems(new String[]{"Change Hub", "Exit"}, (dialog, item) -> {
-            if (item == 0) showHubAddress(true); else finish();
-        }).setNegativeButton("Cancel", null).show();
+        if (web.getUrl() == null || !sameOrigin(Uri.parse(web.getUrl()))) { showHubMenu(); return; }
+        web.evaluateJavascript("typeof window.takoAndroidBack === 'function' && window.takoAndroidBack()", handled -> {
+            if ("true".equals(handled)) return;
+            if (web.canGoBack()) web.goBack();
+            else showHubMenu();
+        });
+    }
+
+    private void showHubMenu() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(20), dp(18), dp(20), dp(16));
+        TextView title = new TextView(this);
+        title.setText("Tako Hub");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(18);
+        title.setTypeface(null, Typeface.BOLD);
+        content.addView(title);
+
+        AlertDialog shown = new AlertDialog.Builder(this).setView(content).create();
+        String[] labels = {"Change Hub", "Exit", "Cancel"};
+        for (int i = 0; i < labels.length; i++) {
+            final int action = i;
+            TextView row = new TextView(this);
+            row.setText(labels[i]);
+            row.setTextColor(i == 2 ? Color.rgb(172, 172, 172) : Color.WHITE);
+            row.setTextSize(15);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), 0, dp(12), 0);
+            GradientDrawable background = new GradientDrawable();
+            background.setColor(Color.rgb(43, 43, 43));
+            background.setCornerRadius(dp(10));
+            row.setBackground(background);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(48));
+            rowParams.topMargin = dp(i == 0 ? 18 : 8);
+            content.addView(row, rowParams);
+            row.setOnClickListener(view -> {
+                shown.dismiss();
+                if (action == 0) showHubAddress(true);
+                else if (action == 1) finish();
+            });
+        }
+        shown.show();
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(Color.rgb(31, 31, 31));
+        background.setCornerRadius(dp(16));
+        shown.getWindow().setBackgroundDrawable(background);
     }
     @Override protected void onDestroy() { if (pendingCamera != null) pendingCamera.deny(); if (fileSelection != null) { fileSelection.onReceiveValue(null); fileSelection = null; } web.destroy(); super.onDestroy(); }
 }

@@ -251,7 +251,7 @@ func (s *Server) handleWorkspaceImport(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) requireLocalDesktop(w http.ResponseWriter, r *http.Request) bool {
 	if s.Auth == nil || !s.Auth.AuthenticateLocalRequest(r) {
-		writeErr(w, 403, "LOCAL_SESSION_REQUIRED", "this action requires a local desktop session")
+		writeErr(w, 403, "LOCAL_SESSION_REQUIRED", "this action requires a local Tako session")
 		return false
 	}
 	return true

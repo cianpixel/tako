@@ -244,7 +244,7 @@ export const RemotePanel: React.FC = () => {
 
         {isRemoteP2PViewer ? (
           <div className="p-2.5 rounded-lg bg-[#1c1c1c] border border-white/[0.07] text-[11px] text-[#bdbdbd]">
-            Connected to this computer over WebRTC P2P ({hubStatus?.hub_url || 'Tako Hub'}). Host link settings can only be changed from the local desktop.
+            Connected to this computer through Tako Hub. To change its Hub connection, use the local Tako app or run <code>tako remote hub link &lt;hub-url&gt;</code> on the computer.
           </div>
         ) : !hubStatus?.linked ? (
           <div className="space-y-2.5">
