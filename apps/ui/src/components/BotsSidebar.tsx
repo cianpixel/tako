@@ -22,7 +22,7 @@ export function BotsSidebar({ scope, selected, onOpen, onCreate, onCreateIntent 
       ) : (
         <div className="rounded-[10px] bg-[#242424] p-3 ring-1 ring-inset ring-white/10">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-            <span className="flex shrink-0 -space-x-1" aria-hidden="true">{['A1', 'E1', 'M1'].map((name) => <img key={name} src={`/bot-mascots/${name}.webp`} alt="" className="size-5 rounded-[5px] bg-[#547083] object-cover ring-2 ring-[#242424]" />)}</span>
+            <span className="flex shrink-0 -space-x-1" aria-hidden="true">{['A1', 'E1', 'M1'].map((name) => <img key={name} src={`./bot-mascots/${name}.webp`} alt="" className="size-5 rounded-[5px] bg-[#547083] object-cover ring-2 ring-[#242424]" />)}</span>
             <p className="min-w-0 text-[13px] font-semibold leading-tight">Your AI teammate</p>
           </div>
           <div className="mt-2.5 flex flex-wrap items-center gap-1.5">

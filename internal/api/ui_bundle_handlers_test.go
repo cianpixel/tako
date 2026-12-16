@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -74,5 +75,18 @@ func TestUIBundleManifestAndAssetServing(t *testing.T) {
 	srv.handleUIBundleAsset(badRec, badReq)
 	if badRec.Code != http.StatusNotFound && badRec.Code != http.StatusBadRequest {
 		t.Fatalf("expected traversal rejection, got %d", badRec.Code)
+	}
+}
+
+func TestUIBundleBotMascotsAreImages(t *testing.T) {
+	srv := &Server{}
+	for _, name := range []string{"A1", "E1", "M1"} {
+		t.Run(name, func(t *testing.T) {
+			out := httptest.NewRecorder()
+			srv.handleUIBundleAsset(out, httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/asset?path=bot-mascots/"+name+".webp", nil))
+			if out.Code != http.StatusOK || out.Header().Get("Content-Type") != "image/webp" || !bytes.HasPrefix(out.Body.Bytes(), []byte("RIFF")) {
+				t.Fatalf("invalid mascot asset: status=%d type=%q", out.Code, out.Header().Get("Content-Type"))
+			}
+		})
 	}
 }

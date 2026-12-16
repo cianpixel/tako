@@ -328,6 +328,8 @@ func assetContentType(p string) string {
 		return "text/css; charset=utf-8"
 	case ".svg":
 		return "image/svg+xml"
+	case ".webp":
+		return "image/webp"
 	case ".html":
 		return "text/html; charset=utf-8"
 	case ".ttf":
