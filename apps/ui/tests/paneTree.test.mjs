@@ -1,0 +1,52 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import vm from 'node:vm';
+import { transpile } from './helpers/transpile.mjs';
+
+const context=vm.createContext({exports:{}});
+vm.runInContext(transpile(readFileSync(new URL('../src/utils/paneTree.ts',import.meta.url),'utf8'),{format:'cjs'}).outputText,context);
+const {reconcilePaneTree,paneGeometry,resizePaneTree,paneLeaves,bindPaneTabs,activatePaneTab,parsePaneTree,movePaneTab}=context.exports;
+
+test('nested splits retain independent directions and resize ratios after selection and closing a sibling',()=>{
+  let tree=reconcilePaneTree(null,['a'],null,'vertical');
+  tree=reconcilePaneTree(tree,['a','b'],'a','vertical');
+  tree=reconcilePaneTree(tree,['a','b','c'],'b','horizontal');
+  tree=resizePaneTree(tree,'split:c',.7);
+  const {rects}=paneGeometry(tree);
+  assert.equal(rects.a.width,50);
+  assert.equal(rects.b.x,50);
+  assert.equal(rects.b.height,70);
+  assert.equal(rects.c.y,70);
+  assert.ok(Math.abs(rects.c.height-30)<1e-9);
+  tree=bindPaneTabs(tree,['a','b','c','d']);
+  tree=activatePaneTab(tree,'d','b');
+  assert.equal(paneLeaves(tree).map(leaf=>leaf.tabId).join(','),'d,b,c');
+  assert.equal(paneGeometry(tree).rects.b.height,70);
+  tree=reconcilePaneTree(tree,['d','c'],'b','horizontal');
+  assert.equal(paneLeaves(tree).map(leaf=>leaf.tabId).join(','),'d,c');
+  assert.equal(paneGeometry(tree).rects.c.width,50);
+  assert.equal(paneGeometry(tree).rects.c.height,100);
+});
+
+test('moving active and inactive tabs preserves one owner and collapses only an empty group',()=>{
+  let tree=bindPaneTabs(reconcilePaneTree(null,['a','b'],null,'vertical'),['a','b','c']);
+  const targetGroup=paneLeaves(tree)[1].groupId;
+  tree=movePaneTab(tree,'c','b');
+  assert.equal(paneLeaves(tree).map(leaf=>leaf.tabId).join(','),'a,c');
+  assert.equal(paneLeaves(tree)[1].groupId,targetGroup);
+  assert.equal(paneLeaves(tree).flatMap(leaf=>leaf.tabs).filter(id=>id==='c').length,1);
+  tree=movePaneTab(tree,'a','c');
+  assert.equal(tree.type,'leaf');
+  assert.equal(tree.tabId,'a');
+  assert.equal([...tree.tabs].sort().join(','),'a,b,c');
+});
+
+test('corrupt persisted trees cannot duplicate a tab or restore non-finite geometry',()=>{
+  const leaf={type:'leaf',tabId:'a'};
+  assert.equal(parsePaneTree({type:'split',id:'bad',direction:'vertical',ratio:Infinity,first:leaf,second:{type:'leaf',tabId:'b'}}),null);
+  assert.equal(parsePaneTree({type:'split',id:'bad',direction:'vertical',ratio:.5,first:leaf,second:leaf}),null);
+  const rebuilt=reconcilePaneTree(null,['a','a','b'],null,'vertical');
+  assert.equal(paneLeaves(rebuilt).map(leaf=>leaf.tabId).join(','),'a,b');
+  assert.equal(resizePaneTree(rebuilt,'split:b',100).ratio,.9);
+});

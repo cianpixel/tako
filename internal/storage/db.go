@@ -164,6 +164,18 @@ CREATE INDEX IF NOT EXISTS idx_handoffs_source ON handoffs(source_session_id, cr
 CREATE INDEX IF NOT EXISTS idx_sessions_source_path ON native_sessions(source_path, owner_account_id);
 `,
 	},
+	{
+		version: 4,
+		sql: `
+CREATE TABLE IF NOT EXISTS workspace_tasks (
+    id TEXT PRIMARY KEY,
+    payload TEXT NOT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_workspace_tasks_updated ON workspace_tasks(updated_at DESC);
+`,
+	},
 }
 
 func Open(dbPath string) (*DB, error) {

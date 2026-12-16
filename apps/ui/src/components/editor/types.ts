@@ -1,8 +1,11 @@
-export type EditorTabMode = 'edit' | 'diff' | 'combined-diff' | 'git-graph';
+export type EditorTabMode = 'edit' | 'diff' | 'combined-diff' | 'git-graph' | 'chat' | 'browser';
 
 export type DiffSourceKind = 'unstaged' | 'staged' | 'untracked' | 'committed' | 'all';
 
 export interface WorkspaceEditorTab {
+  projectId?: string;
+  botId?: string;
+  initialPrompt?: string;
   id: string;
   cwd: string;
   workspaceCwd?: string;

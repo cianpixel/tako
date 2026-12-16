@@ -656,9 +656,18 @@ export interface UploadedTerminalFile {
 }
 
 export interface TakoBot { id: string; name: string; provider: string; account_id: string; project_id: string; cwd: string; instructions: string; group?: string }
-export interface TakoBotRun { id: string; bot_id: string; prompt: string; status: string; terminal_id?: string; error?: string; created_at: number }
+export interface TakoBotRun { id: string; bot_id: string; automation_id?: string; prompt: string; status: string; terminal_id?: string; error?: string; created_at: number; finished_at?: number }
+export interface WorkspaceTask { id: string; title: string; description: string; status: 'todo' | 'in-progress' | 'review' | 'done'; priority: 'low' | 'normal' | 'high' | 'urgent'; project_id?: string; cwd?: string; bot_id?: string; revision: number; created_at: number; updated_at: number }
+export interface TakoAutomation { id: string; name: string; bot_id: string; prompt: string; enabled: boolean; timezone: string; rrule: string; dtstart: number; next_run_at?: number; last_run_at?: number; last_error?: string; missed_run_grace_minutes: number; workspace_mode: 'existing' | 'new_per_run'; base_branch?: string; provider?: string; account_id?: string; project_id?: string; cwd?: string; reuse_session: boolean }
 
 export const api = {
+  listTasks: () => request<{ items: WorkspaceTask[] }>('/api/v1/tasks'),
+  saveTask: (task: WorkspaceTask) => request<WorkspaceTask>(`/api/v1/tasks${task.id ? `/${encodeURIComponent(task.id)}` : ''}`, { method: task.id ? 'PUT' : 'POST', body: JSON.stringify(task) }),
+  deleteTask: (task: WorkspaceTask) => request(`/api/v1/tasks/${encodeURIComponent(task.id)}`, { method: 'DELETE', body: JSON.stringify({ revision: task.revision }) }),
+  listAutomations: () => request<{ items: TakoAutomation[] }>('/api/v1/mobile/automation'),
+  saveAutomation: (item: TakoAutomation) => request<TakoAutomation>(`/api/v1/mobile/automation${item.id ? `/${encodeURIComponent(item.id)}` : ''}`, { method: item.id ? 'PUT' : 'POST', body: JSON.stringify(item) }),
+  deleteAutomation: (id: string) => request(`/api/v1/mobile/automation/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  runAutomation: (id: string) => request<TakoBotRun>(`/api/v1/mobile/automation/${encodeURIComponent(id)}/run`, { method: 'POST' }),
   listBots: () => request<{ items: TakoBot[] }>('/api/v1/mobile/bot'),
   saveBot: (bot: TakoBot) => request<TakoBot>(`/api/v1/mobile/bot${bot.id ? `/${encodeURIComponent(bot.id)}` : ''}`, { method: bot.id ? 'PUT' : 'POST', body: JSON.stringify(bot) }),
   deleteBot: (id: string) => request(`/api/v1/mobile/bot/${encodeURIComponent(id)}`, { method: 'DELETE' }),

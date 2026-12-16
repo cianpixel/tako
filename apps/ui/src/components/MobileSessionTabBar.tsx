@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Check,
+  Globe,
+  MessageSquare,
   FileText,
   GitCompareArrows,
   Plus,
@@ -35,7 +37,7 @@ export interface MobileTabItem {
   detail?: string;
   terminal?: TerminalInfo;
   provider?: TerminalProvider | null;
-  editorMode?: 'edit' | 'diff' | 'combined-diff' | 'git-graph';
+  editorMode?: 'edit' | 'diff' | 'combined-diff' | 'git-graph' | 'chat' | 'browser';
   isDirty?: boolean;
   dotState?: AgentDotState;
   group: 'needs-you' | 'working' | 'other';
@@ -57,6 +59,8 @@ interface MobileSessionTabBarProps {
 
 function renderTabIcon(item: MobileTabItem, sizeClass = 'w-3.5 h-3.5') {
   if (item.kind === 'editor') {
+    if (item.editorMode === 'chat') return <MessageSquare className={`${sizeClass} text-[#acacac] shrink-0`} />;
+    if (item.editorMode === 'browser') return <Globe className={`${sizeClass} text-[#acacac] shrink-0`} />;
     return item.editorMode === 'edit' ? (
       <FileText className={`${sizeClass} text-sky-400 shrink-0`} />
     ) : (

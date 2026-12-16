@@ -148,6 +148,7 @@ function renderInlineMarkdown(text: string, ctx: InlineRenderContext): React.Rea
 }
 
 export interface MarkdownPreviewSurfaceProps {
+  compact?: boolean;
   content: string;
   cwd?: string;
   filePath?: string;
@@ -159,6 +160,7 @@ export const MarkdownPreviewSurface: React.FC<MarkdownPreviewSurfaceProps> = ({
   cwd,
   filePath,
   onOpenWorkspaceFile,
+  compact = false,
 }) => {
   const blocks = useMemo(() => {
     const ctx: InlineRenderContext = { cwd, filePath, onOpenWorkspaceFile };
@@ -358,7 +360,7 @@ export const MarkdownPreviewSurface: React.FC<MarkdownPreviewSurfaceProps> = ({
   }, [content, cwd, filePath, onOpenWorkspaceFile]);
 
   return (
-    <div className="flex-1 min-h-0 overflow-auto bg-[#171717] px-8 py-6">
+    <div className={compact ? 'min-w-0' : 'flex-1 min-h-0 overflow-auto bg-[#171717] px-8 py-6'}>
       <div className="mx-auto max-w-3xl">{blocks}</div>
     </div>
   );

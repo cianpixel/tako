@@ -14,6 +14,7 @@ type bridgeWindow struct {
 }
 
 func (w *bridgeWindow) ExecJS(js string) { w.result <- js }
+func (w *bridgeWindow) Name() string     { return "main" }
 
 func TestNativeBridgeOnlyAcceptsTrustedLoopbackOrigins(t *testing.T) {
 	for _, target := range []string{"https://hub.example", "http://127.0.0.1:51730", "http://127.0.0.1.evil:5173", "file:///C:/test.html", "http://localhost:9092"} {

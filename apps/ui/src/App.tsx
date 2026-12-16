@@ -1,4 +1,5 @@
 import {loadFileViewerPane,loadDiffViewerPane,warmEditorOnIntent} from './utils/editorPrewarm';
+import { useWorkspaceEditorTabs } from './hooks/useWorkspaceEditorTabs';
 import {useVisibilityCatchUp} from './hooks/useVisibilityCatchUp';
 import {useDocumentVisible} from './hooks/useDocumentVisible';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
@@ -33,6 +34,16 @@ import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSess
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
+import { BrowserPane } from './components/BrowserPane';
+import { PaneGroupStrip } from './components/PaneGroupStrip';
+import { MoveTabMenuItems } from './components/MoveTabMenuItems';
+import { PaneDividers } from './components/PaneDividers';
+import { bindPaneTabs, reconcilePaneTree, activatePaneTab, paneGeometry, paneLeaves, resizePaneTree, movePaneTab } from './utils/paneTree';
+import { ownsWorkspaceTab, claimWorkspaceTab, subscribeWorkspaceWindows, transferWorkspaceTab, workspaceWindowId, windowSelectionKey } from './utils/workspaceWindows';
+import { AppRail, type RailView } from './components/AppRail';
+import { TasksPage } from './components/TasksPage';
+import { AutomationsPage } from './components/AutomationsPage';
+import { NativeChatPane } from './components/NativeChatPane';
 import { BotsSidebar } from './components/BotsSidebar';
 const loadBotsPanel = () => import('./components/BotsPanel').then((module) => ({ default: module.BotsPanel }));
 const BotsPanel = lazy(loadBotsPanel);
@@ -84,6 +95,9 @@ import {
   Columns2,
   Copy,
   FileText,
+  Globe,
+  MessageSquare,
+  AppWindow,
   GitBranch,
   GitCompareArrows,
   GitGraph,
@@ -131,6 +145,9 @@ export default function App() {
   const visible=useDocumentVisible();
   const qc = useQueryClient();
   const { t } = useTranslation();
+  const [railView, setRailView] = useState<RailView>('workspaces');
+  const [railWidth, setRailWidth] = useState(40);
+  const railPage = railView === 'tasks' || railView === 'automations';
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
   const [botsOpen, setBotsOpen] = useState(false);
   const [selectedBot, setSelectedBot] = useState('');
@@ -147,7 +164,7 @@ export default function App() {
   const [terminalFolderRequest, setTerminalFolderRequest] = useState<{ cwd: string; workspaceCwd?: string; nonce: number }>();
   const [leftSidebarWidth, setLeftSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('tako_left_sidebar_width'));
-    return Number.isFinite(saved) && saved >= 190 && saved <= 520 ? saved : 256;
+    return Number.isFinite(saved) && saved >= 190 && saved <= 520 ? saved : 280;
   });
   const [rightSidebarWidth, setRightSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('tako_right_sidebar_width'));
@@ -157,20 +174,21 @@ export default function App() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
   const [activeProjectId, setActiveProjectId] = useState<string | undefined>(
-    () => localStorage.getItem('tako_active_project') || undefined,
+    () => localStorage.getItem(windowSelectionKey('tako_active_project')) || undefined,
   );
   const [activeWorktreePath, setActiveWorktreePath] = useState<string | undefined>(
-    () => localStorage.getItem('tako_active_worktree_path') || undefined,
+    () => localStorage.getItem(windowSelectionKey('tako_active_worktree_path')) || undefined,
   );
   const [activeWorktreeBranch, setActiveWorktreeBranch] = useState<string | undefined>(
-    () => localStorage.getItem('tako_active_worktree_branch') || undefined,
+    () => localStorage.getItem(windowSelectionKey('tako_active_worktree_branch')) || undefined,
   );
   const [createWTProjectId, setCreateWTProjectId] = useState<string | null>(null);
   const [openTabs, setOpenTabs] = useState<TerminalInfo[]>([]);
-  const [openEditorTabs, setOpenEditorTabs] = useState<WorkspaceEditorTab[]>([]);
+  const [openEditorTabs, setOpenEditorTabs] = useWorkspaceEditorTabs(p2pSession.getState().host?.id || 'local');
   const openEditorTabsRef = React.useRef(openEditorTabs);
   openEditorTabsRef.current = openEditorTabs;
   const [tabCtxMenu, setTabCtxMenu] = useState<{ tab: TerminalInfo; x: number; y: number } | null>(null);
+  const [editorCtxMenu, setEditorCtxMenu] = useState<{ id: string; x: number; y: number } | null>(null);
   const [tabCtxSub, setTabCtxSub] = useState<null | 'move-split' | 'split-term'>(null);
   const [tabSheet, setTabSheet] = useState<TerminalInfo | null>(null);
   const tabLongPressRef = React.useRef<number | null>(null);
@@ -390,12 +408,12 @@ export default function App() {
 
   useEffect(() => {
     if (activeProjectId) {
-      localStorage.setItem('tako_active_project', activeProjectId);
+      localStorage.setItem(windowSelectionKey('tako_active_project'), activeProjectId);
       if (backgroundReady) {
         void api.prepareWorktree(activeProjectId).catch(() => {});
       }
     } else {
-      localStorage.removeItem('tako_active_project');
+      localStorage.removeItem(windowSelectionKey('tako_active_project'));
     }
   }, [activeProjectId, backgroundReady]);
 
@@ -445,14 +463,14 @@ export default function App() {
 
   useEffect(() => {
     if (effectiveWorktreePath) {
-      localStorage.setItem('tako_active_worktree_path', effectiveWorktreePath);
+      localStorage.setItem(windowSelectionKey('tako_active_worktree_path'), effectiveWorktreePath);
     } else {
-      localStorage.removeItem('tako_active_worktree_path');
+      localStorage.removeItem(windowSelectionKey('tako_active_worktree_path'));
     }
     if (effectiveWorktreeBranch) {
-      localStorage.setItem('tako_active_worktree_branch', effectiveWorktreeBranch);
+      localStorage.setItem(windowSelectionKey('tako_active_worktree_branch'), effectiveWorktreeBranch);
     } else {
-      localStorage.removeItem('tako_active_worktree_branch');
+      localStorage.removeItem(windowSelectionKey('tako_active_worktree_branch'));
     }
   }, [effectiveWorktreePath, effectiveWorktreeBranch]);
 
@@ -465,14 +483,14 @@ export default function App() {
       setActiveProjectId(undefined);
       setActiveWorktreePath(undefined);
       setActiveWorktreeBranch(undefined);
-      localStorage.removeItem('tako_active_project');
-      localStorage.removeItem('tako_active_worktree_path');
-      localStorage.removeItem('tako_active_worktree_branch');
+      localStorage.removeItem(windowSelectionKey('tako_active_project'));
+      localStorage.removeItem(windowSelectionKey('tako_active_worktree_path'));
+      localStorage.removeItem(windowSelectionKey('tako_active_worktree_branch'));
     } else if (!activeProjectId && (activeWorktreePath || activeWorktreeBranch)) {
       setActiveWorktreePath(undefined);
       setActiveWorktreeBranch(undefined);
-      localStorage.removeItem('tako_active_worktree_path');
-      localStorage.removeItem('tako_active_worktree_branch');
+      localStorage.removeItem(windowSelectionKey('tako_active_worktree_path'));
+      localStorage.removeItem(windowSelectionKey('tako_active_worktree_branch'));
     }
   }, [projectsQ.isSuccess, projectsQ.data, activeProjectId, activeWorktreePath, activeWorktreeBranch]);
 
@@ -488,10 +506,11 @@ export default function App() {
         knownTerminalIdsRef.current.add(t.id);
       }
       if (!loadSettings().restoreRunningTerminalsOnLoad) return;
-      const running = items.filter((t) => t.status === 'running' && !t.workload_id);
+      const running = items.filter((t) => t.status === 'running' && !t.workload_id && ownsWorkspaceTab(activeP2PHostId || 'local', t.id));
+      const restoredTabs = [...running, ...openEditorTabs.map((tab) => ({ id: tab.id, cwd: tab.workspaceCwd || tab.cwd }))];
+      setWorkspaceLayouts(restoreTerminalLayouts(restoredTabs, loadTerminalLayouts(workspaceLayoutsHostId)));
       if (running.length > 0) {
         setOpenTabs(running);
-        setWorkspaceLayouts(restoreTerminalLayouts(running, loadTerminalLayouts(workspaceLayoutsHostId)));
         const curKey = normalizePathKey(activeWorktreePath || activeProject?.display_path);
         if (!activeProjectId && !curKey) {
           const first = running[0];
@@ -504,7 +523,7 @@ export default function App() {
 
     const liveIdSet = new Set(items.map((t) => t.id));
     const newlyCreatedRunning = items.filter(
-      (t) => t.status === 'running' && !t.workload_id && !knownTerminalIdsRef.current.has(t.id),
+      (t) => t.status === 'running' && !t.workload_id && !knownTerminalIdsRef.current.has(t.id) && ownsWorkspaceTab(activeP2PHostId || 'local', t.id),
     );
     const previouslyKnown = new Set(knownTerminalIdsRef.current);
     for (const t of items) {
@@ -649,7 +668,14 @@ export default function App() {
       : defaultLastTabId;
   const visiblePanes =
     validSplitPanes.length > 0 ? validSplitPanes : activeTabId ? [activeTabId] : [];
-  const splitDir = currentLayout.splitDir;
+  const paneTree = bindPaneTabs(reconcilePaneTree(currentLayout.paneTree, visiblePanes, currentLayout.activeTabId, currentLayout.splitDir), [...wsTabIdSet]);
+  const paneLayout = paneGeometry(paneTree);
+  const paneGroups = paneLeaves(paneTree);
+  const focusedGroup = paneGroups.find((group) => group.tabId === activeTabId) || paneGroups[0];
+  const paneStyle = (id: string, visible: boolean): React.CSSProperties => {
+    const rect = paneLayout.rects[id];
+    return { display: visible ? 'flex' : 'none', position: 'absolute', left: desktopLayout && rect ? `${rect.x}%` : 0, top: desktopLayout && rect ? `${rect.y}%` : 0, width: desktopLayout && rect ? `${rect.width}%` : '100%', height: desktopLayout && rect ? `${rect.height}%` : '100%', padding: desktopLayout && visiblePanes.length > 1 ? '3px' : 0 };
+  };
 
   const updateWorkspaceLayout = useCallback(
     (key: string, updater: (prev: WorkspaceLayoutState) => WorkspaceLayoutState) => {
@@ -661,7 +687,7 @@ export default function App() {
         };
         return {
           ...prev,
-          [key]: updater(existing),
+          [key]: (() => { const next = updater(existing); return { ...next, paneTree: reconcilePaneTree(next.paneTree || existing.paneTree, next.splitPaneIds, existing.activeTabId, next.splitDir) }; })(),
         };
       });
     },
@@ -673,7 +699,7 @@ export default function App() {
       updateWorkspaceLayout(workspaceKey, (prev) => {
         if (splitRight) {
           const base = prev.splitPaneIds.length > 0 ? prev.splitPaneIds : prev.activeTabId ? [prev.activeTabId] : [];
-          const nextPanes = base.includes(tabId) ? base : [...base, tabId].slice(-4);
+          const nextPanes = base.includes(tabId) ? base : [...base, tabId].slice(-32);
           return {
             ...prev,
             activeTabId: tabId,
@@ -967,6 +993,7 @@ export default function App() {
 
   const selectWorkspace = useCallback((projectId: string, wtPath: string, branch?: string) => {
     setBotsOpen(false);
+    setRailView('workspaces');
     setActiveProjectId(projectId);
     setActiveWorktreePath(wtPath);
     setActiveWorktreeBranch(branch);
@@ -983,9 +1010,10 @@ export default function App() {
       }
 
       setOpenTabs((prev) => (prev.some((t) => t.id === term.id) ? prev : [...prev, term]));
+      claimWorkspaceTab(activeP2PHostId || 'local', term.id);
       updateWorkspaceLayout(targetKey, (prev) => {
         let nextPanes = prev.splitPaneIds;
-        if (inNewSplit && nextPanes.length < 4 && !nextPanes.includes(term.id)) {
+        if (inNewSplit && nextPanes.length < 32 && !nextPanes.includes(term.id)) {
           nextPanes = [...nextPanes, term.id];
         } else if (!nextPanes.includes(term.id)) {
           if (nextPanes.length <= 1) {
@@ -1007,6 +1035,47 @@ export default function App() {
     },
     [workspaceKey, activeProjectId, effectiveWorktreePath, updateWorkspaceLayout, qc],
   );
+
+  const openWorkspaceSurface = (mode: 'chat' | 'browser', options?: { cwd?: string; projectId?: string; prompt?: string; botId?: string }) => {
+    const cwd = options?.cwd || effectiveWorktreePath || activeProject?.display_path;
+    if (!cwd) { void showAlert({ title: 'Choose a workspace', description: 'Open a project before creating this tab.' }); return; }
+    const id = `editor::${mode}::${crypto.randomUUID()}`;
+    claimWorkspaceTab(activeP2PHostId || 'local', id);
+    setOpenEditorTabs((prev) => [...prev, { id, cwd, workspaceCwd: cwd, mode, projectId: options?.projectId || activeProjectId, filePath: '', title: mode === 'chat' ? 'New chat' : 'New browser tab', isPreview: false, initialPrompt: options?.prompt, botId: options?.botId }]);
+    const key = normalizePathKey(cwd) || workspaceKey;
+    updateWorkspaceLayout(key, (prev) => {
+      const tree = activatePaneTab(reconcilePaneTree(prev.paneTree, prev.splitPaneIds, prev.activeTabId, prev.splitDir), id, prev.activeTabId);
+      return { ...prev, activeTabId: id, splitPaneIds: paneLeaves(tree).map((leaf) => leaf.tabId), paneTree: tree };
+    });
+  };
+  const openRunTerminal = (id: string) => {
+    const term = (terminalsQ.data?.items || []).find((entry) => entry.id === id);
+    if (term) { setRailView('workspaces'); attachTab(term); }
+    else void api.listTerminals().then(({ items }) => { const found = items.find((entry) => entry.id === id); if (found) { setRailView('workspaces'); attachTab(found); } else void showAlert({ title: 'Terminal unavailable', description: 'This run no longer has a live terminal. Its output is available in run history.' }); }).catch((e) => void showAlert({ title: 'Could not open terminal', description: String(e) }));
+  };
+  useEffect(() => subscribeWorkspaceWindows(activeP2PHostId || 'local', (transfer) => {
+    setRailView('workspaces');
+    const tab = transfer.terminal || transfer.editor!;
+    if (transfer.terminal) attachTab(transfer.terminal);
+    else {
+      setActiveWorktreePath(tab.cwd);
+      setActiveProjectId(projectsQ.data?.items.find((p) => pathsMatch(p.display_path, tab.cwd))?.id);
+      setOpenEditorTabs((prev) => prev.some((item) => item.id === tab.id) ? prev : [...prev, transfer.editor!]);
+      updateWorkspaceLayout(normalizePathKey(tab.cwd), (prev) => ({ ...prev, activeTabId: tab.id, splitPaneIds: [tab.id] }));
+    }
+  }, (id) => {
+    if (!ownsWorkspaceTab(activeP2PHostId || 'local', id)) {
+      setOpenTabs((prev) => prev.filter((tab) => tab.id !== id));
+      setOpenEditorTabs((prev) => prev.filter((tab) => tab.id !== id));
+    } else {
+      const terminal = qc.getQueryData<{ items: TerminalInfo[] }>(['terminals'])?.items.find((item) => item.id === id && item.status === 'running');
+      if (terminal && workspaceWindowId === 'main') {
+        claimWorkspaceTab(activeP2PHostId || 'local', id);
+        setOpenTabs((prev) => prev.some((item) => item.id === id) ? prev : [...prev, terminal]);
+        updateWorkspaceLayout(normalizePathKey(terminal.cwd), (prev) => prev.activeTabId ? prev : { ...prev, activeTabId: id, splitPaneIds: [id] });
+      } else { knownTerminalIdsRef.current.delete(id); void qc.invalidateQueries({ queryKey: ['terminals'] }); }
+    }
+  }), [activeP2PHostId, attachTab, projectsQ.data, updateWorkspaceLayout, qc]);
 
   useEffect(() => {
     activeTabIdRef.current = activeTabId;
@@ -1236,9 +1305,9 @@ export default function App() {
   );
 
   const handleSplit = useCallback(
-    async (dir: 'vertical' | 'horizontal') => {
-      updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, splitDir: dir }));
-      if (visiblePanes.length >= 4) return;
+    async (dir: 'vertical' | 'horizontal', sourceId?: string) => {
+      updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, splitDir: dir, activeTabId: sourceId || prev.activeTabId }));
+      if (visiblePanes.length >= 32) { void showAlert({ title: 'Pane limit', description: 'Close a pane before opening more than 32 panes in one workspace.' }); return; }
       await handleNewTerminal(undefined, undefined, true);
     },
     [workspaceKey, visiblePanes.length, updateWorkspaceLayout, handleNewTerminal],
@@ -1247,22 +1316,9 @@ export default function App() {
   const handleSelectTab = useCallback(
     (tabId: string) => {
       updateWorkspaceLayout(workspaceKey, (prev) => {
-        let nextPanes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id));
-        if (!nextPanes.includes(tabId)) {
-          if (nextPanes.length <= 1) {
-            nextPanes = [tabId];
-          } else {
-            const copy = [...nextPanes];
-            const idx = prev.activeTabId ? copy.indexOf(prev.activeTabId) : 0;
-            copy[idx >= 0 ? idx : 0] = tabId;
-            nextPanes = copy;
-          }
-        }
-        return {
-          ...prev,
-          activeTabId: tabId,
-          splitPaneIds: nextPanes,
-        };
+        const tree = bindPaneTabs(reconcilePaneTree(prev.paneTree, prev.splitPaneIds.filter((id) => wsTabIdSet.has(id)), prev.activeTabId, prev.splitDir), [...wsTabIdSet]);
+        const next = activatePaneTab(tree, tabId, prev.activeTabId);
+        return { ...prev, activeTabId: tabId, splitPaneIds: paneLeaves(next).map((leaf) => leaf.tabId), paneTree: next };
       });
     },
     [workspaceKey, wsTabIdSet, updateWorkspaceLayout],
@@ -1426,7 +1482,7 @@ export default function App() {
 
   const requestCloseOtherTabs = useCallback(
     async (keepTabId: string, side: 'others' | 'left' | 'right' = 'others') => {
-      const orderedIds = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].map((el) => el.dataset.tabId!);
+      const orderedIds = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].filter((el) => el.checkVisibility()).map((el) => el.dataset.tabId!);
       const anchor = orderedIds.indexOf(keepTabId);
       const initialTargets = workspaceTabs.filter(
         (other) => other.id !== keepTabId && !tabMeta[other.id]?.pinned && (side === 'others' || (side === 'left' ? orderedIds.indexOf(other.id) < anchor : orderedIds.indexOf(other.id) > anchor)),
@@ -1454,12 +1510,58 @@ export default function App() {
     [workspaceTabs, tabMeta, killAndCloseTab, t],
   );
 
+  const moveTabToWindow = async (id: string, target?: string) => {
+    const terminal = openTabs.find((tab) => tab.id === id), editor = openEditorTabs.find((tab) => tab.id === id);
+    setTabCtxMenu(null); setEditorCtxMenu(null);
+    if (!terminal && !editor) return;
+    try {
+      await transferWorkspaceTab({ terminal, editor }, activeP2PHostId || 'local', target);
+      if (terminal) detachTabFromUI(id); else handleCloseEditorTab(id);
+    } catch (error) { void showAlert({ title: 'Could not move tab', description: error instanceof Error ? error.message : String(error) }); }
+  };
+  const moveToPane = (id: string, target: string) => {
+    if (!paneTree) return;
+    const tree = movePaneTab(paneTree, id, target);
+    updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id, splitPaneIds: paneLeaves(tree).map((leaf) => leaf.tabId), paneTree: tree }));
+    setTabCtxMenu(null); setEditorCtxMenu(null);
+  };
+  const closePaneGroup = async (id: string) => {
+    const group = paneGroups.find((leaf) => leaf.tabId === id), ids = group?.tabs || [id];
+    if (openEditorTabs.some((tab) => ids.includes(tab.id) && tab.isDirty)) { void showAlert({ title: 'Save changes first', description: 'Save the modified files in this pane before closing the group.' }); return; }
+    const terms = workspaceTabs.filter((tab) => ids.includes(tab.id));
+    if ((terms.some((tab) => tab.status === 'running') || ids.some((tabId) => tabMeta[tabId]?.pinned)) && !await showConfirm({ title: 'Close split pane?', description: `Close all ${ids.length} tabs in this pane and stop its running terminals?`, confirmLabel: 'Close pane', danger: true })) return;
+    try {
+      for (const term of terms) { if (term.status === 'running') await api.killTerminal(term.id); detachTabFromUI(term.id); }
+      for (const tab of openEditorTabs.filter((entry) => ids.includes(entry.id))) handleCloseEditorTab(tab.id);
+      void qc.invalidateQueries({ queryKey: ['terminals'] });
+    } catch (error) { void showAlert({ title: 'Could not close pane', description: String(error) }); }
+  };
+  const paneStrip = (id: string) => {
+    if (!desktopLayout || visiblePanes.length <= 1) return null;
+    const group = paneGroups.find((leaf) => leaf.tabId === id);
+    return <PaneGroupStrip workspace={`${activeP2PHostId || 'local'}:${workspaceKey}:${group?.groupId || id}`} tabIds={group?.tabs || [id]} activeId={id} focused={id === activeTabId} terminals={workspaceTabs} editors={workspaceEditorTabs} projectId={activeProjectId}
+      onSelect={handleSelectTab} onClose={(tabId) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) requestCloseTab(tab); else handleCloseEditorTab(tabId); }}
+      onNew={(button) => { updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id })); const rect = button.getBoundingClientRect(); setPlusMenuPos({ top: rect.bottom + 5, left: Math.max(8, Math.min(rect.left, innerWidth - 260)) }); setPlusMenuOpen(true); }}
+      onContext={(tabId, event) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) setTabCtxMenu({ tab, x: Math.max(8, Math.min(event.clientX, innerWidth - 270)), y: Math.max(8, Math.min(event.clientY, innerHeight - 480)) }); else setEditorCtxMenu({ id: tabId, x: Math.max(8, Math.min(event.clientX, innerWidth - 250)), y: Math.max(8, Math.min(event.clientY, innerHeight - 200)) }); }}
+      renamingId={renamingTabId} onRename={(tabId) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) handleRenameTab(tab); else setRenamingTabId(tabId); }}
+      onCommit={(tabId, title) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) void commitTabTitle(tab, title); else { setRenamingTabId(null); if (title) setOpenEditorTabs((prev) => prev.map((item) => item.id === tabId ? { ...item, title } : item)); } }} onCancel={() => setRenamingTabId(null)}
+      onCloseGroup={() => { void closePaneGroup(id); }}
+      onRun={(cmd, label) => { updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id })); void handleNewTerminal(cmd, undefined, false, undefined, undefined, undefined, undefined, label); }}
+    />;
+  };
+  useEffect(() => {
+    if (!editorCtxMenu) return;
+    const close = () => setEditorCtxMenu(null), key = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
+    window.addEventListener('pointerdown', close); window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', key); };
+  }, [editorCtxMenu]);
+
   // Global keyboard shortcuts with strict pass-through
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing || e.keyCode === 229) return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key === 'Tab') {
-        const ids = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].map((el) => el.dataset.tabId!);
+        const ids = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].filter((el) => el.checkVisibility() && (visiblePanes.length <= 1 || el.closest('[data-pane-owner]')?.getAttribute('data-pane-owner') === activeTabId)).map((el) => el.dataset.tabId!);
         if (ids.length) {
           e.preventDefault();
           const i = ids.indexOf(activeTabId || '');
@@ -1525,7 +1627,7 @@ export default function App() {
         }
       } else if (e.altKey && !e.ctrlKey && !e.shiftKey && e.key >= '1' && e.key <= '9') {
         const idx = parseInt(e.key, 10) - 1;
-        const id = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')][idx]?.dataset.tabId;
+        const id = [...document.querySelectorAll<HTMLElement>('[role="tablist"] [data-tab-id]')].filter((el) => el.checkVisibility())[idx]?.dataset.tabId;
         if (id) {
           e.preventDefault();
           handleSelectTab(id);
@@ -1582,7 +1684,7 @@ export default function App() {
       <header className="hidden md:flex h-9 shrink-0 items-center bg-[#171717] select-none">
         {/* Left Chrome Zone (matches Left Sidebar width & lifted #2a2a2a surface when open on Desktop) */}
         <div
-          style={leftSidebarOpen ? ({ '--left-w': `${leftSidebarWidth}px` } as React.CSSProperties) : undefined}
+          style={leftSidebarOpen ? ({ '--left-w': `${leftSidebarWidth + railWidth}px` } as React.CSSProperties) : undefined}
           className={`relative flex items-center justify-between pl-2.5 pr-1.5 h-full shrink-0 shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)] ${
             leftSidebarOpen ? 'md:w-[var(--left-w)] md:bg-[#2a2a2a] md:border-r md:border-white/[0.07]' : ''
           }`}
@@ -1604,10 +1706,10 @@ export default function App() {
             </TakoTooltip>
           </div>
 
-          {leftSidebarOpen && (
+          {leftSidebarOpen && !railPage && (
             <div
               onMouseDown={startResizeLeft}
-              onDoubleClick={() => setLeftSidebarWidth(256)}
+              onDoubleClick={() => setLeftSidebarWidth(280)}
               title={t('app.resizeHandleTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
@@ -1617,7 +1719,7 @@ export default function App() {
         </div>
 
         {/* Desktop tab strip and controls. */}
-        <div className="workspace-tab-bar flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden">
+        <div style={railPage || visiblePanes.length > 1 ? { visibility: 'hidden' } : undefined} className="workspace-tab-bar flex-1 min-w-0 h-full flex items-stretch justify-between overflow-hidden">
           <WorkspaceTabStrip workspace={`${workspaceLayoutsHostId || 'local'}:${workspaceKey}`} activeId={activeTabId} onActivate={handleSelectTab} label={t('app.workspaceTabs', 'Workspace tabs')}>
             {/* Workspace-Scoped Terminal Tabs */}
             {workspaceTabs.map((tab) => {
@@ -1789,7 +1891,9 @@ export default function App() {
               const isFocused = etab.id === activeTabId;
               const inSplit = visiblePanes.includes(etab.id);
               const baseLabel =
-                etab.mode === 'git-graph'
+                etab.mode === 'chat' || etab.mode === 'browser'
+                  ? etab.title || (etab.mode === 'chat' ? 'Chat' : 'Browser')
+                  : etab.mode === 'git-graph'
                   ? 'Git Graph'
                   : etab.mode === 'combined-diff'
                     ? etab.diffSource === 'staged'
@@ -1810,6 +1914,8 @@ export default function App() {
                 <div
                   key={etab.id}
                   title={tabTooltip}
+                  tabIndex={0}
+                  onContextMenu={(event) => { event.preventDefault(); setEditorCtxMenu({ id: etab.id, x: Math.max(8, Math.min(event.clientX, innerWidth - 250)), y: Math.max(8, Math.min(event.clientY, innerHeight - 200)) }); }}
                   onPointerEnter={() => {if(etab.mode!=='git-graph')warmEditorOnIntent(etab.filePath,etab.mode==='diff'||etab.mode==='combined-diff'?etab.mode:'file');}}
                   onFocus={() => {if(etab.mode!=='git-graph')warmEditorOnIntent(etab.filePath,etab.mode==='diff'||etab.mode==='combined-diff'?etab.mode:'file');}}
                   onClick={() => handleSelectTab(etab.id)}
@@ -1833,7 +1939,7 @@ export default function App() {
                   }`}
                 >
                   <span className={`mr-1.5 inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
-                    {etab.mode === 'edit' ? (
+                    {etab.mode === 'browser' ? <Globe className="w-3 h-3" /> : etab.mode === 'chat' ? <MessageSquare className="w-3 h-3" /> : etab.mode === 'edit' ? (
                       <FileText className="w-3 h-3 text-sky-400" />
                     ) : etab.mode === 'git-graph' ? (
                       <GitGraph className="w-3 h-3 text-emerald-400" />
@@ -1914,7 +2020,7 @@ export default function App() {
         </div>
 
         {/* Right Header Section matching Right Inspector Sidebar width so the vertical divider extends cleanly to the top */}
-        {rightSidebarOpen && desktopLayout && (
+        {rightSidebarOpen && desktopLayout && !railPage && (
           <div
             style={{ width: rightSidebarWidth }}
             className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
@@ -1941,6 +2047,13 @@ export default function App() {
             codexAccounts={codexAccounts}
             defaultCodexAccountId={effectiveWorkspaceCodexAccountId}
             activeProjectId={activeProjectId}
+            onNewMarkdown={() => {
+              if (!effectiveWorktreePath) return;
+              const cwd = effectiveWorktreePath, path = `Untitled-${crypto.randomUUID().slice(0, 8)}.md`;
+              void api.workspaceWriteFile(cwd, path, '').then(() => handleOpenFileTab(cwd, path, { preview: false })).catch((error) => void showAlert({ title: 'Could not create Markdown', description: String(error) }));
+            }}
+            onNewChat={() => openWorkspaceSurface('chat')}
+            onNewBrowser={() => openWorkspaceSurface('browser')}
             onClose={() => setPlusMenuOpen(false)}
             onSelectTab={handleSelectTab}
             onResumeSession={(sid) => setResumeSessionId(sid)}
@@ -2095,21 +2208,31 @@ export default function App() {
       {!activeP2PHostId && <UpdateCard hostPlatform={healthQ.data?.platform} enabled={isAuthed && backgroundReady && visible && checkForUpdates} />}
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">
+        <AppRail active={railView} onWidthChange={setRailWidth} onNavigate={(view) => {
+          if (view === railView && (view === 'workspaces' || view === 'activity')) setLeftSidebarOpen((open) => !open);
+          else if (view === 'workspaces' || view === 'activity') setLeftSidebarOpen(true);
+          setRailView(view);
+        }} onSettings={openSettings} onReveal={() => {
+          setRailView('workspaces'); setLeftSidebarOpen(true);
+          requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-active-workspace="true"]')?.scrollIntoView({ block: 'nearest' }));
+        }} />
         {/* Column 1: Left Workspaces & Projects Sidebar */}
-        {leftSidebarOpen && (
+        {leftSidebarOpen && !railPage && (
           <aside
             style={{ width: leftSidebarWidth }}
             className="relative hidden md:flex md:shrink-0 border-r border-white/[0.07] bg-[#2a2a2a] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeLeft}
-              onDoubleClick={() => setLeftSidebarWidth(256)}
+              onDoubleClick={() => setLeftSidebarWidth(280)}
               title={t('app.resizeSidebarTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -right-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'left' ? 'bg-white/25' : 'hover:bg-white/15'
               }`}
             />
             <WorkspaceTreePanel
+              activityView={railView === 'activity'}
+              onActivityViewChange={(active) => setRailView(active ? 'activity' : 'workspaces')}
               botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); }} />}
               hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
@@ -2136,7 +2259,15 @@ export default function App() {
         )}
 
         {/* Column 2: Center Terminal & Editor Stage */}
-        <main className="flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
+        <main className="relative flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
+          {railView === 'tasks' && <div className="absolute inset-0 z-20"><TasksPage key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} projects={projectsQ.data?.items || []} onStart={(task) => {
+            setRailView('workspaces');
+            if (task.project_id) setActiveProjectId(task.project_id);
+            const cwd = task.cwd || projectsQ.data?.items.find((p) => p.id === task.project_id)?.display_path;
+            if (cwd) { setActiveWorktreePath(cwd); openWorkspaceSurface('chat', { cwd, projectId: task.project_id, prompt: `${task.title}\n\n${task.description}` }); }
+            else void showAlert({ title: 'Choose a project', description: 'Set a project or working folder on this task before starting an agent.' });
+          }} onClose={() => setRailView('workspaces')} /></div>}
+          {railView === 'automations' && <div className="absolute inset-0 z-20"><AutomationsPage key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} projects={projectsQ.data?.items || []} accounts={accountsQ.data?.items || []} onOpenTerminal={openRunTerminal} onClose={() => setRailView('workspaces')} /></div>}
           {(botsOpen || createBotRequest > 0) && <Suspense fallback={null}><BotsPanel key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} modalOnly={!botsOpen} selectedBot={selectedBot} createRequest={createBotRequest} onEditorClose={() => setCreateBotRequest(0)} onSelected={(id) => { setCreateBotRequest(0); setSelectedBot(id); if (id) setBotsOpen(true); }} accounts={accountsQ.data?.items ?? []} projects={projectsQ.data?.items ?? []} onClose={() => { setCreateBotRequest(0); if (botsOpen) setBotsOpen(false); }} /></Suspense>}
           <div className="flex-1 min-h-0 flex flex-col" style={{ display: botsOpen ? 'none' : 'flex' }}>
           <div className="flex-1 min-h-0 relative">
@@ -2169,8 +2300,8 @@ export default function App() {
 
             {/* Keep all openTabs & openEditorTabs mounted across workspaces so switching worktrees is 0ms instant */}
             <div
-              className={`h-full w-full flex ${splitDir === 'vertical' ? 'flex-row' : 'flex-col'} gap-px bg-white/[0.08]`}
-              style={{ display: totalWorkspaceTabCount > 0 ? 'flex' : 'none' }}
+              className="workspace-pane-pool"
+              style={{ display: totalWorkspaceTabCount > 0 ? 'block' : 'none', top: desktopLayout && visiblePanes.length > 1 ? -36 : 0 }}
             >
               {openTabs.map((tab) => {
                 const inCurrentWorkspace = effectiveWorktreePath
@@ -2178,19 +2309,21 @@ export default function App() {
                   : activeProjectId
                     ? tab.project_id === activeProjectId
                     : true;
-                const isVisible = inCurrentWorkspace && visiblePanes.includes(tab.id);
+                const isVisible = !railPage && inCurrentWorkspace && visiblePanes.includes(tab.id) && (desktopLayout || tab.id === activeTabId);
                 const isFocused = inCurrentWorkspace && tab.id === activeTabId;
                 return (
                   <div
                     key={tab.id}
+                    data-pane-owner={tab.id}
                     onMouseDown={() =>
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: tab.id }))
                     }
-                    style={{ display: isVisible ? 'flex' : 'none' }}
+                    style={paneStyle(tab.id, isVisible)}
                     className={`flex-1 min-w-0 min-h-0 flex-col bg-[#0a0a0a] ${
                       visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
                     }`}
                   >
+                    {paneStrip(tab.id)}
                     <TerminalPaneHeader
                       title={liveTerminalMap.get(tab.id)?.title ?? tab.title}
                       shell={tab.shell}
@@ -2201,7 +2334,7 @@ export default function App() {
                       focused={isFocused}
                       pinned={Boolean(tabMeta[tab.id]?.pinned)}
                       onRename={(paneTitle) => updateTabMeta(tab.id, { paneTitle: paneTitle || undefined })}
-                      onSplit={() => handleSplit('vertical')}
+                      onSplit={() => handleSplit('vertical', tab.id)}
                       onClose={() => requestCloseTab(tab)}
                     />
                     <div className="flex-1 min-h-0 overflow-hidden">
@@ -2233,19 +2366,21 @@ export default function App() {
 
               {openEditorTabs.map((etab) => {
                 const inCurrentWorkspace = !effectiveWorktreePath || pathsMatch(etab.workspaceCwd || etab.cwd, effectiveWorktreePath);
-                const isVisible = inCurrentWorkspace && visiblePanes.includes(etab.id);
+                const isVisible = !railPage && inCurrentWorkspace && visiblePanes.includes(etab.id) && (desktopLayout || etab.id === activeTabId);
                 const isFocused = inCurrentWorkspace && etab.id === activeTabId;
                 return (
                   <div
                     key={etab.id}
+                    data-pane-owner={etab.id}
                     onMouseDown={() =>
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: etab.id }))
                     }
-                    style={{ display: isVisible ? 'flex' : 'none' }}
+                    style={paneStyle(etab.id, isVisible)}
                     className={`flex-1 min-w-0 min-h-0 flex-col bg-[#141414] ${
                       visiblePanes.length > 1 && isFocused ? 'ring-1 ring-inset ring-white/25' : ''
                     }`}
                   >
+                    {paneStrip(etab.id)}
                     <Suspense
                       fallback={
                         <div className="flex-1 flex items-center justify-center text-xs text-[#737373]">
@@ -2253,7 +2388,7 @@ export default function App() {
                         </div>
                       }
                     >
-                      {etab.mode === 'edit' ? (
+                      {etab.mode === 'chat' ? <NativeChatPane active={isVisible} scope={activeP2PHostId || 'local'} cwd={etab.cwd} projectId={etab.projectId || projectsQ.data?.items.find((p) => pathsMatch(p.display_path, etab.cwd))?.id} projects={projectsQ.data?.items || []} accounts={accountsQ.data?.items || []} botId={etab.botId} initialPrompt={etab.initialPrompt} onBotCreated={(botId) => setOpenEditorTabs((prev) => prev.map((item) => item.id === etab.id ? { ...item, botId, title: 'Chat' } : item))} onOpenTerminal={openRunTerminal} /> : etab.mode === 'browser' ? <BrowserPane url={etab.filePath} onNavigate={(url) => setOpenEditorTabs((prev) => prev.map((item) => item.id === etab.id ? { ...item, filePath: url, title: new URL(url).hostname } : item))} /> : etab.mode === 'edit' ? (
                         <FileViewerPane
                           cwd={etab.cwd}
                           filePath={etab.filePath}
@@ -2299,6 +2434,7 @@ export default function App() {
                   </div>
                 );
               })}
+              {desktopLayout && visiblePanes.length > 1 && !railPage && <PaneDividers dividers={paneLayout.dividers} onResize={(id, ratio) => updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, paneTree: paneTree ? resizePaneTree(paneTree, id, ratio) : null }))} />}
             </div>
           </div>
           </div>
@@ -2331,7 +2467,7 @@ export default function App() {
               activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
               activeOpenFile={(() => {
                 const active = openEditorTabs.find(tab => tab.id === activeTabId);
-                return active ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
+                return active && active.mode !== 'chat' && active.mode !== 'browser' ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
               })()}
               activeWorktreePath={effectiveWorktreePath}
               terminalFolderRequest={terminalFolderRequest}
@@ -2378,7 +2514,7 @@ export default function App() {
           activeFilePath={openEditorTabs.find(tab => tab.id === activeTabId && pathsMatch(tab.cwd, effectiveWorktreePath || ''))?.filePath}
           activeOpenFile={(() => {
             const active = openEditorTabs.find(tab => tab.id === activeTabId);
-            return active ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
+            return active && active.mode !== 'chat' && active.mode !== 'browser' ? { cwd: active.cwd, filePath: active.filePath, mode: active.mode, diffSource: active.diffSource, commit: active.commit } : null;
           })()}
           onOpenFile={(cwd, relPath, opts) => {
             handleOpenFileTab(cwd, relPath, opts);
@@ -2419,6 +2555,7 @@ export default function App() {
         }
       >
         <WorkspaceTreePanel
+          navigationSection={<div className="flex shrink-0 gap-2 border-b border-white/10 p-2 md:hidden"><button className="rail-button flex-1" onClick={() => { setMobileDrawerOpen(false); setRailView('tasks'); }}>Tasks</button><button className="rail-button flex-1" onClick={() => { setMobileDrawerOpen(false); setRailView('automations'); }}>Automations</button></div>}
           botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); }} />}
           hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}
@@ -2711,6 +2848,12 @@ export default function App() {
         </Suspense>
       )}
 
+      {editorCtxMenu && <div role="menu" aria-label="Tab actions" onPointerDown={(event) => event.stopPropagation()} className="fixed z-[96] w-60 rounded-xl p-1.5 tako-menu text-xs text-[#e5e5e5]" style={{ left: editorCtxMenu.x, top: editorCtxMenu.y }}>
+        <MoveTabMenuItems onMove={(windowId) => { void moveTabToWindow(editorCtxMenu.id, windowId); }} />
+        {paneGroups.filter((group) => group.tabId !== editorCtxMenu.id && !group.tabs?.includes(editorCtxMenu.id)).map((group,index) => <button key={group.groupId || group.tabId} role="menuitem" className="tab-transfer-item" onClick={() => moveToPane(editorCtxMenu.id,group.tabId)}><Columns2 size={14} />Move to pane {index+1}</button>)}
+        <button role="menuitem" className="tab-transfer-item" onClick={() => { focusOrSplitTab(editorCtxMenu.id, true); setEditorCtxMenu(null); }}><Columns2 size={14} />Move to split right</button>
+        <button role="menuitem" className="tab-transfer-item" onClick={() => { handleCloseEditorTab(editorCtxMenu.id); setEditorCtxMenu(null); }}><X size={14} />Close tab</button>
+      </div>}
       {/* Terminal Tab Right-Click Context Menu */}
       {tabCtxMenu && (() => {
         const ctxTab = tabCtxMenu.tab;
@@ -2725,6 +2868,9 @@ export default function App() {
             onMouseDown={(e) => e.stopPropagation()}
             className="z-[96] w-64 rounded-[12px] p-1.5 tako-menu text-[13px] text-[#e5e5e5] space-y-0.5 select-none"
           >
+            <MoveTabMenuItems onMove={(windowId) => { void moveTabToWindow(ctxTab.id, windowId); }} />
+            <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
+            {paneGroups.filter((group) => group.tabId !== ctxTab.id && !group.tabs?.includes(ctxTab.id)).map((group,index) => <button key={group.groupId || group.tabId} type="button" className="tab-transfer-item" onClick={() => moveToPane(ctxTab.id,group.tabId)}><Columns2 size={14} />Move to pane {index+1}</button>)}
             {/* Move Tab to Split > */}
             <div className="relative" onMouseEnter={() => setTabCtxSub('move-split')}>
               <button

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -30,11 +31,14 @@ type daemonInfo struct {
 // App is the thin Wails desktop wrapper.
 // It NEVER owns the Go daemon lifecycle: closing the Wails window leaves the daemon and all PTYs running.
 type App struct {
-	app         *application.App
-	window      *application.WebviewWindow
-	tray        *windowsTray
-	forceQuit   atomic.Bool
-	bridgeToken string
+	app              *application.App
+	window           *application.WebviewWindow
+	tray             *windowsTray
+	forceQuit        atomic.Bool
+	bridgeToken      string
+	windowsMu        sync.Mutex
+	workspaceWindows map[string]*application.WebviewWindow
+	workspaceURL     string
 }
 
 func (a *App) handleNotificationClick(notificationID string) {
@@ -91,6 +95,9 @@ func nativeOrigin(raw string) string {
 	return u.Scheme + "://" + u.Host
 }
 func (a *App) nativeMessage(window application.Window, message string, origin *application.OriginInfo) {
+	if strings.HasPrefix(window.Name(), "browser:") {
+		return
+	}
 	if origin == nil || nativeOrigin(origin.Origin) == "" || !validDesktopMessage(a, origin, &message) || len(message) > 65536 {
 		return
 	}
@@ -109,6 +116,22 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 		var result any
 		var err error
 		switch request.Method {
+		case "NewWorkspaceWindow":
+			var transferID string
+			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &transferID) != nil {
+				err = fmt.Errorf("invalid transfer")
+				break
+			}
+			result, err = a.newWorkspaceWindow(transferID)
+		case "ListWorkspaceWindows":
+			result = a.listWorkspaceWindows()
+		case "OpenBrowser":
+			var target string
+			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &target) != nil {
+				err = fmt.Errorf("invalid URL")
+				break
+			}
+			result, err = a.openBrowserWindow(target)
 		case "DesktopSession":
 			if len(request.Args) != 0 {
 				err = fmt.Errorf("invalid arguments")
@@ -467,6 +490,9 @@ func main() {
 				return
 			}
 			config.TraceStartup("desktop", "ui-navigate")
+			a.windowsMu.Lock()
+			a.workspaceURL = result.target
+			a.windowsMu.Unlock()
 			a.window.SetURL(desktopTarget(result.target, a.bridgeToken))
 			config.TraceStartup("desktop", "ui-navigation-dispatched")
 		}()

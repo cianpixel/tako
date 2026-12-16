@@ -207,6 +207,14 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 void invalidate({ queryKey: ['launcher-account'] });
                 void invalidate({ queryKey: ['remote-network'] });
                 break;
+              case 'task.updated':
+                void invalidate({ queryKey: ['workspace-tasks'] });
+                break;
+              case 'workload.updated':
+                void invalidate({ queryKey: ['automations'] });
+                void invalidate({ queryKey: ['desktop-bots'] });
+                void invalidate({ queryKey: ['agent-runs'] });
+                break;
               case 'notification.clicked': {
                 const payload = msg.payload as
                   | { id?: string; terminal_id?: string; project_id?: string; cwd?: string }

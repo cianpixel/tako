@@ -33,6 +33,26 @@ Nguồn thông số: Orca `assets/main.css`, `assets/terminal.css`, `components/
 
 Probe phát hiện các đặc điểm nhỏ hơn mặc định skill: chữ 10–11px, nút icon nhỏ và scrollbar xterm 5px. Các thông số này giữ theo reference/code hiện có. Timestamp xám và chữ badge primary có tương phản thấp hơn 4.5:1; chưa điều chỉnh vì yêu cầu khớp Orca. Viền worktree không được chọn cố ý trong suốt.
 
-## Giới hạn đối chiếu
+## Expanded workspace functionality
 
-Đã kiểm tra bằng browser fixture; chưa đo chồng pixel với cửa sổ Orca đang chạy cùng DPI, zoom và dữ liệu thật. Đây là bản chuyển các tương tác tab/pane nêu trên, chưa phải bản chuyển toàn bộ Orca. Các khác biệt còn lại gồm app rail và các trang Tasks/Automations của Orca, mô hình tab group/pane lồng nhau, chuyển pane/tab giữa cửa sổ, native chat/browser trong menu tạo tab, icon project và bộ agent do backend hỗ trợ. Không biểu diễn các chức năng này bằng nút giả.
+The missing areas listed in the earlier review are now implemented:
+
+- Orca-style 40px app rail with Workspaces, Activity, Tasks, Automations, page/settings menus, customization, auto-hide, workspace reveal and keyboard navigation.
+- Tasks: list/board, search/project filter, create/edit/delete, drag status and start in chat. SQLite migration v4 persists tasks; revision checks reject conflicting updates/deletes.
+- Automations use the existing backend scheduler: recurrence/timezone, account or existing bot, current workspace or new worktree, pause/resume/run now, run history/output/cancel and terminal access.
+- Nested horizontal/vertical pane trees, independent group tab strips, pointer/keyboard resizing, moving tabs between groups and closing groups. Layout persists per host/window.
+- Moving a tab into a new or existing window waits for destination acknowledgement before removing the source tab; the PTY stays alive. Dirty files must be saved first.
+- New Chat uses persisted backend bot sessions with history, send/stop, Markdown output and terminal access. Chat/browser/editor metadata restores alongside terminal layouts.
+- Browser panes provide URL navigation/back/forward/reload and sandboxed preview. Sites blocking iframe embedding require the separate browser-window button. Browser windows cannot call privileged Tako native RPC.
+- Project icons support emoji and PNG/JPEG/WebP/GIF uploads up to 128 KB. Custom agents launch configured terminal commands; structured chat/account switching currently supports Codex and Antigravity.
+
+Validation:
+
+- TypeScript, production UI and Windows desktop builds pass. Review executable: `output/orca-expansion/tako.exe`.
+- Go tests for `internal/api` and `internal/storage` pass, including task persistence/revision conflicts and existing automation scheduler tests. Desktop URL/isolation/native bridge tests pass.
+- Twelve Node tests cover nested pane geometry/group transfers, selection restore/host isolation and browser URL validation.
+- Headless Chrome journeys pass: Tasks CRUD/board, Automations create/pause/run, three nested panes/resizing, chat send/stop, browser preview/native fallback, acknowledged window transfers without killing PTYs, and terminal recovery after closing the destination.
+- Additional checks cover project icon persistence, custom agent persistence/launch, restored browser selection and no horizontal overflow at 375px. Journeys use fixture data and do not launch real agent jobs or schedules against user projects.
+- Screenshots: `screenshots/orca-expansion/`.
+
+Parity limits: no pixel-overlay measurement against a running Orca window at identical DPI/data, and no interaction test of the newly added windows inside a real WebView2 session. This is not a claim of complete product-wide Orca parity. Cross-origin browser navigation inside an embedded page is subject to browser sandbox restrictions.

@@ -1,5 +1,6 @@
 import {useDocumentVisible} from '../hooks/useDocumentVisible';
 import {useSessionListOptions} from '../hooks/useSessionListOptions';
+import { loadSettings } from '../utils/settings';
 import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { liveActivityTerminals, terminalActivitySession } from '../utils/terminalActivityIdentity';
@@ -367,6 +368,7 @@ const WORKSPACE_STATUS_OPTIONS: {
 ];
 
 export interface ProjectUIMeta {
+  customIcon?: string;
   icon?: ProjectIconKey;
   group?: string;
   hidden?: boolean;
@@ -489,8 +491,12 @@ function getRepoBadgeStyle(name: string): { bg: string; fg: string } {
   return TAKO_REPO_BADGE_PALETTE[Math.abs(hash) % TAKO_REPO_BADGE_PALETTE.length];
 }
 
-function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '') {
+function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '', customIcon?: string) {
   const cls = `size-4 shrink-0 ${active ? 'text-[#f0f0f0]' : 'text-[#acacac]'}`;
+  if (customIcon) {
+    if (/^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(customIcon)) return <img src={customIcon} alt="" className="size-4 shrink-0 rounded-sm object-contain" />;
+    if (!customIcon.startsWith('data:')) return <span aria-hidden="true" className="inline-flex size-4 shrink-0 items-center justify-center text-[15px] leading-none">{customIcon.slice(0,16)}</span>;
+  }
   if (!iconKey || iconKey === 'monogram') {
     if (projectName.toLowerCase() === 'tako') {
       return <TakoLogo className="size-4 shrink-0" />;
@@ -692,6 +698,9 @@ const ImportedWorktreesVisibilityLine: React.FC<{
 };
 
 interface WorkspaceTreePanelProps {
+  navigationSection?: React.ReactNode;
+  activityView?: boolean;
+  onActivityViewChange?: (active: boolean) => void;
   botsSection?: React.ReactNode;
   hostPlatform?: string;
   projects: Project[];
@@ -1172,10 +1181,10 @@ const ProjectWorkspacesGroup: React.FC<{
             onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
             className="flex shrink-0 touch-none select-none items-center justify-center rounded-sm active:bg-white/[0.08] md:hidden"
           >
-            {renderProjectIcon(meta.icon, isActiveProject, project.name)}
+            {renderProjectIcon(meta.icon, isActiveProject, project.name, meta.customIcon)}
           </button>
           <span className="hidden shrink-0 md:inline-flex">
-            {renderProjectIcon(meta.icon, isActiveProject, project.name)}
+            {renderProjectIcon(meta.icon, isActiveProject, project.name, meta.customIcon)}
           </span>
           <span className="font-semibold leading-4 truncate text-[13px] text-[#f0f0f0]">
             {project.name}
@@ -1283,7 +1292,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   <button
                     key={ic.key}
                     onClick={() => {
-                      onUpdateMeta({ icon: ic.key });
+                      onUpdateMeta({ icon: ic.key, customIcon: undefined });
                       setMenuOpen(false);
                     }}
                     title={ic.label}
@@ -1294,6 +1303,12 @@ const ProjectWorkspacesGroup: React.FC<{
                     {renderProjectIcon(ic.key, (meta.icon || 'monogram') === ic.key, project.name)}
                   </button>
                 ))}
+                <label className="col-span-4 mt-1 flex items-center gap-2 border-t border-white/10 pt-2 text-[11px]">Emoji<input aria-label="Project emoji" className="min-w-0 flex-1 rounded border border-white/10 bg-[#262626] px-2 py-1 text-sm" maxLength={16} defaultValue={meta.customIcon?.startsWith('data:') ? '' : meta.customIcon || ''} onChange={(e) => onUpdateMeta({ customIcon: e.target.value.trim() || undefined })} /></label>
+                <label className="col-span-4 cursor-pointer rounded-md px-2 py-1 text-[11px] text-[#acacac] hover:bg-white/10">Upload project icon<input aria-label="Upload project icon" type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="sr-only" onChange={(e) => {
+                  const file=e.target.files?.[0];if(!file)return;
+                  if(file.size>128*1024||!['image/png','image/jpeg','image/webp','image/gif'].includes(file.type)){void showAlert({title:'Choose a smaller image',description:'Use PNG, JPEG, WebP or GIF up to 128 KB.'});return;}
+                  const reader=new FileReader();reader.onload=()=>{if(typeof reader.result==='string'){onUpdateMeta({customIcon:reader.result});setMenuOpen(false);}};reader.readAsDataURL(file);
+                }} /></label>
               </div>
             )}
           </div>
@@ -1429,13 +1444,14 @@ const ProjectWorkspacesGroup: React.FC<{
 
             for (const term of runningTerms) {
               const provider = resolveTerminalProvider(term, accounts) || 'shell';
-              if (provider === 'shell') continue;
+              const customAgent = loadSettings().customAgents.find((agent) => agent.command.trim() === (term.command || '').trim());
+              if (provider === 'shell' && !customAgent) continue;
               const matchedSession = terminalActivitySession(term, wtSessions, accounts);
               if (matchedSession) {
                 usedSessionIds.add(matchedSession.id);
               }
 
-              const dotState: AgentDotState = resolveEffectiveAgentState(term);
+              const dotState: AgentDotState = provider === 'shell' ? 'idle' : resolveEffectiveAgentState(term);
 
               agentRows.push({
                 id: term.id,
@@ -2407,6 +2423,9 @@ const ProjectWorkspacesGroup: React.FC<{
 };
 
 export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
+  navigationSection,
+  activityView,
+  onActivityViewChange,
   botsSection,
   hostPlatform,
   projects,
@@ -2465,7 +2484,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [showHiddenProjects, setShowHiddenProjects] = useState(false);
   const [projectsSectionCollapsed, setProjectsSectionCollapsed] = useState(false);
   const [projectExpanded, setProjectExpanded] = useState<Record<string, boolean>>({});
-  const [agentsViewActive, setAgentsViewActive] = useState(false);
+  const [localAgentsViewActive, setLocalAgentsViewActive] = useState(false);
+  const agentsViewActive = activityView ?? localAgentsViewActive;
+  const setAgentsViewActive = (value: React.SetStateAction<boolean>) => {
+    const next = typeof value === 'function' ? value(agentsViewActive) : value;
+    setLocalAgentsViewActive(next); onActivityViewChange?.(next);
+  };
   const [activityFilter, setActivityFilter] = useState('');
   const [selectedActivityKey, setSelectedActivityKey] = useState<string | null>(null);
   const [collapsedActivityGroups, setCollapsedActivityGroups] = useState<Record<string, boolean>>({});
@@ -3272,6 +3296,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         </button>
       </div>
       {botsSection}
+      {navigationSection}
       <div className="shrink-0 px-2 pb-0">
         {/* SidebarSectionHeader: [v Projects]   [Bell•0] [SlidersHorizontal] [FolderPlus] [Plus] */}
         <div className="group/sidebar-header mt-2 flex h-8 items-center justify-between gap-1.5">
@@ -4383,7 +4408,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   }}
                   className="pointer-events-none z-[99] flex items-center gap-1.5 rounded-md border border-white/[0.16] bg-[#1e1e23]/95 px-2.5 py-1 text-xs font-semibold text-[#f0f0f0] shadow-lg"
                 >
-                  {renderProjectIcon(metaMap[draggedProj.id]?.icon, true, draggedProj.name)}
+                  {renderProjectIcon(metaMap[draggedProj.id]?.icon, true, draggedProj.name, metaMap[draggedProj.id]?.customIcon)}
                   <span className="max-w-[180px] truncate">{draggedProj.name}</span>
                 </div>
               );
@@ -4417,7 +4442,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   key={prj.id}
                   className="group/hidden-project flex h-7 min-w-0 items-center gap-1.5 rounded-md pl-1.5 pr-0.5 transition-colors hover:bg-white/[0.06]"
                 >
-                  {renderProjectIcon(metaMap[prj.id]?.icon, false, prj.name)}
+                  {renderProjectIcon(metaMap[prj.id]?.icon, false, prj.name, metaMap[prj.id]?.customIcon)}
                   <span className="min-w-0 flex-1 truncate text-[12.5px] leading-4 text-[#d4d4d4]">
                     {prj.name}
                   </span>
@@ -4435,8 +4460,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
         </section>
       )}
 
-      {/* Bottom Sidebar Toolbar: Settings, Locate Active, Accounts, Mobile Remote */}
-      <div className="mt-auto shrink-0 px-3 pt-2.5 pb-[max(24px,calc(env(safe-area-inset-bottom)+14px))] md:px-2 md:py-1.5 border-t border-white/[0.07] flex items-center justify-between text-[#acacac]">
+      {/* Mobile keeps its direct settings entry; desktop uses the app rail. */}
+      <div className="mt-auto shrink-0 px-3 pt-2.5 pb-[max(24px,calc(env(safe-area-inset-bottom)+14px))] border-t border-white/[0.07] flex md:hidden items-center justify-between text-[#acacac]">
         <TakoTooltip content={t('app.settingsTooltip', 'Settings (Ctrl+,)')} side="top">
           <button
             {...onCodeIntent(loadSettingsModal)} onClick={() => onOpenSettings('general')}

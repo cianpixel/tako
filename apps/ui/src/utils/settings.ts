@@ -7,6 +7,7 @@ export type CloseWindowBehavior = 'tray' | 'quit';
 export type CursorStyleType = 'block' | 'bar' | 'underline';
 export type AgentPermissionMode = 'default' | 'auto-edit' | 'full-access';
 export type AgentId = 'codex' | 'antigravity';
+export interface CustomAgentConfig { id: string; name: string; command: string; enabled: boolean }
 export type NotificationSoundPreset =
   | 'system'
   | 'two-tone'
@@ -49,6 +50,7 @@ export interface SourceControlAiSettings {
 }
 
 export interface TakoSettings {
+  customAgents: CustomAgentConfig[];
   terminalLinkClickBehavior: 'actions' | 'open' | 'none';
   terminalUrlMiddleClickBehavior: 'actions' | 'open' | 'none';
   // General & Workspace
@@ -117,6 +119,7 @@ export const DEFAULT_SOURCE_CONTROL_AI_SETTINGS: SourceControlAiSettings = {
 const LEGACY_DEFAULT_FONT_FAMILY = '"Cascadia Code", "JetBrains Mono", Consolas, monospace';
 
 export const DEFAULT_SETTINGS: TakoSettings = {
+  customAgents: [],
   terminalLinkClickBehavior: 'actions',
   terminalUrlMiddleClickBehavior: 'open',
   language: 'en',
@@ -174,6 +177,7 @@ export function loadSettings(): TakoSettings {
     return {
       ...DEFAULT_SETTINGS,
       ...parsed,
+      customAgents: Array.isArray(parsed.customAgents) ? parsed.customAgents.filter((item: unknown): item is CustomAgentConfig => Boolean(item && typeof item === 'object' && typeof (item as CustomAgentConfig).id === 'string' && typeof (item as CustomAgentConfig).name === 'string' && typeof (item as CustomAgentConfig).command === 'string')).slice(0,50) : [],
       language: lang,
       terminalLinkClickBehavior: ['actions', 'open', 'none'].includes(parsed.terminalLinkClickBehavior) ? parsed.terminalLinkClickBehavior : DEFAULT_SETTINGS.terminalLinkClickBehavior,
       terminalUrlMiddleClickBehavior: ['actions', 'open', 'none'].includes(parsed.terminalUrlMiddleClickBehavior) ? parsed.terminalUrlMiddleClickBehavior : DEFAULT_SETTINGS.terminalUrlMiddleClickBehavior,

@@ -8,6 +8,7 @@ import { MobileShortcutSettingsSection } from './MobileShortcutSettingsSection';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { WorktreeSettingsSection } from './WorktreeSettingsSection';
+import { CustomAgentsSettings } from './CustomAgentsSettings';
 import { formatUpdateSize, useUpdateStatus } from './UpdateCard';
 import { showConfirm } from './AppDialog';
 import { p2pSession } from '../p2p/p2pSession';
@@ -1352,6 +1353,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       })}
                     </SettingGroup>
 
+                    <SettingGroup label="Custom agents"><CustomAgentsSettings value={settings.customAgents || []} onChange={(items) => updateField('customAgents',items)} /></SettingGroup>
                     <SettingGroup label={t('settings.sourceControlAiTitle', 'Source Control AI')}>
                       <SettingRow
                         title={t('settings.sourceControlAiEnabled', 'AI commit message generation')}

@@ -17,6 +17,9 @@ import {
   Eye,
   EyeOff,
   GripVertical,
+  Globe,
+  MessageSquare,
+  FilePlus,
   History,
   Info,
   Lock,
@@ -33,7 +36,7 @@ import {
 
 export type LauncherAgentId = 'codex' | 'antigravity';
 export type ReasoningEffort = 'default' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra';
-type QuickActionId = 'terminal' | 'powershell' | 'cmd' | 'gitbash' | 'history' | 'accounts' | 'remote';
+type QuickActionId = 'terminal' | 'powershell' | 'cmd' | 'gitbash' | 'history' | 'accounts' | 'remote' | 'chat' | 'browser' | 'markdown';
 type SubmenuView = { kind: 'agent'; agent: LauncherAgentId } | { kind: 'customize' } | null;
 
 interface AgentModelOption {
@@ -122,6 +125,9 @@ const QUICK_ACTION_DEFS: QuickActionDef[] = [
     tooltipKey: 'launcher.newGitBash',
     defaultTooltip: 'Terminal: Git Bash',
   },
+  { id: 'chat', labelKey: 'launcher.newChat', defaultLabel: 'New Chat', tooltipKey: 'launcher.newChat', defaultTooltip: 'New Chat' },
+  { id: 'browser', labelKey: 'launcher.newBrowser', defaultLabel: 'New Browser Tab', tooltipKey: 'launcher.newBrowser', defaultTooltip: 'New Browser Tab' },
+  { id: 'markdown', labelKey: 'launcher.newMarkdown', defaultLabel: 'New Markdown', tooltipKey: 'launcher.newMarkdown', defaultTooltip: 'New Markdown' },
   {
     id: 'history',
     labelKey: 'launcher.itemHistory',
@@ -252,6 +258,9 @@ function buildAgentCommand(agent: LauncherAgentId, pref: AgentLauncherPref, prom
 
 function renderQuickActionIcon(id: QuickActionId, sizeClass = 'w-[15px] h-[15px]') {
   switch (id) {
+    case 'chat': return <MessageSquare className={sizeClass} />;
+    case 'browser': return <Globe className={sizeClass} />;
+    case 'markdown': return <FilePlus className={sizeClass} />;
     case 'terminal':
       return <SquareTerminal className={`${sizeClass} text-[#acacac]`} />;
     case 'powershell':
@@ -289,6 +298,9 @@ function TooltipWithShortcut({ label, shortcut }: { label: string; shortcut?: st
 }
 
 interface Props {
+  onNewChat?: () => void;
+  onNewBrowser?: () => void;
+  onNewMarkdown?: () => void;
   anchorPos: { top: number; left: number };
   hostPlatform?: string;
   workspaceTabs: TerminalInfo[];
@@ -306,10 +318,13 @@ interface Props {
     titleOverride?: string;
   }) => void;
   onOpenRightPanel: (tab: 'history' | 'accounts' | 'remote') => void;
-  onOpenSettings: (tab?: 'general' | 'accounts') => void;
+  onOpenSettings: (tab?: 'general' | 'accounts' | 'agents') => void;
 }
 
 export const TabLauncherMenu: React.FC<Props> = ({
+  onNewChat,
+  onNewBrowser,
+  onNewMarkdown,
   anchorPos,
   hostPlatform,
   workspaceTabs,
@@ -489,6 +504,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const runQuickAction = (id: QuickActionId) => {
     onClose();
     switch (id) {
+      case 'chat': onNewChat?.(); break;
+      case 'browser': onNewBrowser?.(); break;
+      case 'markdown': onNewMarkdown?.(); break;
       case 'terminal':
         onLaunchTerminal({});
         break;
@@ -537,6 +555,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
   };
 
   const supportsQuickAction = (id: QuickActionId) =>
+    id === 'chat' ? Boolean(onNewChat) : id === 'browser' ? Boolean(onNewBrowser) : id === 'markdown' ? Boolean(onNewMarkdown) :
     id === 'terminal' ? hostPlatform !== 'windows' :
       id === 'powershell' || id === 'cmd' || id === 'gitbash' ? hostPlatform === 'windows' : true;
 
@@ -658,7 +677,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
         {/* Quick Action Icon Row */}
         <div className="flex items-center gap-0.5">
           <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto no-scrollbar">
-            {visibleQuickActions.map((id) => {
+            {visibleQuickActions.filter((id) => !['chat','browser','markdown'].includes(id)).map((id) => {
               const def = QUICK_ACTION_MAP[id];
               return (
                 <TakoTooltip
@@ -672,6 +691,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
                 >
                   <button
                     type="button"
+                    aria-label={t(def.defaultLabel === 'New Chat' ? 'launcher.newChat' : def.labelKey, def.defaultLabel)}
                     onClick={() => runQuickAction(id)}
                     className="flex h-[26px] w-[31px] shrink-0 items-center justify-center rounded-[6px] hover:bg-white/14 transition-colors cursor-pointer"
                   >
@@ -708,6 +728,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
 
         <div className="-mx-[5px] my-[5px] h-px bg-white/10" />
 
+        <div className="space-y-0.5 py-0.5">
+          {visibleQuickActions.filter((id) => ['chat','browser','markdown'].includes(id) && (!trimmedQuery || QUICK_ACTION_MAP[id].defaultLabel.toLowerCase().includes(trimmedQuery))).map((id) => <button key={id} type="button" onClick={() => runQuickAction(id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[#e5e5e5] hover:bg-white/14 cursor-pointer">{renderQuickActionIcon(id,'size-4')}<span>{t(QUICK_ACTION_MAP[id].labelKey,QUICK_ACTION_MAP[id].defaultLabel)}</span></button>)}
+        </div>
         {/* Search Results (when user types a query) */}
         {trimmedQuery && (matchedTabs.length > 0 || matchedSessions.length > 0) && (
           <div className="p-1 border-b border-white/[0.08] space-y-1 max-h-44 overflow-y-auto">
@@ -764,6 +787,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
 
         {/* Agent Split Rows + Agent Settings */}
         <div className="space-y-0.5">
+          {(loadSettings().customAgents || []).filter((agent) => agent.enabled !== false && (!trimmedQuery || agent.name.toLowerCase().includes(trimmedQuery))).map((agent) => <button key={agent.id} type="button" className="flex min-h-[30px] w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs hover:bg-white/14 cursor-pointer" title={agent.command} onClick={() => { onClose(); onLaunchTerminal({command:agent.command,titleOverride:agent.name}); }}><TerminalIcon className="size-3.5 shrink-0 text-[#acacac]"/><span className="truncate">{agent.name}</span></button>)}
           {visibleAgents.map((agent) => {
             const isSubOpen = activeAgent === agent.id;
             return (
@@ -820,7 +844,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
             type="button"
             onClick={() => {
               onClose();
-              onOpenSettings('accounts');
+              onOpenSettings('agents');
             }}
             className="w-full flex items-center gap-2 px-2 py-[5px] rounded-[6px] text-[12px] leading-4 font-normal text-[#e5e5e5] hover:bg-white/14 transition-colors text-left cursor-pointer"
           >

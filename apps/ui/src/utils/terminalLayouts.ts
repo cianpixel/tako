@@ -1,6 +1,8 @@
 import { normalizePathKey } from './workspaceNames';
+import { parsePaneTree, reconcilePaneTree, type PaneTree } from './paneTree';
 
 export interface WorkspaceLayoutState {
+  paneTree?: PaneTree | null;
   activeTabId: string | null;
   splitPaneIds: string[];
   splitDir: 'vertical' | 'horizontal';
@@ -9,7 +11,8 @@ export interface WorkspaceLayoutState {
 export type TerminalLayouts = Record<string, WorkspaceLayoutState>;
 
 function storageKey(hostId: string | null): string {
-  return `tako_terminal_layouts_v1:${hostId ? `p2p:${hostId}` : 'direct'}`;
+  const windowId = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('window');
+  return `tako_terminal_layouts_v1:${hostId ? `p2p:${hostId}` : 'direct'}${windowId ? `:window:${windowId}` : ''}`;
 }
 
 export function loadTerminalLayouts(hostId: string | null): TerminalLayouts {
@@ -23,9 +26,10 @@ export function loadTerminalLayouts(hostId: string | null): TerminalLayouts {
       layouts[key] = {
         activeTabId: typeof value.activeTabId === 'string' ? value.activeTabId : null,
         splitPaneIds: Array.isArray(value.splitPaneIds)
-          ? [...new Set(value.splitPaneIds.filter((id): id is string => typeof id === 'string'))].slice(0, 4)
+          ? [...new Set(value.splitPaneIds.filter((id): id is string => typeof id === 'string'))].slice(0, 32)
           : [],
         splitDir: value.splitDir === 'horizontal' ? 'horizontal' : 'vertical',
+        paneTree: parsePaneTree(value.paneTree),
       };
     }
     return layouts;
@@ -58,8 +62,8 @@ export function restoreTerminalLayouts(
       ? previous.activeTabId
       : splits[0] ?? [...ids][0];
     // Keep the selected tab visible even if an old split pane has disappeared.
-    const panes = splits.includes(active) ? splits : [...splits.slice(0, 3), active];
-    restored[key] = { activeTabId: active, splitPaneIds: panes, splitDir: previous?.splitDir ?? 'vertical' };
+    const panes = splits.includes(active) ? splits : [...splits.slice(0, 31), active];
+    restored[key] = { activeTabId: active, splitPaneIds: panes, splitDir: previous?.splitDir ?? 'vertical', paneTree: reconcilePaneTree(previous?.paneTree,panes,previous?.activeTabId||null,previous?.splitDir||'vertical') };
   }
   return restored;
 }

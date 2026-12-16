@@ -1,4 +1,7 @@
 export interface DesktopBridge {
+  NewWorkspaceWindow?(transferId: string): Promise<string>;
+  ListWorkspaceWindows?(): Promise<{ id: string; title: string }[]>;
+  OpenBrowser?(url: string): Promise<string>;
   DesktopSession(): Promise<string>;
   StartupMark?(stage: string): Promise<void>;
   PickFolder(): Promise<string>;
@@ -78,6 +81,9 @@ export function installDesktopBridge(): void {
   // Release its queued ExecJS responses before the first authentication call.
   native.postMessage('wails:runtime:ready');
   window.takoDesktop = {
+    NewWorkspaceWindow: (id) => call('NewWorkspaceWindow', [id]) as Promise<string>,
+    ListWorkspaceWindows: () => call('ListWorkspaceWindows') as Promise<{ id: string; title: string }[]>,
+    OpenBrowser: (url) => call('OpenBrowser', [url]) as Promise<string>,
     DesktopSession: () => call('DesktopSession', [], 15000) as Promise<string>,
     StartupMark: stage => call('StartupMark', [stage]) as Promise<void>,
     PickFolder: () => call('PickFolder') as Promise<string>,

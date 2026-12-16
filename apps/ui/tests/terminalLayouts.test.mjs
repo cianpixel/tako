@@ -90,3 +90,13 @@ test('corrupt local storage cannot prevent restoring terminals', () => {
   assert.equal(restored.splitPaneIds.join(), 'old-tab');
   assert.equal(restored.splitDir, 'vertical');
 });
+
+test('saved browser and chat tabs retain selection alongside restored terminals', () => {
+  const f = fixture();
+  const browser = {id:'editor::browser::saved',cwd:old.cwd};
+  const chat = {id:'editor::chat::saved',cwd:old.cwd};
+  const saved = {[workspace]:{activeTabId:browser.id,splitPaneIds:[old.id,browser.id],splitDir:'vertical'}};
+  const restored = f.restoreTerminalLayouts([newest,old,browser,chat],saved)[workspace];
+  assert.equal(restored.activeTabId,browser.id);
+  assert.equal(restored.splitPaneIds.join(','),`${old.id},${browser.id}`);
+});
