@@ -71,3 +71,29 @@ Compared the Orca right sidebar activity bar, panel card, resize handle, file ex
 Validation: TypeScript and targeted Go/Node tests pass. Headless Chrome journeys pass for all four panels, search/menu, position/reorder/resize persistence, keyboard navigation, conversation read/post with fixture data, 375px drawer/overflow, Explorer row geometry, Source Control comparison recovery and retained inactive panel state. Screenshots are under `screenshots/orca-right-sidebar/`; review binary is `output/orca-right-sidebar/tako.exe`.
 
 Limits: source-based alignment has not been measured by pixel overlay against a running Orca at identical DPI. Orca plugin panels, SSH port forwarding, folder-workspace attachment views and full inline review-thread editing/resolution are not implemented by this change. Conversation supports PR timeline comments and textual reviews; inline code threads still open through GitHub. Native desktop behavior is build-verified; browser journeys use fixtures rather than a live WebView2 session.
+
+### Reveal behavior follow-up
+
+Read Orca's `listing/entry-context-menu.tsx`, `lib/files/os-open/reveal-in-file-manager.ts`, `store/slices/editor/explorer/explorer-dir-state.ts`, `navigation/useFileExplorerReveal.ts`, and main `ipc/shell/shell.ts` before correcting these flows.
+
+OS Reveal and in-app Explorer navigation are separate actions. OS Reveal now uses explicit Windows Shell folder/item selection, checks file existence, and refuses remote-owned paths in the client; deleted files show the OS action disabled. The in-app action resets search, expands ancestors, waits for delayed directory reads, selects and scrolls the target into view, flashes for two seconds and retains selection afterward. If the target has vanished, it selects the nearest visible parent. Automatic active-file reveal remains quiet, and inactive panels wait until activated.
+
+Headless Chrome verified delayed nested directory loading, search reset, selected target visibility, flash expiry/persistent selection and disabled remote OS reveal. Existing Explorer rows, Source Control comparison and inspector retention journeys pass. Production UI and Windows build pass. Actual Windows Explorer window interaction has not been exercised on the user's desktop.
+
+### Exact Windows Shell call
+
+Verified Orca's installed Electron version (`45.6.1`) against `https://github.com/electron/electron/blob/v45.6.1/shell/common/platform_util_win.cc` (`ShowItemInFolderOnWorkerThread`). The call initializes COM STA, gets the desktop IShellFolder, parses the parent path with a trailing separator and the full file path, then calls `SHOpenFolderAndSelectItems(parentPIDL, 1, &absoluteFilePIDL, 0)`. It does not use `explorer.exe /select` or `ILFindLastID` for its selection argument.
+
+Tako now follows that selection argument shape and prefers the trusted native desktop bridge over the daemon HTTP handler for local Reveal. An existing healthy daemon is deliberately reused on startup, so updating the executable alone did not guarantee that previous HTTP handler changes were running. No daemon restart or terminal termination is needed for the native route.
+
+A Windows test calls the actual COM/Shell parsers and round-trips both PIDLs via `SHGetPathFromIDListEx`, including Unicode, commas and spaces; missing files are rejected before selection. The test stops before opening Explorer, preserving the user's desktop focus. Desktop bridge tests, TypeScript and production builds pass. Actual visible Explorer selection remains unverified.
+
+### Sidebar seam correction
+
+Orca's main.css uses `--sidebar-border` (white 7%) for the workspace card's left border and explicitly overrides the open right sidebar with `--worktree-sidebar-section-divider` (white 14%; main.css around line 2429). The two seams are intentionally different. Both composite over the #2a2a2a shell frame: left #393939, right #484848, each 1px. Tako's right separator now uses the 14% composite instead of the earlier 7% composite; left remains unchanged. A headless CSS comparison fixture verifies these exact colors and widths against the extracted source rules. This is a CSS fixture comparison, not pixel overlay of live Orca windows.
+
+### Change scope and section header
+
+Aligned the scope toolbar and section header with Orca's `panel/change-scope-bar.tsx`, `panel/file-filter-controls.tsx`, `panel/header-overflow-menu.tsx`, and `listing/section-header.tsx`: 34px scope row with 12px side padding and no extra top rule; inline Search/List-Tree/More controls; section label/count followed by the chevron, 24px minimum toggle height, 8px inner inset, existing 12px/4px vertical section spacing. Filtering uses the 28px field surface and returns focus to Search on Escape/clear. View mode is an inline action rather than a duplicate overflow item.
+
+Headless journey verified measured scope height, trailing-chevron DOM order, collapse/expand, both view modes, file filter and bulk-action hiding, Escape focus restoration, scope selection, overflow contents, Discard cancellation without mutation, View all opening the unstaged combined diff, and Stage all passing the two exact section paths. These use fixture data only. Existing Explorer/compare/inspector regression journeys and production builds pass.

@@ -18,6 +18,7 @@ export type ExplorerMenuItem = {
   icon: React.ReactNode;
   shortcut?: string;
   danger?: boolean;
+  disabled?: boolean;
   separator?: boolean;
   run: () => void;
 };
@@ -64,7 +65,7 @@ export function ExplorerContextMenu({ target, items, onClose }: {
     if (!menu) return;
     // Measure layout size; the entrance animation temporarily scales the visual bounds.
     setPoint({ x: Math.max(8, Math.min(target.x, window.innerWidth - menu.offsetWidth - 8)), y: Math.max(8, Math.min(target.y, window.innerHeight - menu.offsetHeight - 8)) });
-    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus({ preventScroll: true });
+    ref.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')?.focus({ preventScroll: true });
   }, [target, active]);
   useEffect(() => {
     if (!active) { onClose(); return; }
@@ -93,7 +94,7 @@ export function ExplorerContextMenu({ target, items, onClose }: {
       style={{ left: point.x, top: point.y }}
       onContextMenu={(event) => event.preventDefault()}
       onKeyDown={(event) => {
-        const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? []);
+        const buttons = Array.from(ref.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)') ?? []);
         const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
         if (event.key === 'Escape' || event.key === 'Tab') {
           if (event.key === 'Escape') event.preventDefault();
@@ -112,8 +113,9 @@ export function ExplorerContextMenu({ target, items, onClose }: {
           <button
             type="button"
             role="menuitem"
+            disabled={item.disabled}
             onClick={() => { target.anchor.focus({ preventScroll: true }); onClose(); item.run(); }}
-            className={`flex w-full cursor-default items-center gap-2 rounded-md px-2.5 py-[5px] text-left text-[13px] leading-4 font-normal select-none hover:bg-white/[0.14] focus:bg-white/[0.14] focus:outline-none ${item.danger ? 'text-[#ff6568] hover:bg-[#ff6568]/20 focus:bg-[#ff6568]/20 [&_svg]:text-current' : 'text-[#f0f0f0] [&_svg]:text-[#acacac]'}`}
+            className={`flex w-full cursor-default items-center gap-2 rounded-md px-2.5 py-[5px] text-left text-[13px] leading-4 font-normal select-none disabled:opacity-40 disabled:pointer-events-none hover:bg-white/[0.14] focus:bg-white/[0.14] focus:outline-none ${item.danger ? 'text-[#ff6568] hover:bg-[#ff6568]/20 focus:bg-[#ff6568]/20 [&_svg]:text-current' : 'text-[#f0f0f0] [&_svg]:text-[#acacac]'}`}
           >
             <span aria-hidden="true" className="flex shrink-0 items-center justify-center [&>svg]:size-[15px] [&>svg]:stroke-[1.5]">{item.icon}</span>
             <span className="min-w-0 flex-1 truncate">{item.label}</span>

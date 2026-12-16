@@ -12,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -275,20 +274,20 @@ func (s *Server) handleWorkspaceReveal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "INVALID_PATH", err.Error())
 		return
 	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("explorer.exe", "/select,"+target)
-	case "darwin":
-		cmd = exec.Command("open", "-R", target)
-	default:
-		cmd = exec.Command("xdg-open", filepath.Dir(target))
-	}
-	if err := cmd.Start(); err != nil {
+	if err := revealWorkspaceEntry(target); err != nil {
 		writeErr(w, 500, "REVEAL_FAILED", err.Error())
 		return
 	}
 	writeJSON(w, 200, map[string]any{"ok": true})
+}
+
+// RevealWorkspaceFile shares validated local reveal between the HTTP and native desktop bridges.
+func RevealWorkspaceFile(cwd, path string) error {
+	_, target, err := resolveSafeWorkspacePath(cwd, path)
+	if err != nil {
+		return err
+	}
+	return revealWorkspaceEntry(target)
 }
 
 func (s *Server) handleWorkspaceGitFileDiff(w http.ResponseWriter, r *http.Request) {

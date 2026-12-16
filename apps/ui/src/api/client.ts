@@ -2,6 +2,7 @@ import type { RelaySettings } from '../p2p/relaySettings';
 import type { AgentId, AgentLaunchConfig, AgentPermissionMode } from '../utils/settings';
 import { p2pSession, takoFetch } from '../p2p/p2pSession';
 import { authenticateDesktop } from '../utils/desktopAuth';
+import { canRevealLocalFile } from '../utils/localFileReveal';
 
 type AgentSettingsPayload = {
   agentPermissionMode: AgentPermissionMode;
@@ -941,11 +942,14 @@ export const api = {
     if (ref) sp.set('ref', ref);
     return `/api/v1/workspace/file/raw?${sp.toString()}`;
   },
-  workspaceReveal: (cwd: string, filePath: string) =>
-    request<{ ok: boolean }>('/api/v1/workspace/reveal', {
+  workspaceReveal: (cwd: string, filePath: string) => {
+    if (!canRevealLocalFile()) return Promise.reject(new Error('Opening remote paths in the local OS is not available.'));
+    if (window.takoDesktop?.RevealWorkspaceFile) return window.takoDesktop.RevealWorkspaceFile(cwd, filePath);
+    return request<{ ok: boolean }>('/api/v1/workspace/reveal', {
       method: 'POST',
       body: JSON.stringify({ cwd, path: filePath }),
-    }),
+    });
+  },
   workspaceFindFiles: (cwd: string, q: string, opts?: { showDotfiles?: boolean; showIgnored?: boolean; limit?: number; signal?: AbortSignal }) => {
     const sp = new URLSearchParams({ cwd, q });
     if (opts?.showDotfiles === false) sp.set('show_dotfiles', '0');

@@ -2033,7 +2033,7 @@ export default function App() {
         {rightSidebarOpen && desktopLayout && !railPage && (
           <div
             style={{ width: renderedInspectorWidth + inspectorSideWidth }}
-            className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
+            className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-[var(--sidebar-separator)] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
           >
             <TakoTooltip content={t('app.hideRightInspector', 'Hide Right Inspector')}>
               <button
@@ -2458,7 +2458,7 @@ export default function App() {
             aria-label={t('inspector.workspaceInspector', 'Workspace inspector')}
             aria-hidden={!rightSidebarOpen}
             inert={!rightSidebarOpen}
-            className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#171717] flex-col min-h-0"
+            className="relative hidden md:flex md:shrink-0 border-l border-[var(--sidebar-separator)] bg-[#171717] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeRight}

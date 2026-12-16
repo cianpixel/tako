@@ -30,6 +30,7 @@ import { api, type GitActionResponse, type GitHistoryCommit, type GitStatusRespo
 import { useTranslation } from '../../i18n';
 import { pathsMatch } from '../../utils/workspaceNames';
 import { copyTextToClipboard } from '../../utils/clipboard';
+import { canRevealLocalFile, fileManagerRevealLabel } from '../../utils/localFileReveal';
 import { showConfirm, showPrompt } from '../AppDialog';
 import { ExplorerContextMenu, type ExplorerMenuItem, type ExplorerMenuTarget } from './ExplorerContextMenu';
 import { SourceControlBranchPicker } from './SourceControlBranchPicker';
@@ -197,19 +198,15 @@ const ChangeRow = React.memo(function ChangeRow({
             type="button"
             onClick={() => actions.toggle(row)}
             aria-expanded={row.expanded}
-            className="inline-flex h-auto min-h-6 min-w-0 flex-1 cursor-pointer items-center justify-start gap-1 rounded-md px-1.5 text-left outline-none"
+            className="inline-flex h-auto min-h-6 min-w-0 flex-1 cursor-pointer items-center justify-start gap-1 rounded-md px-2 text-left outline-none"
           >
-            <ChevronDown
-              className={`size-3.5 shrink-0 text-[#f0f0f0]/70 transition-transform group-hover/section:text-[#f0f0f0] ${
-                row.expanded ? '' : '-rotate-90'
-              }`}
-            />
             <span className="min-w-0 flex-1 text-xs font-semibold uppercase tracking-wider text-[#f0f0f0]/70 group-hover/section:text-[#f0f0f0]">
               <span className="flex min-w-0 items-center gap-1">
                 <span className="min-w-0 truncate">{t(...areaLabels[area])}</span>
                 <span className="shrink-0 text-[11px] font-medium tabular-nums">
                   {row.entries.length}
                 </span>
+                <ChevronDown className={`size-3.5 shrink-0 transition-transform ${row.expanded ? '' : '-rotate-90'}`} />
               </span>
             </span>
           </button>
@@ -1024,7 +1021,11 @@ function WorkspaceSourceControl({
   const contextMenu = (row: SourceRow, event: React.MouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
-    setFocused(row.key);
+    setFocused('');
+    if (row.entry && !selected.has(row.key)) {
+      setSourceControlState(cwd, { selected: [row.key] });
+      anchor.current = row.key;
+    }
     const rect = event.currentTarget.getBoundingClientRect();
     setEntryMenu({
       row,
@@ -1125,16 +1126,16 @@ function WorkspaceSourceControl({
           { separator: true },
         );
       }
-      if (entry.status !== 'D' && !remote) {
+      {
         item(
           'reveal',
-          t('explorer.reveal', 'Reveal in File Explorer'),
+          fileManagerRevealLabel(),
           <ExternalLink />,
           () => api.workspaceReveal(entry.cwd, entry.path),
-          { separator: !(entry.status !== 'D' && !entry.submodule && onOpenFile) },
+          { disabled: entry.status === 'D' || !canRevealLocalFile(), separator: !(entry.status !== 'D' && !entry.submodule && onOpenFile) },
         );
       }
-      if (entry.status !== 'D' && onRevealInExplorer) {
+      if (onRevealInExplorer) {
         item(
           'explorer',
           t('sc.openInExplorerTab', 'Open in File Explorer'),
@@ -1363,11 +1364,30 @@ function WorkspaceSourceControl({
     !compareUnavailable &&
     (compareAhead > 0 || compareBehind > 0 || totalBranchAdded > 0 || totalBranchDeleted > 0);
 
+  const renderActionError = error || status?.error || (statusQ.isError ? statusQ.error?.message : '');
+  const actionErrorNotice = (
+      renderActionError ? (
+        <div role="alert" className="shrink-0 px-3 pb-2 text-[11px] leading-4 text-[#ff6568] [overflow-wrap:anywhere]">
+          {error || status?.error || statusQ.error?.message}
+          <button
+            type="button"
+            className="ml-2 underline"
+            onClick={() => {
+              setSourceControlState(cwd, { error: '' });
+              refresh();
+            }}
+          >
+            {t('explorer.retry', 'Retry')}
+          </button>
+        </div>
+      ) : null
+  );
+
   return (
     <div ref={root} className="relative flex h-full min-h-0 flex-col bg-[#171717] text-[#f0f0f0] select-none" aria-busy={Boolean(busy) || undefined}>
       {/* Exact Orca SourceControlHeaderBlock + SourceControlBranchContextRow */}
       {status?.is_git && (
-        <div className="flex shrink-0 flex-col border-b border-white/[0.07] px-3 py-1">
+        <div className="flex shrink-0 flex-col px-3 py-1">
           {status.operation ? (
             <SourceControlOperationRow
               operation={status.operation}
@@ -1451,21 +1471,8 @@ function WorkspaceSourceControl({
         </div>
       )}
 
-      {(error || status?.error || statusQ.isError) && (
-        <div role="alert" className="shrink-0 border-b border-white/[0.07] px-3 py-2 text-xs text-[#ff6568]">
-          {error || status?.error || statusQ.error?.message}
-          <button
-            type="button"
-            className="ml-2 underline"
-            onClick={() => {
-              setSourceControlState(cwd, { error: '' });
-              refresh();
-            }}
-          >
-            {t('explorer.retry', 'Retry')}
-          </button>
-        </div>
-      )}
+
+      {!status?.is_git && actionErrorNotice}
 
       {notice && (
         <div role="status" className="flex shrink-0 items-center gap-2 border-b border-white/[0.07] px-3 py-1 text-xs text-[#86efac]">
@@ -1537,6 +1544,8 @@ function WorkspaceSourceControl({
               onBeforeWorkingTreeChange={() => onBeforeDiscard?.(cwd, [])}
             />
           )}
+
+          {actionErrorNotice}
 
           <div className="sticky -top-1 z-10 bg-[#171717]">
             <SourceControlScopeBar

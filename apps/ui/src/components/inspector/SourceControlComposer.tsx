@@ -143,6 +143,9 @@ export const SourceControlComposer = React.memo(function SourceControlComposer({
   const executeDropdown = async (kind: CommitDropdownActionKind) => {
     setMenuOpen(false);
     switch (kind) {
+      case 'create_pr':
+        onCreatePr?.();
+        return;
       case 'commit':
         await commitSourceControl(client, cwd);
         return;
@@ -214,6 +217,8 @@ export const SourceControlComposer = React.memo(function SourceControlComposer({
 
   const dropdownLabel = (kind: CommitDropdownActionKind): string => {
     switch (kind) {
+      case 'create_pr':
+        return t('inspector.createPr', 'Create PR');
       case 'commit':
         return t('inspector.commitBtn', 'Commit');
       case 'commit_push':
@@ -254,7 +259,7 @@ export const SourceControlComposer = React.memo(function SourceControlComposer({
 
   // Exact Orca CommitArea + CommitMessageComposer + CommitActionMenu styling
   return (
-    <div className="shrink-0 px-3 pb-2 pt-1">
+    <div className="shrink-0 px-3 pb-2">
       <div className="relative">
         <textarea
           aria-label={t('inspector.commitPlaceholder', 'Commit message')}

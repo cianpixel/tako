@@ -46,7 +46,6 @@ export function SourceControlScopeBar({
   filter,
   filterOpen,
   view,
-  hasBorderTop = true,
   isRefreshing,
   onFilterChange,
   onFilterOpenChange,
@@ -90,6 +89,12 @@ export function SourceControlScopeBar({
   const scopeBtnRef = useRef<HTMLButtonElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const filterToggleRef = useRef<HTMLButtonElement>(null);
+  const collapseFilter = (clear = false) => {
+    if (clear) onFilterChange('');
+    onFilterOpenChange(false);
+    requestAnimationFrame(() => filterToggleRef.current?.focus());
+  };
 
   const branchCommitsQ = useQuery({
     queryKey: ['workspace-git-branch-commits', cwd, baseRef || ''],
@@ -155,14 +160,13 @@ export function SourceControlScopeBar({
 
   return (
     <div
-      className={`sticky top-0 z-10 flex h-[34px] shrink-0 items-center bg-[#171717] px-3 ${
-        hasBorderTop ? 'border-t border-white/[0.07]' : ''
-      }`}
+      data-sc-scope-bar=""
+      className="@container/change-scope sticky top-0 z-10 flex h-[34px] shrink-0 items-center bg-[#171717] px-3"
     >
       {filterOpen ? (
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md border border-white/[0.105] bg-white/[0.045] pr-1 pl-2 transition-colors hover:border-white/[0.15] focus-within:border-[#acacac]/60">
           <div className="flex min-w-0 w-full flex-1 items-center gap-1.5">
-            <Search className="size-3.5 shrink-0 text-[#acacac]" />
+            <Search className="size-3 shrink-0 text-[#acacac]/80" />
             <input
               ref={searchInputRef}
               type="text"
@@ -172,7 +176,7 @@ export function SourceControlScopeBar({
               onKeyDown={e => {
                 if (e.key === 'Escape') {
                   e.preventDefault();
-                  onFilterOpenChange(false);
+                  collapseFilter();
                 }
               }}
               placeholder={t('sc.filterFiles', 'Filter files…')}
@@ -184,8 +188,7 @@ export function SourceControlScopeBar({
             title={t('sc.clearAndCloseFilter', 'Clear and close filter')}
             aria-label={t('sc.clearAndCloseFilter', 'Clear and close filter')}
             onClick={() => {
-              onFilterChange('');
-              onFilterOpenChange(false);
+              collapseFilter(true);
             }}
             className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-[#acacac] transition-colors hover:bg-[#404040]/50 hover:text-[#f0f0f0]"
           >
@@ -217,7 +220,7 @@ export function SourceControlScopeBar({
               title={t('inspector.showAllChanges', 'Show all changes')}
               aria-label={t('inspector.showAllChanges', 'Show all changes')}
               onClick={() => onScopeChange('all')}
-              className="-ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[#f0f0f0] hover:bg-[#404040]/50"
+              className="-ml-1 inline-flex size-5 shrink-0 items-center justify-center rounded-md text-[#f0f0f0] hover:bg-[#404040]/50 @max-[200px]/change-scope:hidden"
             >
               <X className="size-3" />
             </button>
@@ -229,6 +232,7 @@ export function SourceControlScopeBar({
 
           <div className="ml-auto flex shrink-0 items-center">
             <button
+              ref={filterToggleRef}
               type="button"
               title={filter.trim() ? `Filter: ${filter}` : t('sc.filterFilesByName', 'Filter files by name')}
               aria-label={t('sc.filterFilesByName', 'Filter files by name')}
@@ -246,6 +250,8 @@ export function SourceControlScopeBar({
                 <span className="absolute right-0.5 top-0.5 size-1.5 rounded-full bg-[#f0f0f0]" />
               ) : null}
             </button>
+
+            <button type="button" aria-label={view === 'tree' ? t('inspector.viewAsList', 'View as list') : t('inspector.viewAsTree', 'View as tree')} title={view === 'tree' ? t('inspector.viewAsList', 'View as list') : t('inspector.viewAsTree', 'View as tree')} onClick={onToggleView} className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm text-[#acacac] outline-none transition-colors hover:bg-[#404040] hover:text-[#f0f0f0] focus-visible:ring-1 focus-visible:ring-[#737373]">{view === 'tree' ? <List className="size-3.5"/> : <ListTree className="size-3.5"/>}</button>
 
             <button
               ref={moreBtnRef}
@@ -432,19 +438,6 @@ export function SourceControlScopeBar({
         className="min-w-[180px]"
         onClose={() => setMoreOpen(false)}
       >
-        <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setMoreOpen(false);
-            onToggleView();
-          }}
-          className={ORCA_MENU_ITEM}
-        >
-          {view === 'tree' ? <List className="size-3.5" /> : <ListTree className="size-3.5" />}
-          <span>{view === 'tree' ? t('inspector.viewAsList', 'View as list') : t('inspector.viewAsTree', 'View as tree')}</span>
-        </button>
-
         <button
           type="button"
           role="menuitem"

@@ -20,6 +20,7 @@ export type CommitDropdownActionKind =
   | 'sync'
   | 'publish'
   | 'force_push'
+  | 'create_pr'
   | 'fetch';
 
 export type CommitDropdownItem =
@@ -118,17 +119,20 @@ export function resolveCommitDropdownItems(
       if (inputs.behind > 0) {
         primaryRows.push({ kind: 'pull_rebase', status: `↓${inputs.behind}` });
       }
-      if (inputs.ahead > 0 && inputs.behind > 0 && primary.kind !== 'sync') {
+      if ((inputs.ahead > 0 || inputs.behind > 0) && primary.kind !== 'sync') {
         primaryRows.push({ kind: 'sync', status: `↓${inputs.behind} ↑${inputs.ahead}` });
       }
     } else if (inputs.hasRemote && primary.kind !== 'publish') {
       primaryRows.push({ kind: 'publish' });
     }
+    if (inputs.canCreatePr && primary.kind !== 'create_pr') {
+      primaryRows.push({ kind: 'create_pr' });
+    }
   }
 
   const trailingRows: CommitDropdownItem[] = [];
   if (canRemote && inputs.upstream) {
-    trailingRows.push({ kind: 'force_push', danger: true });
+    trailingRows.push({ kind: 'force_push', status: inputs.ahead > 0 ? `↑${inputs.ahead}` : undefined });
   }
   if (inputs.hasRemote || inputs.upstream) {
     trailingRows.push({ kind: 'fetch' });

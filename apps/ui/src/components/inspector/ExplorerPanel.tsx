@@ -9,6 +9,7 @@ import { api, type WorkspaceMutationResult, type WorkspaceSearchMatch, type Work
 import { p2pSession, takoFetch } from '../../p2p/p2pSession';
 import { useTranslation } from '../../i18n';
 import { pathsMatch } from '../../utils/workspaceNames';
+import { canRevealLocalFile, fileManagerRevealLabel } from '../../utils/localFileReveal';
 import { showConfirm, showPrompt } from '../AppDialog';
 import { ExplorerContextMenu, type ExplorerMenuItem, type ExplorerMenuTarget } from './ExplorerContextMenu';
 import { SourceControlFileIcon } from './SourceControlFileIcon';
@@ -35,8 +36,8 @@ const rowIdentity = (row: Row) => row.entry.path + (row.match ? `:${row.match.li
 const buttonClass = 'flex size-6 shrink-0 items-center justify-center rounded text-[#acacac] hover:bg-white/[0.08] hover:text-white disabled:opacity-30 [&>svg]:size-3';
 
 // A row receives scalar selection/status props; unrelated selection changes do not repaint it.
-const TreeRow = React.memo(function TreeRow({ row, selected, focused, expanded, status, cut, onClick, onDoubleClick, onMenu, onDragStart, onDragOver, onDrop }:
-  { row: Row; selected: boolean; focused: boolean; expanded: boolean; status?: string; cut: boolean } & Pick<React.HTMLAttributes<HTMLDivElement>, 'onClick' | 'onDoubleClick' | 'onContextMenu' | 'onDragStart' | 'onDragOver' | 'onDrop'> & { onMenu: (event: React.MouseEvent<HTMLElement>) => void }) {
+const TreeRow = React.memo(function TreeRow({ row, selected, focused, flashing, expanded, status, cut, onClick, onDoubleClick, onMenu, onDragStart, onDragOver, onDrop }:
+  { row: Row; selected: boolean; focused: boolean; flashing: boolean; expanded: boolean; status?: string; cut: boolean } & Pick<React.HTMLAttributes<HTMLDivElement>, 'onClick' | 'onDoubleClick' | 'onContextMenu' | 'onDragStart' | 'onDragOver' | 'onDrop'> & { onMenu: (event: React.MouseEvent<HTMLElement>) => void }) {
   const { t } = useTranslation();
   const entry = row.entry;
   if (row.kind !== 'entry') return <div className="flex h-full items-center gap-2 truncate text-[11px] text-[#888]" style={{ paddingLeft: row.depth * 16 + 8 }}>
@@ -44,7 +45,7 @@ const TreeRow = React.memo(function TreeRow({ row, selected, focused, expanded, 
   </div>;
   const color = status === 'D' ? '#c74e39' : status === 'M' ? '#e2c08d' : status ? '#73c991' : undefined;
   return <div role="treeitem" aria-level={row.depth} aria-selected={selected} aria-expanded={entry.is_dir || row.group ? expanded : undefined}
-    data-path={entry.path} data-focused={focused || undefined} draggable={!row.match}
+    data-path={entry.path} data-focused={focused || undefined} data-reveal-flash={flashing || undefined} draggable={!row.match}
     onPointerLeave={cancelEditorPrewarm}
     onPointerEnter={() => {if(!entry.is_dir && !row.group)warmEditorOnIntent(entry.path);}}
     onFocus={() => {if(!entry.is_dir && !row.group)warmEditorOnIntent(entry.path);}}
@@ -107,7 +108,10 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
   const folderInput = useRef<HTMLInputElement>(null);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hoverPath = useRef<string | null>(null);
-  const pendingReveal = useRef<string | null>(null);
+  const pendingReveal = useRef<{path: string; flash: boolean} | null>(null);
+  const manualRevealSeen = useRef<number | undefined>(undefined);
+  const [flashingPath, setFlashingPath] = useState<string | null>(null);
+  useEffect(() => { if (!flashingPath) return; const timer = setTimeout(() => setFlashingPath(null), 2000); return () => clearTimeout(timer); }, [flashingPath, revealRequest?.nonce]);
   const absolute = (path: string) => `${cwd.replace(/[\\/]$/, '')}${path ? (cwd.includes('\\') ? '\\' + path.replace(/\//g, '\\') : '/' + path) : ''}`;
   const nameQuery = useDebounced(state.query.trim(), 150);
   const contentQuery = useDebounced(state.contentQuery.trim(), 180);
@@ -183,13 +187,20 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     if (!active || !focusContentsNonce) return;
     setSearchOpen(true); update({ mode: 'contents' }); requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); onContentsFocused?.(); });
   }, [focusContentsNonce, active]);
-  const reveal = (path: string) => {
-    pendingReveal.current = path;
+  const reveal = (path: string, flash = false) => {
+    path = path.replace(/\\/g, '/');
+    pendingReveal.current = {path, flash};
     const parents: string[] = []; let dir = parent(path); while (dir) { parents.push(dir); dir = parent(dir); }
     update(prev => ({ rootOpen: true, expanded: [...new Set([...prev.expanded, ...parents])] })); setFocused(path); setFocusKey(path); setSelected(new Set([path]));
   };
-  useEffect(() => { if (activeFilePath && state.autoReveal) reveal(activeFilePath); }, [activeFilePath, state.autoReveal]);
-  useEffect(() => { if (revealRequest) { update({ mode: 'names', query: '' }); reveal(revealRequest.path); } }, [revealRequest?.nonce]);
+  useEffect(() => { if (active && activeFilePath && state.autoReveal && !pendingReveal.current && (!revealRequest || manualRevealSeen.current === revealRequest.nonce)) reveal(activeFilePath); }, [activeFilePath, state.autoReveal, active]);
+  useEffect(() => {
+    if (!active || !revealRequest || manualRevealSeen.current === revealRequest.nonce) return;
+    manualRevealSeen.current = revealRequest.nonce;
+    setSearchOpen(false); setInline(null);
+    update({ mode: 'names', query: '', contentQuery: '' });
+    reveal(revealRequest.path, true);
+  }, [revealRequest?.nonce, active]);
   useEffect(() => () => clearTimeout(hoverTimer.current), []);
 
   const rows = useMemo<Row[]>(() => {
@@ -225,10 +236,22 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     if (index >= 0) virtual.scrollToIndex(index, { align: 'auto' });
   }, [inline?.action, inline?.path, inline?.directory, inline?.error, tree.rows]);
   useEffect(() => {
-    if (!pendingReveal.current || state.mode !== 'names' || state.query) return;
-    const index = rows.findIndex(row => row.entry.path === pendingReveal.current && row.kind === 'entry');
-    if (index >= 0) { virtual.scrollToIndex(index, { align: 'auto' }); pendingReveal.current = null; }
-  }, [rows, state.mode, state.query]);
+    const request = pendingReveal.current;
+    if (!active || !request || state.mode !== 'names' || state.query) return;
+    let index = rows.findIndex(row => row.entry.path === request.path && row.kind === 'entry');
+    if (index < 0 && (tree.loading || rows.some(row => row.kind === 'loading'))) return;
+    if (index < 0) {
+      let ancestor = parent(request.path);
+      while (ancestor && index < 0) { index = rows.findIndex(row => row.entry.path === ancestor && row.kind === 'entry'); ancestor = parent(ancestor); }
+    }
+    pendingReveal.current = null;
+    if (index < 0) return;
+    const path = rows[index].entry.path;
+    setSelected(new Set([path])); setFocused(path); setFocusKey(path);
+    if (request.flash) setFlashingPath(path);
+    const frame = requestAnimationFrame(() => virtual.scrollToIndex(index, { align: request.flash ? 'center' : 'auto' }));
+    return () => cancelAnimationFrame(frame);
+  }, [rows, state.mode, state.query, active, tree.loading]);
   const toggle = (path: string) => update(prev => ({ expanded: prev.expanded.includes(path) ? prev.expanded.filter(item => item !== path) : [...prev.expanded, path] }));
   const toggleGroup = (path: string) => setCollapsed(prev => { const next = new Set(prev); next.has(path) ? next.delete(path) : next.add(path); return next; });
   const refresh = () => { for (const key of ['workspace-tree', 'workspace-find', 'workspace-search', 'workspace-file-history', 'workspace-git-status']) void qc.invalidateQueries({ queryKey: [key, cwd] }, { cancelRefetch: false }); };
@@ -361,8 +384,8 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
       if (remote && paths.length === 1) item('download', t('explorer.download', 'Download'), <Download />, () => download(entry));
       if (!remote && paths.length === 1) {
         if (!entry.is_dir) item('open-with', t('explorer.openWith', 'Open With…'), <ExternalLink />, () => api.workspaceDesktopAction(cwd, [entry.path], 'open-with'));
-        item('reveal', t('explorer.reveal', 'Reveal in File Manager'), <ExternalLink />, () => api.workspaceReveal(cwd, entry.path));
       }
+      if (paths.length === 1) item('reveal', fileManagerRevealLabel(), <ExternalLink />, () => api.workspaceReveal(cwd, entry.path), {disabled: !canRevealLocalFile()});
       if (paths.length === 1) item('rename', t('explorer.rename', 'Rename'), <Pencil />, () => startInline('rename', entry), { shortcut: 'F2', separator: true });
       item('delete', t('explorer.delete', 'Delete'), <Trash2 />, () => remove(paths), { danger: true, shortcut: 'Del', separator: paths.length > 1 });
     }
@@ -486,7 +509,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
         {virtual.getVirtualItems().map(item => {
           // Fixed-height rows must not be measured while the inspector is hidden.
           const row = rows[item.index]; return <div ref={row.edit ? virtual.measureElement : undefined} data-index={item.index} key={item.key} style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: row.edit ? 'auto' : item.size, transform: `translateY(${item.start}px)` }}>
-            {row.edit ? newRow : <TreeRow row={row} selected={selected.has(row.entry.path)} focused={focusKey === rowIdentity(row)} expanded={row.group ? !collapsed.has(row.entry.path) : expanded.has(row.entry.path)} status={git.get(row.entry.path)} cut={!!clipboard?.cut && clipboard.cwd === cwd && clipboard.paths.includes(row.entry.path)}
+            {row.edit ? newRow : <TreeRow row={row} selected={selected.has(row.entry.path)} focused={focusKey === rowIdentity(row)} flashing={flashingPath === row.entry.path} expanded={row.group ? !collapsed.has(row.entry.path) : expanded.has(row.entry.path)} status={git.get(row.entry.path)} cut={!!clipboard?.cut && clipboard.cwd === cwd && clipboard.paths.includes(row.entry.path)}
               onClick={event => select(event, row, item.index)} onDoubleClick={() => { if (!row.entry.is_dir && !row.group) open(row, true); }} onMenu={event => openMenu(event, row.entry)}
               onDragStart={event => { const paths = selected.has(row.entry.path) ? selectedPaths() : [row.entry.path]; event.dataTransfer.setData(dragType, JSON.stringify({ cwd, paths })); event.dataTransfer.effectAllowed = 'copyMove'; }}
               onDragOver={event => dragOver(event, row.entry)} onDrop={event => onDrop(event, row.entry.is_dir ? row.entry.path : parent(row.entry.path))} />}

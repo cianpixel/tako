@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cianpixel/tako/internal/api"
 	"github.com/cianpixel/tako/internal/config"
 	"github.com/cianpixel/tako/internal/daemonrun"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -116,6 +117,14 @@ func (a *App) nativeMessage(window application.Window, message string, origin *a
 		var result any
 		var err error
 		switch request.Method {
+		case "RevealWorkspaceFile":
+			var cwd, path string
+			if len(request.Args) != 2 || json.Unmarshal(request.Args[0], &cwd) != nil || json.Unmarshal(request.Args[1], &path) != nil || len(cwd) > 32768 || len(path) > 32768 {
+				err = fmt.Errorf("invalid reveal path")
+				break
+			}
+			err = api.RevealWorkspaceFile(cwd, path)
+			result = map[string]bool{"ok": err == nil}
 		case "NewWorkspaceWindow":
 			var transferID string
 			if len(request.Args) != 1 || json.Unmarshal(request.Args[0], &transferID) != nil {
