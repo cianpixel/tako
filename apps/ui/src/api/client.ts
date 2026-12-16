@@ -535,6 +535,11 @@ export interface WorkspacePRResponse {
   recent_commits: GitCommitSummary[];
 }
 
+export interface PRDiscussionEntry {
+  id: string; body: string; url: string; createdAt: string; submittedAt?: string;
+  state?: string; author: { login: string };
+}
+
 export interface UsageSnapshot {
   codex_accounts: AccountQuota[];
   antigravity?: AccountQuota;
@@ -1094,6 +1099,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  workspacePRComments: (cwd: string, number: number) => request<{comments: PRDiscussionEntry[]; reviews: PRDiscussionEntry[]}>(`/api/v1/workspace/pr/comments?${new URLSearchParams({cwd,number:String(number)})}`),
+  workspacePRCommentCreate: (payload: {cwd: string; number: number; body: string}) => request<{url: string}>('/api/v1/workspace/pr/comments', {method:'POST',body:JSON.stringify(payload)}),
   workspacePRMerge: (cwd: string, method: 'squash' | 'merge' | 'rebase' = 'squash') =>
     request<{ status: string; output: string }>('/api/v1/workspace/pr/merge', {
       method: 'POST',

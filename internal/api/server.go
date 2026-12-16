@@ -289,6 +289,8 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/workspace/pr", s.handleWorkspacePR)
 	apiMux.HandleFunc("POST /api/v1/workspace/pr/create", s.handleWorkspacePRCreate)
 	apiMux.HandleFunc("POST /api/v1/workspace/pr/merge", s.handleWorkspacePRMerge)
+	apiMux.HandleFunc("GET /api/v1/workspace/pr/comments", s.handleWorkspacePRComments)
+	apiMux.HandleFunc("POST /api/v1/workspace/pr/comments", s.handleWorkspacePRCommentCreate)
 
 	apiMux.HandleFunc("GET /api/v1/sessions", s.handleListSessions)
 	apiMux.HandleFunc("GET /api/v1/sessions/{id}/log", s.handleSessionLog)

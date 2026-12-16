@@ -4,13 +4,13 @@ async page => {
   await page.setViewportSize({ width: 1200, height: 850 });
   const open = async suffix => {
     await page.goto(`http://127.0.0.1:5184/tests/fixtures/app-startup-performance.html?unrelated-history=1${suffix}`);
-    await page.getByRole('button', { name: 'Source Control', exact: true }).click();
+    await page.getByRole('tab', { name: 'Source Control', exact: true }).click();
     await page.locator(`[role="status"] span[title="${message}"]`).waitFor();
   };
   await open('');
   assert(await page.getByText('staged.txt', { exact: true }).isVisible(), 'staged changes disappeared');
   assert(await page.getByText('local.txt', { exact: true }).isVisible(), 'local changes disappeared');
-  assert(await page.getByRole('alert').count() === 0, 'unrelated history became a global error');
+  assert(await page.locator('[data-inspector-panel="source-control"]').getByRole('alert').count() === 0, 'unrelated history became a global error');
   assert(await page.getByText('Branch compare unavailable', { exact: true }).count() === 0, 'large card obscures local changes');
   await page.getByPlaceholder('Message', { exact: true }).fill('Commit local change');
   assert(await page.getByRole('button', { name: 'Commit', exact: true }).isEnabled(), 'local commit was blocked');

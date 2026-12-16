@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 
 interface TakoTooltipProps {
   content: React.ReactNode;
-  side?: 'top' | 'bottom';
+  side?: 'top' | 'bottom' | 'left';
   delayMs?: number;
   children: React.ReactElement<React.HTMLAttributes<HTMLElement>>;
 }
@@ -48,8 +48,8 @@ export const TakoTooltip: React.FC<TakoTooltipProps> = ({
 
       const openNow = () => {
         const rect = el.getBoundingClientRect();
-        const x = Math.max(12, Math.min(rect.left + rect.width / 2, window.innerWidth - 12));
-        const y = side === 'bottom' ? rect.bottom + 8 : rect.top - 8;
+        const x = side === 'left' ? rect.left - 8 : Math.max(12, Math.min(rect.left + rect.width / 2, window.innerWidth - 12));
+        const y = side === 'left' ? rect.top + rect.height / 2 : side === 'bottom' ? rect.bottom + 8 : rect.top - 8;
         setCoords({ x, y });
         setMounted(true);
         setOpen(true);
@@ -103,6 +103,7 @@ export const TakoTooltip: React.FC<TakoTooltipProps> = ({
       childProps.onBlur?.(e);
       hide(false);
     },
+    onFocus: (e: React.FocusEvent<HTMLElement>) => { childProps.onFocus?.(e); if (e.currentTarget.matches(':focus-visible')) show(e.currentTarget); },
   });
 
   const animClass =
@@ -126,7 +127,7 @@ export const TakoTooltip: React.FC<TakoTooltipProps> = ({
             style={{
               left: coords.x,
               top: coords.y,
-              transform: side === 'bottom' ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
+              transform: side === 'left' ? 'translate(-100%, -50%)' : side === 'bottom' ? 'translate(-50%, 0)' : 'translate(-50%, -100%)',
             }}
             className="fixed z-[100] pointer-events-none select-none"
           >
@@ -138,6 +139,8 @@ export const TakoTooltip: React.FC<TakoTooltipProps> = ({
                   aria-hidden="true"
                   className="absolute -top-1 left-1/2 -translate-x-1/2 size-2.5 rotate-45 rounded-[2px] bg-[#f0f0f0]"
                 />
+              ) : side === 'left' ? (
+                <span aria-hidden="true" className="absolute -right-1 top-1/2 -translate-y-1/2 size-2.5 rotate-45 rounded-[2px] bg-[#f0f0f0]" />
               ) : (
                 <span
                   aria-hidden="true"

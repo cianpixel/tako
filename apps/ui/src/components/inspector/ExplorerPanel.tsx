@@ -11,6 +11,7 @@ import { useTranslation } from '../../i18n';
 import { pathsMatch } from '../../utils/workspaceNames';
 import { showConfirm, showPrompt } from '../AppDialog';
 import { ExplorerContextMenu, type ExplorerMenuItem, type ExplorerMenuTarget } from './ExplorerContextMenu';
+import { SourceControlFileIcon } from './SourceControlFileIcon';
 import { useExplorerState, useExplorerTree, type ExplorerRow } from './useExplorerTree';
 
 type Operation = Parameters<typeof api.workspaceFileOperation>[0];
@@ -31,14 +32,14 @@ const join = (path: string, name: string) => path ? `${path}/${name}` : name;
 const entryFor = (path: string, is_dir = false): WorkspaceTreeEntry => ({ path, name: basename(path), is_dir, size: 0, hidden: basename(path).startsWith('.') });
 const dragType = 'application/x-tako-files';
 const rowIdentity = (row: Row) => row.entry.path + (row.match ? `:${row.match.line}:${row.match.column}` : '');
-const buttonClass = 'flex size-7 shrink-0 items-center justify-center rounded text-[#acacac] hover:bg-white/[0.08] hover:text-white disabled:opacity-30 [&>svg]:size-3.5';
+const buttonClass = 'flex size-6 shrink-0 items-center justify-center rounded text-[#acacac] hover:bg-white/[0.08] hover:text-white disabled:opacity-30 [&>svg]:size-3';
 
 // A row receives scalar selection/status props; unrelated selection changes do not repaint it.
 const TreeRow = React.memo(function TreeRow({ row, selected, focused, expanded, status, cut, onClick, onDoubleClick, onMenu, onDragStart, onDragOver, onDrop }:
   { row: Row; selected: boolean; focused: boolean; expanded: boolean; status?: string; cut: boolean } & Pick<React.HTMLAttributes<HTMLDivElement>, 'onClick' | 'onDoubleClick' | 'onContextMenu' | 'onDragStart' | 'onDragOver' | 'onDrop'> & { onMenu: (event: React.MouseEvent<HTMLElement>) => void }) {
   const { t } = useTranslation();
   const entry = row.entry;
-  if (row.kind !== 'entry') return <div className="flex h-full items-center gap-2 truncate text-[11px] text-[#888]" style={{ paddingLeft: row.depth * 14 + 8 }}>
+  if (row.kind !== 'entry') return <div className="flex h-full items-center gap-2 truncate text-[11px] text-[#888]" style={{ paddingLeft: row.depth * 16 + 8 }}>
     {row.kind === 'loading' ? <Loader2 className="size-3 animate-spin" /> : row.kind === 'error' ? row.message : t('explorer.emptyFolder', 'Empty folder')}
   </div>;
   const color = status === 'D' ? '#c74e39' : status === 'M' ? '#e2c08d' : status ? '#73c991' : undefined;
@@ -49,11 +50,11 @@ const TreeRow = React.memo(function TreeRow({ row, selected, focused, expanded, 
     onFocus={() => {if(!entry.is_dir && !row.group)warmEditorOnIntent(entry.path);}}
     onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onMenu} onDragStart={onDragStart} onDragOver={onDragOver} onDrop={onDrop}
     title={row.match ? `${entry.path}:${row.match.line}` : entry.path}
-    className={`group flex h-full min-w-0 cursor-default items-center gap-1.5 pr-1 text-xs ${selected ? 'bg-[#353b48]' : 'hover:bg-white/[0.045]'} ${focused ? 'outline outline-1 -outline-offset-1 outline-white/25' : ''} ${cut || entry.ignored ? 'opacity-55' : ''}`}
-    style={{ paddingLeft: row.depth * 14 }}>
+    className={`group flex h-full min-w-0 cursor-default items-center gap-1.5 pr-1 text-xs ${selected ? 'bg-white/[0.08]' : 'hover:bg-white/[0.045]'} ${focused ? 'outline outline-1 -outline-offset-1 outline-white/25' : ''} ${cut || entry.ignored ? 'opacity-55' : ''}`}
+    style={{ paddingLeft: row.depth * 16 + 8 }}>
     {row.match ? <span className="w-7 shrink-0 text-right text-[10px] text-[#777]">{row.match.line}</span> : <>
       <span className="flex w-3 shrink-0">{entry.is_dir || row.group ? expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} /> : null}</span>
-      {entry.is_dir ? expanded ? <FolderOpen size={14} className="shrink-0 text-[#acacac]" /> : <Folder size={14} className="shrink-0 text-[#acacac]" /> : <File size={14} className="shrink-0 text-[#acacac]" />}
+      {entry.is_dir ? expanded ? <FolderOpen size={14} className="shrink-0 text-[#acacac]" /> : <Folder size={14} className="shrink-0 text-[#acacac]" /> : <SourceControlFileIcon path={entry.path} className="size-3 shrink-0 text-[#acacac]" />}
     </>}
     <span className="min-w-0 flex-1 truncate" style={{ color }}>{row.match ? <MatchText match={row.match} /> : <>{entry.name}{row.context && <span className="ml-2 text-[10px] text-[#777]">{row.context}</span>}</>}</span>
     {status && !row.match && <span className="text-[10px]" style={{ color }}>{status}</span>}
@@ -89,7 +90,8 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
   const [focusKey, setFocusKey] = useState('');
   const anchor = useRef('');
   const [menu, setMenu] = useState<ExplorerMenuTarget | null>(null);
-  const [options, setOptions] = useState(false);
+  const [options, setOptions] = useState<ExplorerMenuTarget | null>(null);
+  const [searchOpen, setSearchOpen] = useState(() => Boolean(state.query || state.contentQuery || state.mode === 'contents'));
   const [filters, setFilters] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -179,7 +181,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
   useEffect(() => setNameLimit(150), [nameQuery, state.showDotfiles, state.showIgnored]);
   useEffect(() => {
     if (!active || !focusContentsNonce) return;
-    update({ mode: 'contents' }); requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); onContentsFocused?.(); });
+    setSearchOpen(true); update({ mode: 'contents' }); requestAnimationFrame(() => { input.current?.focus(); input.current?.select(); onContentsFocused?.(); });
   }, [focusContentsNonce, active]);
   const reveal = (path: string) => {
     pendingReveal.current = path;
@@ -213,7 +215,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     return tree.rows;
   }, [state.mode, state.query, state.contentQuery, nameQuery, contentQuery, nameQ.data, nameQ.isError, contentQ.data, contentQ.isError, collapsed, tree.rows, inline]);
   const virtual = useVirtualizer({
-    count: rows.length, getScrollElement: () => scroll.current, useAnimationFrameWithResizeObserver: true, estimateSize: index => rows[index]?.edit ? (inline?.error ? 130 : 100) : matchMedia('(pointer: coarse)').matches ? 34 : 27, overscan: 12,
+    count: rows.length, getScrollElement: () => scroll.current, useAnimationFrameWithResizeObserver: true, estimateSize: index => rows[index]?.edit ? (inline?.error ? 130 : 100) : matchMedia('(pointer: coarse)').matches ? 34 : 26, overscan: 12,
     getItemKey: index => `${rows[index].entry.path}:${rows[index].edit ? 'edit' : rows[index].kind}:${rows[index].match?.line ?? ''}:${rows[index].match?.column ?? ''}`
   });
   useEffect(() => {
@@ -352,7 +354,7 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
         if (onAddProject) item('project', t('explorer.addAsProject', 'Add as Project'), <FolderPlus />, () => onAddProject(absolute(entry.path)));
         if (onOpenTerminal) item('terminal', t('explorer.openInTerminal', 'Open in Terminal'), <SquareTerminal />, () => onOpenTerminal(absolute(directory)));
         if (expanded.has(entry.path)) item('collapse', t('explorer.collapseFolder', 'Collapse Folder'), <ListCollapse />, () => update(prev => ({ expanded: prev.expanded.filter(path => path !== entry.path) })));
-        item('find', t('explorer.findInFolder', 'Find in Folder'), <Search />, () => { update({ mode: 'contents', include: `${entry.path}/**` }); setFilters(true); requestAnimationFrame(() => input.current?.focus()); });
+        item('find', t('explorer.findInFolder', 'Find in Folder'), <Search />, () => { update({ mode: 'contents', include: `${entry.path}/**` }); setFilters(true); setSearchOpen(true); requestAnimationFrame(() => input.current?.focus()); });
       } else if (paths.length === 1) {
         item('view', t('explorer.viewFile', 'View File'), <File />, () => onOpenFile?.(cwd, entry.path, { preview: false }));
       }
@@ -456,29 +458,26 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     <div className="mt-1 flex justify-end gap-3 text-[11px]"><button disabled={busy} onClick={() => setInline(null)}>{t('common.cancel', 'Cancel')}</button><button disabled={busy} onClick={() => void submitInline()}>{t('common.save', 'Save')}</button></div>
   </div>;
   return <div className="flex h-full min-h-0 flex-col bg-[#171717] text-[#e5e5e5] select-none" aria-busy={busy || undefined}>
-    <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-white/[0.07] px-2">
+    <div data-explorer-toolbar="" className="flex h-7 min-h-7 shrink-0 items-center gap-1.5 px-2">
       <span className="min-w-0 flex-1 truncate text-xs font-medium" title={cwd}>{basename(cwd)}</span>
-      <button className={buttonClass} aria-label={t('explorer.undo', 'Undo')} title={historyQ.data?.undo?.label} disabled={busy || !historyQ.data?.undo} onClick={() => run(() => operate({ action: 'undo', path: '' }))}><Undo2 /></button>
-      <button className={buttonClass} aria-label={t('explorer.redo', 'Redo')} title={historyQ.data?.redo?.label} disabled={busy || !historyQ.data?.redo} onClick={() => run(() => operate({ action: 'redo', path: '' }))}><Redo2 /></button>
+      <button className={buttonClass} aria-label={t('explorer.searchFiles', 'Search files')} aria-expanded={searchOpen} onClick={() => { setSearchOpen(value => !value); if (!searchOpen) requestAnimationFrame(() => input.current?.focus()); }}><Search /></button>
       <button className={buttonClass} aria-label={t('inspector.collapseAll', 'Collapse All')} onClick={() => state.mode === 'contents' ? setCollapsed(new Set(contentQ.data?.files?.map(file => file.path))) : update({ expanded: [] })}><ListCollapse /></button>
       <button className={buttonClass} aria-label={t('inspector.refreshExplorer', 'Refresh Explorer')} onClick={refresh}><RefreshCw className={tree.loading || searching ? 'animate-spin' : ''} /></button>
-      <button className={buttonClass} aria-label={t('inspector.moreExplorerActions', 'More Explorer Actions')} aria-expanded={options} onClick={() => setOptions(value => !value)}><Ellipsis /></button>
+      <button className={buttonClass} aria-label={t('inspector.moreExplorerActions', 'More Explorer Actions')} aria-haspopup="menu" aria-expanded={Boolean(options)} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setOptions({ entry: null, x: rect.right - 230, y: rect.bottom, anchor: event.currentTarget }); }}><Ellipsis /></button>
     </div>
-    {options && <div className="max-h-[45dvh] shrink-0 overflow-y-auto border-b border-white/10 px-2 py-2 text-xs">
-      <div className="mb-2 flex gap-2"><button className="flex items-center gap-1" onClick={() => { startInline('create_file'); setOptions(false); }}><FilePlus size={13} />{t('explorer.newFile', 'New File')}</button><button className="flex items-center gap-1" onClick={() => { startInline('create_folder'); setOptions(false); }}><FolderPlus size={13} />{t('explorer.newFolder', 'New Folder')}</button></div>
-      <details className="mb-2 border-y border-white/5 py-1">
-        <summary className="cursor-pointer py-1 text-[#acacac]">{t('explorer.moreFileActions', 'More File Actions')}</summary>
-        <div className="grid grid-cols-2 gap-1 pt-1">
-          {toolbarActions.map(action => <button key={action.id} disabled={busy || action.disabled} onClick={() => { setOptions(false); run(action.run); }} className="flex min-h-8 items-center gap-1.5 rounded px-1 text-left text-[11px] hover:bg-white/[0.06] disabled:opacity-35 [&>svg]:size-3.5 [&>svg]:shrink-0">{action.icon}<span>{action.label}</span></button>)}
-        </div>
-      </details>
-      {(['showDotfiles', 'showIgnored', 'autoReveal'] as const).map(key => <label key={key} className="flex items-center gap-2 py-1"><input type="checkbox" checked={state[key]} onChange={event => update({ [key]: event.target.checked })} />{key === 'showDotfiles' ? t('inspector.showDotfiles', 'Show Dotfiles') : key === 'showIgnored' ? t('inspector.showIgnored', 'Show Git-Ignored Files') : t('explorer.autoReveal', 'Reveal Active File')}</label>)}
-    </div>}
-    <div className="shrink-0 space-y-1.5 border-b border-white/[0.06] px-2 py-2">
+    {options && <ExplorerContextMenu target={options} onClose={() => setOptions(null)} items={[
+      ...(['showDotfiles', 'showIgnored', 'autoReveal'] as const).map(key => ({ id:key, label:key === 'showDotfiles' ? t('inspector.showDotfiles', 'Show Dotfiles') : key === 'showIgnored' ? t('inspector.showIgnored', 'Show Git-Ignored Files') : t('explorer.autoReveal', 'Reveal Active File'), icon:state[key] ? <Check /> : <span className="size-3.5" />, run:() => update({[key]:!state[key]}) })),
+      {id:'new-file',label:t('explorer.newFile','New File'),icon:<FilePlus />,separator:true,run:() => startInline('create_file')},
+      {id:'new-folder',label:t('explorer.newFolder','New Folder'),icon:<FolderPlus />,run:() => startInline('create_folder')},
+      ...(historyQ.data?.undo ? [{id:'undo',label:t('explorer.undo','Undo'),icon:<Undo2 />,run:() => run(() => operate({action:'undo',path:''}))}] : []),
+      ...(historyQ.data?.redo ? [{id:'redo',label:t('explorer.redo','Redo'),icon:<Redo2 />,run:() => run(() => operate({action:'redo',path:''}))}] : []),
+      ...toolbarActions.filter(action => !action.disabled).map((action,index) => ({...action,separator:index === 0,run:() => run(action.run)})),
+    ]} />}
+    {searchOpen && <div data-explorer-search="" className="shrink-0 space-y-1.5 border-b border-white/[0.06] px-2 py-2">
       <div role="tablist" aria-label="Explorer search mode" className="flex rounded-md bg-[#262626] p-0.5">{(['names', 'contents'] as const).map(mode => <button key={mode} role="tab" aria-selected={state.mode === mode} onClick={() => { update({ mode }); requestAnimationFrame(() => input.current?.focus()); }} className={`h-6 flex-1 rounded text-xs ${state.mode === mode ? 'bg-[#404040]' : 'text-[#acacac]'}`}>{mode === 'names' ? t('inspector.modeNames', 'Names') : t('inspector.modeContents', 'Contents')}</button>)}</div>
       <div className="flex items-center gap-1 rounded border border-white/10 bg-[#202020] px-2"><Search size={13} className="shrink-0 text-[#888]" /><input ref={input} aria-label={state.mode === 'names' ? t('explorer.searchNames', 'Search file names') : t('explorer.searchContents', 'Search file contents')} value={state.mode === 'names' ? state.query : state.contentQuery} onChange={event => update(state.mode === 'names' ? { query: event.target.value } : { contentQuery: event.target.value })} placeholder={state.mode === 'names' ? t('explorer.searchNames', 'Search file names') : t('explorer.searchContents', 'Search file contents')} className="h-7 min-w-0 flex-1 bg-transparent text-xs outline-none" />{searching && <Loader2 size={13} className="animate-spin" />}{state.mode === 'contents' && <button aria-label={t('explorer.searchOptions', 'Search Options')} onClick={() => setFilters(value => !value)}><Ellipsis size={14} /></button>}</div>
       {state.mode === 'contents' && filters && <div className="space-y-1 text-[11px]"><div className="flex gap-3">{(['caseSensitive', 'wholeWord', 'regex'] as const).map(key => <label key={key} className="flex items-center gap-1"><input type="checkbox" checked={state[key]} onChange={event => update({ [key]: event.target.checked })} />{key === 'caseSensitive' ? 'Aa' : key === 'wholeWord' ? 'Ab' : '.*'}</label>)}</div><input aria-label="Include files" placeholder="Include: src/**" value={state.include} onChange={event => update({ include: event.target.value })} className="w-full rounded bg-[#262626] px-2 py-1 outline-none" /><input aria-label="Exclude files" placeholder="Exclude: **/vendor/**" value={state.exclude} onChange={event => update({ exclude: event.target.value })} className="w-full rounded bg-[#262626] px-2 py-1 outline-none" /></div>}
-    </div>
+        </div>}
     {(error || searchError) && <div role="alert" className="shrink-0 border-b border-rose-500/20 px-2 py-2 text-[11px] text-rose-400">{error || String(searchError)}<button className="ml-2 underline" onClick={() => { setError(''); refresh(); }}>{t('common.retry', 'Retry')}</button></div>}
     {(selected.size > 1 || mobileSelect) && <div className="flex shrink-0 items-center gap-1 border-b border-white/10 px-2 py-1 text-[11px]"><span className="flex-1">{selected.size} {t('explorer.selected', 'selected')}</span><button className={buttonClass} aria-label={t('explorer.copy', 'Copy')} onClick={() => run(() => copy(selectedPaths()))}><Copy /></button><button className={buttonClass} aria-label={t('explorer.moveTo', 'Move to Folder')} onClick={() => run(() => move(selectedPaths()))}><MoveRight /></button><button className={buttonClass} aria-label={t('explorer.delete', 'Delete')} onClick={() => run(() => remove(selectedPaths()))}><Trash2 /></button><button onClick={() => { setMobileSelect(false); setSelected(new Set()); }}>×</button></div>}
     <div ref={scroll} role="tree" aria-label={t('explorer.files', 'Files')} aria-multiselectable="true" tabIndex={0} onKeyDown={onKeyDown} onContextMenu={event => openMenu(event, null)} onDragOver={event => dragOver(event)} onDrop={event => onDrop(event, '')} className="relative min-h-0 flex-1 overflow-auto outline-none [scrollbar-gutter:stable]">

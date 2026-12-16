@@ -6,10 +6,15 @@ import { api } from '../../api/client';
 import { TakoTooltip } from '../TakoTooltip';
 import { showConfirm } from '../AppDialog';
 import { useTranslation } from '../../i18n';
+import { checkState } from '../../utils/checkStatus';
+import { PullRequestDiscussion } from './PullRequestDiscussion';
 import { getErrorMessage } from '../../utils/errors';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  CircleDashed,
   CloudUpload,
   ExternalLink,
   GitCommitHorizontal,
@@ -17,10 +22,11 @@ import {
   GitPullRequestArrow,
   Loader2,
   RefreshCw,
+  Sparkles,
   XCircle,
 } from 'lucide-react';
 
-export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
+export const PullRequestPanel: React.FC<{ cwd?: string; onFixChecks?: (prompt: string) => void }> = ({ cwd, onFixChecks }) => {
   const { t } = useTranslation();
   const visible=useDocumentVisible();
   const active = useInspectorActive();
@@ -28,7 +34,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   const prQ = useQuery({
     queryKey: ['workspace-pr', cwd],
     queryFn: () => api.workspacePR(cwd),
-    enabled: !!cwd && visible,
+    enabled: !!cwd && visible && active,
     staleTime:15_000,refetchOnWindowFocus:true,refetchIntervalInBackground:false,
     refetchInterval: active ? 15000 : false,
   });
@@ -38,6 +44,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   }, [active, visible, cwd, qc]);
   const data = prQ.data;
   const [prTitle, setPrTitle] = useState('');
+  const [checksExpanded, setChecksExpanded] = useState(true);
   const [prBody, setPrBody] = useState('');
   const [prDraft, setPrDraft] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -143,6 +150,8 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
     );
   }
 
+  if (prQ.isError && !data) return <div role="alert" className="p-4 text-xs text-[#acacac] space-y-2"><p>{getErrorMessage(prQ.error)}</p><button className="underline" onClick={() => void prQ.refetch()}>{t('common.retry', 'Retry')}</button></div>;
+
   if (data && !data.is_git) {
     return (
       <div className="flex flex-col h-full bg-[#171717] select-none px-4 pt-6">
@@ -174,11 +183,11 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
 
   const pr = data?.pr;
   const checks = pr?.checks ?? [];
-  const passedChecks = checks.filter((c) => c.conclusion === 'SUCCESS').length;
-  const failedChecks = checks.filter(
-    (c) => c.conclusion === 'FAILURE' || c.conclusion === 'TIMED_OUT' || c.conclusion === 'CANCELLED',
-  ).length;
-  const pendingChecks = checks.length - passedChecks - failedChecks;
+  const passedChecks = checks.filter(c => checkState(c) === 'success').length;
+  const failedChecks = checks.filter(c => checkState(c) === 'failure').length;
+  const pendingChecks = checks.filter(c => checkState(c) === 'pending').length;
+  const cancelledChecks = checks.filter(c => checkState(c) === 'cancelled').length;
+
 
   const prStateBadge = (state: string, isDraft: boolean) => {
     if (isDraft) return 'bg-white/[0.08] text-[#acacac] border-white/[0.1]';
@@ -188,9 +197,9 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
   };
 
   return (
-    <div className="flex flex-col h-full bg-[#171717] select-none">
+    <div className="checks-panel flex flex-col h-full bg-[#171717] select-none">
       {/* Header */}
-      <div className="px-3 py-2.5 border-b border-white/[0.06] flex items-center justify-between gap-2 shrink-0">
+      <div className="px-3 py-3 border-b border-white/[0.07] flex items-center justify-between gap-2 shrink-0">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-[#f0f0f0]">
             <GitPullRequestArrow className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
@@ -218,6 +227,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
           <TakoTooltip content={t('common.refresh', 'Refresh')}>
             <button
               type="button"
+              aria-label={t('inspector.refreshChecks', 'Refresh checks')}
               onClick={() => prQ.refetch()}
               className="p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] cursor-pointer"
             >
@@ -227,7 +237,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3.5">
+      <div className="flex-1 min-h-0 overflow-y-auto">
         {actionError && (
           <div className="px-2.5 py-2 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11.5px] text-rose-300 flex items-start gap-2">
             <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
@@ -244,7 +254,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
         {pr ? (
           <>
             {/* Active PR Summary Card */}
-            <div className="p-2.5 rounded-lg bg-[#141414] border border-white/[0.07] space-y-2">
+            <div className="px-3 py-3 border-b border-white/[0.07] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span
                   className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide border ${prStateBadge(
@@ -293,43 +303,43 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
             </div>
 
             {/* CI Checks List */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between text-[10.5px] font-semibold uppercase tracking-wider text-[#acacac]">
-                <span>{t('inspector.ciChecks', 'Checks')} ({checks.length})</span>
+            <div>
+              <button type="button" aria-expanded={checksExpanded} aria-label={t('inspector.toggleChecks', 'Toggle checks')} onClick={() => setChecksExpanded(value => !value)} className="flex w-full items-center gap-2 border-b border-white/[0.07] px-3 py-2 text-[10px] text-[#acacac] hover:bg-white/[0.04]">
+                {checksExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                <span className="flex-1 text-left">{t('inspector.ciChecks', 'Checks')} ({checks.length})</span>
                 {checks.length > 0 && (
                   <span className="font-mono text-[10px] normal-case">
                     {failedChecks > 0
                       ? `${failedChecks} failed`
                       : pendingChecks > 0
                         ? `${pendingChecks} running`
-                        : `${passedChecks} passed`}
+                        : cancelledChecks > 0 ? `${cancelledChecks} cancelled` : `${passedChecks} passed`}
                   </span>
                 )}
-              </div>
-              {checks.length === 0 ? (
+              </button>
+              {checksExpanded && (checks.length === 0 ? (
                 <div className="text-[11.5px] text-[#737373] px-2.5 py-2 rounded-lg bg-[#141414] border border-white/[0.06]">
                   {t('inspector.noCiChecks', 'No CI checks reported for this pull request.')}
                 </div>
               ) : (
                 <div className="space-y-1">
                   {checks.map((chk, idx) => {
-                    const isPass = chk.conclusion === 'SUCCESS';
-                    const isFail =
-                      chk.conclusion === 'FAILURE' ||
-                      chk.conclusion === 'TIMED_OUT' ||
-                      chk.conclusion === 'CANCELLED';
+                    const state = checkState(chk);
+                    const isPass = state === 'success';
+                    const isFail = state === 'failure';
                     const rowContent = (
-                      <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#141414] hover:bg-white/[0.06] border border-white/[0.06] transition-colors">
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-white/[0.04] transition-colors">
                         <div className="flex items-center gap-2 min-w-0">
                           {isPass ? (
                             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                           ) : isFail ? (
                             <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                          ) : (
+                          ) : state === 'pending' ? (
                             <Loader2 className="w-3.5 h-3.5 text-amber-400 animate-spin shrink-0" />
-                          )}
+                          ) : <CircleDashed className="w-3.5 h-3.5 text-[#737373] shrink-0" />}
                           <div className="min-w-0">
                             <div className="text-xs text-[#e5e5e5] truncate">{chk.name}</div>
+                            <span className="text-[10px] text-[#737373]">{state === 'neutral' ? chk.conclusion.toLowerCase() || 'completed' : state}</span>
                             {chk.workflow && (
                               <div className="text-[10px] text-[#737373] truncate">{chk.workflow}</div>
                             )}
@@ -347,12 +357,14 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
                     );
                   })}
                 </div>
-              )}
+              ))}
             </div>
 
             {/* PR Actions */}
+            {onFixChecks && failedChecks > 0 && <button type="button" className="mx-3 my-2 flex items-center gap-2 rounded-md bg-white/[0.08] px-3 py-1.5 text-xs" onClick={() => onFixChecks(`Investigate and fix failing checks for pull request #${pr.number}: ${pr.url}\n${checks.filter(check => checkState(check) === 'failure').map(check => `${check.name}: ${check.details_url || check.conclusion}`).join('\n')}\nInspect the failure output, fix the cause, and run relevant checks. Do not merge or push without my instruction.`)}><Sparkles size={13}/>{t('inspector.fixChecksWithAI','Fix checks with AI')}</button>}
+            <PullRequestDiscussion key={`${cwd}:${pr.number}`} cwd={cwd} number={pr.number} canComment={Boolean(data?.gh_authenticated)} />
             {pr.state === 'OPEN' && !pr.is_draft && (
-              <div className="pt-1 flex flex-col gap-1.5">
+              <div className="p-3 border-t border-white/[0.07] flex flex-col gap-1.5">
                 <button
                   type="button"
                   disabled={submitting || pr.mergeable === 'CONFLICTING'}
@@ -367,7 +379,7 @@ export const PullRequestPanel: React.FC<{ cwd?: string }> = ({ cwd }) => {
           </>
         ) : (
           /* Feature branch with NO Pull Request yet */
-          <div className="space-y-3">
+          <div className="p-3 space-y-3">
             <div className="p-2.5 rounded-lg bg-[#141414] border border-white/[0.06] space-y-1">
               <div className="text-xs font-medium text-[#e5e5e5]">
                 {t('inspector.noPrYet', 'No pull request for this branch yet')}

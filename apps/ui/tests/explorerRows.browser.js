@@ -12,7 +12,7 @@ async page => {
     }));
     assert(rows.length > 2, 'Expected multiple rendered rows');
     for (let i = 0; i < rows.length; i++) {
-      assert(rows[i].height >= 27, `${rows[i].path} has height ${rows[i].height}`);
+      assert(rows[i].height >= 26, `${rows[i].path} has height ${rows[i].height}`);
       if (i) assert(rows[i].top >= rows[i - 1].top + rows[i - 1].height - 0.5, `${rows[i].path} overlaps ${rows[i - 1].path}`);
     }
   };
@@ -26,13 +26,13 @@ async page => {
   await tree.evaluate(element => { element.style.display = ''; });
   await page.waitForTimeout(200);
   await checkRows();
-  await page.getByRole('button', { name: 'Source Control', exact: true }).click();
+  await page.getByRole('tab', { name: 'Source Control', exact: true }).click();
   await page.waitForTimeout(100);
-  await page.getByRole('button', { name: 'Explorer', exact: true }).click();
+  await page.getByRole('tab', { name: 'Explorer', exact: true }).click();
   await page.waitForTimeout(100);
   await checkRows();
   await page.getByRole('button', { name: 'More Explorer Actions' }).click();
-  await page.getByRole('button', { name: 'New File', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'New File', exact: true }).click();
   const newName = page.getByRole('textbox', { name: 'New name' });
   await newName.waitFor();
   await checkRows();

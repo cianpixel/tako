@@ -24,7 +24,8 @@ const HistoryPanel = lazy(loadHistoryPanel);
 const ExplorerPanel = lazy(loadExplorerPanel);
 const PullRequestPanel = lazy(loadPullRequestPanel);
 const SourceControl = lazy(loadSourceControl);
-import { TakoTooltip } from './TakoTooltip';
+import { InspectorActivityBar, type InspectorBarPosition } from './inspector/InspectorActivityBar';
+import { checksState } from '../utils/checkStatus';
 
 export type RightInspectorTabId = 'explorer' | 'sessions' | 'source-control' | 'checks';
 
@@ -110,7 +111,7 @@ function loadTabOrder(): RightInspectorTabId[] {
     for (const id of DEFAULT_TAB_ORDER) {
       if (!valid.includes(id)) valid.push(id);
     }
-    return valid;
+    return [...new Set(valid)];
   } catch {
     return DEFAULT_TAB_ORDER;
   }
@@ -312,6 +313,9 @@ const SourceControlPanel: React.FC<SourceControlPanelProps> = props => <SourceCo
  * ============================================================================ */
 
 interface RightInspectorSidebarProps {
+  onFixChecks?: (prompt: string) => void;
+  activityBarPosition?: InspectorBarPosition;
+  onActivityBarPositionChange?: (position: InspectorBarPosition) => void;
   visible?: boolean;
   activeProjectId?: string;
   onOpenTerminal?: (cwd: string) => void;
@@ -342,6 +346,9 @@ interface RightInspectorSidebarProps {
 }
 
 export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
+  onFixChecks,
+  activityBarPosition = 'top',
+  onActivityBarPositionChange,
   visible = true,
   activeProjectId,
   onOpenTerminal,
@@ -366,6 +373,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   const [terminalExplorerCwd, setTerminalExplorerCwd] = useState<string>();
   const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState<RightInspectorTabId>(() => loadSavedTab());
+  const checksQ = useQuery({ queryKey: ['workspace-pr', activeWorktreePath], queryFn: () => api.workspacePR(activeWorktreePath), enabled: visible && Boolean(activeWorktreePath), staleTime: 15_000, refetchInterval: visible ? 30_000 : false, refetchIntervalInBackground: false });
+  const checkIndicator = checksState(checksQ.data?.pr?.checks || []);
   const [activatedTabs, setActivatedTabs] = useState(() => new Set<RightInspectorTabId>(visible ? [activeTab] : []));
   const activationReady = useStartupBackground(true, true);
   React.useEffect(() => {
@@ -380,7 +389,6 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   }, [activationReady]);
 
   const [tabOrder, setTabOrder] = useState<RightInspectorTabId[]>(() => loadTabOrder());
-  const [draggingTab, setDraggingTab] = useState<RightInspectorTabId | null>(null);
   const selectTab = (id: RightInspectorTabId) => {
     setActivatedTabs(previous => previous.has(id) ? previous : new Set([...previous, id]));
     setActiveTab(id);
@@ -407,7 +415,7 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
     const active = visible && activeTab === id;
     if (!active && !activatedTabs.has(id)) return null;
     return <InspectorActivityContext.Provider key={id} value={active}>
-      <div data-inspector-panel={id} aria-hidden={!active} inert={!active}
+      <div id={`inspector-panel-${id}`} role="tabpanel" aria-labelledby={`inspector-tab-${id}`} data-inspector-panel={id} aria-hidden={!active} inert={!active}
         className="flex-1 min-h-0 flex-col" style={{display: active ? 'flex' : 'none'}}>
         <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
           {children}
@@ -419,8 +427,8 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
   const reorderTabs = (sourceId: RightInspectorTabId, targetId: RightInspectorTabId) => {
     if (sourceId === targetId) return;
     setTabOrder((prev) => {
+      const idx = prev.indexOf(targetId);
       const next = prev.filter((id) => id !== sourceId);
-      const idx = next.indexOf(targetId);
       next.splice(idx >= 0 ? idx : next.length, 0, sourceId);
       try {
         localStorage.setItem(TAB_ORDER_KEY, JSON.stringify(next));
@@ -433,70 +441,36 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
 
   const tabMeta: Record<
     RightInspectorTabId,
-    { label: string; icon: React.ReactNode; badge?: number }
+    { label: string; icon: React.ReactNode; status?: 'success' | 'failure' | 'pending' | 'cancelled' }
   > = {
     explorer: {
       label: t('inspector.tabExplorer', 'Explorer'),
-      icon: <Files className="w-4 h-4" />,
+      icon: <Files />,
     },
     sessions: {
       label: t('inspector.tabAgents', 'Agents'),
-      icon: <AgentSessionHistoryIcon size={16} />,
+      icon: <AgentSessionHistoryIcon size={14} />,
     },
     'source-control': {
       label: t('inspector.tabSourceControl', 'Source Control'),
-      icon: <GitBranchIcon className="w-4 h-4" />,
+      icon: <GitBranchIcon />,
     },
     checks: {
       label: t('inspector.tabChecks', 'Checks'),
-      icon: <ListChecks className="w-4 h-4" />,
+      icon: <ListChecks />,
+      status: checkIndicator === 'neutral' ? undefined : checkIndicator,
     },
   };
 
+  const activityBar = <InspectorActivityBar items={tabOrder.map(id => ({ id, ...tabMeta[id] }))}
+    activeId={activeTab} position={activityBarPosition} onSelect={id => selectTab(id as RightInspectorTabId)}
+    onReorder={(source, target) => reorderTabs(source as RightInspectorTabId, target as RightInspectorTabId)}
+    onReset={() => { setTabOrder(DEFAULT_TAB_ORDER); localStorage.removeItem(TAB_ORDER_KEY); }}
+    onPositionChange={onActivityBarPositionChange} />;
   return (
-    <div className="flex-1 min-h-0 flex flex-col bg-[#171717] text-[#f0f0f0]">
-      {/* Top Activity Bar (4 sortable icon tabs + crisp bottom active indicator) */}
-      <div className="h-[36px] min-h-[36px] shrink-0 flex items-center px-1.5 border-b border-white/[0.07] bg-[#171717] select-none">
-        {tabOrder.map((id) => {
-          const meta = tabMeta[id];
-          const isActive = activeTab === id;
-          return (
-            <TakoTooltip key={id} content={meta.label}>
-              <button
-                type="button"
-                aria-label={meta.label}
-                aria-pressed={isActive}
-                draggable
-                onDragStart={() => setDraggingTab(id)}
-                onDragEnd={() => setDraggingTab(null)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  if (draggingTab && draggingTab !== id) {
-                    reorderTabs(draggingTab, id);
-                  }
-                  setDraggingTab(null);
-                }}
-                onClick={() => selectTab(id)}
-                className={`relative flex h-[36px] w-9 shrink-0 items-center justify-center transition-colors cursor-pointer ${isActive
-                    ? 'text-[#f0f0f0]'
-                    : 'text-[#acacac]/75 hover:text-[#f0f0f0]'
-                  } ${draggingTab === id ? 'opacity-40' : ''}`}
-              >
-                {meta.icon}
-                {meta.badge !== undefined && (
-                  <span className="absolute top-1 right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-white/[0.14] text-[#f0f0f0] text-[9px] font-semibold flex items-center justify-center leading-none">
-                    {meta.badge > 99 ? '99+' : meta.badge}
-                  </span>
-                )}
-                {isActive && (
-                  <span className="absolute bottom-0 left-2 right-2 h-[2px] rounded-full bg-[#f0f0f0]" />
-                )}
-              </button>
-            </TakoTooltip>
-          );
-        })}
-      </div>
+    <div className="right-inspector flex min-h-0 min-w-0 flex-1" data-activity-bar-position={activityBarPosition}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {activityBarPosition === 'top' ? activityBar : <div className="inspector-side-title">{tabMeta[activeTab].label}</div>}
 
       {/* Active Tab Panel */}
       <div className="flex-1 min-h-0 flex flex-col">
@@ -537,8 +511,10 @@ export const RightInspectorSidebar: React.FC<RightInspectorSidebarProps> = ({
             onOpenDiff={onOpenDiff}
           />
         ))}
-        {renderPanel('checks', <PullRequestPanel cwd={activeWorktreePath} />)}
+        {renderPanel('checks', <PullRequestPanel key={activeWorktreePath} cwd={activeWorktreePath} onFixChecks={onFixChecks} />)}
       </div>
+      </div>
+      {activityBarPosition === 'side' && activityBar}
     </div>
   );
 };

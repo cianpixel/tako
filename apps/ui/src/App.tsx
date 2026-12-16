@@ -31,6 +31,7 @@ import { QuickCommandsMenu } from './components/QuickCommandsMenu';
 const RightInspectorSidebar = lazy(loadRightInspectorSidebar);
 import { MobileRightDrawer } from './components/MobileRightDrawer';
 import { MobileSessionTabBar, type MobileTabItem } from './components/MobileSessionTabBar';
+import { loadInspectorBarPosition, type InspectorBarPosition } from './components/inspector/InspectorActivityBar';
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
@@ -168,8 +169,15 @@ export default function App() {
   });
   const [rightSidebarWidth, setRightSidebarWidth] = useState<number>(() => {
     const saved = Number(localStorage.getItem('tako_right_sidebar_width'));
-    return Number.isFinite(saved) && saved >= 240 && saved <= 640 ? saved : 320;
+    return Number.isFinite(saved) && saved >= 220 && saved <= 2000 ? saved : 280;
   });
+  const [inspectorBarPosition, setInspectorBarPosition] = useState<InspectorBarPosition>(loadInspectorBarPosition);
+  const [viewportWidth, setViewportWidth] = useState(() => innerWidth);
+  useEffect(() => { const resize = () => setViewportWidth(innerWidth); window.addEventListener('resize', resize); return () => window.removeEventListener('resize', resize); }, []);
+  const inspectorSideWidth = inspectorBarPosition === 'side' ? 40 : 0;
+  const maxInspectorWidth = Math.max(220, viewportWidth - 320 - (leftSidebarOpen ? leftSidebarWidth : 0) - railWidth - inspectorSideWidth);
+  const renderedInspectorWidth = Math.min(maxInspectorWidth, Math.max(220, rightSidebarWidth));
+  const changeInspectorWidth = (width: number) => { const next = Math.min(maxInspectorWidth, Math.max(220, width)); setRightSidebarWidth(next); localStorage.setItem('tako_right_sidebar_width', String(next)); };
   const [resizingSide, setResizingSide] = useState<'left' | 'right' | null>(null);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [mobileRightDrawerOpen, setMobileRightDrawerOpen] = useState(false);
@@ -442,9 +450,10 @@ export default function App() {
   const startResizeRight = useCallback((e: React.MouseEvent) => {
     e.preventDefault();
     setResizingSide('right');
-    let latest = rightSidebarWidth;
+    const startX = e.clientX;
+    let latest = renderedInspectorWidth;
     const onMove = (ev: MouseEvent) => {
-      latest = Math.max(240, Math.min(640, Math.round(window.innerWidth - ev.clientX)));
+      latest = Math.max(220, Math.min(maxInspectorWidth, Math.round(renderedInspectorWidth + startX - ev.clientX)));
       setRightSidebarWidth(latest);
     };
     const onUp = () => {
@@ -459,7 +468,7 @@ export default function App() {
     document.body.style.userSelect = 'none';
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
-  }, [rightSidebarWidth]);
+  }, [renderedInspectorWidth, maxInspectorWidth]);
 
   useEffect(() => {
     if (effectiveWorktreePath) {
@@ -1613,7 +1622,7 @@ export default function App() {
           );
         } else if (k === 'h') {
           e.preventDefault();
-          setRightSidebarOpen(true);
+          setRightSidebarOpen(value => !value);
         } else if (k === 'w' && activeTabId) {
           e.preventDefault();
           const tab = workspaceTabs.find((t) => t.id === activeTabId);
@@ -2019,14 +2028,16 @@ export default function App() {
           </div>
         </div>
 
+        {!rightSidebarOpen && desktopLayout && !railPage && <TakoTooltip content={t('app.openRightInspector', 'Open Right Inspector')}><button type="button" aria-label={t('app.openRightInspector', 'Open Right Inspector')} className="flex h-9 w-9 shrink-0 items-center justify-center text-[#acacac] hover:bg-white/[0.05] hover:text-white" onClick={() => setRightSidebarOpen(true)}><SidebarToggleIcon side="right" size={16} /></button></TakoTooltip>}
         {/* Right Header Section matching Right Inspector Sidebar width so the vertical divider extends cleanly to the top */}
         {rightSidebarOpen && desktopLayout && !railPage && (
           <div
-            style={{ width: rightSidebarWidth }}
+            style={{ width: renderedInspectorWidth + inspectorSideWidth }}
             className="hidden md:flex shrink-0 h-full items-center justify-end gap-0.5 px-2 border-l border-white/[0.07] bg-[#171717] shadow-[inset_0_-1px_0_rgba(255,255,255,0.07)]"
           >
             <TakoTooltip content={t('app.hideRightInspector', 'Hide Right Inspector')}>
               <button
+                aria-label={t('app.hideRightInspector', 'Hide Right Inspector')}
                 onClick={() => setRightSidebarOpen(false)}
                 className="inline-flex items-center justify-center px-1.5 py-1 rounded-[4px] text-[#acacac] hover:text-[#f0f0f0] hover:bg-[#353535] transition-colors cursor-pointer"
               >
@@ -2443,14 +2454,28 @@ export default function App() {
         {/* Column 3: Tako-Style Right Inspector Sidebar (Agent Session History, Accounts, Mobile Remote) */}
         {desktopLayout && (rightSidebarOpen || inspectorReady) && (
           <aside
-            style={{ width: rightSidebarWidth, display: rightSidebarOpen ? 'flex' : 'none' }}
+            style={{ width: renderedInspectorWidth + inspectorSideWidth, display: rightSidebarOpen ? 'flex' : 'none' }}
+            aria-label={t('inspector.workspaceInspector', 'Workspace inspector')}
             aria-hidden={!rightSidebarOpen}
             inert={!rightSidebarOpen}
             className="relative hidden md:flex md:shrink-0 border-l border-white/[0.07] bg-[#171717] flex-col min-h-0"
           >
             <div
               onMouseDown={startResizeRight}
-              onDoubleClick={() => setRightSidebarWidth(320)}
+              onDoubleClick={() => changeInspectorWidth(280)}
+              role="separator"
+              tabIndex={0}
+              aria-label={t('inspector.resizeSidebar', 'Resize sidebar')}
+              aria-orientation="vertical"
+              aria-valuemin={220}
+              aria-valuemax={maxInspectorWidth}
+              aria-valuenow={Math.round(renderedInspectorWidth)}
+              aria-valuetext={`${Math.round(renderedInspectorWidth)}px`}
+              onKeyDown={event => {
+                const step = event.shiftKey ? 64 : 16;
+                const next = event.key === 'ArrowLeft' ? renderedInspectorWidth + step : event.key === 'ArrowRight' ? renderedInspectorWidth - step : event.key === 'Home' ? 220 : event.key === 'End' ? maxInspectorWidth : null;
+                if (next !== null) { event.preventDefault(); changeInspectorWidth(next); }
+              }}
               title={t('app.resizeSidebarTooltip', 'Drag to resize (Double-click to reset)')}
               className={`hidden md:block absolute top-0 -left-1 w-2 h-full cursor-col-resize z-30 transition-colors ${
                 resizingSide === 'right' ? 'bg-white/25' : 'hover:bg-white/15'
@@ -2458,6 +2483,9 @@ export default function App() {
             />
             <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
             <RightInspectorSidebar
+              onFixChecks={prompt => openWorkspaceSurface('chat', { prompt })}
+              activityBarPosition={inspectorBarPosition}
+              onActivityBarPositionChange={position => { setInspectorBarPosition(position); localStorage.setItem('tako_right_inspector_position_v1', position); }}
               visible={rightSidebarOpen}
               activeProjectId={activeProjectId}
               onOpenTerminal={(cwd) => { void handleNewTerminal(undefined, undefined, false, cwd); }}
@@ -2497,6 +2525,7 @@ export default function App() {
       >
         <Suspense fallback={<div role="status" className="m-auto text-xs text-[#acacac]">{t('common.loading', 'Loading...')}</div>}>
         <RightInspectorSidebar
+          onFixChecks={prompt => { setMobileRightDrawerOpen(false); openWorkspaceSurface('chat', { prompt }); }}
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
           terminalFolderRequest={terminalFolderRequest}

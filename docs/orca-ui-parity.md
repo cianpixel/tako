@@ -56,3 +56,18 @@ Validation:
 - Screenshots: `screenshots/orca-expansion/`.
 
 Parity limits: no pixel-overlay measurement against a running Orca window at identical DPI/data, and no interaction test of the newly added windows inside a real WebView2 session. This is not a claim of complete product-wide Orca parity. Cross-origin browser navigation inside an embedded page is subject to browser sandbox restrictions.
+
+## Right sidebar alignment
+
+Compared the Orca right sidebar activity bar, panel card, resize handle, file explorer toolbar/rows, Agents header, and Checks presentation directly against `C:/Users/TiMi/Desktop/orca/src/renderer/src/components/right-sidebar`.
+
+- Replaced the underline-style activity buttons with 28px selected pills in 36px hit areas; native desktop uses Orca's 40px panel strip. Added Top/Side positioning, context-menu moves/reset, drag reorder, arrow/Home/End navigation, keyboard reorder, measured overflow and saved preferences.
+- Width defaults to 280px with a 220px minimum and a viewport-dependent maximum reserving 320px for the center. Mouse resize, 16px/64px keyboard steps, Home/End and double-click reset persist the width. Closing the inspector leaves a visible reopen button; Ctrl+Shift+H toggles it.
+- Explorer uses a 28px toolbar, collapsible search, floating More menu, 26px desktop rows, Orca indentation and file-type icons. Undo/Redo moved into More. File operations, keyboard navigation and state retention use the existing implementation.
+- Agents retains session filters, groups, resume and history; the account selector moved into view options to match the reference header structure.
+- Checks uses flat summary/list sections, collapsible checks, correct success/failure/pending/cancelled/neutral handling and a status dot. Added Markdown PR conversation/reviews, a comment composer backed by GitHub CLI, and a failing-check action opening a chat draft with the failure context.
+- PR comment requests have size/number/NUL validation, workspace path validation, command argument separation and existing CLI timeout handling. No real PR comments were posted during verification.
+
+Validation: TypeScript and targeted Go/Node tests pass. Headless Chrome journeys pass for all four panels, search/menu, position/reorder/resize persistence, keyboard navigation, conversation read/post with fixture data, 375px drawer/overflow, Explorer row geometry, Source Control comparison recovery and retained inactive panel state. Screenshots are under `screenshots/orca-right-sidebar/`; review binary is `output/orca-right-sidebar/tako.exe`.
+
+Limits: source-based alignment has not been measured by pixel overlay against a running Orca at identical DPI. Orca plugin panels, SSH port forwarding, folder-workspace attachment views and full inline review-thread editing/resolution are not implemented by this change. Conversation supports PR timeline comments and textual reviews; inline code threads still open through GitHub. Native desktop behavior is build-verified; browser journeys use fixtures rather than a live WebView2 session.

@@ -1113,7 +1113,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   return (
     <div className="@container/ai-vault flex flex-col h-full bg-[#171717] text-[#f0f0f0] select-none">
       {/* Header Controls */}
-      <div className="px-2.5 py-2 border-b border-white/[0.06] space-y-2 shrink-0">
+      <div className="px-3 py-2 border-b border-white/[0.06] space-y-2 shrink-0">
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             <div className="truncate text-xs font-semibold text-[#f0f0f0]">
@@ -1190,6 +1190,23 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
               </TakoTooltip>
               {viewMenuOpen && (
                 <div className="absolute right-0 top-7 z-40 w-56 rounded-[10px] p-[6px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
+        {/* Account Filter Dropdown (All accounts) */}
+        <TakoSelect
+          value={accountFilter}
+          onChange={setAccountFilter}
+          className="w-full"
+          options={[
+            { value: '', label: t('history.allAccounts', 'All accounts') },
+            ...accounts.map((acc) => {
+              const label =
+                acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
+                  ? acc.email
+                  : acc.display_name;
+              return { value: acc.id, label: `${label} (${acc.provider})` };
+            }),
+          ]}
+        />
+                  <div className="my-1 h-px bg-white/10" />
                   {/* Agents Multi-Select Header */}
                   <div className="flex items-center justify-between px-2 py-1">
                     <span className="text-[11px] font-semibold text-[#acacac]">
@@ -1319,6 +1336,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
             <TakoTooltip content={t('history.refreshTooltip', 'Refresh Session History')}>
               <button
                 type="button"
+                aria-label={t('history.refreshTooltip', 'Refresh Session History')}
                 onClick={handleRescan}
                 className="flex size-6 items-center justify-center rounded-md text-[#e5e5e5] hover:text-white hover:bg-white/[0.08] cursor-pointer"
               >
@@ -1380,22 +1398,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           )}
         </div>
 
-        {/* Account Filter Dropdown (All accounts) */}
-        <TakoSelect
-          value={accountFilter}
-          onChange={setAccountFilter}
-          className="w-full"
-          options={[
-            { value: '', label: t('history.allAccounts', 'All accounts') },
-            ...accounts.map((acc) => {
-              const label =
-                acc.email && (/^[0-9a-f]{12,64}$/i.test(acc.display_name) || acc.display_name === 'Codex Default')
-                  ? acc.email
-                  : acc.display_name;
-              return { value: acc.id, label: `${label} (${acc.provider})` };
-            }),
-          ]}
-        />
+
       </div>
 
       {/* History Refreshed Status Banner (✓ History refreshed | Just now v) */}
