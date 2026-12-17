@@ -1,3 +1,4 @@
+import {RetainedOverlay} from './overlays/RadixOverlays';
 import React, { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, type Project, type WorktreeSettings, type WorktreePathOverride } from '../api/client';
@@ -301,7 +302,7 @@ function WorktreeDirectoryInput({
           </button>
         )}
       </div>
-      <FolderPickerModal
+      <RetainedOverlay>{(browse) && <FolderPickerModal
         open={browse}
         initialPath={value || undefined}
         onClose={() => setBrowse(false)}
@@ -310,7 +311,7 @@ function WorktreeDirectoryInput({
           editing.current = false;
           commit(path);
         }}
-      />
+      />}</RetainedOverlay>
     </>
   );
 }

@@ -1,5 +1,6 @@
+import {menuTrigger} from './overlays/RadixOverlays';
+import { MenuSurface, ModalSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
@@ -86,53 +87,9 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
   const popoverRef = useRef<HTMLDivElement>(null);
   const ctxMenuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!paneActions || !menuOpen) return;
-    const frame = requestAnimationFrame(() => popoverRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus());
-    return () => cancelAnimationFrame(frame);
-  }, [paneActions, menuOpen]);
 
-  useEffect(() => {
-    if (!menuOpen && !ctxMenu) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (ctxMenu && ctxMenuRef.current && !ctxMenuRef.current.contains(target)) {
-        setCtxMenu(null);
-      }
-      if (
-        menuOpen &&
-        containerRef.current &&
-        !containerRef.current.contains(target) &&
-        (!popoverRef.current || !popoverRef.current.contains(target)) &&
-        (!ctxMenuRef.current || !ctxMenuRef.current.contains(target))
-      ) {
-        setMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setCtxMenu(null);
-        setMenuOpen(false);
-        if (paneActions) containerRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
-      }
-    };
-    const onResize = () => {
-      if (menuOpen && containerRef.current) {
-        const rect = containerRef.current.getBoundingClientRect();
-        const width = 320;
-        const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
-        setMenuPos({ top: rect.bottom + 6, left });
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('resize', onResize);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [menuOpen, ctxMenu]);
+
+
 
   const visibleCommands = useMemo(() => {
     return commands.filter(
@@ -307,13 +264,13 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               aria-label={t('app.paneActions', 'Pane Actions')}
               aria-haspopup="menu"
               aria-expanded={menuOpen}
-              onClick={() => {
+              {...menuTrigger(() => {
                 const rect = containerRef.current!.getBoundingClientRect();
                 const width = visibleCommands.length ? 320 : 224;
                 setMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.right - width) });
                 setQuery('');
                 setMenuOpen((value) => !value);
-              }}
+              })}
               className="flex size-6 items-center justify-center rounded-md text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0] cursor-pointer"
             ><Ellipsis className="size-4" /></button>
           </TakoTooltip>
@@ -360,7 +317,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
             <TakoTooltip content={t('quickCommands.moreTooltip', 'Quick commands')}>
               <button
                 type="button"
-                onClick={() => {
+                {...menuTrigger(() => {
                   setQuery('');
                   setMenuOpen((v) => {
                     const next = !v;
@@ -372,7 +329,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                     }
                     return next;
                   });
-                }}
+                })}
                 className={`inline-flex h-6 items-center justify-center rounded-r-md border-l border-white/[0.08] px-1.5 text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] transition-colors cursor-pointer ${
                   menuOpen ? 'bg-white/[0.1] text-[#f0f0f0]' : ''
                 }`}
@@ -385,24 +342,9 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
       </div>
 
       {/* Quick Commands Popover Menu (Portaled so header overflow-hidden never clips it) */}
-      {menuOpen &&
+      <RetainedOverlay>{menuOpen &&
         menuPos &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            role="menu"
-            aria-label={paneActions ? t('app.paneActions', 'Pane Actions') : t('quickCommands.moreTooltip', 'Quick commands')}
-            onKeyDown={(event) => {
-              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) || event.target instanceof HTMLInputElement) return;
-              event.preventDefault();
-              const items = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]')];
-              const index = items.indexOf(document.activeElement as HTMLElement);
-              const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-              items[next]?.focus();
-            }}
-            style={{ position: 'fixed', top: menuPos.top, left: menuPos.left }}
-            className={`z-[90] ${paneActions && !visibleCommands.length ? 'w-56' : 'w-80'} rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5]`}
-          >
+        <MenuSurface ref={popoverRef} role="menu" aria-label={paneActions ? t('app.paneActions', 'Pane Actions') : t('quickCommands.moreTooltip', 'Quick commands')} style={{ position: 'fixed', top: menuPos.top, left: menuPos.left }} className={`z-[90] ${paneActions && !visibleCommands.length ? 'w-56' : 'w-80'} rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5]`} onClose={()=>setMenuOpen(false)} anchor={containerRef.current?.querySelector("button")} sideOffset={4}>
             {visibleCommands.length > 1 && (
               <div className="flex h-7 items-center gap-1.5 rounded-md border border-white/[0.09] bg-[#171717] px-2 mb-1.5">
                 <Search className="size-3 text-[#737373] shrink-0" />
@@ -466,18 +408,11 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                 <X className="size-4" />{t('app.closeSplitPane', 'Close split pane')}
               </button>
             </>}
-          </div>,
-          document.body,
-        )}
+          </MenuSurface>}</RetainedOverlay>
 
       {/* Right-click Context Menu for Quick Command Item */}
-      {ctxMenu &&
-        createPortal(
-          <div
-            ref={ctxMenuRef}
-            style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
-            className="z-[96] w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5"
-          >
+      <RetainedOverlay>{ctxMenu &&
+        <MenuSurface ref={ctxMenuRef} style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }} className="z-[96] w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setCtxMenu(null)} point={{x:ctxMenu.x,y:ctxMenu.y}} sideOffset={0}>
             <button
               type="button"
               onClick={() => {
@@ -527,17 +462,11 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
               <Trash2 className="size-3" />
               <span>{t('common.delete', 'Delete')}</span>
             </button>
-          </div>,
-          document.body,
-        )}
+          </MenuSurface>}</RetainedOverlay>
 
       {/* Add / Edit Quick Command Dialog */}
-      {dialogOpen &&
-        createPortal(
-          <div
-            className="fixed inset-0 z-[95] flex items-center justify-center tako-backdrop p-4"
-            onClick={() => setDialogOpen(false)}
-          >
+      <RetainedOverlay>{dialogOpen &&
+        <ModalSurface className="fixed inset-0 z-[95] flex items-center justify-center tako-backdrop p-4" onClose={() => setDialogOpen(false)}>
             <div
               className="w-full max-w-md rounded-xl tako-dialog overflow-hidden"
               onClick={(e) => e.stopPropagation()}
@@ -637,9 +566,7 @@ export const QuickCommandsMenu: React.FC<QuickCommandsMenuProps> = ({
                 </div>
               </form>
             </div>
-          </div>,
-          document.body,
-        )}
+          </ModalSurface>}</RetainedOverlay>
     </>
   );
 };

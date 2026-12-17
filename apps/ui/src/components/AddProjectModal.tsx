@@ -1,3 +1,5 @@
+import {RetainedOverlay} from './overlays/RadixOverlays';
+import { ModalSurface } from './overlays/RadixOverlays';
 import React, { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -231,18 +233,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
   }, [request?.id]);
 
   // Escape key handler
-  useEffect(() => {
-    if (!request || folderPickerTarget) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isCloning && !isCreating && !isImporting) {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [request, folderPickerTarget, isCloning, isCreating, isImporting, onClose]);
+
 
   const pickDirectory = async (
     target: 'browse-project' | 'clone-dest' | 'create-parent',
@@ -429,12 +420,9 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
 
   return (
     <>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4 select-none"
-        onClick={() => {
+      <ModalSurface busy={isCloning || isCreating || isImporting} suspended={!!folderPickerTarget} className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4 select-none" onClose={() => {
           if (!isCloning && !isCreating && !isImporting) onClose();
-        }}
-      >
+        }}>
         <div
           className="relative w-full max-w-lg rounded-[10px] tako-dialog p-6 text-xs text-[#f0f0f0] space-y-4 overflow-hidden"
           onClick={(e) => e.stopPropagation()}
@@ -1125,10 +1113,10 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             </div>
           )}
         </div>
-      </div>
+      </ModalSurface>
 
       {/* Fallback In-App Folder Picker Modal if native Win32 picker is unavailable (e.g. on Mobile Remote) */}
-      <FolderPickerModal
+      <RetainedOverlay>{(folderPickerTarget !== null) && <FolderPickerModal
         open={folderPickerTarget !== null}
         title={
           folderPickerTarget === 'clone-dest'
@@ -1159,7 +1147,7 @@ export const AddProjectModal: React.FC<AddProjectModalProps> = ({
             setCreateError(null);
           }
         }}
-      />
+      />}</RetainedOverlay>
     </>
   );
 };

@@ -1,3 +1,4 @@
+import { RetainedOverlay, MenuSurface, PopoverSurface } from './overlays/RadixOverlays';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { markTerminalReady } from '../utils/startup';
 import { Terminal, type IMarker } from '@xterm/xterm';
@@ -1975,28 +1976,10 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     sendCtrlV: pasteLocalClipboardImage,
   };
 
-  useEffect(() => {
-    if (!termContextMenu) return;
-    const close = () => setTermContextMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setTermContextMenu(null); termRef.current?.focus(); }
-    };
-    window.addEventListener('mousedown', close);
-    window.addEventListener('keydown', onKey, true);
-    return () => {
-      window.removeEventListener('mousedown', close);
-      window.removeEventListener('keydown', onKey, true);
-    };
-  }, [termContextMenu]);
+
 
   const contextMenuRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = contextMenuRef.current;
-    if (!el || !termContextMenu) return;
-    el.style.left = `${Math.max(10, Math.min(termContextMenu.x, innerWidth - el.offsetWidth - 10))}px`;
-    el.style.top = `${Math.max(10, Math.min(termContextMenu.y, innerHeight - el.offsetHeight - 28))}px`;
-    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [termContextMenu]);
+
 
   const handleMobilePaste = async () => {
     await pasteFromClipboard();
@@ -2046,7 +2029,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       data-terminal-align={clientDeviceRef.current === 'desktop' && (role === 'viewer' || controllerDevice === 'mobile' || heldAtPhoneFit) ? 'left' : undefined}
       style={{ display: active ? 'flex' : 'none' }}
     >
-      {linkRequest && <TerminalLinkMenu key={`${linkRequest.link.target}:${linkRequest.x}:${linkRequest.y}`} request={linkRequest} onClose={() => setLinkRequest(null)} onOpenFile={onOpenFile} onOpenFolder={onOpenFolder} focusTerminal={() => termRef.current?.focus()} />}
+      <RetainedOverlay>{linkRequest && <TerminalLinkMenu key={`${linkRequest.link.target}:${linkRequest.x}:${linkRequest.y}`} request={linkRequest} onClose={() => setLinkRequest(null)} onOpenFile={onOpenFile} onOpenFolder={onOpenFolder} focusTerminal={() => termRef.current?.focus()} />}</RetainedOverlay>
       {role === 'viewer' && !showMobileDriverOverlay && connState !== 'exited' && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b border-white/[0.07] bg-[#171717] px-2 text-xs">
           <div className="flex min-h-8 items-center gap-1.5 pl-1 text-[#d4d4d4]">
@@ -2174,15 +2157,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             <span className="truncate">{attachStatus.text}</span>
           </div>
         )}
-        {termContextMenu && (
-          <div
-            ref={contextMenuRef}
-            role="menu"
-            aria-label="Terminal actions"
-            style={{ top: termContextMenu.y, left: termContextMenu.x }}
-            onMouseDown={(e) => e.stopPropagation()}
-            className="fixed z-50 w-44 rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5] space-y-0.5"
-          >
+        <RetainedOverlay>{termContextMenu && (
+          <MenuSurface ref={contextMenuRef} role="menu" aria-label="Terminal actions" style={{ top: termContextMenu.y, left: termContextMenu.x }} onMouseDown={(e) => e.stopPropagation()} className="fixed z-50 w-44 rounded-[10px] p-1 tako-menu text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setTermContextMenu(null)} point={{x:termContextMenu.x,y:termContextMenu.y}} sideOffset={0}>
             <button
               type="button"
               disabled={!termContextMenu.hasSelection}
@@ -2242,8 +2218,8 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
             {onRename && <button type="button" onClick={() => {setTermContextMenu(null);onRename();}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Rename Terminal</button>}
             {onSplit && <><div className="-mx-1 my-1 h-px bg-white/10" /><button type="button" onClick={() => {setTermContextMenu(null);onSplit('vertical');}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Split Terminal Right</button><button type="button" onClick={() => {setTermContextMenu(null);onSplit('horizontal');}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Split Terminal Down</button></>}
             <button type="button" onClick={() => {void navigator.clipboard.writeText(terminalId).catch(error => showAttachNotice('err', String(error)));setTermContextMenu(null);}} className="w-full rounded-md px-2.5 py-1.5 text-left hover:bg-white/14">Copy Terminal ID</button>
-          </div>
-        )}
+          </MenuSurface>
+        )}</RetainedOverlay>
         {showScrollBottom && (
           <button
             type="button"

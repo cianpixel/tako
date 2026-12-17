@@ -1,3 +1,4 @@
+import {HubOverlayPresence} from './HubOverlayPresence';
 import { HubRelaySettingsDialog } from './HubRelaySettingsDialog';
 import { HubPortalLayout } from './HubPortalLayout';
 import { HubCatalog } from './HubCatalog';
@@ -646,7 +647,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
         )}
       </HubPortalLayout>
 
-      {hostEdit && (
+      <HubOverlayPresence>{hostEdit && (
         <HubPortalDialog
           variant={hostEdit.kind === 'remove' ? 'confirm' : 'form'}
           title={hostEdit.kind === 'rename' ? 'Rename computer' : `Remove "${hostEdit.host.name}"?`}
@@ -699,9 +700,9 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
             </p>
           )}
         </HubPortalDialog>
-      )}
+      )}</HubOverlayPresence>
 
-      {loginModalOpen && (
+      <HubOverlayPresence>{loginModalOpen && (
         <HubPortalDialog
           title={pendingLinkCode ? 'Sign in to approve computer' : 'Sign in to Tako Hub'}
           description="Access computers linked to your Hub account."
@@ -766,9 +767,9 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
             Your QR-paired computers stay available when you sign in.
           </p>
         </HubPortalDialog>
-      )}
+      )}</HubOverlayPresence>
 
-      {credModalOpen && user && (
+      <HubOverlayPresence>{credModalOpen && user && (
         <HubPortalDialog
           title="Account security"
           description="Update your Hub username or password."
@@ -837,7 +838,7 @@ export const HubPortalScreen: React.FC<HubPortalScreenProps> = ({ p2pState }) =>
             />
           )}
         </HubPortalDialog>
-      )}
+      )}</HubOverlayPresence>
 
       {relaySettingsOpen && isAdmin && (
         <HubRelaySettingsDialog

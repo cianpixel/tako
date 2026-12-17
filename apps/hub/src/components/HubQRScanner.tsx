@@ -1,8 +1,11 @@
+import {HubOverlayPresence} from './HubOverlayPresence';
 import React, { useEffect, useRef, useState } from 'react';
 import { HubPortalDialog } from './HubPortalDialog';
-import { lockHubBackground } from './hubModalFocus';
+import * as ScanDialog from 'radix-ui/dialog';
+import {lockHubBackground} from './hubModalFocus';
 import { CameraOff, Check, ChevronLeft, CircleAlert, Clipboard, Loader2, RefreshCw } from 'lucide-react';
 import type { HubHostInfo } from '@tako/remote/hubStore';
+import { nativePrimaryCamera, preferredQRCamera } from './qrCamera';
 
 export function HubQRScanner({
   onClose,
@@ -96,34 +99,7 @@ export function HubQRScanner({
   const pasteRef = useRef(false);
   pasteRef.current = pasteOpen;
   const back = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const releaseBackground = lockHubBackground();
-    const previous = document.activeElement as HTMLElement | null;
-    back.current?.focus({ preventScroll: true });
-    const key = (event: KeyboardEvent) => {
-      if (pasteRef.current) return;
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        onClose();
-      }
-      if (event.key === 'Tab') {
-        const buttons = Array.from(
-          document.querySelectorAll<HTMLButtonElement>('.hub-scan-screen button:not(:disabled)'),
-        );
-        const target = event.shiftKey ? buttons.at(-1) : buttons[0];
-        if (document.activeElement === (event.shiftKey ? buttons[0] : buttons.at(-1))) {
-          event.preventDefault();
-          target?.focus();
-        }
-      }
-    };
-    document.addEventListener('keydown', key);
-    return () => {
-      document.removeEventListener('keydown', key);
-      releaseBackground();
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, [onClose]);
+  useEffect(()=>lockHubBackground(),[]);
   useEffect(() => {
     if (pasteOpen || phase !== 'scanning') return;
     let stopped = false;
@@ -148,17 +124,39 @@ export function HubQRScanner({
           stop();
           return;
         }
-        const track = stream.getVideoTracks()[0];
-        if (track && typeof track.getCapabilities === 'function') {
-          const capabilities = track.getCapabilities() as MediaTrackCapabilities & { zoom?: { min: number } };
-          if (capabilities.zoom && Number.isFinite(capabilities.zoom.min)) {
-            try { await track.applyConstraints({ advanced: [{ zoom: capabilities.zoom.min } as MediaTrackConstraintSet] }); } catch { /* Zoom may be unavailable in this WebView. */ }
+        let devices: MediaDeviceInfo[] = [];
+        try {
+          // Labels become available only after camera permission is granted.
+          devices = (await navigator.mediaDevices.enumerateDevices()).filter(
+            (device) => device.kind === 'videoinput' && device.deviceId,
+          );
+        } catch { /* Keep the default stream when device discovery is unavailable. */ }
+        if (stopped || document.hidden) { stop(); return; }
+        setCameras(devices);
+        if (!cameraId) {
+          const preferred = preferredQRCamera(devices, nativePrimaryCamera());
+          const currentId = stream.getVideoTracks()[0]?.getSettings().deviceId;
+          if (preferred && preferred.deviceId !== currentId) {
+            // Release the first lens before opening another one on Android.
+            stop();
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: preferred.deviceId }, width: { ideal: 1280 } } });
+            } catch (failure) {
+              if (stopped) return;
+              if (failure instanceof DOMException && failure.name === 'NotAllowedError') throw failure;
+              stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } } });
+            }
+            if (stopped || document.hidden) { stop(); return; }
           }
         }
-        try {
-          const devices = await navigator.mediaDevices.enumerateDevices();
-          if (!stopped) setCameras(devices.filter((device) => device.kind === 'videoinput' && device.deviceId));
-        } catch { /* The default camera remains usable. */ }
+        const track = stream.getVideoTracks()[0];
+        if (track && typeof track.getCapabilities === 'function') {
+          const capabilities = track.getCapabilities() as MediaTrackCapabilities & { zoom?: { min: number; max: number } };
+          if (capabilities.zoom && Number.isFinite(capabilities.zoom.min) && Number.isFinite(capabilities.zoom.max)) {
+            const zoom = Math.max(capabilities.zoom.min, Math.min(1, capabilities.zoom.max));
+            try { await track.applyConstraints({ advanced: [{ zoom } as MediaTrackConstraintSet] }); } catch { /* Zoom may be unavailable in this WebView. */ }
+          }
+        }
         const element = video.current!;
         element.srcObject = stream;
         await element.play();
@@ -220,6 +218,7 @@ export function HubQRScanner({
   }, [attempt, cameraId, onClose, pasteOpen, phase]);
   return (
     <>
+      <ScanDialog.Root open modal={!pasteOpen} onOpenChange={next=>{if(!next&&!pasteOpen)onClose();}}><ScanDialog.Portal container={document.querySelector<HTMLElement>('.hub-portal') || document.body}><ScanDialog.Content asChild aria-describedby={undefined} onOpenAutoFocus={event=>{event.preventDefault();back.current?.focus();}} onEscapeKeyDown={event=>{if(pasteOpen)event.preventDefault();}} onInteractOutside={event=>event.preventDefault()}>
       <section
         className="hub-scan-screen"
         role="dialog"
@@ -228,6 +227,7 @@ export function HubQRScanner({
         inert={pasteOpen}
       aria-hidden={pasteOpen || undefined}
       >
+        <ScanDialog.Title className="sr-only">Scan pairing code</ScanDialog.Title>
         <div className="hub-scan-content">
           <header className="hub-scan-navbar">
             <button
@@ -320,8 +320,8 @@ export function HubQRScanner({
             </div>
           )}
         </div>
-      </section>
-      {pasteOpen && (
+      </section></ScanDialog.Content></ScanDialog.Portal></ScanDialog.Root>
+      <HubOverlayPresence>{pasteOpen && (
         <div className="hub-paste-layer">
           <HubPortalDialog
             layerClassName="hub-paste-dialog"
@@ -356,7 +356,7 @@ export function HubQRScanner({
             />
           </HubPortalDialog>
         </div>
-      )}
+      )}</HubOverlayPresence>
     </>
   );
 }

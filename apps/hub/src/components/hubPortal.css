@@ -1832,3 +1832,16 @@
 @media (min-width: 900px) {
   .hub-link-card { max-width: 720px; }
 }
+
+@keyframes hub-dialog-fade-in { from {opacity:0;} }
+@keyframes hub-dialog-fade-out { to {opacity:0;} }
+@keyframes hub-dialog-sheet-out { to {transform:translateY(100%);} }
+.hub-modal-backdrop[data-state=open] { animation:hub-dialog-fade-in 200ms ease; }
+.hub-modal-backdrop[data-state=closed] { animation:hub-dialog-fade-out 300ms ease;pointer-events:none; }
+.hub-modal[data-state=open] { animation:hub-sheet-enter 480ms cubic-bezier(.32,.72,0,1); }
+.hub-modal[data-state=closed] { animation:hub-dialog-sheet-out 300ms cubic-bezier(.32,.72,0,1);pointer-events:none; }
+@media (min-width:700px) {
+  .hub-modal[data-state=open] { animation:hub-dialog-fade-in 200ms ease; }
+  .hub-modal[data-state=closed] { animation:hub-dialog-fade-out 200ms ease; }
+}
+@media (prefers-reduced-motion:reduce) { .hub-modal,.hub-modal-backdrop {animation:none!important;} }

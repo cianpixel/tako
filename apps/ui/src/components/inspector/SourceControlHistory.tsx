@@ -1,3 +1,4 @@
+import { RetainedOverlay } from '../overlays/RadixOverlays';
 import React, { useMemo, useRef, useState } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
@@ -55,10 +56,10 @@ export function SourceControlHistory({ cwd, onClose }: { cwd: string; onClose: (
       {!history.isPending && !history.isError && !commits.length && <p className="px-3 py-3 text-xs text-[#888]">{t('sc.noCommits', 'No commits yet')}</p>}
       {history.hasNextPage && <button disabled={history.isFetchingNextPage} onClick={() => void history.fetchNextPage()} className="flex w-full items-center justify-center gap-1 py-2 text-[11px] text-[#aaa]">{history.isFetchingNextPage ? <Loader2 size={12} className="animate-spin" /> : <ChevronDown size={12} />}{t('explorer.loadMore', 'Load More')}</button>}
     </div>
-    {menu && <ExplorerContextMenu target={menu.target} onClose={() => setMenu(null)} items={[
+    <RetainedOverlay>{menu && <ExplorerContextMenu target={menu.target} onClose={() => setMenu(null)} items={[
       { id: 'view', label: t('sc.viewCommit', 'View commit changes'), icon: <ChevronDown />, run: () => choose(menu.commit) },
       { id: 'hash', label: t('sc.copyHash', 'Copy commit hash'), icon: <Copy />, run: () => { void copyTextToClipboard(menu.commit.hash).catch(error => setSourceControlState(cwd, { error: String(error) })); } },
       { id: 'message', label: t('sc.copyMessage', 'Copy commit message'), icon: <Copy />, run: () => { void copyTextToClipboard(menu.commit.subject).catch(error => setSourceControlState(cwd, { error: String(error) })); } },
-    ]} />}
+    ]} />}</RetainedOverlay>
   </div>;
 }

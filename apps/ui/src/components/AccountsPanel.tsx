@@ -1,3 +1,4 @@
+import { ModalSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import {useDocumentVisible} from '../hooks/useDocumentVisible';
 import React, { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -811,21 +812,18 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         </div>
       </section>
 
-      <FolderPickerModal
+      <RetainedOverlay>{(browsingFolder) && <FolderPickerModal
         open={browsingFolder}
         title={t('accounts.pickCodexHomeTitle', 'Select CODEX_HOME Directory')}
         initialPath={importPath || undefined}
         highlightCodexHome
         onClose={() => setBrowsingFolder(false)}
         onSelect={(picked) => setImportPath(picked)}
-      />
+      />}</RetainedOverlay>
 
       {/* MODAL: ADD OR IMPORT CODEX ACCOUNT */}
-      {mode !== 'idle' && (
-        <div
-          className="fixed inset-0 z-[65] flex items-center justify-center tako-backdrop p-4 select-none"
-          onClick={() => setMode('idle')}
-        >
+      <RetainedOverlay>{mode !== 'idle' && (
+        <ModalSurface className="fixed inset-0 z-[65] flex items-center justify-center tako-backdrop p-4 select-none" onClose={() => setMode('idle')}>
           <div
             className="w-full max-w-md rounded-[10px] tako-dialog overflow-hidden text-xs"
             onClick={(e) => e.stopPropagation()}
@@ -1031,8 +1029,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               </form>
             )}
           </div>
-        </div>
-      )}
+        </ModalSurface>
+      )}</RetainedOverlay>
     </div>
   );
 };

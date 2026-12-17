@@ -1,3 +1,4 @@
+import { ModalSurface } from './overlays/RadixOverlays';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Account, Project } from '../api/client';
 import { OpenAIIcon } from './ProviderIcons';
@@ -234,10 +235,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-20 tako-backdrop p-4"
-      onClick={onClose}
-    >
+    <ModalSurface className="fixed inset-0 z-50 flex items-start justify-center pt-20 tako-backdrop p-4" onClose={onClose}>
       <div
         className="w-full max-w-lg rounded-[12px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -282,6 +280,6 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
           ))}
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 };

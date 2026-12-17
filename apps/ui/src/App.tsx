@@ -1,3 +1,5 @@
+import {menuTrigger} from './components/overlays/RadixOverlays';
+import { MenuSurface, ModalSurface, RetainedOverlay, MenuSub, MenuSubTrigger, MenuSubContent } from './components/overlays/RadixOverlays';
 import {loadFileViewerPane,loadDiffViewerPane,warmEditorOnIntent} from './utils/editorPrewarm';
 import { useWorkspaceEditorTabs } from './hooks/useWorkspaceEditorTabs';
 import {useVisibilityCatchUp} from './hooks/useVisibilityCatchUp';
@@ -42,6 +44,7 @@ import { PaneDividers } from './components/PaneDividers';
 import { bindPaneTabs, reconcilePaneTree, activatePaneTab, paneGeometry, paneLeaves, resizePaneTree, movePaneTab } from './utils/paneTree';
 import { ownsWorkspaceTab, claimWorkspaceTab, subscribeWorkspaceWindows, transferWorkspaceTab, workspaceWindowId, windowSelectionKey } from './utils/workspaceWindows';
 import { AppRail, type RailView } from './components/AppRail';
+import { RailCatalogPage } from './components/RailCatalogPage';
 import { TasksPage } from './components/TasksPage';
 import { AutomationsPage } from './components/AutomationsPage';
 import { NativeChatPane } from './components/NativeChatPane';
@@ -54,6 +57,7 @@ const CommandPalette=lazy(loadCommandPalette);
 const CreateWorktreeModal=lazy(loadCreateWorktreeModal);
 const FolderPickerModal=lazy(loadFolderPickerModal);
 const SettingsModal=lazy(loadSettingsModal);
+const RailMobilePage=lazy(() => import('./components/RailMobilePage').then((module) => ({default:module.RailMobilePage})));
 const TabLauncherMenu=lazy(loadTabLauncherMenu);
 const FileViewerPane=lazy(loadFileViewerPane);
 const DiffViewerPane=lazy(loadDiffViewerPane);
@@ -148,7 +152,7 @@ export default function App() {
   const { t } = useTranslation();
   const [railView, setRailView] = useState<RailView>('workspaces');
   const [railWidth, setRailWidth] = useState(40);
-  const railPage = railView === 'tasks' || railView === 'automations';
+  const railPage = ['tasks', 'automations', 'artifacts', 'skills', 'plugins', 'mobile'].includes(railView);
   const [leftSidebarOpen, setLeftSidebarOpen] = useState<boolean>(() => loadSettings().defaultLeftSidebarOpen);
   const [botsOpen, setBotsOpen] = useState(false);
   const [selectedBot, setSelectedBot] = useState('');
@@ -235,22 +239,7 @@ export default function App() {
     return () => window.removeEventListener('tako:tab-meta-updated', onTabMetaUpdated);
   }, []);
 
-  useEffect(() => {
-    if (!tabCtxMenu) {
-      setTabCtxSub(null);
-      return;
-    }
-    const onDown = () => setTabCtxMenu(null);
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setTabCtxMenu(null);
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [tabCtxMenu]);
+
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [dontAskCloseAgain, setDontAskCloseAgain] = useState(false);
@@ -1558,12 +1547,7 @@ export default function App() {
       onRun={(cmd, label) => { updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id })); void handleNewTerminal(cmd, undefined, false, undefined, undefined, undefined, undefined, label); }}
     />;
   };
-  useEffect(() => {
-    if (!editorCtxMenu) return;
-    const close = () => setEditorCtxMenu(null), key = (event: KeyboardEvent) => { if (event.key === 'Escape') close(); };
-    window.addEventListener('pointerdown', close); window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('pointerdown', close); window.removeEventListener('keydown', key); };
-  }, [editorCtxMenu]);
+
 
   // Global keyboard shortcuts with strict pass-through
   useEffect(() => {
@@ -2049,7 +2033,7 @@ export default function App() {
       </header>
 
       {/* Shared "+" Tab Launcher Menu (accessible from both Desktop tab strip and Mobile tab bar) */}
-      {plusMenuOpen && plusMenuPos && (
+      <RetainedOverlay>{plusMenuOpen && plusMenuPos && (
         <Suspense fallback={null}>
           <TabLauncherMenu
             anchorPos={plusMenuPos}
@@ -2094,7 +2078,7 @@ export default function App() {
             onOpenSettings={(tab) => openSettings(tab ?? 'general')}
           />
         </Suspense>
-      )}
+      )}</RetainedOverlay>
 
       {/* Mobile P2P Host Banner & Switcher */}
       {isP2PConnected && p2pState.host && (
@@ -2219,7 +2203,7 @@ export default function App() {
       {!activeP2PHostId && <UpdateCard hostPlatform={healthQ.data?.platform} enabled={isAuthed && backgroundReady && visible && checkForUpdates} />}
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
       <div className="flex-1 min-h-0 flex">
-        <AppRail active={railView} onWidthChange={setRailWidth} onNavigate={(view) => {
+        <AppRail active={railView} terminals={terminalsQ.data?.items ?? []} accounts={accountsQ.data?.items ?? []} scope={activeP2PHostId || 'local'} onWidthChange={setRailWidth} onNavigate={(view) => {
           if (view === railView && (view === 'workspaces' || view === 'activity')) setLeftSidebarOpen((open) => !open);
           else if (view === 'workspaces' || view === 'activity') setLeftSidebarOpen(true);
           setRailView(view);
@@ -2271,6 +2255,8 @@ export default function App() {
 
         {/* Column 2: Center Terminal & Editor Stage */}
         <main className="relative flex-1 min-w-0 flex flex-col bg-[#0a0a0a]">
+          {railView === 'mobile' && <div className="absolute inset-0 z-20"><Suspense fallback={null}><RailMobilePage key={activeP2PHostId || 'local'} onClose={() => setRailView('workspaces')}/></Suspense></div>}
+          {(railView === 'artifacts' || railView === 'skills' || railView === 'plugins') && <div className="absolute inset-0 z-20"><RailCatalogPage key={`${activeP2PHostId || 'local'}:${railView}`} kind={railView} cwd={effectiveWorktreePath || ''} scope={activeP2PHostId || 'local'} onClose={() => setRailView('workspaces')} onOpenFile={(cwd, path) => { setRailView('workspaces'); handleOpenFileTab(cwd, path, {preview:false}); }} /></div>}
           {railView === 'tasks' && <div className="absolute inset-0 z-20"><TasksPage key={activeP2PHostId || 'local'} scope={activeP2PHostId || 'local'} projects={projectsQ.data?.items || []} onStart={(task) => {
             setRailView('workspaces');
             if (task.project_id) setActiveProjectId(task.project_id);
@@ -2518,7 +2504,7 @@ export default function App() {
       </div>
 
       {/* Mobile Right Slide-Over Inspector Drawer */}
-      <MobileRightDrawer
+      <RetainedOverlay>{(mobileRightDrawerOpen) && <MobileRightDrawer
         open={mobileRightDrawerOpen}
         onClose={() => setMobileRightDrawerOpen(false)}
         onOpenSettings={() => openSettings('general')}
@@ -2568,10 +2554,10 @@ export default function App() {
           }}
         />
         </Suspense>
-      </MobileRightDrawer>
+      </MobileRightDrawer>}</RetainedOverlay>
 
       {/* Mobile Left Slide-Over Drawer (Workspaces Sidebar — matches Desktop left sidebar) */}
-      <MobileRightDrawer
+      <RetainedOverlay>{(mobileDrawerOpen) && <MobileRightDrawer
         open={mobileDrawerOpen}
         onClose={() => setMobileDrawerOpen(false)}
         side="left"
@@ -2634,7 +2620,7 @@ export default function App() {
             openSettings(tab);
           }}
         />
-      </MobileRightDrawer>
+      </MobileRightDrawer>}</RetainedOverlay>
 
       {/* Compact Bottom Status Bar (Desktop) */}
       <footer className="hidden md:flex min-h-6 flex-wrap gap-x-3 gap-y-1 py-0.5 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#171717] text-[11px] text-[#acacac] select-none">
@@ -2821,7 +2807,7 @@ export default function App() {
       </footer>
 
       {/* Command Palette (Ctrl+Shift+P) */}
-      {paletteOpen && (
+      <RetainedOverlay>{paletteOpen && (
         <Suspense fallback={null}>
           <CommandPalette
             open={paletteOpen}
@@ -2861,10 +2847,10 @@ export default function App() {
             onStopDaemon={handleStopDaemon}
           />
         </Suspense>
-      )}
+      )}</RetainedOverlay>
 
       {/* Tako-Style Settings Modal (Ctrl+,) */}
-      {settingsOpen && (
+      <RetainedOverlay>{settingsOpen && (
         <Suspense fallback={null}>
           <SettingsModal
             open={settingsOpen}
@@ -2875,16 +2861,16 @@ export default function App() {
             onStopDaemon={handleStopDaemon}
           />
         </Suspense>
-      )}
+      )}</RetainedOverlay>
 
-      {editorCtxMenu && <div role="menu" aria-label="Tab actions" onPointerDown={(event) => event.stopPropagation()} className="fixed z-[96] w-60 rounded-xl p-1.5 tako-menu text-xs text-[#e5e5e5]" style={{ left: editorCtxMenu.x, top: editorCtxMenu.y }}>
+      <RetainedOverlay>{editorCtxMenu && <MenuSurface role="menu" aria-label="Tab actions" onPointerDown={(event) => event.stopPropagation()} className="fixed z-[96] w-60 rounded-xl p-1.5 tako-menu text-xs text-[#e5e5e5]" style={{ left: editorCtxMenu.x, top: editorCtxMenu.y }} onClose={()=>setEditorCtxMenu(null)} point={{x:editorCtxMenu.x,y:editorCtxMenu.y}} sideOffset={0}>
         <MoveTabMenuItems onMove={(windowId) => { void moveTabToWindow(editorCtxMenu.id, windowId); }} />
         {paneGroups.filter((group) => group.tabId !== editorCtxMenu.id && !group.tabs?.includes(editorCtxMenu.id)).map((group,index) => <button key={group.groupId || group.tabId} role="menuitem" className="tab-transfer-item" onClick={() => moveToPane(editorCtxMenu.id,group.tabId)}><Columns2 size={14} />Move to pane {index+1}</button>)}
         <button role="menuitem" className="tab-transfer-item" onClick={() => { focusOrSplitTab(editorCtxMenu.id, true); setEditorCtxMenu(null); }}><Columns2 size={14} />Move to split right</button>
         <button role="menuitem" className="tab-transfer-item" onClick={() => { handleCloseEditorTab(editorCtxMenu.id); setEditorCtxMenu(null); }}><X size={14} />Close tab</button>
-      </div>}
+      </MenuSurface>}</RetainedOverlay>
       {/* Terminal Tab Right-Click Context Menu */}
-      {tabCtxMenu && (() => {
+      <RetainedOverlay>{tabCtxMenu && (() => {
         const ctxTab = tabCtxMenu.tab;
         const ctxMeta = tabMeta[ctxTab.id];
         const ctxPinned = Boolean(ctxMeta?.pinned);
@@ -2892,17 +2878,13 @@ export default function App() {
         const closeableOthers = workspaceTabs.filter((other) => other.id !== ctxTab.id && !tabMeta[other.id]?.pinned);
         const isCurrentlySplit = visiblePanes.length > 1;
         return (
-          <div
-            style={{ position: 'fixed', left: tabCtxMenu.x, top: tabCtxMenu.y }}
-            onMouseDown={(e) => e.stopPropagation()}
-            className="z-[96] w-64 rounded-[12px] p-1.5 tako-menu text-[13px] text-[#e5e5e5] space-y-0.5 select-none"
-          >
+          <MenuSurface style={{ position: 'fixed', left: tabCtxMenu.x, top: tabCtxMenu.y }} onMouseDown={(e) => e.stopPropagation()} className="z-[96] w-64 rounded-[12px] p-1.5 tako-menu text-[13px] text-[#e5e5e5] space-y-0.5 select-none" onClose={()=>setTabCtxMenu(null)} point={{x:tabCtxMenu.x,y:tabCtxMenu.y}} sideOffset={0}>
             <MoveTabMenuItems onMove={(windowId) => { void moveTabToWindow(ctxTab.id, windowId); }} />
             <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
             {paneGroups.filter((group) => group.tabId !== ctxTab.id && !group.tabs?.includes(ctxTab.id)).map((group,index) => <button key={group.groupId || group.tabId} type="button" className="tab-transfer-item" onClick={() => moveToPane(ctxTab.id,group.tabId)}><Columns2 size={14} />Move to pane {index+1}</button>)}
             {/* Move Tab to Split > */}
             <div className="relative" onMouseEnter={() => setTabCtxSub('move-split')}>
-              <button
+              <MenuSub><MenuSubTrigger asChild><button
                 type="button"
                 onClick={() => setTabCtxSub((s) => (s === 'move-split' ? null : 'move-split'))}
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
@@ -2912,26 +2894,25 @@ export default function App() {
                   <span>{t('app.moveTabToSplit', 'Move Tab to Split')}</span>
                 </span>
                 <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-              </button>
-              {tabCtxSub === 'move-split' && (
-                <div className="absolute left-full top-0 ml-1 w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5">
+              </button></MenuSubTrigger>
+              <MenuSubContent className="w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5" sideOffset={4}>
                   <button
                     type="button"
-                    onClick={() => {
+                    {...menuTrigger(() => {
                       updateWorkspaceLayout(workspaceKey, (prev) => {
                         const panes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id) && id !== ctxTab.id);
                         const nextPanes = [ctxTab.id, ...panes.slice(0, 1)];
                         return { ...prev, activeTabId: ctxTab.id, splitPaneIds: nextPanes, splitDir: 'vertical' };
                       });
                       setTabCtxMenu(null);
-                    }}
+                    })}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
                   >
                     {t('app.moveToLeftPane', 'Move to Left Pane')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    {...menuTrigger(() => {
                       updateWorkspaceLayout(workspaceKey, (prev) => {
                         const panes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id) && id !== ctxTab.id);
                         const base = panes[0] ?? workspaceTabs.find((x) => x.id !== ctxTab.id)?.id;
@@ -2939,14 +2920,14 @@ export default function App() {
                         return { ...prev, activeTabId: ctxTab.id, splitPaneIds: nextPanes, splitDir: 'vertical' };
                       });
                       setTabCtxMenu(null);
-                    }}
+                    })}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
                   >
                     {t('app.moveToRightPane', 'Move to Right Pane')}
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
+                    {...menuTrigger(() => {
                       updateWorkspaceLayout(workspaceKey, (prev) => {
                         const panes = prev.splitPaneIds.filter((id) => wsTabIdSet.has(id) && id !== ctxTab.id);
                         const base = panes[0] ?? workspaceTabs.find((x) => x.id !== ctxTab.id)?.id;
@@ -2954,7 +2935,7 @@ export default function App() {
                         return { ...prev, activeTabId: ctxTab.id, splitPaneIds: nextPanes, splitDir: 'horizontal' };
                       });
                       setTabCtxMenu(null);
-                    }}
+                    })}
                     className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] cursor-pointer"
                   >
                     {t('app.moveToBottomPane', 'Move to Bottom Pane')}
@@ -2975,13 +2956,12 @@ export default function App() {
                       {t('app.unsplitSinglePane', 'Unsplit (Single Pane)')}
                     </button>
                   )}
-                </div>
-              )}
+                </MenuSubContent></MenuSub>
             </div>
 
             {/* Split terminal > */}
             <div className="relative" onMouseEnter={() => setTabCtxSub('split-term')}>
-              <button
+              <MenuSub><MenuSubTrigger asChild><button
                 type="button"
                 onClick={() => setTabCtxSub((s) => (s === 'split-term' ? null : 'split-term'))}
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
@@ -2991,9 +2971,8 @@ export default function App() {
                   <span>{t('app.splitTerminal', 'Split terminal')}</span>
                 </span>
                 <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-              </button>
-              {tabCtxSub === 'split-term' && (
-                <div className="absolute left-full top-0 ml-1 w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5">
+              </button></MenuSubTrigger>
+              <MenuSubContent className="w-48 rounded-[10px] p-1.5 tako-menu space-y-0.5" sideOffset={4}>
                   <button
                     type="button"
                     onClick={() => {
@@ -3016,8 +2995,7 @@ export default function App() {
                   >
                     {t('app.splitHorizontalShort', 'Split Down')}
                   </button>
-                </div>
-              )}
+                </MenuSubContent></MenuSub>
             </div>
 
             <div className="-mx-1.5 my-1 h-px bg-white/[0.08]" />
@@ -3026,10 +3004,10 @@ export default function App() {
             <button
               type="button"
               onMouseEnter={() => setTabCtxSub(null)}
-              onClick={() => {
+              {...menuTrigger(() => {
                 updateTabMeta(ctxTab.id, { pinned: !ctxPinned });
                 setTabCtxMenu(null);
-              }}
+              })}
               className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.08] text-left cursor-pointer"
             >
               <Pin className="w-3.5 h-3.5 text-[#acacac]" />
@@ -3143,14 +3121,14 @@ export default function App() {
                 ))}
               </div>
             </div>
-          </div>
+          </MenuSurface>
         );
-      })()}
+      })()}</RetainedOverlay>
 
       {/* Mobile Tab Action Bottom Sheet (triggered via long-press on a tab) */}
-      {(() => {
+      <RetainedOverlay>{(() => {
         if (!tabSheet) {
-          return <AnimatedBottomSheet open={false} onClose={() => setTabSheet(null)}><></></AnimatedBottomSheet>;
+          return <RetainedOverlay>{(false) && <AnimatedBottomSheet open={false} onClose={() => setTabSheet(null)}><></></AnimatedBottomSheet>}</RetainedOverlay>;
         }
         const sheetTab = tabSheet;
         const sheetMeta = tabMeta[sheetTab.id];
@@ -3158,7 +3136,7 @@ export default function App() {
         const sheetColor = sheetMeta?.color;
         const closeableOthers = workspaceTabs.filter((other) => other.id !== sheetTab.id && !tabMeta[other.id]?.pinned);
         return (
-          <AnimatedBottomSheet open={Boolean(tabSheet)} onClose={() => setTabSheet(null)} zIndexClass="z-[98] md:hidden">
+          <RetainedOverlay>{(Boolean(tabSheet)) && <AnimatedBottomSheet open={Boolean(tabSheet)} onClose={() => setTabSheet(null)} zIndexClass="z-[98] md:hidden">
             <div className="px-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-sm text-[#e5e5e5] select-none">
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-white/[0.08]">
                 <div className="min-w-0">
@@ -3286,12 +3264,12 @@ export default function App() {
                 )}
               </div>
             </div>
-          </AnimatedBottomSheet>
+          </AnimatedBottomSheet>}</RetainedOverlay>
         );
-      })()}
+      })()}</RetainedOverlay>
 
       {/* Tako-Style New Workspace (Git Worktree) Composer Modal */}
-      {createWTProjectId && (
+      <RetainedOverlay>{createWTProjectId && (
         <Suspense fallback={null}>
           <CreateWorktreeModal
             projectId={createWTProjectId}
@@ -3301,10 +3279,10 @@ export default function App() {
             onCreated={handleWorkspaceCreated}
           />
         </Suspense>
-      )}
+      )}</RetainedOverlay>
 
       {/* Initialize the picker once startup settles; retain its closed instance. */}
-      {(resumePickerReady || resumeSessionId) && (
+      <RetainedOverlay>{(resumePickerReady || resumeSessionId) && (
         <Suspense fallback={null}>
           <ResumeAccountModal
             sessionId={resumeSessionId}
@@ -3313,10 +3291,10 @@ export default function App() {
             onResumed={(t) => attachTab(t)}
           />
         </Suspense>
-      )}
+      )}</RetainedOverlay>
 
       {/* Instant In-App Folder Picker Modal (works on Desktop Browser & Mobile Remote!) */}
-      {projectPickerOpen && (
+      <RetainedOverlay>{projectPickerOpen && (
         <Suspense fallback={null}>
           <FolderPickerModal
             open={projectPickerOpen}
@@ -3327,23 +3305,16 @@ export default function App() {
             }}
           />
         </Suspense>
-      )}
+      )}</RetainedOverlay>
 
       {/* Global In-App Confirm / Prompt / Alert Dialog Host */}
       <AppDialogHost />
 
       {/* Pinned Tab Close Guard Dialog */}
-      {pinnedClosePromptTab && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t('app.closePinnedTabTitle', 'Close pinned tab?')}
-          className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4"
-          onClick={() => setPinnedClosePromptTab(null)}
-          onKeyDown={(e) => {
+      <RetainedOverlay>{pinnedClosePromptTab && (
+        <ModalSurface role="dialog" aria-modal="true" aria-label={t('app.closePinnedTabTitle', 'Close pinned tab?')} className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4" onClose={() => setPinnedClosePromptTab(null)} onKeyDown={(e) => {
             if (e.key === 'Escape') setPinnedClosePromptTab(null);
-          }}
-        >
+          }}>
           <div
             className="w-full max-w-[380px] rounded-[10px] tako-dialog p-5 space-y-3.5"
             onClick={(e) => e.stopPropagation()}
@@ -3395,11 +3366,11 @@ export default function App() {
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </ModalSurface>
+      )}</RetainedOverlay>
 
       {/* Stop Running Agent / Command Close Confirmation Dialog */}
-      {closePromptTab && (() => {
+      <RetainedOverlay>{closePromptTab && (() => {
         const cmdLower = (closePromptTab.command ?? '').toLowerCase();
         const titleLower = closePromptTab.title.toLowerCase();
         const isAgentTab =
@@ -3428,16 +3399,9 @@ export default function App() {
         );
 
         return (
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={dialogTitle}
-            className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4"
-            onClick={() => setClosePromptTab(null)}
-            onKeyDown={(e) => {
+          <ModalSurface role="dialog" aria-modal="true" aria-label={dialogTitle} className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4" onClose={() => setClosePromptTab(null)} onKeyDown={(e) => {
               if (e.key === 'Escape') setClosePromptTab(null);
-            }}
-          >
+            }}>
             <div
               className="w-full max-w-[400px] rounded-[12px] tako-dialog p-5 space-y-4"
               onClick={(e) => e.stopPropagation()}
@@ -3484,9 +3448,9 @@ export default function App() {
                 </div>
               </div>
             </div>
-          </div>
+          </ModalSurface>
         );
-      })()}
+      })()}</RetainedOverlay>
     </div>
   );
 }

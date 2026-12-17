@@ -1,3 +1,5 @@
+import {menuTrigger} from '../overlays/RadixOverlays';
+import {MenuSurface,PopoverSurface,RetainedOverlay} from '../overlays/RadixOverlays';
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
@@ -48,16 +50,7 @@ export const EditorHeaderBar: React.FC<EditorHeaderBarProps> = ({
     toastTimerRef.current = window.setTimeout(() => setCopiedToast(false), 1500);
   };
 
-  useEffect(() => {
-    if (!menuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [menuOpen]);
+
 
   useEffect(() => {
     return () => {
@@ -96,15 +89,15 @@ export const EditorHeaderBar: React.FC<EditorHeaderBarProps> = ({
         <div className="relative" ref={menuRef}>
           <button
             type="button"
-            onClick={() => setMenuOpen((v) => !v)}
+            {...menuTrigger(() => setMenuOpen((v) => !v))}
             title="More actions"
             className="h-6 w-6 inline-flex items-center justify-center rounded text-[#a3a3a3] hover:text-[#f0f0f0] hover:bg-white/[0.08] transition-colors cursor-pointer"
           >
             <MoreHorizontal className="w-3.5 h-3.5" />
           </button>
 
-          {menuOpen && (
-            <div className="absolute right-0 top-7 z-50 w-52 rounded-md border border-white/[0.12] bg-[#222222] py-1 shadow-xl text-[12px] text-[#e5e5e5]">
+          <RetainedOverlay>{menuOpen && (
+            <MenuSurface className="absolute right-0 top-7 z-50 w-52 rounded-md border border-white/[0.12] bg-[#222222] py-1 shadow-xl text-[12px] text-[#e5e5e5]" onClose={()=>setMenuOpen(false)} anchor={menuRef.current?.querySelector("button")} align="end">
               <button
                 type="button"
                 onClick={() => {
@@ -167,8 +160,8 @@ export const EditorHeaderBar: React.FC<EditorHeaderBarProps> = ({
                 </span>
                 <span className="text-[11px] text-[#a3a3a3]">{showWhitespace ? 'On' : 'Off'}</span>
               </button>
-            </div>
-          )}
+            </MenuSurface>
+          )}</RetainedOverlay>
         </div>
       </div>
     </div>

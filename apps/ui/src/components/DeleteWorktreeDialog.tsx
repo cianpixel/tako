@@ -1,3 +1,4 @@
+import { ModalSurface } from './overlays/RadixOverlays';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, FolderGit2, Loader2, Trash2, X } from 'lucide-react';
@@ -59,14 +60,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
     }
   }, [worktree]);
 
-  useEffect(() => {
-    if (!worktree) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [worktree, busy, onClose]);
+
 
   if (!worktree) return null;
 
@@ -121,10 +115,7 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
-      onClick={() => !busy && onClose()}
-    >
+    <ModalSurface busy={busy} className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4" onClose={() => !busy && onClose()}>
       <div
         role="dialog"
         aria-modal="true"
@@ -258,6 +249,6 @@ export const DeleteWorktreeDialog: React.FC<DeleteWorktreeDialogProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 };

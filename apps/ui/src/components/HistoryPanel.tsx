@@ -1,7 +1,8 @@
+import {menuTrigger} from './overlays/RadixOverlays';
+import { ModalSurface, MenuSurface, PopoverSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import { useInspectorActive } from './inspector/InspectorActivity';
 import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { api, LogEntry, resolveEffectiveAgentState, SessionSummary, TerminalInfo } from '../api/client';
@@ -75,10 +76,7 @@ const VirtualLogViewerModal: React.FC<{
   });
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-4"
-      onClick={onClose}
-    >
+    <ModalSurface className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-4" onClose={onClose}>
       <div
         className="w-full max-w-3xl h-[84vh] flex flex-col rounded-[10px] tako-dialog"
         onClick={(e) => e.stopPropagation()}
@@ -143,7 +141,7 @@ const VirtualLogViewerModal: React.FC<{
           )}
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 };
 
@@ -468,42 +466,7 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
   const rowMenuRef = useRef<HTMLDivElement>(null);
   const ctxMenuRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    if (!active || (!hostMenuOpen && !viewMenuOpen && !sortMenuOpen && !rowMenuSessionId && !ctxMenu)) return;
-    const onMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (hostMenuOpen && hostMenuRef.current && !hostMenuRef.current.contains(target)) {
-        setHostMenuOpen(false);
-      }
-      if (viewMenuOpen && viewMenuRef.current && !viewMenuRef.current.contains(target)) {
-        setViewMenuOpen(false);
-      }
-      if (sortMenuOpen && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
-        setSortMenuOpen(false);
-      }
-      if (rowMenuSessionId && rowMenuRef.current && !rowMenuRef.current.contains(target)) {
-        setRowMenuSessionId(null);
-      }
-      if (ctxMenu && ctxMenuRef.current && !ctxMenuRef.current.contains(target)) {
-        setCtxMenu(null);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setHostMenuOpen(false);
-        setViewMenuOpen(false);
-        setSortMenuOpen(false);
-        setRowMenuSessionId(null);
-        setCtxMenu(null);
-      }
-    };
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [hostMenuOpen, viewMenuOpen, sortMenuOpen, rowMenuSessionId, ctxMenu, active]);
+
 
   const [search, setSearch] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -1014,11 +977,11 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   <MoreHorizontal className="size-3.5" />
                 </button>
               </TakoTooltip>
-              {isRowMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
+              <RetainedOverlay>{isRowMenuOpen && (
+                <MenuSurface className="absolute right-0 top-7 z-40 w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setRowMenuSessionId(null)} anchor={rowMenuRef.current?.querySelector("button")} sideOffset={4}>
                   {renderSessionMenuItems(sess, () => setRowMenuSessionId(null))}
-                </div>
-              )}
+                </MenuSurface>
+              )}</RetainedOverlay>
             </div>
           </div>
         </div>
@@ -1148,8 +1111,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   <span className="min-w-0 truncate @max-[340px]/ai-vault:hidden">{t('addProject.localComputer', 'This computer')}</span>
                 </button>
               </TakoTooltip>
-              {hostMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
+              <RetainedOverlay>{hostMenuOpen && (
+                <MenuSurface className="absolute right-0 top-7 z-40 w-44 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]" onClose={()=>setHostMenuOpen(false)} anchor={hostMenuRef.current?.querySelector("button")} sideOffset={4}>
                   <div className="px-2 py-1 text-[10.5px] font-semibold text-[#acacac]">
                     {t('addProject.projectHostHeader', 'Project host')}
                   </div>
@@ -1161,8 +1124,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     <span>{t('addProject.localComputer', 'This computer')}</span>
                     <Check className="w-3.5 h-3.5 text-[#acacac]" />
                   </button>
-                </div>
-              )}
+                </MenuSurface>
+              )}</RetainedOverlay>
             </div>
 
             {/* Full View & Filter Menu (Agents multi-select + Group + Hide empty + Limit + Reset) */}
@@ -1188,8 +1151,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                   )}
                 </button>
               </TakoTooltip>
-              {viewMenuOpen && (
-                <div className="absolute right-0 top-7 z-40 w-56 rounded-[10px] p-[6px] tako-menu text-xs text-[#e5e5e5] space-y-0.5">
+              <RetainedOverlay>{viewMenuOpen && (
+                <PopoverSurface className="absolute right-0 top-7 z-40 w-56 rounded-[10px] p-[6px] tako-menu text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setViewMenuOpen(false)} anchor={viewMenuRef.current?.querySelector("button")} sideOffset={4}>
         {/* Account Filter Dropdown (All accounts) */}
         <TakoSelect
           value={accountFilter}
@@ -1328,8 +1291,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                       </button>
                     </>
                   )}
-                </div>
-              )}
+                </PopoverSurface>
+              )}</RetainedOverlay>
             </div>
 
             {/* Refresh Session History */}
@@ -1482,14 +1445,14 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           <div ref={sortMenuRef} className="relative">
             <button
               type="button"
-              onClick={() => setSortMenuOpen((v) => !v)}
+              {...menuTrigger(() => setSortMenuOpen((v) => !v))}
               className="flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-medium text-[#d4d4d4] hover:bg-white/[0.08] cursor-pointer"
             >
               <span>{sortLabel}</span>
               <ChevronDown className="size-3 text-[#acacac]" />
             </button>
-            {sortMenuOpen && (
-              <div className="absolute right-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]">
+            <RetainedOverlay>{sortMenuOpen && (
+              <MenuSurface className="absolute right-0 top-7 z-40 w-36 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5]" onClose={()=>setSortMenuOpen(false)} anchor={sortMenuRef.current?.querySelector("button")} sideOffset={4}>
                 {(
                   [
                     { id: 'newest', label: t('history.sortLastUpdated', 'Last updated') },
@@ -1510,8 +1473,8 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
                     {sortMode === opt.id && <Check className="size-3 text-[#f0f0f0]" />}
                   </button>
                 ))}
-              </div>
-            )}
+              </MenuSurface>
+            )}</RetainedOverlay>
           </div>
         </div>
       )}
@@ -1562,19 +1525,12 @@ export const HistoryPanel: React.FC<HistoryPanelProps> = ({
           })}
       </div>
 
-      {active && ctxMenu &&
-        createPortal(
-          <div
-            ref={ctxMenuRef}
-            style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }}
-            className="z-[96] w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5"
-          >
+      <RetainedOverlay>{active && ctxMenu &&
+        <MenuSurface ref={ctxMenuRef} style={{ position: 'fixed', left: ctxMenu.x, top: ctxMenu.y }} className="z-[96] w-52 rounded-[10px] p-[5px] tako-menu text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setCtxMenu(null)} point={{x:ctxMenu.x,y:ctxMenu.y}} sideOffset={0}>
             {renderSessionMenuItems(ctxMenu.sess, () => setCtxMenu(null))}
-          </div>,
-          document.body,
-        )}
+          </MenuSurface>}</RetainedOverlay>
 
-      {active && logSessionId && <VirtualLogViewerModal sessionId={logSessionId} onClose={() => setLogSessionId(null)} />}
+      <RetainedOverlay>{active && logSessionId && <VirtualLogViewerModal sessionId={logSessionId} onClose={() => setLogSessionId(null)} />}</RetainedOverlay>
     </div>
   );
 };

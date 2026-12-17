@@ -1,3 +1,4 @@
+import { RetainedOverlay, ModalSurface } from '../overlays/RadixOverlays';
 import { useInspectorActive } from './InspectorActivity';
 import {warmEditorOnIntent,cancelEditorPrewarm} from '../../utils/editorPrewarm';
 import {useDocumentVisible} from '../../hooks/useDocumentVisible';
@@ -1721,7 +1722,7 @@ function WorkspaceSourceControl({
       {graphOpen && !onOpenGitGraph && (
         <SourceControlHistory cwd={cwd} onClose={() => setSourceControlState(cwd, { graph: false })} />
       )}
-      {entryMenu && <ExplorerContextMenu target={entryMenu.target} items={menuItems} onClose={() => setEntryMenu(null)} />}
+      <RetainedOverlay>{entryMenu && <ExplorerContextMenu target={entryMenu.target} items={menuItems} onClose={() => setEntryMenu(null)} />}</RetainedOverlay>
       {fallback && <FallbackDiff cwd={cwd} target={fallback} onClose={() => setFallback(null)} />}
     </div>
   );
@@ -1743,7 +1744,7 @@ function FallbackDiff({ cwd, target, onClose }: { cwd: string; target: Workspace
     queryFn: () => api.workspaceGitFileDiff(cwd, target.path, target),
   });
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClick={onClose}>
+    <ModalSurface className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" onClose={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -1762,6 +1763,6 @@ function FallbackDiff({ cwd, target, onClose }: { cwd: string; target: Workspace
             (diff.isPending ? t('sc.loadingChanges', 'Loading changes…') : diff.data?.unified_diff || t('inspector.noChangesOnBranch', 'No changes'))}
         </pre>
       </div>
-    </div>
+    </ModalSurface>
   );
 }

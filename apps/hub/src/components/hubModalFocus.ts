@@ -12,15 +12,12 @@ export function lockHubBackground() {
     lock.count++;
     locks.set(element, lock);
     element.inert = true;
-    element.setAttribute('aria-hidden', 'true');
     let released = false;
     return () => {
       if (released) return;
       released = true;
       if (--lock.count === 0) {
         element.inert = lock.previous;
-        if (lock.aria === null) element.removeAttribute('aria-hidden');
-        else element.setAttribute('aria-hidden', lock.aria);
         locks.delete(element);
       }
     };

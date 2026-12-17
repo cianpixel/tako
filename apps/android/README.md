@@ -6,6 +6,8 @@ Install the debug APK from `app/build/outputs/apk/debug/app-debug.apk`. Enter th
 
 Build with JDK 17, Android SDK 35, and Gradle 8.11.1:
 
+QR scanning prefers Android's default compatible rear camera and requests 1× zoom when supported. The camera switch remains available. This uses the Hub scanner together with the APK's origin-checked `TakoCamera/1` bridge, so update the Hub as well as the APK. Browsers and older APKs fall back to camera labels and the browser's rear-camera preference.
+
 ```sh
 pnpm build:android
 ```

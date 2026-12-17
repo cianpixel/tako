@@ -1,3 +1,4 @@
+import {ModalSurface,RetainedOverlay} from '../overlays/RadixOverlays';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Grid, Maximize2, Minimize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { formatFileBytes, isSvgFile } from './syntax';
@@ -271,14 +272,7 @@ export const ImagePreviewSurface: React.FC<ImagePreviewSurfaceProps> = ({
     setCustomScale(1);
   }, [src]);
 
-  useEffect(() => {
-    if (!lightboxOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setLightboxOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [lightboxOpen]);
+
 
   const cycleBackdrop = () => {
     setBackdrop((prev) => (prev === 'checker' ? 'dark' : prev === 'dark' ? 'light' : 'checker'));
@@ -394,7 +388,7 @@ export const ImagePreviewSurface: React.FC<ImagePreviewSurfaceProps> = ({
 
       {/* Lightbox Modal */}
       {lightboxOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm">
+        <ModalSurface onClose={()=>setLightboxOpen(false)} title={filePath || "Image preview"} className="fixed inset-0 z-50 flex"><div className="fixed inset-0 z-50 flex flex-col bg-black/90 backdrop-blur-sm" data-overlay-motion="fullscreen">
           <div className="flex items-center justify-between px-4 py-2.5 border-b border-white/[0.08] bg-[#161616] text-xs text-[#d4d4d8]">
             <div className="flex items-center gap-3 font-mono text-[11px]">
               {filePath && <span className="text-[#f0f0f0]">{filePath}</span>}
@@ -427,7 +421,7 @@ export const ImagePreviewSurface: React.FC<ImagePreviewSurfaceProps> = ({
               setScaleMode('custom');
             }}
           />
-        </div>
+        </div></ModalSurface>
       )}
     </div>
   );

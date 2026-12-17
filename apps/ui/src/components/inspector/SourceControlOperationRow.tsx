@@ -1,3 +1,4 @@
+import {menuTrigger} from '../overlays/RadixOverlays';
 import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, MoreHorizontal } from 'lucide-react';
 import { useTranslation } from '../../i18n';
@@ -102,10 +103,10 @@ export function SourceControlOperationRow({
           aria-label={t('sc.operationMoreActions', 'More actions')}
           aria-expanded={menuOpen}
           disabled={Boolean(busy)}
-          onClick={() => {
+          {...menuTrigger(() => {
             setMenuOpen(v => !v);
             setArmedAt(null);
-          }}
+          })}
           className="inline-flex size-6 items-center justify-center rounded-md text-[#acacac] hover:bg-[#404040]/50 hover:text-[#f0f0f0] disabled:opacity-50"
         >
           {busy === 'abort' ? <Loader2 className="size-3.5 animate-spin" /> : <MoreHorizontal className="size-3.5" />}

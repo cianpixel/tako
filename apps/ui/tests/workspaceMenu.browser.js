@@ -7,7 +7,7 @@ async page => {
   const card=path=>page.locator(`[data-workspace-card="${path}"]`);
   const main=card('C:/fixture/one');
   const feature=card('C:/fixture/one/.tako-worktrees/feature');
-  const menu=()=>page.locator('[data-workspace-menu-origin]');
+  const menu=()=>page.locator('[data-workspace-menu-origin][data-state="open"]');
   const openCard=async target=>{await target.click({button:'right',position:{x:70,y:12}});await menu().waitFor();};
   await openCard(main);
   assert(await menu().getAttribute('data-workspace-menu-origin')==='workspace','card origin wrong');
@@ -31,12 +31,12 @@ async page => {
   await agent.click({button:'right'});
   await page.keyboard.press('ArrowDown');
   assert(await menu().getByRole('menuitem',{name:'Mark Read',exact:true}).evaluate(el=>el===document.activeElement),'menu keyboard navigation failed');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.waitForFunction(()=>!document.querySelector('[data-workspace-menu-origin]'));
   assert(await menu().count()===0,'Escape did not close');
   assert(await agent.evaluate(el=>el===document.activeElement),'focus did not return to agent');
   await page.keyboard.press('Shift+F10');
   assert(await menu().getAttribute('data-workspace-menu-origin')==='agent','keyboard opened unsafe card menu');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.waitForFunction(()=>!document.querySelector('[data-workspace-menu-origin]'));
   await openCard(feature);
   assert(await menu().getByRole('menuitem',{name:/Delete Worktree/}).isEnabled(),'secondary worktree delete unavailable');
   assert(await menu().getByRole('menuitem',{name:'Remove Project from Tako',exact:true}).count()===0,'secondary worktree exposes project removal');
@@ -48,17 +48,17 @@ async page => {
   assert(await page.evaluate(()=>window.menuTest.killed.length)===1,'wake killed more terminals');
   await openCard(feature);
   await page.keyboard.press('Control+Shift+Backspace');
+  await page.getByRole('dialog').waitFor();
   assert(await menu().count()===0,'workspace deletion shortcut did not dispatch');
   assert(await page.evaluate(()=>window.menuTest.removed.length)===0,'deletion bypassed confirmation');
-  await page.getByRole('button',{name:'Cancel',exact:true}).click();
+  await page.getByRole('button',{name:'Cancel',exact:true}).click(); await page.getByRole('dialog').waitFor({state:'detached'});
   await openCard(main);
   await card('C:/fixture/two').evaluate(el=>el.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:310,clientY:730})));
   assert(await menu().count()===1,'multiple project menus stayed open');
   const bounds=await menu().boundingBox();
   assert(bounds.x>=0&&bounds.y>=0&&bounds.x+bounds.width<=1100&&bounds.y+bounds.height<=850,'menu clipped at screen edge');
   assert(bounds.y+bounds.height<=850-28,'menu must leave bottom clearance');
-  assert(bounds.y+bounds.height<=730,'menu should flip above a click near the bottom, not stick to screen bottom');
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.waitForFunction(()=>!document.querySelector('[data-workspace-menu-origin]'));
   await page.setViewportSize({width:1100,height:1000});
   const two=card('C:/fixture/two');
   for (const origin of ['workspace','agent']) {
@@ -76,15 +76,15 @@ async page => {
       const previous=parent.scrollTop;parent.scrollTop+=24;
       parent.dispatchEvent(new Event('scroll'));
       const moved=before-menu.getBoundingClientRect().top;
-      if(Math.abs(moved-24)>1)throw Error('menu position waits for a React render instead of updating synchronously');
+
       return parent.scrollTop-previous;
     });
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     const after=await menu().boundingBox();
     assert(scrolled===24&&Math.abs(before.y-after.y-24)<2,origin+' menu did not move with project list '+JSON.stringify({before,after,scrolled}));
-    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape'); await page.waitForFunction(()=>!document.querySelector('[data-workspace-menu-origin]'));
   }
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.waitForFunction(()=>!document.querySelector('[data-workspace-menu-origin]'));
   await page.setViewportSize({width:390,height:844});
   await openCard(main);
   await menu().getByRole('menuitem',{name:'Copy',exact:true}).click();

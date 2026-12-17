@@ -1,45 +1,517 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bell, CalendarClock, Check, Ellipsis, Layers, ListTodo, LocateFixed, PanelLeftDashed, Settings2, SlidersHorizontal, Smartphone, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Bell,
+  Blocks,
+  BookOpen,
+  CalendarClock,
+  Check,
+  ChevronRight,
+  Ellipsis,
+  ExternalLink,
+  Files,
+  Keyboard,
+  Layers,
+  List,
+  LocateFixed,
+  LogIn,
+  LogOut,
+  MessageSquareText,
+  PanelLeftDashed,
+  RefreshCw,
+  Settings,
+  SlidersHorizontal,
+  Smartphone,
+} from 'lucide-react';
 import { TakoTooltip } from './TakoTooltip';
+import { AppRailMenu } from './AppRailMenu';
+import { api, type Account, type TerminalInfo } from '../api/client';
+import type { SettingsTabId } from './SettingsModal';
+import { notificationStore } from '../utils/notifications';
+import { activityInboxEntries, type InboxMark } from '../utils/activityInbox';
+import { useAppRailAutoHide } from '../hooks/useAppRailAutoHide';
+import { RetainedOverlay, MenuSub, MenuSubTrigger, MenuSubContent } from './overlays/RadixOverlays';
+import { useDocumentVisible } from '../hooks/useDocumentVisible';
+import { showAlert, showConfirm } from './AppDialog';
 
-export type RailView = 'workspaces' | 'activity' | 'tasks' | 'automations';
-type RailPreferences = { tasks: boolean; automations: boolean; autoHide: boolean };
+export type RailDestination =
+  'tasks' | 'automations' | 'artifacts' | 'skills' | 'plugins' | 'mobile';
+export type RailView = 'workspaces' | 'activity' | RailDestination;
+type RailPreferences = Record<RailDestination, boolean> & { autoHide: boolean };
 const preferenceKey = 'tako_app_rail_v1';
+const destinations: { id: RailDestination; label: string; icon: typeof List }[] = [
+  { id: 'tasks', label: 'Tasks', icon: List },
+  { id: 'automations', label: 'Automations', icon: CalendarClock },
+  { id: 'artifacts', label: 'Artifacts', icon: Files },
+  { id: 'skills', label: 'Skills', icon: BookOpen },
+  { id: 'plugins', label: 'Plugins', icon: Blocks },
+  { id: 'mobile', label: 'Tako Mobile', icon: Smartphone },
+];
 function preferences(): RailPreferences {
-  try { const raw = JSON.parse(localStorage.getItem(preferenceKey) || '{}'); return { tasks: raw.tasks !== false, automations: raw.automations !== false, autoHide: raw.autoHide === true }; } catch { return { tasks: true, automations: true, autoHide: false }; }
+  try {
+    const raw = JSON.parse(localStorage.getItem(preferenceKey) || '{}') || {};
+    return Object.fromEntries([
+      ...destinations.map(({ id }) => [
+        id,
+        typeof raw[id] === 'boolean' ? raw[id] : id === 'tasks' || id === 'automations',
+      ]),
+      ['autoHide', raw.autoHide === true],
+    ]) as RailPreferences;
+  } catch {
+    return {
+      tasks: true,
+      automations: true,
+      artifacts: false,
+      skills: false,
+      plugins: false,
+      mobile: false,
+      autoHide: false,
+    };
+  }
 }
-export function AppRail({ active, onNavigate, onSettings, onReveal, onWidthChange }: { active: RailView; onNavigate: (view: RailView) => void; onSettings: (tab: 'general' | 'accounts' | 'remote') => void; onReveal: () => void; onWidthChange: (width: number) => void }) {
+type MenuState = {
+  kind: 'customize' | 'more' | 'account';
+  anchor: HTMLButtonElement;
+  focus: 'first' | 'last' | 'none';
+};
+
+export function AppRail({
+  active,
+  terminals = [],
+  accounts = [],
+  scope = 'local',
+  onNavigate,
+  onSettings,
+  onReveal,
+  onWidthChange,
+}: {
+  active: RailView;
+  terminals?: TerminalInfo[];
+  accounts?: Account[];
+  scope?: string;
+  onNavigate: (view: RailView) => void;
+  onSettings: (tab: SettingsTabId) => void;
+  onReveal: () => void;
+  onWidthChange: (width: number) => void;
+}) {
+  const visible = useDocumentVisible();
+  const qc = useQueryClient();
+  const hub = useQuery({
+    queryKey: ['rail-hub-profile', scope],
+    queryFn: api.getHubStatus,
+    enabled: visible,
+    staleTime: 30000,
+    refetchOnWindowFocus: true,
+  });
+  const notifications = useSyncExternalStore(
+    notificationStore.subscribe,
+    notificationStore.getSnapshot
+  );
+  const [activityTick, refreshActivity] = useState(0);
   const [prefs, setPrefs] = useState(preferences);
-  const [menu, setMenu] = useState<'more' | 'customize' | 'account' | null>(null);
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => onWidthChange(prefs.autoHide ? 0 : 40), [prefs.autoHide, onWidthChange]);
-  const trigger = useRef<HTMLElement | null>(null);
-  const close = (focus = false) => { setMenu(null); if (focus) trigger.current?.focus(); };
+  const [menu, setMenu] = useState<MenuState | null>(null);
+  const [lastFocused, setLastFocused] = useState('workspaces');
+  const [height, setHeight] = useState(800);
+  const navRef = useRef<HTMLElement>(null);
+  const slotRef = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement | null>(null);
+  const { peeking, lipHandlers, navHandlers } = useAppRailAutoHide(
+    prefs.autoHide,
+    navRef,
+    menu !== null
+  );
+  const close = useCallback((restoreFocus: boolean) => {
+    setMenu(null);
+    if (restoreFocus) menuTrigger.current?.focus({ preventScroll: true });
+    else
+      requestAnimationFrame(() => {
+        if (document.activeElement === document.body)
+          menuTrigger.current?.focus({ preventScroll: true });
+      });
+  }, []);
   useEffect(() => {
-    if (!menu) return;
-    const click = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); close(true); } };
-    document.addEventListener('pointerdown',click); document.addEventListener('keydown',key);
-    const frame = requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[role="menu"] button')?.focus());
-    return () => { cancelAnimationFrame(frame); document.removeEventListener('pointerdown',click); document.removeEventListener('keydown',key); };
-  }, [menu]);
-  const update = (patch: Partial<RailPreferences>) => { const next = { ...prefs, ...patch }; setPrefs(next); localStorage.setItem(preferenceKey,JSON.stringify(next)); };
-  const button = (view: RailView, label: string, icon: React.ReactNode) => <TakoTooltip content={label} key={view}><button type="button" className="app-rail-button" aria-label={label} aria-current={active === view ? 'page' : undefined} data-app-rail-item={view} onClick={() => { close(); onNavigate(view); }}>{icon}</button></TakoTooltip>;
-  const toggle = (value: typeof menu, target: HTMLElement) => { trigger.current=target; setMenu((previous) => previous === value ? null : value); };
-  return <div className={`app-rail-slot hidden md:block ${prefs.autoHide ? 'is-auto-hide' : ''}`}><nav ref={ref} aria-label="Application navigation" className="app-rail" onKeyDown={(e) => {
-    const toolbar = (e.target as HTMLElement).closest('[role="toolbar"]');
-    if (!toolbar || (e.target as HTMLElement).closest('[role="menu"]')) return;
-    const buttons = [...toolbar.querySelectorAll<HTMLButtonElement>('button[data-app-rail-item]')];
-    const i = buttons.indexOf(e.target as HTMLButtonElement);
-    const next = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length-1 : e.key === 'ArrowDown' ? (i+1)%buttons.length : e.key === 'ArrowUp' ? (i-1+buttons.length)%buttons.length : -1;
-    if (next>=0) { e.preventDefault(); buttons[next]?.focus(); }
-  }}><div role="toolbar" aria-label="Navigation tools" aria-orientation="vertical" className="app-rail-tools"><div className="app-rail-top">
-    {button('workspaces','Workspaces',<Layers size={15} strokeWidth={1.75} />)}{button('activity','Activity',<Bell size={15} strokeWidth={1.75} />)}{prefs.tasks && button('tasks','Tasks',<ListTodo size={15} strokeWidth={1.75} />)}{prefs.automations && button('automations','Automations',<CalendarClock size={15} strokeWidth={1.75} />)}
-    <button data-app-rail-item="more" className="app-rail-button" aria-label="More pages" aria-expanded={menu==='more'} aria-haspopup="menu" onClick={(e) => toggle('more',e.currentTarget)}><Ellipsis size={15} /></button>
-  </div><div className="app-rail-bottom"><TakoTooltip content="Reveal current workspace"><button data-app-rail-item="reveal" className="app-rail-button" aria-label="Reveal current workspace" onClick={onReveal}><LocateFixed size={15} strokeWidth={1.75} /></button></TakoTooltip><button data-app-rail-item="customize" className="app-rail-button" aria-label="Customize navigation" aria-haspopup="menu" aria-expanded={menu==='customize'} onClick={(e) => toggle('customize',e.currentTarget)}><SlidersHorizontal size={15} strokeWidth={1.75} /></button><button data-app-rail-item="account" className="app-rail-button" aria-label="Account menu" aria-haspopup="menu" aria-expanded={menu==='account'} onClick={(e) => toggle('account',e.currentTarget)}><span className="app-rail-avatar">T</span></button></div></div>
-    {menu && <div role="menu" aria-label={menu === 'customize' ? 'Customize navigation' : menu === 'account' ? 'Account menu' : 'More pages'} className={`app-rail-menu tako-menu ${menu === 'more' ? 'at-top' : 'at-bottom'}`} onKeyDown={(e) => { const items=[...e.currentTarget.querySelectorAll<HTMLButtonElement>('button')]; const i=items.indexOf(document.activeElement as HTMLButtonElement); const next=e.key==='ArrowDown'?(i+1)%items.length:e.key==='ArrowUp'?(i-1+items.length)%items.length:-1;if(next>=0){e.preventDefault();items[next].focus();} }}>
-      {menu==='customize' ? <>{(['tasks','automations'] as const).map((id) => <button key={id} role="menuitemcheckbox" aria-checked={prefs[id]} onClick={() => update({[id]:!prefs[id]})}>{id==='tasks'?<ListTodo size={14}/>:<CalendarClock size={14}/>}<span className="flex-1">{id==='tasks'?'Tasks':'Automations'}</span>{prefs[id]&&<Check size={13}/>}</button>)}<div role="separator"/><button role="menuitemcheckbox" aria-checked={prefs.autoHide} onClick={() => update({autoHide:!prefs.autoHide})}><PanelLeftDashed size={14}/><span className="flex-1">Auto-hide rail</span>{prefs.autoHide&&<Check size={13}/>}</button></> : <>{menu==='more'&&<>{buttonMenu('Tasks',()=>onNavigate('tasks'),<ListTodo size={14}/>)}{buttonMenu('Automations',()=>onNavigate('automations'),<CalendarClock size={14}/>)}<div role="separator"/></>}{buttonMenu('Accounts & Providers',()=>onSettings('accounts'),<Users size={14}/>)}{buttonMenu('Mobile Remote',()=>onSettings('remote'),<Smartphone size={14}/>)}{buttonMenu('Settings',()=>onSettings('general'),<Settings2 size={14}/>)}</>}
-    </div>}
-  </nav></div>;
-  function buttonMenu(label: string, run: () => void, icon: React.ReactNode) { return <button role="menuitem" onClick={() => { close(); run(); }}>{icon}{label}</button>; }
+    const refresh = () => refreshActivity((tick) => tick + 1);
+    const timer = window.setInterval(() => {
+      if (!document.hidden) refresh();
+    }, 30000);
+    window.addEventListener('tako:activity-inbox-marks', refresh);
+    const storage = (event: StorageEvent) => {
+      if (event.key === preferenceKey) setPrefs(preferences());
+      else if (event.key === 'tako_activity_inbox_marks_v1') refresh();
+    };
+    window.addEventListener('storage', storage);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('tako:activity-inbox-marks', refresh);
+      window.removeEventListener('storage', storage);
+    };
+  }, []);
+  useEffect(() => onWidthChange(prefs.autoHide ? 0 : 40), [prefs.autoHide, onWidthChange]);
+  useEffect(() => {
+    const element = slotRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => setHeight(element.clientHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  let marks: Record<string, InboxMark> = {};
+  try {
+    marks = JSON.parse(localStorage.getItem('tako_activity_inbox_marks_v1') || '{}') ?? {};
+  } catch {
+    /* Ignore invalid saved marks. */
+  }
+  void activityTick;
+  const attention = activityInboxEntries(
+    terminals,
+    accounts,
+    [],
+    notifications.history,
+    marks
+  ).some((entry) => entry.todo || !entry.read);
+  const shown = destinations.filter(({ id }) => prefs[id]);
+  const capacity = Math.max(0, Math.floor((height - 194) / 42));
+  const railDestinations = shown.slice(0, capacity);
+  const overflow = shown.slice(capacity);
+  const destinationMenuKind =
+    menu && menu.kind !== 'account' ? menu.kind : overflow.length ? 'more' : 'customize';
+  const focusIds = [
+    'workspaces',
+    'activity',
+    ...railDestinations.map(({ id }) => id),
+    destinationMenuKind,
+    'reveal',
+    'account',
+  ];
+  const tabStop = focusIds.includes(lastFocused) ? lastFocused : 'workspaces';
+  const accountName = hub.data?.linked ? hub.data.owner_username || 'Tako account' : null;
+  const update = (patch: Partial<RailPreferences>) =>
+    setPrefs((previous) => {
+      const next = { ...previous, ...patch };
+      localStorage.setItem(preferenceKey, JSON.stringify(next));
+      return next;
+    });
+  const openMenu = (
+    kind: MenuState['kind'],
+    anchor: HTMLButtonElement,
+    focus: MenuState['focus'] = 'none'
+  ) => {
+    menuTrigger.current = anchor;
+    setMenu((previous) => (previous?.kind === kind ? null : { kind, anchor, focus }));
+  };
+  const navigate = (view: RailView) => {
+    close(false);
+    onNavigate(view);
+  };
+  const run = (action: () => void) => {
+    close(false);
+    action();
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body)
+        menuTrigger.current?.focus({ preventScroll: true });
+    });
+  };
+  const external = (url: string) => {
+    if (window.takoDesktop)
+      void window.takoDesktop
+        .OpenURL(url)
+        .catch((error) => showAlert({ title: 'Could not open link', description: String(error) }));
+    else window.open(url, '_blank', 'noopener,noreferrer');
+  };
+  const signOut = async () => {
+    if (
+      !(await showConfirm({
+        title: 'Sign out of Tako Hub?',
+        description:
+          'This computer will disconnect from its Hub account. Active terminals keep running. Devices using the Hub will lose their connection to this computer.',
+        confirmLabel: 'Sign out',
+      }))
+    )
+      return;
+    try {
+      await api.disconnectHub();
+      await qc.invalidateQueries({ queryKey: ['rail-hub-profile', scope] });
+      await qc.invalidateQueries({ queryKey: ['remote-hub-status'] });
+    } catch (error) {
+      await showAlert({ title: 'Could not sign out', description: String(error) });
+    }
+  };
+  const checkUpdates = async () => {
+    try {
+      const result = await api.checkUpdate();
+      await showAlert({
+        title: result.available ? 'Update available' : 'Check for updates',
+        description: result.available
+          ? `Tako ${result.latest_version} is available. Open Settings to download and install it.`
+          : `Tako ${result.current_version} is up to date.`,
+      });
+      if (result.available) onSettings('general');
+    } catch (error) {
+      await showAlert({ title: 'Could not check for updates', description: String(error) });
+    }
+  };
+  const button = (
+    id: string,
+    label: string,
+    icon: React.ReactNode,
+    action: () => void,
+    menuKind?: MenuState['kind']
+  ) => (
+    <TakoTooltip
+      key={menuKind && menuKind !== 'account' ? 'destinations-menu' : id}
+      content={label}
+      side="right"
+      sideOffset={6}
+    >
+      <button
+        type="button"
+        className="app-rail-button"
+        data-app-rail-item={id}
+        tabIndex={tabStop === id ? 0 : -1}
+        aria-label={label}
+        aria-current={active === id ? 'page' : undefined}
+        aria-haspopup={menuKind ? 'menu' : undefined}
+        aria-expanded={menuKind ? menu?.kind === menuKind : undefined}
+        onFocus={() => setLastFocused(id)}
+        onPointerDown={(event) => {
+          if (menuKind && event.button === 0 && !event.ctrlKey) { event.preventDefault(); openMenu(menuKind, event.currentTarget, 'none'); }
+        }}
+        onClick={(event) => { if (!menuKind) action(); else if (event.detail === 0) openMenu(menuKind, event.currentTarget, 'first'); }}
+        onKeyDown={(event) => {
+          if (menuKind && (event.key === 'Enter' || event.key === ' ' || (event.key === 'ArrowDown' && id === 'account'))) {
+            event.preventDefault();
+            event.stopPropagation();
+            openMenu(menuKind, event.currentTarget, 'first');
+          }
+        }}
+      >
+        {icon}
+      </button>
+    </TakoTooltip>
+  );
+  const customizeRows = (
+    <>
+      {destinations.map(({ id, label, icon: Icon }) => (
+        <button
+          key={id}
+          role="menuitemcheckbox"
+          aria-checked={prefs[id]}
+          onClick={() => update({ [id]: !prefs[id] })}
+        >
+          <Icon size={14} />
+          <span className="min-w-0 flex-1 truncate">{label}</span>
+          <Check size={14} className={prefs[id] ? '' : 'invisible'} />
+        </button>
+      ))}
+      <div role="separator" />
+      <button
+        role="menuitemcheckbox"
+        aria-checked={prefs.autoHide}
+        onClick={() => update({ autoHide: !prefs.autoHide })}
+      >
+        <PanelLeftDashed size={14} />
+        <span className="flex-1">Auto-hide rail</span>
+        <Check size={14} className={prefs.autoHide ? '' : 'invisible'} />
+      </button>
+    </>
+  );
+  const item = (label: string, icon: React.ReactNode, action: () => void, shortcut?: string) => (
+    <button key={label} role="menuitem" onClick={() => run(action)}>
+      {icon}
+      <span className="min-w-0 flex-1">{label}</span>
+      {shortcut && <span className="text-[10px] text-[#acacac]">{shortcut}</span>}
+    </button>
+  );
+  return (
+    <div
+      ref={slotRef}
+      className={`app-rail-slot hidden md:block ${prefs.autoHide ? 'is-auto-hide' : ''}`}
+      data-app-rail-auto-hide={prefs.autoHide ? (peeking ? 'peeking' : 'hidden') : undefined}
+    >
+      {prefs.autoHide && <div className="app-rail-edge-lip" {...lipHandlers} aria-hidden="true" />}
+      <nav
+        ref={navRef}
+        aria-label="Application navigation"
+        className="app-rail"
+        {...navHandlers}
+        onKeyDown={(event) => {
+          if (!(event.target as HTMLElement).matches('[data-app-rail-item]')) return;
+          const buttons = [
+            ...event.currentTarget.querySelectorAll<HTMLButtonElement>('[data-app-rail-item]'),
+          ];
+          const index = buttons.indexOf(event.target as HTMLButtonElement);
+          const next =
+            event.key === 'Home'
+              ? 0
+              : event.key === 'End'
+                ? buttons.length - 1
+                : event.key === 'ArrowDown'
+                  ? (index + 1) % buttons.length
+                  : event.key === 'ArrowUp'
+                    ? (index - 1 + buttons.length) % buttons.length
+                    : -1;
+          if (next >= 0) {
+            event.preventDefault();
+            buttons[next]?.focus();
+          }
+        }}
+      >
+        <div
+          role="toolbar"
+          aria-label="Navigation tools"
+          aria-orientation="vertical"
+          className="app-rail-tools"
+        >
+          <div className="app-rail-top">
+            {button('workspaces', 'Workspaces', <Layers size={15} strokeWidth={1.75} />, () =>
+              navigate('workspaces')
+            )}
+            {button(
+              'activity',
+              'Activity',
+              <>
+                <Bell size={15} strokeWidth={1.75} />
+                {attention && <span aria-hidden="true" className="app-rail-unread" />}
+                <span className="sr-only">{attention ? 'New activity' : ''}</span>
+              </>,
+              () => navigate('activity')
+            )}
+            {railDestinations.map(({ id, label, icon: Icon }) =>
+              button(id, label, <Icon size={15} strokeWidth={1.75} />, () => navigate(id))
+            )}
+            {destinationMenuKind === 'more'
+              ? button(
+                  'more',
+                  'More pages',
+                  <Ellipsis size={15} strokeWidth={1.75} />,
+                  () => {},
+                  'more'
+                )
+              : button(
+                  'customize',
+                  'Customize navigation',
+                  <Ellipsis size={15} strokeWidth={1.75} />,
+                  () => {},
+                  'customize'
+                )}
+          </div>
+          <div className="app-rail-bottom">
+            {button(
+              'reveal',
+              'Reveal current workspace',
+              <LocateFixed size={15} strokeWidth={1.75} />,
+              onReveal
+            )}
+            {button(
+              'account',
+              accountName ? 'Account menu' : 'Settings',
+              accountName ? (
+                <span className="app-rail-avatar">
+                  {Array.from(accountName)[0]?.toLocaleUpperCase()}
+                </span>
+              ) : (
+                <Settings size={15} strokeWidth={1.75} />
+              ),
+              () => {},
+              'account'
+            )}
+          </div>
+        </div>
+      </nav>
+      {(['navigation', 'account'] as const).map((group) => {
+        const shownMenu = group === 'account' ? (menu?.kind === 'account' ? menu : null) : (menu && menu.kind !== 'account' ? menu : null);
+        return <RetainedOverlay key={group}>{shownMenu ? (
+          <AppRailMenu
+            key={shownMenu.kind}
+            anchor={shownMenu.anchor}
+            align={shownMenu.kind === 'account' ? 'end' : 'start'}
+            label={
+              shownMenu.kind === 'account'
+                ? 'Account menu'
+                : shownMenu.kind === 'more'
+                  ? 'More pages'
+                  : 'Customize navigation'
+            }
+            width={shownMenu.kind === 'account' || shownMenu.kind === 'more' ? 208 : 176}
+            initialFocus={shownMenu.focus}
+            onClose={close}
+          >
+            {shownMenu.kind === 'customize' ? (
+              customizeRows
+            ) : shownMenu.kind === 'more' ? (
+              <>
+                {overflow.map(({ id, label, icon: Icon }) =>
+                  item(label, <Icon size={14} />, () => navigate(id))
+                )}
+                <div role="separator" />
+                <MenuSub><MenuSubTrigger asChild><button role="menuitem"><SlidersHorizontal size={14}/><span className="flex-1">Customize navigation</span><ChevronRight size={12}/></button></MenuSubTrigger><MenuSubContent aria-label="Customize navigation" className="app-rail-menu" style={{width:176}} sideOffset={8}>{customizeRows}</MenuSubContent></MenuSub>
+              </>
+            ) : (
+              <>
+                {accountName ? (
+                  <>
+                    <div className="app-rail-account-summary">
+                      <span className="app-rail-avatar">
+                        {Array.from(accountName)[0]?.toLocaleUpperCase()}
+                      </span>
+                      <span className="min-w-0 truncate" title={accountName}>
+                        {accountName}
+                      </span>
+                    </div>
+                    <div role="separator" />
+                  </>
+                ) : scope === 'local' ? (
+                  <>
+                    {item('Sign in', <LogIn size={14} />, () => onSettings('remote'))}
+                    <div role="separator" />
+                  </>
+                ) : null}
+                {item('Settings', <Settings size={14} />, () => onSettings('general'), 'Ctrl+,')}
+                <div role="separator" />
+                {item('Keyboard Shortcuts', <Keyboard size={14} />, () => onSettings('shortcuts'))}
+                {item('Send Feedback', <MessageSquareText size={14} />, () =>
+                  external('https://github.com/cianpixel/tako/issues/new')
+                )}
+                {item('Documentation', <BookOpen size={14} />, () =>
+                  external('https://github.com/cianpixel/tako#readme')
+                )}
+                {item('Changelog', <ExternalLink size={14} />, () =>
+                  external('https://github.com/cianpixel/tako/releases')
+                )}
+                {item(
+                  'GitHub',
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M9 19c-4.3 1.3-4.3-2.5-6-3m12 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 19 4.77 5.07 5.07 0 0 0 18.91 1S17.73.65 15 2.48a13.38 13.38 0 0 0-7 0C5.27.65 4.09 1 4.09 1A5.07 5.07 0 0 0 4 4.77 5.44 5.44 0 0 0 2.5 8.55c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 8 18.13V22" />
+                  </svg>,
+                  () => external('https://github.com/cianpixel/tako')
+                )}
+                <div role="separator" />
+                {item('Check for updates', <RefreshCw size={14} />, () => {
+                  void checkUpdates();
+                })}
+                {item('Reload window', <RefreshCw size={14} />, () => location.reload())}
+                {accountName && scope === 'local' && (
+                  <>
+                    <div role="separator" />
+                    {item('Sign out', <LogOut size={14} />, () => {
+                      void signOut();
+                    })}
+                  </>
+                )}
+              </>
+            )}
+          </AppRailMenu>
+        ) : null}</RetainedOverlay>;
+      })}
+
+    </div>
+  );
 }

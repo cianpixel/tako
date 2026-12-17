@@ -1,3 +1,4 @@
+import {RetainedOverlay} from './overlays/RadixOverlays';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -803,7 +804,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       </div>
 
       {/* Attach Action Sheet (Photo / File), opened by leading + button */}
-      <AnimatedBottomSheet
+      <RetainedOverlay>{(attachSheetOpen) && <AnimatedBottomSheet
         open={attachSheetOpen}
         onClose={() => setAttachSheetOpen(false)}
         onAfterClose={() => {
@@ -854,7 +855,7 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
             </button>
           </div>
         </div>
-      </AnimatedBottomSheet>
+      </AnimatedBottomSheet>}</RetainedOverlay>
 
       {/* More keys sheet (opened by pinned ⋯ button) */}
       <MobileMoreKeysSheet
@@ -881,11 +882,11 @@ export const MobileTerminalDock: React.FC<MobileTerminalDockProps> = ({
       />
 
       {/* Add a key modal (Key combo | Text segmented control) */}
-      <MobileCustomKeyModal
+      <RetainedOverlay>{(addModalOpen) && <MobileCustomKeyModal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         onAdd={addCustomKey}
-      />
+      />}</RetainedOverlay>
 
       {/* Long-press Remove Custom Key Sheet */}
       <MobileRemoveKeySheet

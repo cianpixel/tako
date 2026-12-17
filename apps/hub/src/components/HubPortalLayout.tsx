@@ -1,3 +1,4 @@
+import {HubOverlayPresence} from './HubOverlayPresence';
 import React, {
   useCallback,
   useEffect,
@@ -883,15 +884,15 @@ export function HubPortalLayout(props: Props) {
           }}
         />
       )}
-      {notificationIntro && <HubPortalDialog
+      <HubOverlayPresence>{notificationIntro && <HubPortalDialog
         variant="confirm"
         title="Don't miss when an agent needs you"
         description="Get notified when an agent finishes or needs your attention while Tako is open. You can change this in Settings."
         onClose={() => { notificationAction("disable"); setNotificationIntro(false); }}
         onSubmit={(event) => { event.preventDefault(); notificationAction("enable"); setNotificationIntro(false); }}
         footer={<><button type="button" className="hub-button" onClick={() => { notificationAction("disable"); setNotificationIntro(false); }}>Not now</button><button type="submit" className="hub-button hub-primary">Enable notifications</button></>}
-      >{null}</HubPortalDialog>}
-      {confirmUpdate && update && (
+      >{null}</HubPortalDialog>}</HubOverlayPresence>
+      <HubOverlayPresence>{confirmUpdate && update && (
         <HubPortalDialog
           variant="confirm"
           title="Update Tako Hub?"
@@ -905,8 +906,8 @@ export function HubPortalLayout(props: Props) {
         >
           {update.size ? <p className="hub-settings-hint">Download size: {updateSize(update.size)}</p> : null}
         </HubPortalDialog>
-      )}
-      {actionHost && (
+      )}</HubOverlayPresence>
+      <HubOverlayPresence>{actionHost && (
         <HubPortalDialog
           variant="actions"
           title={actionHost.name}
@@ -996,8 +997,8 @@ export function HubPortalLayout(props: Props) {
             </button>
           </div>
         </HubPortalDialog>
-      )}
-      {diagnosticHost && (
+      )}</HubOverlayPresence>
+      <HubOverlayPresence>{diagnosticHost && (
         <HubPortalDialog
           title="Network diagnostics"
           description={diagnosticHost.name}
@@ -1048,7 +1049,7 @@ export function HubPortalLayout(props: Props) {
             Check again
           </button>
         </HubPortalDialog>
-      )}
+      )}</HubOverlayPresence>
     </div>
   );
 }

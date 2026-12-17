@@ -192,6 +192,7 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/ui-bundle/manifest", s.handleUIBundleManifest)
 	apiMux.HandleFunc("GET /api/v1/ui-bundle/asset", s.handleUIBundleAsset)
 	apiMux.HandleFunc("GET /api/v1/capabilities", s.handleCapabilities)
+	apiMux.HandleFunc("GET /api/v1/rail/catalog", s.handleRailCatalog)
 	apiMux.HandleFunc("GET /api/v1/settings", s.handleListSettings)
 	apiMux.HandleFunc("PUT /api/v1/settings/{key}", s.handlePutSetting)
 	apiMux.HandleFunc("POST /api/v1/settings/batch", s.handleBatchSettings)

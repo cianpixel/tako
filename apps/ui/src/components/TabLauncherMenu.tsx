@@ -1,3 +1,5 @@
+import {menuTrigger} from './overlays/RadixOverlays';
+import {MenuSurface,PopoverSurface,RetainedOverlay} from './overlays/RadixOverlays';
 import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -354,6 +356,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     onSuccess: (_result, accountId) => qc.setQueryData(['launcher-account'], accountId),
     onError: () => { void showAlert({ title: 'Failed to save account selection', description: 'Please try again.' }); },
   });
+  const customizeOverflowRef = useRef<HTMLButtonElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const modelSearchRef = useRef<HTMLInputElement>(null);
@@ -427,31 +430,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     searchInputRef.current?.focus();
   }, []);
 
-  useEffect(() => {
-    const onMouseDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (containerRef.current?.contains(target)) return;
-      if (target instanceof Element && target.closest('[data-tako-select-portal="true"]')) return;
-      onClose();
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        if (submenu) {
-          setSubmenu(null);
-          searchInputRef.current?.focus();
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('keydown', onKeyDown);
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('keydown', onKeyDown);
-    };
-  }, [submenu, onClose]);
+
 
   const updatePref = (agent: LauncherAgentId, patch: Partial<AgentLauncherPref>) => {
     setPrefs((prev) => {
@@ -636,11 +615,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const mobileMaxH = Math.max(260, window.innerHeight - anchorPos.top - 16);
 
   return (
-    <div
-      ref={containerRef}
-      style={{ top: anchorPos.top, left: clampedLeft }}
-      className="fixed z-50 flex items-start"
-    >
+    <PopoverSurface ref={containerRef} style={{ top: anchorPos.top, left: clampedLeft }} className="fixed z-50 flex items-start" onClose={()=>{if(submenu)setSubmenu(null);else onClose();}} point={{x:clampedLeft,y:anchorPos.top}} sideOffset={0}>
       {/* Main "+" Launcher Panel (hidden on narrow mobile when drilled into a submenu) */}
       {(!isNarrowViewport || !submenu) && (
       <div
@@ -896,13 +871,13 @@ export const TabLauncherMenu: React.FC<Props> = ({
             <div className="relative">
               <button
                 type="button"
-                onClick={() => setCustomizeOverflowOpen((v) => !v)}
+                ref={customizeOverflowRef} {...menuTrigger(() => setCustomizeOverflowOpen((v) => !v))}
                 className="flex h-5 items-center justify-center rounded-md px-1 text-[#acacac] hover:bg-white/14 hover:text-[#f0f0f0] cursor-pointer"
               >
                 <MoreVertical className="size-3" />
               </button>
-              {customizeOverflowOpen && (
-                <div className="absolute right-0 top-5 z-20 w-40 rounded-[10px] p-[5px] tako-menu text-[11.5px]">
+              <RetainedOverlay>{customizeOverflowOpen && (
+                <MenuSurface className="absolute right-0 top-5 z-20 w-40 rounded-[10px] p-[5px] tako-menu text-[11.5px]" onClose={()=>setCustomizeOverflowOpen(false)} anchor={customizeOverflowRef.current} align="end">
                   <button
                     type="button"
                     onClick={() => {
@@ -924,8 +899,8 @@ export const TabLauncherMenu: React.FC<Props> = ({
                   >
                     {t('launcher.openAllSettings', 'All Keyboard Shortcuts…')}
                   </button>
-                </div>
-              )}
+                </MenuSurface>
+              )}</RetainedOverlay>
             </div>
           </div>
 
@@ -1329,6 +1304,6 @@ export const TabLauncherMenu: React.FC<Props> = ({
           </div>
         </div>
       )}
-    </div>
+    </PopoverSurface>
   );
 };

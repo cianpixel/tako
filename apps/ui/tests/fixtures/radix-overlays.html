@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head><body style="margin:0;background:#171717;color:#f0f0f0"><div id="root"></div><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';
+import {ModalSurface,RetainedOverlay,MenuSurface} from '/src/components/overlays/RadixOverlays.tsx';
+import {TakoSelect} from '/src/components/TakoSelect.tsx';import {AnimatedBottomSheet} from '/src/components/MobileCustomKeyModal.tsx';import {MobileRightDrawer} from '/src/components/MobileRightDrawer.tsx';
+import {AppDialogHost,showPrompt,showConfirm,showAlert} from '/src/components/AppDialog.tsx';
+import '/src/index.css';
+localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en'}));
+const state=window.overlayReview={results:[],actions:0};
+function Fixture(){const [modal,setModal]=React.useState(false),[nested,setNested]=React.useState(false),[busy,setBusy]=React.useState(false),[sheet,setSheet]=React.useState(false),[drawer,setDrawer]=React.useState(false),[value,setValue]=React.useState(''),[menu,setMenu]=React.useState(false);const ref=React.useRef(null);
+return React.createElement(React.Fragment,null,
+React.createElement('button',{id:'opener',onClick:()=>setModal(true)},'Open form'),
+React.createElement('button',{onClick:()=>setSheet(true)},'Open sheet'),React.createElement('button',{onClick:()=>setDrawer(true)},'Open drawer'),
+React.createElement('button',{onClick:async()=>{state.results.push(await showPrompt({title:'Prompt review',defaultValue:'Draft'}));}},'Prompt'),
+React.createElement('button',{onClick:async()=>{state.results.push(await showConfirm({title:'Confirm review'}));}},'Confirm'),
+React.createElement('button',{ref,onPointerDown:()=>setMenu(!menu)},'Action menu'),
+React.createElement(RetainedOverlay,null,menu&&React.createElement(MenuSurface,{anchor:ref.current,label:'Actions',onClose:()=>setMenu(false)},React.createElement('button',{onClick:()=>{state.actions++;showAlert({title:'Action result'});}},'Run action'))),
+React.createElement(RetainedOverlay,null,modal&&React.createElement(ModalSurface,{title:'Form review',busy,suspended:nested,onClose:()=>setModal(false),className:'fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4'},React.createElement('div',{className:'w-96 rounded-xl tako-dialog p-5'},
+React.createElement('h2',null,'Form review'),React.createElement('input',{'aria-label':'Draft',defaultValue:'Unsaved value'}),
+React.createElement(TakoSelect,{ariaLabel:'Choose option',value,options:[{value:'',label:'Default'},{value:'one',label:'One'},{value:'disabled',label:'Unavailable',disabled:true},{value:'two',label:'Two'}],onChange:setValue}),
+React.createElement('button',{onClick:()=>setBusy(!busy)},busy?'Unlock':'Lock'),React.createElement('button',{onClick:()=>setNested(true)},'Nested picker'),React.createElement('button',{onClick:()=>setModal(false)},'Close form'),
+React.createElement(RetainedOverlay,null,nested&&React.createElement(ModalSurface,{title:'Nested picker',onClose:()=>setNested(false),className:'fixed inset-0 z-[70] flex items-center justify-center tako-backdrop p-4'},React.createElement('div',{className:'w-80 tako-dialog p-5'},React.createElement('h2',null,'Nested picker'),React.createElement('input',{'aria-label':'Path'}),React.createElement('button',{onClick:()=>setNested(false)},'Done'))))))),
+React.createElement(AnimatedBottomSheet,{open:sheet,onClose:()=>setSheet(false)},React.createElement('h2',null,'Mobile sheet'),React.createElement('button',{onClick:()=>setSheet(false)},'Close sheet')),
+React.createElement(MobileRightDrawer,{open:drawer,onClose:()=>setDrawer(false)},React.createElement('button',{onClick:()=>setDrawer(false)},'Close drawer')),
+React.createElement(AppDialogHost));}
+createRoot(document.getElementById('root')).render(React.createElement(Fixture));
+</script></body></html>

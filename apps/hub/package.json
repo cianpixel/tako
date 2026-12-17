@@ -12,6 +12,7 @@
     "@tako/remote": "workspace:*",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.88.0",
+    "radix-ui": "1.6.7",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

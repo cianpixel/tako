@@ -1,3 +1,4 @@
+import { ModalSurface } from './overlays/RadixOverlays';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, Project, TerminalInfo } from '../api/client';
@@ -408,15 +409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector('[role="listbox"]')) return;
-      if (e.key === 'Escape') {
-        if (searchQuery) {
-          e.preventDefault();
-          setSearchQuery('');
-          return;
-        }
-        e.preventDefault();
-        onClose();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         searchInputRef.current?.focus();
       }
@@ -547,7 +540,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     );
   }, [searchQuery, projects]);
 
-  if (!open) return null;
 
   const triggerSaved = () => {
     setSavedToast(true);
@@ -615,7 +607,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div
+    <ModalSurface onEscapeKeyDown={event => {if(searchQuery){event.preventDefault();setSearchQuery('');}}} open={open} onClose={onClose} title={t('settings.title','Settings')} className="fixed inset-0 z-50 flex" >
+    <div data-overlay-motion="fullscreen"
       className="fixed inset-0 z-50 flex flex-col md:flex-row bg-[#171717] text-[#f0f0f0] overflow-hidden select-none"
       role="dialog"
       aria-modal="true"
@@ -2178,5 +2171,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalSurface>
   );
 };

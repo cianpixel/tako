@@ -9,6 +9,9 @@ const project={id:'fixture',name:'Fixture',display_path:'C:/fixture',canonical_p
 mock('health',{status:'ok'});mock('listProjects',{items:[project]});mock('listAccounts',{items:[]});mock('listTerminals',{items:[]});mock('listSessions',{items:[]});mock('listSettings',{items:{}});mock('getSetting',{value:null});mock('putSetting',{});mock('prepareWorktree',{});
 mock('listWorktrees',{items:[{path:'C:/fixture',name:'main',branch:'main',is_main:true,is_git:true}]});mock('getUsage',{codex_accounts:[],antigravity_accounts:[],summary:{},daily:[],model_breakdown:[],project_breakdown:[],recent_sessions:[]});mock('capabilities',{codex:{installed:false},antigravity:{installed:false}});
 mock('workspacePR',{is_git:false,gh_installed:false});
+mock('getHubStatus',{linked:false,connected:false,hub_url:'',active_p2p_peers:0});
+mock('railCatalog',kind=>({items:[{id:kind,name:kind==='skills'?'Review skill':'Review plugin',description:'Fixture entry',path:'C:/fixture/catalog',content:'Review document'}],truncated:false}));
+mock('workspaceFindFiles',{items:[{name:'report.md',path:'docs/report.md',dir:'docs'}],total:1});
 if(new URLSearchParams(location.search).has('resume')){
  const session={id:'resume-fixture',provider:'codex',title:'Resume fixture session',native_session_id:'native-fixture',raw_cwd:'C:/fixture',project_id:'fixture',turn_count:3,availability:'available',last_active_at:new Date().toISOString()};
  mock('listSessions',{items:[session]});

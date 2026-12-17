@@ -1,3 +1,4 @@
+import * as DriverDialog from 'radix-ui/dialog';
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Minimize2, Smartphone } from 'lucide-react';
 import { TakoTooltip } from './TakoTooltip';
@@ -164,6 +165,7 @@ export const MobileDriverOverlay: React.FC<MobileDriverOverlayProps> = ({
   const minimizeLabel = t('terminal.minimizeOverlay', 'Minimize');
 
   return (
+    <DriverDialog.Root open modal={false}><DriverDialog.Content asChild aria-describedby={bodyId} onOpenAutoFocus={event=>event.preventDefault()} onCloseAutoFocus={event=>event.preventDefault()} onInteractOutside={event=>event.preventDefault()} onEscapeKeyDown={event=>event.preventDefault()}>
     <div
       ref={setRootNodeRef}
       role="dialog"
@@ -173,6 +175,7 @@ export const MobileDriverOverlay: React.FC<MobileDriverOverlayProps> = ({
       aria-describedby={bodyId}
       className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center p-6"
     >
+      <DriverDialog.Title className="sr-only">{title}</DriverDialog.Title><DriverDialog.Description className="sr-only">{body}</DriverDialog.Description>
       <div className="pointer-events-auto relative flex w-full max-w-sm gap-3 rounded-lg border border-white/[0.12] bg-[#18181b] p-4 text-[#f0f0f0] shadow-2xl">
         <div className="relative mt-0.5 shrink-0">
           <Smartphone className="size-4 text-[#a3a3a3]" aria-hidden="true" />
@@ -228,5 +231,6 @@ export const MobileDriverOverlay: React.FC<MobileDriverOverlayProps> = ({
         )}
       </div>
     </div>
+    </DriverDialog.Content></DriverDialog.Root>
   );
 };

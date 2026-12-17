@@ -1,3 +1,4 @@
+import { ModalSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import { InspectorActivityContext } from './inspector/InspectorActivity';
 import { useStartupBackground } from '../utils/startup';
 import { scheduleIdlePrewarm } from '../utils/idlePrewarm';
@@ -201,10 +202,7 @@ const FilePreviewModal: React.FC<{
   const bottomSpacerHeight = Math.max(0, (totalLines - endIdx) * FILE_PREVIEW_ROW_HEIGHT);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-6"
-      onClick={onClose}
-    >
+    <ModalSurface className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-3 md:p-6" onClose={onClose}>
       <div
         className="w-full max-w-4xl h-[82vh] flex flex-col rounded-[10px] tako-dialog overflow-hidden"
         onClick={(e) => e.stopPropagation()}
@@ -293,7 +291,7 @@ const FilePreviewModal: React.FC<{
           )}
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 };
 
@@ -302,7 +300,7 @@ export const FileExplorerPanel: React.FC<ExplorerPanelProps> = props => {
   React.useEffect(() => setPreview(null), [props.cwd]);
   return <>
     <ExplorerPanel {...props} onOpenFile={props.onOpenFile ?? ((_cwd, path, options) => setPreview({ path, line: options?.line }))} />
-    {props.cwd && preview && <FilePreviewModal cwd={props.cwd} filePath={preview.path} highlightLine={preview.line} onClose={() => setPreview(null)} />}
+    <RetainedOverlay>{props.cwd && preview && <FilePreviewModal cwd={props.cwd} filePath={preview.path} highlightLine={preview.line} onClose={() => setPreview(null)} />}</RetainedOverlay>
   </>;
 };
 const SourceControlPanel: React.FC<SourceControlPanelProps> = props => <SourceControl {...props} />;

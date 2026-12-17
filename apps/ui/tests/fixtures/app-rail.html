@@ -1,0 +1,21 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"/></head>
+<body style="margin:0;background:#171717"><div id="root"></div><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';
+import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {AppRail} from '/src/components/AppRail.tsx';import {RailCatalogPage} from '/src/components/RailCatalogPage.tsx';
+import {AppDialogHost} from '/src/components/AppDialog.tsx';import {api} from '/src/api/client.ts';import '/src/index.css';
+localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en'}));
+const state=window.railFixture={navigated:[],settings:[],opened:[],links:[],disconnects:0,linked:false};
+api.getHubStatus=async()=>({linked:state.linked,connected:state.linked,owner_username:state.linked?'Review User':undefined,hub_url:'https://fixture.invalid',active_p2p_peers:0});
+api.disconnectHub=async()=>{state.disconnects++;state.linked=false;return {ok:true};};
+api.checkUpdate=async()=>({current_version:'0.1.13',available:false});
+api.railCatalog=async(kind)=>({items:[{id:kind,name:kind==='skills'?'Review skill':'Review plugin',description:'Installed fixture entry',path:`C:/fixture/${kind}/manifest`,content:kind==='skills'?'# Review skill\n\nReal skill content fixture':'',version:'1.0.0'}],truncated:false});
+api.workspaceFindFiles=async(cwd,q)=>{state.fileQuery=q;return {items:[{name:'report.md',path:'docs/report.md',dir:'docs'},{name:'index.ts',path:'src/index.ts',dir:'src'}],total:2};};
+window.takoDesktop={OpenURL:async(url)=>{state.links.push(url);}};
+const client=state.client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+function Fixture(){const [active,setActive]=React.useState('workspaces');const [settings,setSettings]=React.useState('');
+return React.createElement('div',{style:{display:'flex',height:'100vh'}},
+ React.createElement(AppRail,{active,onWidthChange:()=>{},onNavigate:view=>{state.navigated.push(view);setActive(view);},onSettings:tab=>{state.settings.push(tab);setSettings(tab);},onReveal:()=>state.opened.push('reveal')}),
+ React.createElement('main',{style:{minWidth:0,flex:1,padding:24,color:'#f0f0f0'}},React.createElement('button',{'data-outside':true,onClick:()=>{},style:{marginBottom:20}},'Outside control'),React.createElement('p',null,`Settings: ${settings}`),['skills','plugins','artifacts'].includes(active)?React.createElement(RailCatalogPage,{kind:active,cwd:'C:/fixture',scope:'fixture',onClose:()=>setActive('workspaces'),onOpenFile:(cwd,path)=>state.opened.push({cwd,path})}):React.createElement('p',null,`View: ${active}`)),React.createElement(AppDialogHost));}
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client},React.createElement(Fixture)));
+</script></body></html>

@@ -1,3 +1,4 @@
+import { ModalSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, TerminalInfo } from '../api/client';
@@ -58,7 +59,6 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
     setSubmitErr(null);
   }, [data, sessionId, selectedAccountId]);
 
-  if (!sessionId) return null;
 
   const selectedCand = data?.candidates.find((c) => c.account.id === selectedAccountId);
   const canNativeResume = selectedCand?.mode === 'native_resume';
@@ -66,7 +66,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   const canSubmit = canNativeResume || canHandoff;
 
   const handleConfirm = async () => {
-    if (!canSubmit || !selectedAccountId) return;
+    if (!sessionId || !canSubmit || !selectedAccountId) return;
     setSubmitting(true);
     setSubmitErr(null);
     try {
@@ -92,10 +92,7 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-2 sm:p-4"
-      onClick={onClose}
-    >
+    <RetainedOverlay>{sessionId && <ModalSurface busy={submitting} className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-2 sm:p-4" onClose={onClose}>
       <div
         role="dialog"
         aria-modal="true"
@@ -291,6 +288,6 @@ export const ResumeAccountModal: React.FC<ResumeAccountModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </ModalSurface>}</RetainedOverlay>
   );
 };

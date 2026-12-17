@@ -1,3 +1,4 @@
+import { ModalSurface } from './overlays/RadixOverlays';
 import React, { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../api/client';
@@ -60,18 +61,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
     }
   }, [dirsQ.data?.current_path]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
+
 
   if (!open) return null;
 
@@ -99,10 +89,7 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[70] flex items-center justify-center tako-backdrop p-3"
-      onClick={onClose}
-    >
+    <ModalSurface className="fixed inset-0 z-[70] flex items-center justify-center tako-backdrop p-3" onClose={onClose}>
       <div
         className="w-full max-w-lg rounded-[10px] tako-dialog flex flex-col overflow-hidden text-xs select-none"
         onClick={(e) => e.stopPropagation()}
@@ -330,6 +317,6 @@ export const FolderPickerModal: React.FC<FolderPickerModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </ModalSurface>
   );
 };

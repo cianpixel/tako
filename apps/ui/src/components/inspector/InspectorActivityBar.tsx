@@ -1,5 +1,5 @@
+import { MenuSurface, RetainedOverlay } from '../overlays/RadixOverlays';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Check, MoreHorizontal } from 'lucide-react';
 import { TakoTooltip } from '../TakoTooltip';
 import { useTranslation } from '../../i18n';
@@ -44,20 +44,8 @@ export function InspectorActivityBar({ items, activeId, position, onSelect, onRe
     const rect = event.currentTarget.getBoundingClientRect();
     setMenu({ x: more ? rect.right - 220 : event.clientX || rect.left, y: more ? rect.bottom : event.clientY || rect.bottom, id, overflow: more });
   };
-  useLayoutEffect(() => {
-    if (!menu || !menuRef.current) return;
-    const rect = menuRef.current.getBoundingClientRect();
-    menuRef.current.style.left = `${Math.max(8, Math.min(menu.x, innerWidth - rect.width - 8))}px`;
-    menuRef.current.style.top = `${Math.max(8, Math.min(menu.y, innerHeight - rect.height - 8))}px`;
-    menuRef.current.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [menu]);
-  useEffect(() => {
-    if (!menu) return;
-    const pointer = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) close(); };
-    const dismiss = () => close();
-    document.addEventListener('pointerdown', pointer); window.addEventListener('resize', dismiss);
-    return () => { document.removeEventListener('pointerdown', pointer); window.removeEventListener('resize', dismiss); };
-  }, [menu]);
+
+
   const move = (offset: number) => {
     const index = items.findIndex(item => item.id === menu?.id);
     if (index >= 0 && items[index + offset]) onReorder(items[index].id, items[index + offset].id);
@@ -84,16 +72,11 @@ export function InspectorActivityBar({ items, activeId, position, onSelect, onRe
       {shown.map(item => <TakoTooltip key={item.id} content={item.label} side={position === 'side' ? 'left' : 'bottom'}><button type="button" role="tab" id={`inspector-tab-${item.id}`} aria-controls={`inspector-panel-${item.id}`} aria-selected={activeId === item.id} aria-label={item.label} tabIndex={activeId === item.id ? 0 : -1} data-inspector-tab={item.id} data-drop={dropId === item.id || undefined} className="inspector-activity-button" draggable onPointerDown={event => { if (event.pointerType === 'mouse' && event.button === 0) event.preventDefault(); }} onClick={event => { onSelect(item.id); if (event.detail === 0) event.currentTarget.focus(); }} onContextMenu={event => open(event, item.id)} onDragStart={event => { setDragging(item.id); event.dataTransfer.setData('application/x-tako-inspector-tab', item.id); event.dataTransfer.effectAllowed = 'move'; }} onDragOver={event => { if (dragging) { event.preventDefault(); setDropId(item.id); } }} onDrop={event => { event.preventDefault(); if (dragging) onReorder(dragging, item.id); setDropId(null); setDragging(null); }} onDragEnd={() => { setDragging(null); setDropId(null); }}><span className="inspector-activity-pill">{item.icon}</span>{item.status && <span aria-label={item.status} className={`inspector-check-dot is-${item.status}`} />}</button></TakoTooltip>)}
       {overflow.length > 0 && <button className="inspector-activity-more" type="button" aria-label={t('inspector.moreSidebarTabs', 'More sidebar tabs')} aria-haspopup="menu" aria-expanded={Boolean(menu?.overflow)} onClick={event => open(event, undefined, true)}><MoreHorizontal size={16} /></button>}
     </div>
-    {menu && createPortal(<div ref={menuRef} role="menu" aria-label={t('inspector.sidebarTabOptions', 'Sidebar tab options')} className="inspector-activity-menu tako-menu" style={{ left: menu.x, top: menu.y }} onKeyDown={event => {
-      const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
-      const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-      if (event.key === 'Escape' || event.key === 'Tab') { if (event.key === 'Escape') event.preventDefault(); close(true); }
-      if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) { event.preventDefault(); buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + buttons.length) % buttons.length]?.focus(); }
-    }}>
+    <RetainedOverlay>{menu && <MenuSurface ref={menuRef} role="menu" aria-label={t('inspector.sidebarTabOptions', 'Sidebar tab options')} className="inspector-activity-menu tako-menu" style={{ left: menu.x, top: menu.y }} onClose={()=>close(true)} point={{x:menu.x,y:menu.y}} sideOffset={4}>
       {menu.overflow && overflow.map(item => <button key={item.id} role="menuitem" onClick={() => { onSelect(item.id); close(true); }}>{item.icon}<span>{item.label}</span>{activeId === item.id && <Check size={14} />}</button>)}
       {menu.id && <><button role="menuitem" disabled={items[0]?.id === menu.id} onClick={() => move(-1)}>{position === 'top' ? t('inspector.moveLeft', 'Move left') : t('inspector.moveUp', 'Move up')}</button><button role="menuitem" disabled={items.at(-1)?.id === menu.id} onClick={() => move(1)}>{position === 'top' ? t('inspector.moveRight', 'Move right') : t('inspector.moveDown', 'Move down')}</button><div role="separator" /></>}
       <button role="menuitem" onClick={() => { onReset(); close(true); }}>{t('inspector.resetTabOrder', 'Reset tab order')}</button>
       {onPositionChange && <><div role="separator" /><div className="inspector-menu-label">{t('inspector.activityBarPosition', 'Activity Bar Position')}</div>{(['top', 'side'] as const).map(value => <button key={value} role="menuitemradio" aria-checked={position === value} onClick={() => { onPositionChange(value); close(); }}>{position === value ? <Check size={14} /> : <span className="size-3.5" />}<span>{value === 'top' ? t('inspector.positionTop', 'Top') : t('inspector.positionSide', 'Side')}</span></button>)}</>}
-    </div>, document.body)}
+    </MenuSurface>}</RetainedOverlay>
   </>;
 }

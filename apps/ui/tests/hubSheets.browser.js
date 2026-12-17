@@ -32,7 +32,7 @@ async page => {
   await page.getByRole('button',{name:'Remove computer',exact:true}).click();
   await page.getByRole('dialog').waitFor({state:'detached'});
   assert(await page.evaluate(() => window.portalForm.removed === 'pc'), 'confirmed removal uses correct host');
-  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('tab',{name:'Settings',exact:true}).click();
   await page.getByRole('button',{name:'Manage Hub relay settings'}).click();
   await settle();
   await page.screenshot({path:'output/playwright/hub-sheet-relay-mobile.png'});
@@ -44,7 +44,7 @@ async page => {
     const after = await save.boundingBox();
     assert(before.y === after.y && after.y >= 0 && after.y + after.height <= height, 'save stays visible with short viewport');
   }
-  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape'); await page.getByRole('dialog').waitFor({state:'detached'});
   assert(await page.locator('.hub-workspace').evaluate(element => !element.inert), 'background reenabled on dismissal');
   await page.setViewportSize({width:390,height:740});
   await page.locator('main').getByTitle('Manage Hub Account').click();

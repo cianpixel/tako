@@ -1,3 +1,4 @@
+import {HubOverlayPresence} from './HubOverlayPresence';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bot,
@@ -629,7 +630,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
           )}
         </>
       )}
-      {pickerOpen && (
+      <HubOverlayPresence>{pickerOpen && (
         <HubPortalDialog
           title="Choose computer"
           description="Select the computer to show."
@@ -670,8 +671,8 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
             ))}
           </div>
         </HubPortalDialog>
-      )}
-      {editor && host && (
+      )}</HubOverlayPresence>
+      <HubOverlayPresence>{editor && host && (
         <HubPortalDialog
           title={
             (editor.id ? 'Edit ' : 'New ') +
@@ -1077,8 +1078,8 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
             </button>
           )}
         </HubPortalDialog>
-      )}
-      {selectedBot && host && (
+      )}</HubOverlayPresence>
+      <HubOverlayPresence>{selectedBot && host && (
         <HubPortalDialog
           title={selectedBot.name}
           description={selectedBot.group || host.name}
@@ -1184,8 +1185,8 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
               ))}
           </div>
         </HubPortalDialog>
-      )}
-      {remove && (
+      )}</HubOverlayPresence>
+      <HubOverlayPresence>{remove && (
         <HubPortalDialog
           variant="confirm"
           title={`Remove ${remove.name}?`}
@@ -1223,7 +1224,7 @@ export function HubCatalog({ tab, active, hosts, data, onOpen }: Props) {
             </p>
           )}
         </HubPortalDialog>
-      )}
+      )}</HubOverlayPresence>
     </section>
   );
 }

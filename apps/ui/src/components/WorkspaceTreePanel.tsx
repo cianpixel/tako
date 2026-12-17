@@ -1,3 +1,5 @@
+import {menuTrigger} from './overlays/RadixOverlays';
+import { MenuSurface, ModalSurface, PopoverSurface, RetainedOverlay, MenuSub, MenuSubTrigger, MenuSubContent } from './overlays/RadixOverlays';
 import {useDocumentVisible} from '../hooks/useDocumentVisible';
 import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import { loadSettings } from '../utils/settings';
@@ -5,11 +7,10 @@ import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { liveActivityTerminals, terminalActivitySession } from '../utils/terminalActivityIdentity';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
-import { notificationStore } from '../utils/notifications';
+import { ActivityInbox } from './ActivityInbox';
 import { pushSyncedPref } from '../utils/syncedPrefs';
 import { registerAddedProjects } from '../utils/registerAddedProjects';
 import type { AddProjectEntryRequest, AddProjectEntryRequestInput } from './AddProjectModal';
@@ -722,58 +723,11 @@ interface WorkspaceTreePanelProps {
   onOpenSettings: (tab?: 'general' | 'terminal' | 'accounts' | 'remote' | 'shortcuts' | 'daemon') => void;
 }
 
-type ActiveSubMenu = null | 'status' | 'open-in' | 'accounts' | 'copy' | 'parent' | 'group';
+
 type WorkspaceMenuOrigin = 'workspace' | 'agent';
 const WORKSPACE_CONTEXT_MENU_OPEN = 'tako:workspace-context-menu-open';
 
-const ContextSubMenu: React.FC<{ className: string; children: React.ReactNode }> = ({
-  className,
-  children,
-}) => {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [offsetY, setOffsetY] = useState(0);
-  const [offsetX, setOffsetX] = useState(0);
 
-  // Position from the anchor row every render so the result never depends on a
-  // previously applied offset or on where the parent menu was before it clamped.
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const anchor = el?.parentElement;
-    if (!el || !anchor) return;
-    const topPad = 12;
-    const bottomPad = 28;
-    const sidePad = 10;
-    const anchorTop = anchor.getBoundingClientRect().top;
-    const height = el.offsetHeight;
-    const limit = window.innerHeight - bottomPad;
-    let next = 0;
-    if (anchorTop + height > limit) {
-      next = Math.max(topPad - anchorTop, limit - height - anchorTop);
-      next = Math.min(0, Math.round(next));
-    }
-    setOffsetY((prev) => (prev === next ? prev : next));
-    const bounds = anchor.getBoundingClientRect();
-    const width = el.offsetWidth;
-    let left = bounds.width + 4;
-    if (bounds.left + left + width > window.innerWidth - sidePad) left = -width - 4;
-    if (bounds.left + left < sidePad) {
-      left = Math.max(sidePad, window.innerWidth - sidePad - width) - bounds.left;
-    }
-    setOffsetX((prev) => prev === left ? prev : left);
-  });
-
-  return (
-    <div
-      ref={ref}
-      role="menu"
-      aria-label="Workspace submenu"
-      style={{ top: offsetY, left: offsetX }}
-      className={`absolute max-w-[calc(100vw-20px)] max-h-[calc(100vh-40px)] overflow-y-auto rounded-[12px] tako-menu p-1.5 space-y-0.5 ${className}`}
-    >
-      {children}
-    </div>
-  );
-};
 
 const ProjectWorkspacesGroup: React.FC<{
   expanded: boolean;
@@ -852,7 +806,7 @@ const ProjectWorkspacesGroup: React.FC<{
 
   // Worktree right-click context menu state
   const [wtMenu, setWtMenu] = useState<{ wt: Worktree; x: number; y: number; origin: WorkspaceMenuOrigin } | null>(null);
-  const [subMenu, setSubMenu] = useState<ActiveSubMenu>(null);
+
   const [editModalWt, setEditModalWt] = useState<Worktree | null>(null);
   const [deleteModalWt, setDeleteModalWt] = useState<Worktree | null>(null);
   const [editName, setEditName] = useState('');
@@ -875,98 +829,14 @@ const ProjectWorkspacesGroup: React.FC<{
     wtMenuTriggerRef.current = anchor;
     setWtMenu({ wt, origin: row ? 'agent' : 'workspace', x: point && Number.isFinite(point.x) ? point.x - bounds.left : 0,
       y: point && Number.isFinite(point.y) ? point.y - bounds.top : bounds.height });
-    setSubMenu(null);
+
   };
 
-  useEffect(() => {
-    if (!menuOpen) {
-      setIconPickerOpen(false);
-      return;
-    }
-    const onDocDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        menuRef.current &&
-        !menuRef.current.contains(target) &&
-        (!menuBtnRef.current || !menuBtnRef.current.contains(target))
-      ) {
-        setMenuOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', onDocDown);
-    return () => window.removeEventListener('mousedown', onDocDown);
-  }, [menuOpen]);
 
-  useEffect(() => {
-    if (!wtMenu) {
-      setSubMenu(null);
-      return;
-    }
-    const onDocDown = (e: MouseEvent) => {
-      if (wtMenuRef.current && !wtMenuRef.current.contains(e.target as Node)) {
-        setWtMenu(null);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === 'Backspace') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (wtMenu.origin === 'workspace' && !wtMenu.wt.is_main) void handleRemoveWT(wtMenu.wt);
-        return;
-      }
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setWtMenu(null);
-        wtMenuTriggerRef.current?.focus();
-      }
-    };
-    window.addEventListener('mousedown', onDocDown);
-    window.addEventListener('keydown', onKey);
-    const focusFrame = requestAnimationFrame(() => wtMenuRef.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus());
-    return () => {
-      cancelAnimationFrame(focusFrame);
-      window.removeEventListener('mousedown', onDocDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [wtMenu]);
 
-  useLayoutEffect(() => {
-    const menu = wtMenuRef.current;
-    const anchor = wtMenuTriggerRef.current;
-    if (!wtMenu || !menu || !anchor) return;
-    // Orca anchors its trigger inside the card; keep the click in that local
-    // coordinate system and flip above it when the menu cannot fit below.
-    const update = () => {
-      const bounds = anchor.getBoundingClientRect();
-      const pad = 12;
-      const bottom = window.innerHeight - 28;
-      const height = menu.offsetHeight;
-      const width = menu.offsetWidth;
-      const pointX = bounds.left + wtMenu.x;
-      const pointY = bounds.top + wtMenu.y;
-      const preferredY = pointY + height <= bottom ? pointY : pointY - height;
-      const x = Math.max(pad, Math.min(pointX, window.innerWidth - width - pad));
-      const y = Math.max(pad, Math.min(preferredY, bottom - height));
-      // Scroll positioning must not queue a render of the entire project tree.
-      // Apply in the scroll event before paint, independently of React scheduling.
-      const left = `${x}px`;
-      const top = `${y}px`;
-      if (menu.style.left !== left) menu.style.left = left;
-      if (menu.style.top !== top) menu.style.top = top;
-    };
-    update();
-    window.addEventListener('scroll', update, true);
-    window.addEventListener('resize', update);
-    const observer = new ResizeObserver(update);
-    observer.observe(menu);
-    observer.observe(anchor);
-    return () => {
-      window.removeEventListener('scroll', update, true);
-      window.removeEventListener('resize', update);
-      observer.disconnect();
-    };
-  }, [wtMenu]);
+
+
+
 
   const wtQ = useQuery({
     queryKey: ['worktrees', project.id],
@@ -1222,10 +1092,10 @@ const ProjectWorkspacesGroup: React.FC<{
 
           <button
             ref={menuBtnRef}
-            onClick={(e) => {
+            {...menuTrigger((e) => {
               e.stopPropagation();
               setMenuOpen((v) => !v);
-            }}
+            })}
             title="Project Options"
             className={`p-1 rounded hover:bg-white/[0.08] text-[#acacac] hover:text-[#f0f0f0] transition-opacity cursor-pointer ${
               menuOpen ? 'opacity-100 bg-white/[0.08] text-[#f0f0f0]' : 'opacity-0 group-hover:opacity-100'
@@ -1258,12 +1128,8 @@ const ProjectWorkspacesGroup: React.FC<{
       </div>
 
       {/* Project Header Dropdown Menu */}
-      {menuOpen && (
-        <div
-          ref={menuRef}
-          onClick={(e) => e.stopPropagation()}
-          className="absolute left-2 right-2 top-8 z-40 rounded-[12px] tako-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5"
-        >
+      <RetainedOverlay>{menuOpen && (
+        <MenuSurface ref={menuRef} onClick={(e) => e.stopPropagation()} className="absolute left-2 right-2 top-8 z-40 rounded-[12px] tako-menu p-1.5 text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setMenuOpen(false)} anchor={menuBtnRef.current} sideOffset={4}>
           <button
             onClick={() => {
               setMenuOpen(false);
@@ -1391,8 +1257,8 @@ const ProjectWorkspacesGroup: React.FC<{
             <Trash2 className="w-3.5 h-3.5 text-red-400" />
             <span>Remove Project</span>
           </button>
-        </div>
-      )}
+        </MenuSurface>
+      )}</RetainedOverlay>
 
       {/* Workspace Cards */}
       {expanded && (
@@ -1846,30 +1712,8 @@ const ProjectWorkspacesGroup: React.FC<{
       )}
 
       {/* Agent rows share workspace actions, but never offer workspace/project deletion. */}
-      {wtMenu && (
-        <div
-          ref={wtMenuRef}
-          role="menu"
-          aria-label={wtMenu.origin === 'agent' ? 'Workspace actions from agent' : 'Workspace actions'}
-          data-workspace-menu-origin={wtMenu.origin}
-          style={{ top: 0, left: 0, maxHeight: 'calc(100dvh - 40px)' }}
-          onClick={(e) => e.stopPropagation()}
-          onKeyDown={(e) => {
-            if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-            const menu = (e.target as HTMLElement).closest('[role="menu"]');
-            if (!menu) return;
-            const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
-              .filter((item) => item.closest('[role="menu"]') === menu);
-            if (!items.length) return;
-            e.preventDefault();
-            e.stopPropagation();
-            const current = items.indexOf(document.activeElement as HTMLButtonElement);
-            const index = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
-              : (current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-            items[index].focus();
-          }}
-          className="fixed z-50 w-60 rounded-[12px] tako-menu p-1.5 text-[13px] text-[#e5e5e5] space-y-0.5 select-none"
-        >
+      <RetainedOverlay>{wtMenu && (
+        <MenuSurface collisionPadding={{top:12,bottom:28,left:10,right:10}} initialFocus="first" anchor={wtMenuTriggerRef.current} onKeyDown={event=>{if((event.ctrlKey||event.metaKey)&&event.shiftKey&&event.key==='Backspace'){event.preventDefault();if(wtMenu.origin==='workspace'&&!wtMenu.wt.is_main)void handleRemoveWT(wtMenu.wt);}}} ref={wtMenuRef} role="menu" aria-label={wtMenu.origin === 'agent' ? 'Workspace actions from agent' : 'Workspace actions'} data-workspace-menu-origin={wtMenu.origin} style={{ top: 0, left: 0, maxHeight: 'calc(100dvh - 40px)' }} onClick={(e) => e.stopPropagation()} className="fixed z-50 w-60 rounded-[12px] tako-menu p-1.5 text-[13px] text-[#e5e5e5] space-y-0.5 select-none" onClose={()=>setWtMenu(null)} anchorOffset={{x:wtMenu.x,y:wtMenu.y}} sideOffset={0}>
           {(() => {
             const targetWt = wtMenu.wt;
             const wm = wtMetaMap[normalizePathKey(targetWt.path)] ?? {};
@@ -1878,7 +1722,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 {/* Group 1: Sleep, Mark Unread, Mute Notifications, Delete Worktree, Remove Project */}
                 <button role="menuitem"
                   onClick={() => handleSleepWorktree(targetWt)}
-                  onMouseEnter={() => setSubMenu(null)}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <Moon className="w-3.5 h-3.5 text-[#a3a3a3]" />
@@ -1886,11 +1730,11 @@ const ProjectWorkspacesGroup: React.FC<{
                 </button>
 
                 <button role="menuitem"
-                  onClick={() => {
+                  {...menuTrigger(() => {
                     onUpdateWtMeta(targetWt.path, { unread: !wm.unread });
                     setWtMenu(null);
-                  }}
-                  onMouseEnter={() => setSubMenu(null)}
+                  })}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <Bell className="w-3.5 h-3.5 text-[#a3a3a3]" />
@@ -1898,11 +1742,11 @@ const ProjectWorkspacesGroup: React.FC<{
                 </button>
 
                 <button role="menuitem"
-                  onClick={() => {
+                  {...menuTrigger(() => {
                     onUpdateWtMeta(targetWt.path, { muted: !wm.muted });
                     setWtMenu(null);
-                  }}
-                  onMouseEnter={() => setSubMenu(null)}
+                  })}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <BellOff className="w-3.5 h-3.5 text-[#a3a3a3]" />
@@ -1914,7 +1758,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   disabled={targetWt.is_main}
                   title={targetWt.is_main ? "Primary worktree cannot be deleted. Remove the project instead." : undefined}
                   onClick={() => void handleRemoveWT(targetWt)}
-                  onMouseEnter={() => setSubMenu(null)}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-red-500/15 disabled:opacity-35 disabled:hover:bg-transparent text-red-400 text-left cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 text-red-400" />
@@ -1929,7 +1773,7 @@ const ProjectWorkspacesGroup: React.FC<{
                     setWtMenu(null);
                     await onRemoveProject(project);
                   }}
-                  onMouseEnter={() => setSubMenu(null)}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-red-500/15 text-red-400 text-left cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5 text-red-400" />
@@ -1942,7 +1786,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 {/* Group 2: Edit Details..., Pin, Move to Status > */}
                 <button role="menuitem"
                   onClick={() => openEditDetails(targetWt)}
-                  onMouseEnter={() => setSubMenu(null)}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <Pencil className="w-3.5 h-3.5 text-[#a3a3a3]" />
@@ -1950,11 +1794,11 @@ const ProjectWorkspacesGroup: React.FC<{
                 </button>
 
                 <button role="menuitem"
-                  onClick={() => {
+                  {...menuTrigger(() => {
                     onUpdateWtMeta(targetWt.path, { pinned: !wm.pinned });
                     setWtMenu(null);
-                  }}
-                  onMouseEnter={() => setSubMenu(null)}
+                  })}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <Pin className="w-3.5 h-3.5 text-[#a3a3a3]" />
@@ -1962,9 +1806,9 @@ const ProjectWorkspacesGroup: React.FC<{
                 </button>
 
                 {/* Submenu: Move to Status > */}
-                <div className="relative" onMouseEnter={() => setSubMenu('status')}>
-                  <button role="menuitem"
-                    onClick={() => setSubMenu('status')}
+                <div className="relative" >
+                  <MenuSub><MenuSubTrigger asChild><button role="menuitem"
+
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
@@ -1972,9 +1816,8 @@ const ProjectWorkspacesGroup: React.FC<{
                       <span>Move to Status</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-                  </button>
-                  {subMenu === 'status' && (
-                    <ContextSubMenu className="w-44">
+                  </button></MenuSubTrigger>
+                  <MenuSubContent aria-label="Workspace submenu" className="w-44" sideOffset={4}>
                       {WORKSPACE_STATUS_OPTIONS.map((st) => (
                         <button role="menuitem"
                           key={st.label}
@@ -1991,8 +1834,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           {(wm.status || '') === st.key && <Check className="w-3 h-3 text-[#f0f0f0]" />}
                         </button>
                       ))}
-                    </ContextSubMenu>
-                  )}
+                    </MenuSubContent></MenuSub>
                 </div>
 
                 <div role="separator" className="my-1 border-t border-white/[0.07]" />
@@ -2006,7 +1848,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       description: t('workspace.handToBotComingSoon', 'This feature is under development.'),
                     });
                   }}
-                  onMouseEnter={() => setSubMenu(null)}
+
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <Bot className="w-3.5 h-3.5 text-[#a3a3a3]" />
@@ -2017,9 +1859,9 @@ const ProjectWorkspacesGroup: React.FC<{
 
                 {/* Group 4: Open in >, Agent accounts >, Copy >, Parent & Children >, Project Group > */}
                 {/* Submenu: Open in > */}
-                <div className="relative" onMouseEnter={() => setSubMenu('open-in')}>
-                  <button role="menuitem"
-                    onClick={() => setSubMenu('open-in')}
+                <div className="relative" >
+                  <MenuSub><MenuSubTrigger asChild><button role="menuitem"
+
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
@@ -2027,9 +1869,8 @@ const ProjectWorkspacesGroup: React.FC<{
                       <span>Open in</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-                  </button>
-                  {subMenu === 'open-in' && (
-                    <ContextSubMenu className="w-48">
+                  </button></MenuSubTrigger>
+                  <MenuSubContent aria-label="Workspace submenu" className="w-48" sideOffset={4}>
                       {(
                         [
                           { app: 'explorer', label: 'File Explorer' },
@@ -2054,14 +1895,13 @@ const ProjectWorkspacesGroup: React.FC<{
                           <span>{item.label}</span>
                         </button>
                       ))}
-                    </ContextSubMenu>
-                  )}
+                    </MenuSubContent></MenuSub>
                 </div>
 
                 {/* Submenu: Agent accounts > */}
-                <div className="relative" onMouseEnter={() => setSubMenu('accounts')}>
-                  <button role="menuitem"
-                    onClick={() => setSubMenu('accounts')}
+                <div className="relative" >
+                  <MenuSub><MenuSubTrigger asChild><button role="menuitem"
+
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
@@ -2069,9 +1909,8 @@ const ProjectWorkspacesGroup: React.FC<{
                       <span>Agent accounts</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-                  </button>
-                  {subMenu === 'accounts' && (
-                    <ContextSubMenu className="w-60">
+                  </button></MenuSubTrigger>
+                  <MenuSubContent aria-label="Workspace submenu" className="w-60" sideOffset={4}>
                       <div className="px-2 py-1 text-[10px] uppercase text-[#737373] flex items-center gap-1.5">
                         <OpenAIIcon className="w-3 h-3 text-[#d4d4d4] shrink-0" />
                         <span>Codex Account for Workspace</span>
@@ -2120,7 +1959,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           {agyAccounts.map((acc) => (
                             <button role="menuitem"
                               key={acc.id}
-                              onClick={() => {
+                              {...menuTrigger(() => {
                                 setWtMenu(null);
                                 if (!acc.is_global_default) {
                                   void api.switchAntigravityAccount(acc.id).then(() => {
@@ -2128,7 +1967,7 @@ const ProjectWorkspacesGroup: React.FC<{
                                     qc.invalidateQueries({ queryKey: ['usage'] });
                                   });
                                 }
-                              }}
+                              })}
                               className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                             >
                               <div className="min-w-0">
@@ -2148,14 +1987,13 @@ const ProjectWorkspacesGroup: React.FC<{
                           ))}
                         </>
                       )}
-                    </ContextSubMenu>
-                  )}
+                    </MenuSubContent></MenuSub>
                 </div>
 
                 {/* Submenu: Copy > */}
-                <div className="relative" onMouseEnter={() => setSubMenu('copy')}>
-                  <button role="menuitem"
-                    onClick={() => setSubMenu('copy')}
+                <div className="relative" >
+                  <MenuSub><MenuSubTrigger asChild><button role="menuitem"
+
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
@@ -2163,9 +2001,8 @@ const ProjectWorkspacesGroup: React.FC<{
                       <span>Copy</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-                  </button>
-                  {subMenu === 'copy' && (
-                    <ContextSubMenu className="w-48">
+                  </button></MenuSubTrigger>
+                  <MenuSubContent aria-label="Workspace submenu" className="w-48" sideOffset={4}>
                       <button role="menuitem"
                         onClick={() => {
                           navigator.clipboard?.writeText(targetWt.path);
@@ -2186,23 +2023,22 @@ const ProjectWorkspacesGroup: React.FC<{
                       </button>
                       {targetWt.head && (
                         <button role="menuitem"
-                          onClick={() => {
+                          {...menuTrigger(() => {
                             navigator.clipboard?.writeText(targetWt.head!);
                             setWtMenu(null);
-                          }}
+                          })}
                           className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] cursor-pointer"
                         >
                           Copy HEAD SHA ({targetWt.head})
                         </button>
                       )}
-                    </ContextSubMenu>
-                  )}
+                    </MenuSubContent></MenuSub>
                 </div>
 
                 {/* Submenu: Parent & Children > */}
-                <div className="relative" onMouseEnter={() => setSubMenu('parent')}>
-                  <button role="menuitem"
-                    onClick={() => setSubMenu('parent')}
+                <div className="relative" >
+                  <MenuSub><MenuSubTrigger asChild><button role="menuitem"
+
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
@@ -2210,9 +2046,8 @@ const ProjectWorkspacesGroup: React.FC<{
                       <span>Parent &amp; Children</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-                  </button>
-                  {subMenu === 'parent' && (
-                    <ContextSubMenu className="w-52">
+                  </button></MenuSubTrigger>
+                  <MenuSubContent aria-label="Workspace submenu" className="w-52" sideOffset={4}>
                       <button role="menuitem"
                         onClick={() => {
                           setWtMenu(null);
@@ -2282,14 +2117,13 @@ const ProjectWorkspacesGroup: React.FC<{
                           </button>
                         </>
                       )}
-                    </ContextSubMenu>
-                  )}
+                    </MenuSubContent></MenuSub>
                 </div>
 
                 {/* Submenu: Project Group > */}
-                <div className="relative" onMouseEnter={() => setSubMenu('group')}>
-                  <button role="menuitem"
-                    onClick={() => setSubMenu('group')}
+                <div className="relative" >
+                  <MenuSub><MenuSubTrigger asChild><button role="menuitem"
+
                     className="w-full flex items-center justify-between gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                   >
                     <span className="flex items-center gap-2.5">
@@ -2297,9 +2131,8 @@ const ProjectWorkspacesGroup: React.FC<{
                       <span>Project Group</span>
                     </span>
                     <ChevronRight className="w-3.5 h-3.5 text-[#737373]" />
-                  </button>
-                  {subMenu === 'group' && (
-                    <ContextSubMenu className="w-48">
+                  </button></MenuSubTrigger>
+                  <MenuSubContent aria-label="Workspace submenu" className="w-48" sideOffset={4}>
                       <button role="menuitem"
                         onClick={async () => {
                           setWtMenu(null);
@@ -2328,17 +2161,16 @@ const ProjectWorkspacesGroup: React.FC<{
                           Remove from Group
                         </button>
                       )}
-                    </ContextSubMenu>
-                  )}
+                    </MenuSubContent></MenuSub>
                 </div>
               </>
             );
           })()}
-        </div>
-      )}
+        </MenuSurface>
+      )}</RetainedOverlay>
 
       {/* Rich Delete Worktree Dialog with live uncommitted changes summary */}
-      {deleteModalWt && <Suspense fallback={null}><DeleteWorktreeDialog
+      <RetainedOverlay>{deleteModalWt && <Suspense fallback={null}><DeleteWorktreeDialog
         projectId={project.id}
         worktree={deleteModalWt}
         runningTerminalIds={
@@ -2350,14 +2182,11 @@ const ProjectWorkspacesGroup: React.FC<{
         }
         onClose={() => setDeleteModalWt(null)}
         onDeleted={finishWorktreeDeleted}
-      /></Suspense>}
+      /></Suspense>}</RetainedOverlay>
 
       {/* Edit Workspace Details Modal (Tako "Edit Details...") */}
-      {editModalWt && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4"
-          onClick={() => setEditModalWt(null)}
-        >
+      <RetainedOverlay>{editModalWt && (
+        <ModalSurface className="fixed inset-0 z-50 flex items-center justify-center tako-backdrop p-4" onClose={() => setEditModalWt(null)}>
           <div
             className="w-full max-w-md rounded-[10px] tako-dialog p-5 space-y-4 text-xs"
             onClick={(e) => e.stopPropagation()}
@@ -2416,8 +2245,8 @@ const ProjectWorkspacesGroup: React.FC<{
               </button>
             </div>
           </div>
-        </div>
-      )}
+        </ModalSurface>
+      )}</RetainedOverlay>
     </div>
   );
 };
@@ -2490,22 +2319,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     const next = typeof value === 'function' ? value(agentsViewActive) : value;
     setLocalAgentsViewActive(next); onActivityViewChange?.(next);
   };
-  const [activityFilter, setActivityFilter] = useState('');
-  const [selectedActivityKey, setSelectedActivityKey] = useState<string | null>(null);
-  const [collapsedActivityGroups, setCollapsedActivityGroups] = useState<Record<string, boolean>>({});
-  const [clearedActivityKeys, setClearedActivityKeys] = useState<Record<string, boolean>>({});
-  const [, setActivityTimeTick] = useState(0);
-
-  // Refresh relative timestamps (now -> 1m -> 2m) every 30s while Activity View is visible
-  useEffect(() => {
-    if (!agentsViewActive || !visibleDocument) return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        setActivityTimeTick((n) => n + 1);
-      }
-    }, 30_000);
-    return () => window.clearInterval(id);
-  }, [agentsViewActive,visibleDocument]);
   const [optionsMenuOpen, setOptionsMenuOpen] = useState(false);
   const [addProjectMenuOpen, setAddProjectMenuOpen] = useState(false);
   const [addProjectHostSubOpen, setAddProjectHostSubOpen] = useState(false);
@@ -2838,58 +2651,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     }
   }, [addProjectMenuOpen]);
 
-  useEffect(() => {
-    if (!optionsMenuOpen && !addProjectMenuOpen) return;
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (
-        optionsMenuOpen &&
-        optionsMenuRef.current &&
-        !optionsMenuRef.current.contains(target) &&
-        (!optionsMenuPortalRef.current || !optionsMenuPortalRef.current.contains(target))
-      ) {
-        setOptionsMenuOpen(false);
-      }
-      if (
-        addProjectMenuOpen &&
-        addProjectMenuRef.current &&
-        !addProjectMenuRef.current.contains(target) &&
-        (!addProjectMenuPortalRef.current || !addProjectMenuPortalRef.current.contains(target))
-      ) {
-        setAddProjectMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (!addProjectMenuOpen) return;
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        setAddProjectMenuOpen(false);
-      } else if (e.key === 'ArrowDown' && !addProjectHostSubOpen) {
-        e.preventDefault();
-        setAddProjectFocusIdx((i) => (i + 1) % 3);
-      } else if (e.key === 'ArrowUp' && !addProjectHostSubOpen) {
-        e.preventDefault();
-        setAddProjectFocusIdx((i) => (i + 2) % 3);
-      } else if (e.key === 'Enter' && !addProjectHostSubOpen) {
-        e.preventDefault();
-        if (addProjectFocusIdx === 0) {
-          void handleBrowseFolderMenuAction();
-        } else if (addProjectFocusIdx === 1) {
-          setAddProjectMenuOpen(false);
-          openAddProjectRequest({ kind: 'clone' });
-        } else if (addProjectFocusIdx === 2) {
-          setAddProjectMenuOpen(false);
-          openAddProjectRequest({ kind: 'create' });
-        }
-      }
-    };
-    window.addEventListener('mousedown', onDown);
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('mousedown', onDown);
-      window.removeEventListener('keydown', onKey);
-    };
-  }, [optionsMenuOpen, addProjectMenuOpen, addProjectHostSubOpen, addProjectFocusIdx]);
+
 
   const updateProjectMeta = (projectId: string, patch: Partial<ProjectUIMeta>) => {
     setMetaMap((prev) => {
@@ -3229,6 +2991,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
   const accounts = accountsQ.data?.items ?? [];
 
+  if (agentsViewActive) return <ActivityInbox terminals={terminals} accounts={accounts} sessions={allSessions} onAttachTerminal={onAttachTerminal} />;
+
   return (
     <div
       ref={sidebarDropRef}
@@ -3418,14 +3182,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 </button>
               </TakoTooltip>
 
-              {optionsMenuOpen &&
+              <RetainedOverlay>{optionsMenuOpen &&
                 optionsMenuPos &&
-                createPortal(
-                  <div
-                    ref={optionsMenuPortalRef}
-                    style={{ top: optionsMenuPos.top, left: optionsMenuPos.left }}
-                    className="fixed z-[90] w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-popover p-2 text-xs text-[#e5e5e5] space-y-2"
-                  >
+                <PopoverSurface ref={optionsMenuPortalRef} style={{ top: optionsMenuPos.top, left: optionsMenuPos.left }} className="fixed z-[90] w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-popover p-2 text-xs text-[#e5e5e5] space-y-2" onClose={()=>setOptionsMenuOpen(false)} anchor={optionsMenuRef.current?.querySelector("button")} sideOffset={4}>
                   <div className="px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#808080]">
                     Workspace Options
                   </div>
@@ -3514,9 +3273,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     </span>
                     {showHiddenProjects && <Check className="w-3.5 h-3.5 text-[#f0f0f0]" />}
                   </button>
-                  </div>,
-                  document.body,
-                )}
+                  </PopoverSurface>}</RetainedOverlay>
             </div>
 
             {/* 3. Tako Add Project Button (FolderPlus) with AddProjectMenu dropdown */}
@@ -3543,14 +3300,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 </button>
               </TakoTooltip>
 
-              {addProjectMenuOpen &&
+              <RetainedOverlay>{addProjectMenuOpen &&
                 addProjectMenuPos &&
-                createPortal(
-                  <div
-                    ref={addProjectMenuPortalRef}
-                    style={{ top: addProjectMenuPos.top, left: addProjectMenuPos.left }}
-                    className="fixed z-[90] w-60 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu p-1 text-xs text-[#e5e5e5] space-y-0.5"
-                  >
+                <MenuSurface ref={addProjectMenuPortalRef} style={{ top: addProjectMenuPos.top, left: addProjectMenuPos.left }} className="fixed z-[90] w-60 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu p-1 text-xs text-[#e5e5e5] space-y-0.5" onClose={()=>setAddProjectMenuOpen(false)} anchor={addProjectMenuRef.current?.querySelector("button")} sideOffset={4}>
                   {/* Header row: "Add project" on left + "Local Windows >" host chip on right (AddProjectMenu.tsx) */}
                   <div className="relative flex min-h-[26px] items-center justify-between gap-2 py-0.5 pr-1 pl-2.5">
                     <span className="shrink-0 text-[11px] font-semibold text-[#acacac] select-none">
@@ -3559,15 +3311,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
                     <div
                       className="relative"
-                      onMouseEnter={() => setAddProjectHostSubOpen(true)}
-                      onMouseLeave={() => {
-                        setAddProjectHostSubOpen(false);
-                        setAddRemoteHostSubOpen(false);
-                      }}
+
+
                     >
-                      <button
+                      <MenuSub><MenuSubTrigger asChild><button
                         type="button"
-                        onClick={() => setAddProjectHostSubOpen((v) => !v)}
+
                         aria-label={t('addProject.localHost', 'Project host: This computer')}
                         className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                           addProjectHostSubOpen
@@ -3577,17 +3326,16 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       >
                         <span className="truncate">{t('addProject.localComputer', 'This computer')}</span>
                         <ChevronRight className="w-3 h-3 shrink-0 opacity-75" />
-                      </button>
+                      </button></MenuSubTrigger>
 
                       {/* Host Submenu (AddProjectHostSubmenu.tsx) */}
-                      {addProjectHostSubOpen && (
-                        <div className="absolute right-0 top-full mt-1.5 md:right-auto md:left-full md:top-0 md:mt-0 md:ml-1.5 z-50 w-60 md:w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5]">
+                      <MenuSubContent aria-label="Workspace submenu" className="z-50 w-60 md:w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5]" sideOffset={4}>
                           <div className="px-2.5 py-1 text-[11px] font-semibold text-[#acacac]">
                             {t('addProject.projectHostHeader', 'Project host')}
                           </div>
                           <button
                             type="button"
-                            onClick={() => setAddProjectHostSubOpen(false)}
+
                             className="w-full flex items-start gap-2 rounded-lg px-2.5 py-1.5 hover:bg-white/[0.08] text-left cursor-pointer"
                           >
                             <span className="mt-1 flex h-3.5 w-3.5 shrink-0 items-center justify-center">
@@ -3607,12 +3355,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
                           <div
                             className="relative"
-                            onMouseEnter={() => setAddRemoteHostSubOpen(true)}
-                            onMouseLeave={() => setAddRemoteHostSubOpen(false)}
+
+
                           >
-                            <button
+                            <MenuSub><MenuSubTrigger asChild><button
                               type="button"
-                              onClick={() => setAddRemoteHostSubOpen((v) => !v)}
+
                               className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left transition-colors cursor-pointer ${
                                 addRemoteHostSubOpen ? 'bg-white/[0.08]' : 'hover:bg-white/[0.08]'
                               }`}
@@ -3624,10 +3372,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                 </span>
                               </span>
                               <ChevronRight className="w-3.5 h-3.5 text-[#acacac] shrink-0" />
-                            </button>
+                            </button></MenuSubTrigger>
 
-                            {addRemoteHostSubOpen && (
-                              <div className="absolute right-0 top-full mt-1.5 md:right-auto md:left-full md:top-0 md:mt-0 md:ml-1.5 z-50 w-60 md:w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5] space-y-0.5">
+                            <MenuSubContent aria-label="Workspace submenu" className="z-50 w-60 md:w-64 max-w-[calc(100vw-16px)] rounded-[12px] tako-menu tako-submenu-enter-right p-1 text-xs text-[#e5e5e5] space-y-0.5" sideOffset={4}>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -3673,11 +3420,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                                     {t('addProject.addWslDistroDesc', 'Run workspaces inside a WSL 2 distro.')}
                                   </span>
                                 </button>}
-                              </div>
-                            )}
+                              </MenuSubContent></MenuSub>
                           </div>
-                        </div>
-                      )}
+                        </MenuSubContent></MenuSub>
                     </div>
                   </div>
 
@@ -3749,9 +3494,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                       {t('addProject.createNewProjectMenu', 'Create new project…')}
                     </span>
                   </button>
-                  </div>,
-                  document.body,
-                )}
+                  </MenuSurface>}</RetainedOverlay>
             </div>
 
             {/* 4. Tako New Workspace Button (Plus) */}
@@ -3800,460 +3543,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
       {/* Project -> Worktree Workspace List OR Activity View */}
       <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
-        {agentsViewActive ? (() => {
-          type ActivityGroupKey =
-            | 'permission'
-            | 'failed'
-            | 'unconfirmed'
-            | 'working'
-            | 'monitoring'
-            | 'interrupted'
-            | 'done';
-          interface ActivityThreadItem {
-            key: string;
-            status: ActivityGroupKey;
-            title: string;
-            preview: string;
-            provider: 'codex' | 'antigravity';
-            workspaceName: string;
-            projectId?: string | null;
-            cwd?: string;
-            timestamp: string;
-            unread: boolean;
-            terminal?: TerminalInfo;
-            sessionId?: string;
-          }
-
-          const items: ActivityThreadItem[] = [];
-          const coveredSessionIds = new Set<string>();
-          const coveredCwds = new Set<string>();
-
-          // 1. Live running agent terminals, sorted newest-first (matches Orca: shell exit codes never create fake failed agent rows)
-          const candidateTerminals = [...liveBadgeAgentTerminals]
-            .sort((a, b) => {
-              const ta = Date.parse(a.last_active_at || a.created_at) || 0;
-              const tb = Date.parse(b.last_active_at || b.created_at) || 0;
-              if (tb !== ta) return tb - ta;
-              return a.id.localeCompare(b.id);
-            });
-
-          const normalizePreviewCompare = (v: string) =>
-            v.trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
-          const cleanActivityPreview = (
-            rawPreview: string,
-            titleText: string,
-            wsName: string,
-            status: ActivityGroupKey,
-          ): string => {
-            const trimmed = rawPreview.trim();
-            if (trimmed) {
-              const normPrev = normalizePreviewCompare(trimmed);
-              const normTitle = normalizePreviewCompare(titleText);
-              const normWs = normalizePreviewCompare(wsName);
-              const isDup =
-                !normPrev ||
-                normPrev === normTitle ||
-                normPrev === normWs ||
-                (normTitle.length >= 16 &&
-                  (normPrev.startsWith(normTitle.slice(0, Math.min(normTitle.length, 40))) ||
-                    normTitle.startsWith(normPrev.slice(0, Math.min(normPrev.length, 40)))));
-              if (!isDup) return trimmed;
-            }
-            if (status === 'working') return 'Working';
-            if (status === 'monitoring') return 'Monitoring background tasks';
-            if (status === 'permission') return 'Waiting for approval';
-            if (status === 'unconfirmed') return 'No recent update';
-            if (status === 'interrupted') return 'Interrupted';
-            return '';
-          };
-
-          for (const term of candidateTerminals) {
-            const eff = resolveEffectiveAgentState(term);
-            const st: ActivityGroupKey =
-              eff === 'permission'
-                ? 'permission'
-                : eff === 'working'
-                  ? 'working'
-                  : eff === 'monitoring'
-                    ? 'monitoring'
-                    : eff === 'failed'
-                      ? 'failed'
-                      : eff === 'unconfirmed'
-                        ? 'unconfirmed'
-                        : eff === 'interrupted'
-                          ? 'interrupted'
-                          : 'done';
-            const normCwd = normalizePathKey(term.cwd);
-            const provider = resolveTerminalProvider(term, accounts)!;
-            const matchedSess = terminalActivitySession(term, allSessions, accounts);
-
-            if (term.resumed_session_id) coveredSessionIds.add(term.resumed_session_id);
-            if (matchedSess) coveredSessionIds.add(matchedSess.id);
-            if (normCwd) coveredCwds.add(normCwd);
-
-            const wtMeta = wtMetaMap[normCwd];
-            const wsName =
-              matchedSess?.project_name ||
-              term.cwd.split(/[\\/]/).filter(Boolean).pop() ||
-              term.title;
-            const titleText = resolveTerminalDisplayTitle(term.title, matchedSess?.title);
-            const preview = cleanActivityPreview(
-              term.last_preview || matchedSess?.latest_preview || matchedSess?.latest_user_prompt || '',
-              titleText,
-              wsName,
-              st,
-            );
-
-            items.push({
-              key: `term:${term.id}`,
-              status: st,
-              title: titleText,
-              preview,
-              provider,
-              workspaceName: wsName,
-              projectId: term.project_id ?? matchedSess?.project_id,
-              cwd: term.cwd,
-              timestamp: term.last_active_at || term.created_at,
-              unread: Boolean(wtMeta?.unread),
-              terminal: term,
-              sessionId: matchedSess?.id,
-            });
-          }
-
-          // 2. Recent historical sessions belonging to projects registered in Tako
-          const claimedUnreadCwds = new Set<string>(
-            items.filter((it) => it.unread && it.cwd).map((it) => normalizePathKey(it.cwd)),
-          );
-          for (const sess of allSessions) {
-            if (coveredSessionIds.has(sess.id)) continue;
-            const normCwd = sess.raw_cwd ? normalizePathKey(sess.raw_cwd) : '';
-            if (normCwd && coveredCwds.has(normCwd)) continue;
-            if (!belongsToRegisteredProject(sess.project_id, normCwd)) continue;
-            const wtMeta = normCwd ? wtMetaMap[normCwd] : undefined;
-            const wsName =
-              sess.project_name ||
-              sess.raw_cwd?.split(/[\\/]/).filter(Boolean).pop() ||
-              'workspace';
-            const titleText =
-              unwrapHandoffTitle(sess.title || sess.first_prompt) || sess.native_session_id;
-            const isUnread = Boolean(wtMeta?.unread) && Boolean(normCwd) && !claimedUnreadCwds.has(normCwd);
-            if (isUnread && normCwd) claimedUnreadCwds.add(normCwd);
-            items.push({
-              key: `sess:${sess.id}`,
-              status: 'done',
-              title: titleText,
-              preview: cleanActivityPreview(
-                sess.latest_preview || sess.latest_user_prompt || '',
-                titleText,
-                wsName,
-                'done',
-              ),
-              provider: sess.provider === 'antigravity' ? 'antigravity' : 'codex',
-              workspaceName: wsName,
-              projectId: sess.project_id,
-              cwd: sess.raw_cwd,
-              timestamp: sess.last_active_at,
-              unread: isUnread,
-              sessionId: sess.id,
-            });
-            if (items.length >= 40) break;
-          }
-
-          const q = activityFilter.trim().toLowerCase();
-          const filtered = items
-            .filter((it) => {
-              const isClearable =
-                it.status === 'done' || it.status === 'failed' || it.status === 'interrupted';
-              if (isClearable && clearedActivityKeys[it.key]) return false;
-              if (!q) return true;
-              return (
-                it.title.toLowerCase().includes(q) ||
-                it.preview.toLowerCase().includes(q) ||
-                it.workspaceName.toLowerCase().includes(q)
-              );
-            })
-            .sort((a, b) => {
-              const ta = Date.parse(a.timestamp) || 0;
-              const tb = Date.parse(b.timestamp) || 0;
-              if (tb !== ta) return tb - ta;
-              return a.key.localeCompare(b.key);
-            });
-
-          const GROUP_META: { key: ActivityGroupKey; label: string; dot: AgentDotState }[] = [
-            { key: 'permission', label: 'WAITING', dot: 'permission' },
-            { key: 'failed', label: 'FAILED', dot: 'failed' },
-            { key: 'unconfirmed', label: 'UNCONFIRMED', dot: 'unconfirmed' },
-            { key: 'working', label: 'WORKING', dot: 'working' },
-            { key: 'monitoring', label: 'MONITORING', dot: 'monitoring' },
-            { key: 'interrupted', label: 'INTERRUPTED', dot: 'interrupted' },
-            { key: 'done', label: 'DONE', dot: 'done' },
-          ];
-
-          const groups = GROUP_META.map((g) => ({
-            ...g,
-            items: filtered.filter((it) => it.status === g.key),
-          })).filter((g) => g.items.length > 0);
-
-          const setItemUnread = (item: ActivityThreadItem, unread: boolean) => {
-            if (!item.cwd) return;
-            const key = normalizePathKey(item.cwd);
-            const cur = wtMetaMap[key];
-            if (Boolean(cur?.unread) === unread) return;
-            const next: WorktreeUIMetaMap = {
-              ...wtMetaMap,
-              [key]: { ...(cur ?? {}), unread },
-            };
-            setWtMetaMap(next);
-            saveWorktreeMetaMap(next);
-          };
-
-          const markItemRead = (item: ActivityThreadItem) => setItemUnread(item, false);
-          const markItemUnread = (item: ActivityThreadItem) => setItemUnread(item, true);
-
-          // Resolve the effective selected card key: follow activeWorktreePath when user switches workspace elsewhere
-          const explicitlySelected = selectedActivityKey
-            ? filtered.find((it) => it.key === selectedActivityKey)
-            : undefined;
-          const explicitMatchesActive =
-            Boolean(explicitlySelected) &&
-            (!activeWorktreePath ||
-              !explicitlySelected?.cwd ||
-              pathsMatch(explicitlySelected.cwd, activeWorktreePath));
-          const effectiveSelectedKey = explicitMatchesActive
-            ? explicitlySelected!.key
-            : (filtered.find(
-                (it) => it.cwd && activeWorktreePath && pathsMatch(it.cwd, activeWorktreePath),
-              )?.key ?? null);
-
-          const handleSelectActivityItem = (item: ActivityThreadItem) => {
-            setSelectedActivityKey(item.key);
-            markItemRead(item);
-            if (item.terminal) {
-              onAttachTerminal(item.terminal);
-              return;
-            }
-            const hasProject =
-              Boolean(item.projectId && knownProjectIds.has(item.projectId)) && Boolean(item.cwd);
-            if (hasProject && item.projectId && item.cwd) {
-              onSelectWorktree(item.projectId, item.cwd);
-            }
-            if (item.sessionId && hasProject) {
-              onRequestResume?.(item.sessionId);
-            }
-          };
-
-          return (
-            <div className="space-y-2">
-              {/* Filter input for Activity View */}
-              <div className="px-1 pt-0.5 pb-1.5 border-b border-white/[0.07] space-y-1.5">
-                <div className="flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#262626]/55 px-2.5 focus-within:border-white/30">
-                  <input
-                    value={activityFilter}
-                    onChange={(e) => setActivityFilter(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Escape' && activityFilter) {
-                        e.stopPropagation();
-                        setActivityFilter('');
-                      }
-                    }}
-                    placeholder={t('sidebar.filterActivityPlaceholder', 'Filter...')}
-                    className="flex-1 min-w-0 bg-transparent text-xs text-[#f0f0f0] placeholder:text-[#acacac]/70 focus:outline-none"
-                  />
-                  {activityFilter && (
-                    <button
-                      type="button"
-                      onClick={() => setActivityFilter('')}
-                      className="p-0.5 text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
-                    >
-                      <X className="size-3" />
-                    </button>
-                  )}
-                </div>
-                {unreadWorkspaceCount > 0 && (
-                  <div className="flex items-center justify-end px-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next: WorktreeUIMetaMap = { ...wtMetaMap };
-                        for (const k of Object.keys(next)) {
-                          if (next[k]?.unread) next[k] = { ...next[k], unread: false };
-                        }
-                        setWtMetaMap(next);
-                        saveWorktreeMetaMap(next);
-                        notificationStore.markAllRead();
-                      }}
-                      className="text-[11px] text-[#acacac] hover:text-[#f0f0f0] cursor-pointer"
-                    >
-                      {t('notifications.markAllRead', 'Mark all read')}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {groups.length === 0 ? (
-                <div className="py-10 px-3 text-center text-xs text-[#737373]">
-                  {q
-                    ? t('sidebar.noMatchingActivity', 'No matching activity.')
-                    : t('sidebar.noActivityYet', 'No active or recent agents.')}
-                </div>
-              ) : (
-                groups.map((grp) => {
-                  const isCollapsed = Boolean(collapsedActivityGroups[grp.key]);
-                  return (
-                    <div key={grp.key} className="space-y-1">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCollapsedActivityGroups((prev) => ({
-                            ...prev,
-                            [grp.key]: !prev[grp.key],
-                          }))
-                        }
-                        className="group w-full flex h-7 select-none items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[#acacac] hover:bg-white/[0.04] hover:text-[#f0f0f0] transition-colors cursor-pointer"
-                      >
-                        <ChevronDown
-                          className={`size-3 text-[#acacac] group-hover:text-[#f0f0f0] shrink-0 transition-transform duration-150 ${
-                            isCollapsed ? '-rotate-90' : ''
-                          }`}
-                        />
-                        <span className="inline-flex size-4 shrink-0 items-center justify-center">
-                          <AgentStateDot state={grp.dot} size="sm" />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-[#f0f0f0]/80 group-hover:text-[#f0f0f0]">
-                          {grp.label}
-                        </span>
-                        <span className="rounded-full border border-white/[0.1] bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold tabular-nums leading-none text-[#f0f0f0]/80">
-                          {grp.items.length}
-                        </span>
-                      </button>
-
-                      {!isCollapsed && (
-                        <div className="space-y-0.5">
-                          {grp.items.map((item) => {
-                            const isSelected = effectiveSelectedKey === item.key;
-                            return (
-                              <div
-                                key={item.key}
-                                role="listitem"
-                                aria-current={isSelected ? 'true' : undefined}
-                                onClick={() => handleSelectActivityItem(item)}
-                                className={`group relative flex w-full flex-col gap-1 rounded-lg border px-1.5 py-1.5 text-left transition-[background-color,border-color,opacity,box-shadow] duration-200 cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-[#f0f0f0]/10 border-white/[0.22] shadow-[0_1px_2px_rgba(240,240,240,0.03)]'
-                                    : 'border-transparent hover:bg-[#353535]/40'
-                                }`}
-                              >
-                                <div className="flex min-w-0 items-start gap-1.5">
-                                  <span className="mt-0.5 inline-flex shrink-0">
-                                    <span className="inline-flex size-4 shrink-0 items-center justify-center">
-                                      <AgentStateDot state={grp.dot} size="md" />
-                                    </span>
-                                  </span>
-                                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                                    <div className="flex min-w-0 items-start gap-2">
-                                      <span
-                                        className={`min-w-0 flex-1 text-[13px] leading-5 line-clamp-2 break-words ${
-                                          item.unread
-                                            ? 'font-semibold text-[#f0f0f0]'
-                                            : 'font-medium text-[#f0f0f0]'
-                                        }`}
-                                      >
-                                        {item.title}
-                                      </span>
-                                      <span className="shrink-0 whitespace-nowrap py-0.5 text-xs font-medium text-[#f0f0f0]/60 tabular-nums">
-                                        {formatShortTimeAgo(item.timestamp)}
-                                      </span>
-                                    </div>
-
-                                    {item.preview && (
-                                      <div className="min-w-0 break-words text-[13px] leading-5 text-[#f0f0f0]/80 line-clamp-2">
-                                        {item.preview}
-                                      </div>
-                                    )}
-
-                                    <div className="flex min-w-0 items-center justify-between gap-2 pt-0.5 text-[11px] text-[#acacac]">
-                                      <div className="flex min-w-0 items-center gap-1.5">
-                                        {item.provider === 'antigravity' ? (
-                                          <AntigravityIcon className="size-[13px] shrink-0" />
-                                        ) : (
-                                          <OpenAIIcon className="size-[13px] shrink-0 text-[#d4d4d4]" />
-                                        )}
-                                        <span className="inline-flex min-w-0 items-center gap-1 truncate rounded bg-white/[0.06] px-1.5 py-[1px] text-[11px] text-[#acacac]">
-                                          <Folder className="size-3 shrink-0 opacity-75" />
-                                          <span className="truncate">{item.workspaceName}</span>
-                                        </span>
-                                      </div>
-
-                                      <div className="flex items-center gap-1 shrink-0">
-                                        {(item.status === 'done' ||
-                                          item.status === 'failed' ||
-                                          item.status === 'interrupted') && (
-                                          <TakoTooltip
-                                            content={t('sidebar.clearNotification', 'Clear notification')}
-                                          >
-                                            <button
-                                              type="button"
-                                              onClick={(e) => {
-                                                e.stopPropagation();
-                                                markItemRead(item);
-                                                setClearedActivityKeys((prev) => ({
-                                                  ...prev,
-                                                  [item.key]: true,
-                                                }));
-                                              }}
-                                              className="flex size-4 items-center justify-center rounded text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.08] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
-                                            >
-                                              <X className="size-[11px]" />
-                                            </button>
-                                          </TakoTooltip>
-                                        )}
-
-                                        <TakoTooltip
-                                          content={
-                                            item.unread
-                                              ? t('sidebar.markThreadRead', 'Mark as read')
-                                              : t('sidebar.markThreadUnread', 'Mark as unread')
-                                          }
-                                        >
-                                          <button
-                                            type="button"
-                                            onClick={(e) => {
-                                              e.stopPropagation();
-                                              if (item.unread) {
-                                                markItemRead(item);
-                                              } else {
-                                                markItemUnread(item);
-                                              }
-                                            }}
-                                            className={`flex size-4 items-center justify-center rounded hover:bg-white/[0.08] transition-opacity cursor-pointer ${
-                                              item.unread
-                                                ? 'opacity-100'
-                                                : 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 text-[#acacac] hover:text-[#f0f0f0]'
-                                            }`}
-                                          >
-                                            {item.unread ? (
-                                              <FilledBellIcon className="size-3 shrink-0 text-amber-500 drop-shadow-sm" />
-                                            ) : (
-                                              <Bell className="size-[11px] shrink-0" />
-                                            )}
-                                          </button>
-                                        </TakoTooltip>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          );
-        })() : !projectsSectionCollapsed ? (
+        {!projectsSectionCollapsed ? (
           <>
             {groupedSections.groups.map(([groupName, groupProjects]) => (
               <div key={groupName} className="space-y-1.5 pb-1">
@@ -4504,7 +3794,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       </div>
 
       {/* Tako AddProjectModal (Clone from URL, Create new project, Nested Repo Import, Open as Folder) */}
-      {addProjectRequest && <Suspense fallback={null}><AddProjectModal
+      <RetainedOverlay>{addProjectRequest && <Suspense fallback={null}><AddProjectModal
         request={addProjectRequest}
         onClose={() => setAddProjectRequest(null)}
         onProjectAdded={(prj, grp) => {
@@ -4530,10 +3820,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             onSelectWorktree(prjs[0].id, prjs[0].display_path, prjs[0].git_branch);
           }
         }}
-      /></Suspense>}
+      /></Suspense>}</RetainedOverlay>
 
       {/* Instant In-App Folder Picker for "Browse folder…" */}
-      {browsingProjectFolder && <Suspense fallback={null}><FolderPickerModal
+      <RetainedOverlay>{browsingProjectFolder && <Suspense fallback={null}><FolderPickerModal
         open={browsingProjectFolder}
         title="Select Project Folder"
         onClose={() => setBrowsingProjectFolder(false)}
@@ -4543,7 +3833,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
             openAddProjectRequest({ kind: 'picked-path', path: picked });
           }
         }}
-      /></Suspense>}
+      /></Suspense>}</RetainedOverlay>
     </div>
   );
 };

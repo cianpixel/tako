@@ -1,3 +1,4 @@
+import { RetainedOverlay } from '../overlays/RadixOverlays';
 import { useInspectorActive } from './InspectorActivity';
 import {warmEditorOnIntent,cancelEditorPrewarm} from '../../utils/editorPrewarm';
 import {useDocumentVisible} from '../../hooks/useDocumentVisible';
@@ -488,14 +489,14 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
       <button className={buttonClass} aria-label={t('inspector.refreshExplorer', 'Refresh Explorer')} onClick={refresh}><RefreshCw className={tree.loading || searching ? 'animate-spin' : ''} /></button>
       <button className={buttonClass} aria-label={t('inspector.moreExplorerActions', 'More Explorer Actions')} aria-haspopup="menu" aria-expanded={Boolean(options)} onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); setOptions({ entry: null, x: rect.right - 230, y: rect.bottom, anchor: event.currentTarget }); }}><Ellipsis /></button>
     </div>
-    {options && <ExplorerContextMenu target={options} onClose={() => setOptions(null)} items={[
+    <RetainedOverlay>{options && <ExplorerContextMenu target={options} onClose={() => setOptions(null)} items={[
       ...(['showDotfiles', 'showIgnored', 'autoReveal'] as const).map(key => ({ id:key, label:key === 'showDotfiles' ? t('inspector.showDotfiles', 'Show Dotfiles') : key === 'showIgnored' ? t('inspector.showIgnored', 'Show Git-Ignored Files') : t('explorer.autoReveal', 'Reveal Active File'), icon:state[key] ? <Check /> : <span className="size-3.5" />, run:() => update({[key]:!state[key]}) })),
       {id:'new-file',label:t('explorer.newFile','New File'),icon:<FilePlus />,separator:true,run:() => startInline('create_file')},
       {id:'new-folder',label:t('explorer.newFolder','New Folder'),icon:<FolderPlus />,run:() => startInline('create_folder')},
       ...(historyQ.data?.undo ? [{id:'undo',label:t('explorer.undo','Undo'),icon:<Undo2 />,run:() => run(() => operate({action:'undo',path:''}))}] : []),
       ...(historyQ.data?.redo ? [{id:'redo',label:t('explorer.redo','Redo'),icon:<Redo2 />,run:() => run(() => operate({action:'redo',path:''}))}] : []),
       ...toolbarActions.filter(action => !action.disabled).map((action,index) => ({...action,separator:index === 0,run:() => run(action.run)})),
-    ]} />}
+    ]} />}</RetainedOverlay>
     {searchOpen && <div data-explorer-search="" className="shrink-0 space-y-1.5 border-b border-white/[0.06] px-2 py-2">
       <div role="tablist" aria-label="Explorer search mode" className="flex rounded-md bg-[#262626] p-0.5">{(['names', 'contents'] as const).map(mode => <button key={mode} role="tab" aria-selected={state.mode === mode} onClick={() => { update({ mode }); requestAnimationFrame(() => input.current?.focus()); }} className={`h-6 flex-1 rounded text-xs ${state.mode === mode ? 'bg-[#404040]' : 'text-[#acacac]'}`}>{mode === 'names' ? t('inspector.modeNames', 'Names') : t('inspector.modeContents', 'Contents')}</button>)}</div>
       <div className="flex items-center gap-1 rounded border border-white/10 bg-[#202020] px-2"><Search size={13} className="shrink-0 text-[#888]" /><input ref={input} aria-label={state.mode === 'names' ? t('explorer.searchNames', 'Search file names') : t('explorer.searchContents', 'Search file contents')} value={state.mode === 'names' ? state.query : state.contentQuery} onChange={event => update(state.mode === 'names' ? { query: event.target.value } : { contentQuery: event.target.value })} placeholder={state.mode === 'names' ? t('explorer.searchNames', 'Search file names') : t('explorer.searchContents', 'Search file contents')} className="h-7 min-w-0 flex-1 bg-transparent text-xs outline-none" />{searching && <Loader2 size={13} className="animate-spin" />}{state.mode === 'contents' && <button aria-label={t('explorer.searchOptions', 'Search Options')} onClick={() => setFilters(value => !value)}><Ellipsis size={14} /></button>}</div>
@@ -523,6 +524,6 @@ function WorkspaceExplorer({ cwd, activeFilePath, revealRequest, onOpenFile, onO
     {busy && <div role="status" className="flex shrink-0 items-center gap-2 px-2 py-1 text-[11px] text-[#aaa]"><Loader2 size={12} className="animate-spin" />{t('explorer.applying', 'Applying changes…')}</div>}
     <input ref={fileInput} type="file" multiple className="hidden" onChange={event => { const files = [...(event.target.files ?? [])].map(file => ({ file, path: file.name })); const directory = event.target.dataset.directory || ''; event.target.value = ''; run(() => upload(files, directory)); }} />
     <input ref={folderInput} type="file" multiple {...({ webkitdirectory: '' } as Record<string, string>)} className="hidden" onChange={event => { const files = [...(event.target.files ?? [])].map(file => ({ file, path: file.webkitRelativePath || file.name })); const directory = event.target.dataset.directory || ''; event.target.value = ''; run(() => upload(files, directory)); }} />
-    {menu && <ExplorerContextMenu target={menu} items={items} onClose={() => setMenu(null)} />}
+    <RetainedOverlay>{menu && <ExplorerContextMenu target={menu} items={items} onClose={() => setMenu(null)} />}</RetainedOverlay>
   </div>;
 }

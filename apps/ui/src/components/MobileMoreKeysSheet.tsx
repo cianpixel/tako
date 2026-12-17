@@ -1,3 +1,4 @@
+import {RetainedOverlay} from './overlays/RadixOverlays';
 import React, { useRef } from 'react';
 import { ClipboardPaste, Image, Monitor, Paperclip, Plus } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -136,7 +137,7 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
   const gridBuiltInKeys = sheetKeys.filter((k) => getShortcutName(t, k.id) === null);
 
   return (
-    <AnimatedBottomSheet
+    <RetainedOverlay>{(open) && <AnimatedBottomSheet
       open={open}
       onClose={onClose}
       onAfterClose={() => {
@@ -346,7 +347,7 @@ export const MobileMoreKeysSheet: React.FC<MobileMoreKeysSheetProps> = ({
           </div>
         </div>
       </div>
-    </AnimatedBottomSheet>
+    </AnimatedBottomSheet>}</RetainedOverlay>
   );
 };
 

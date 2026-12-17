@@ -1,3 +1,4 @@
+import {RetainedOverlay} from './overlays/RadixOverlays';
 import React, { useState } from 'react';
 import { ArrowDown, ArrowUp, GripVertical, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -245,11 +246,11 @@ export const MobileShortcutSettingsSection: React.FC = () => {
         </div>
       </div>
 
-      <MobileCustomKeyModal
+      <RetainedOverlay>{(addModalOpen) && <MobileCustomKeyModal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
         onAdd={addCustomKey}
-      />
+      />}</RetainedOverlay>
     </div>
   );
 };

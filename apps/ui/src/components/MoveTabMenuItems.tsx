@@ -1,3 +1,4 @@
+import {MenuItem} from './overlays/RadixOverlays';
 import React, { useEffect, useState } from 'react';
 import { AppWindow, ArrowUpRight } from 'lucide-react';
 import { workspaceWindowId } from '../utils/workspaceWindows';
@@ -15,7 +16,7 @@ export function MoveTabMenuItems({ onMove }: { onMove: (windowId?: string) => vo
     return()=>{cancelled=true;};
   },[]);
   return <>
-    <button type="button" role="menuitem" className="tab-transfer-item" onClick={()=>onMove()}><AppWindow size={14}/>Move to New Window</button>
-    {windows.filter((item)=>item.id!==workspaceWindowId).map((item)=><button key={item.id} type="button" role="menuitem" className="tab-transfer-item" onClick={()=>onMove(item.id)}><ArrowUpRight size={14}/><span className="truncate">Move to {item.title}</span></button>)}
+    <MenuItem asChild><button type="button" role="menuitem" className="tab-transfer-item" onClick={()=>onMove()}><AppWindow size={14}/>Move to New Window</button></MenuItem>
+    {windows.filter((item)=>item.id!==workspaceWindowId).map((item)=><MenuItem asChild key={item.id}><button type="button" role="menuitem" className="tab-transfer-item" onClick={()=>onMove(item.id)}><ArrowUpRight size={14}/><span className="truncate">Move to {item.title}</span></button></MenuItem>)}
   </>;
 }

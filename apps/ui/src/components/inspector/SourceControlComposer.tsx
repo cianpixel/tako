@@ -1,3 +1,4 @@
+import {menuTrigger} from '../overlays/RadixOverlays';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -336,7 +337,7 @@ export const SourceControlComposer = React.memo(function SourceControlComposer({
           aria-label={t('sc.commitActions', 'More commit and remote actions')}
           aria-expanded={menuOpen}
           disabled={generating || dropdownItems.length === 0}
-          onClick={() => setMenuOpen(open => !open)}
+          {...menuTrigger(() => setMenuOpen(open => !open))}
           className={`inline-flex h-6 shrink-0 cursor-pointer items-center justify-center rounded-md rounded-l-none border border-l-0 border-white/[0.15] bg-white/[0.045] px-1.5 text-[#f0f0f0] transition-colors hover:bg-white/[0.08] disabled:pointer-events-none disabled:opacity-50 ${
             primary.disabled ? 'opacity-50' : ''
           }`}

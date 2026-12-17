@@ -143,6 +143,7 @@ async (page) => {
   await write('src/');
   await click(2);
   await page.getByRole('menuitem', { name: /^Open in Tako Explorer/ }).click();
+  await page.getByRole('menu', {name:'Terminal link actions',exact:true}).waitFor({state:'detached'});
   assert(
     await page.evaluate(() => window.linkTest.folders.length === 1),
     'directory link must reach Explorer callback',
@@ -153,7 +154,7 @@ async (page) => {
   await page
     .getByRole('menu', { name: 'Terminal actions', exact: true })
     .waitFor({ timeout: 3000 });
-  await page.getByRole('button', { name: 'Split Terminal Right' }).click();
+  await page.getByRole('menuitem', { name: 'Split Terminal Right' }).click();
   assert(
     await page.evaluate(() => window.linkTest.splits[0] === 'vertical'),
     'context split must reach pane layout',

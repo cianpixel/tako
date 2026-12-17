@@ -637,6 +637,8 @@ export interface WorkspaceFileMatch {
   hidden: boolean;
 }
 
+export interface RailCatalogItem { id: string; name: string; description: string; version?: string; path: string; content: string; content_truncated?: boolean }
+
 export interface WorkspaceSearchMatch {
   line: number;
   column: number;
@@ -670,6 +672,7 @@ export interface WorkspaceTask { id: string; title: string; description: string;
 export interface TakoAutomation { id: string; name: string; bot_id: string; prompt: string; enabled: boolean; timezone: string; rrule: string; dtstart: number; next_run_at?: number; last_run_at?: number; last_error?: string; missed_run_grace_minutes: number; workspace_mode: 'existing' | 'new_per_run'; base_branch?: string; provider?: string; account_id?: string; project_id?: string; cwd?: string; reuse_session: boolean }
 
 export const api = {
+  railCatalog: (kind: 'skills' | 'plugins') => request<{items: RailCatalogItem[]; truncated: boolean}>(`/api/v1/rail/catalog?${new URLSearchParams({kind})}`),
   listTasks: () => request<{ items: WorkspaceTask[] }>('/api/v1/tasks'),
   saveTask: (task: WorkspaceTask) => request<WorkspaceTask>(`/api/v1/tasks${task.id ? `/${encodeURIComponent(task.id)}` : ''}`, { method: task.id ? 'PUT' : 'POST', body: JSON.stringify(task) }),
   deleteTask: (task: WorkspaceTask) => request(`/api/v1/tasks/${encodeURIComponent(task.id)}`, { method: 'DELETE', body: JSON.stringify({ revision: task.revision }) }),

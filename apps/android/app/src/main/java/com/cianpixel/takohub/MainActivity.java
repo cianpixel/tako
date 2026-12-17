@@ -13,6 +13,8 @@ import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Build;
@@ -76,7 +78,7 @@ public final class MainActivity extends Activity {
         web.setBackgroundColor(Color.rgb(10, 10, 10));
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
-        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1 TakoAppUpdates/1 TakoAppInstall/1");
+        settings.setUserAgentString(settings.getUserAgentString() + " TakoHubAndroid/2 TakoNotifications/1 TakoAppUpdates/1 TakoAppInstall/1 TakoCamera/1");
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         // The system picker grants access only to content URIs selected by the user.
@@ -113,6 +115,10 @@ public final class MainActivity extends Activity {
                 }
             }
             @Override public boolean onJsPrompt(WebView view, String url, String message, String defaultValue, JsPromptResult result) {
+                if ("tako:primary-camera".equals(message) && sameOrigin(Uri.parse(url))) {
+                    result.confirm(primaryRearCamera());
+                    return true;
+                }
                 if ("tako:app-update".equals(message) && sameOrigin(Uri.parse(url))) {
                     if ("check".equals(defaultValue)) checkForUpdates(true);
                     else if ("download".equals(defaultValue)) downloadUpdate();
@@ -169,6 +175,25 @@ public final class MainActivity extends Activity {
         readNotificationIntent(getIntent());
         String saved = getPreferences(MODE_PRIVATE).getString("hub_origin", "");
         if (saved.isEmpty()) showHubAddress(false); else openHub(saved);
+    }
+
+    private String primaryRearCamera() {
+        // Android lists the default rear camera before auxiliary rear cameras.
+        // Only return public, ordinary color cameras that WebView can open.
+        try {
+            CameraManager manager = getSystemService(CameraManager.class);
+            for (String id : manager.getCameraIdList()) {
+                CameraCharacteristics info = manager.getCameraCharacteristics(id);
+                Integer facing = info.get(CameraCharacteristics.LENS_FACING);
+                if (facing == null || facing != CameraCharacteristics.LENS_FACING_BACK) continue;
+                int[] capabilities = info.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES);
+                if (capabilities == null) continue;
+                for (int capability : capabilities) {
+                    if (capability == CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE) return id;
+                }
+            }
+        } catch (Exception ignored) { }
+        return "";
     }
 
     private String appUpdateState() {

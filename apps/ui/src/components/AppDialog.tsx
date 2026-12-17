@@ -1,3 +1,4 @@
+import { ModalSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import React, { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -26,10 +27,10 @@ export interface AlertOptions {
   confirmLabel?: string;
 }
 
-type DialogRequest =
+type DialogRequest = ({id?:number} & (
   | { kind: 'confirm'; opts: ConfirmOptions; resolve: (val: boolean) => void }
   | { kind: 'prompt'; opts: PromptOptions; resolve: (val: string | null) => void }
-  | { kind: 'alert'; opts: AlertOptions; resolve: () => void };
+  | { kind: 'alert'; opts: AlertOptions; resolve: () => void }));
 
 type Listener = (req: DialogRequest | null) => void;
 
@@ -43,7 +44,9 @@ function pumpQueue() {
   currentListener?.(activeReq);
 }
 
+let dialogSequence=0;
 function enqueue(req: DialogRequest) {
+  req.id=++dialogSequence;
   queue.push(req);
   pumpQueue();
 }
@@ -87,16 +90,6 @@ export const AppDialogHost: React.FC = () => {
     };
   }, []);
 
-  useEffect(() => {
-    if (req?.kind === 'prompt') {
-      const id = window.setTimeout(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      }, 15);
-      return () => clearTimeout(id);
-    }
-  }, [req]);
-
   const finish = (result: any) => {
     const cur = activeReq;
     if (!cur || cur !== req) return;
@@ -106,36 +99,13 @@ export const AppDialogHost: React.FC = () => {
     pumpQueue();
   };
 
-  useEffect(() => {
-    if (!req) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        if (req.kind === 'confirm') finish(false);
-        else if (req.kind === 'prompt') finish(null);
-        else finish(undefined);
-      } else if (e.key === 'Enter' && req.kind !== 'prompt') {
-        if (e.target instanceof HTMLButtonElement) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (req.kind === 'confirm') finish(true);
-        else finish(undefined);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown, true);
-    return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [req]);
-
-  if (!req) return null;
-
-  const isConfirm = req.kind === 'confirm';
+  const isConfirm = req?.kind === 'confirm';
   const isDanger = isConfirm && req.opts.danger;
 
   return (
-    <div
+    <RetainedOverlay>{req && <ModalSurface key={req.id} title={req.opts.title} initialFocus={req.kind === 'prompt' ? inputRef : undefined}
       className="fixed inset-0 z-[200] flex items-center justify-center tako-backdrop p-4 select-none"
-      onClick={() => {
+      onClose={() => {
         if (req.kind === 'confirm') finish(false);
         else if (req.kind === 'prompt') finish(null);
         else finish(undefined);
@@ -227,6 +197,6 @@ export const AppDialogHost: React.FC = () => {
           </div>
         </form>
       </div>
-    </div>
+    </ModalSurface>}</RetainedOverlay>
   );
 };

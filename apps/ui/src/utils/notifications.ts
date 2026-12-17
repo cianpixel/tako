@@ -185,7 +185,7 @@ export async function requestDesktopNotificationPermission(): Promise<Notificati
 
 function loadInitialHistory(): TakoNotification[] {
   try {
-    const raw = sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    const raw = localStorage.getItem(HISTORY_STORAGE_KEY) ?? sessionStorage.getItem(HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -197,7 +197,9 @@ function loadInitialHistory(): TakoNotification[] {
 
 function persistHistory(items: TakoNotification[]): void {
   try {
-    sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(items.slice(0, MAX_HISTORY)));
+    const serialized = JSON.stringify(items.slice(0, MAX_HISTORY));
+    localStorage.setItem(HISTORY_STORAGE_KEY, serialized);
+    sessionStorage.setItem(HISTORY_STORAGE_KEY, serialized);
   } catch {
     // ignore storage quota errors
   }
@@ -304,6 +306,18 @@ class NotificationStore {
     this.emit();
   }
 
+  setRead(ids: readonly string[], read: boolean): void {
+    const selected = new Set(ids);
+    this.history = this.history.map((item) => selected.has(item.id) ? { ...item, read } : item);
+    this.emit();
+  }
+
+  dismiss(ids: readonly string[]): void {
+    const selected = new Set(ids);
+    this.history = this.history.filter((item) => !selected.has(item.id));
+    this.emit();
+  }
+
   markReadForTerminal(terminalId: string | null): void {
     if (!terminalId || this.snapshot.unreadCount === 0) return;
     let changed = false;
@@ -341,7 +355,6 @@ class NotificationStore {
     },
   ): TakoNotification | null {
     const cfg = opts?.settingsOverride ?? loadSettings().notifications;
-    if (!cfg.enabled && !input.forceDeliver) return null;
 
     // Deduplicate rapid duplicate signals for the same terminal + event kind
     if (input.dedupeKey && !input.forceDeliver) {
@@ -381,6 +394,9 @@ class NotificationStore {
 
     this.history = [item, ...this.history].slice(0, MAX_HISTORY);
     this.emit();
+
+    // Notification preferences control alerts; Activity still records the agent's outcome.
+    if (!cfg.enabled && !input.forceDeliver) return item;
 
     // Play custom synthesized sound only when a non-system preset is selected
     const useCustomWebAudio = cfg.sound !== 'none' && cfg.sound !== 'system' && cfg.soundVolume > 0;

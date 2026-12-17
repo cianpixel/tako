@@ -1,5 +1,5 @@
+import { MenuSurface } from './overlays/RadixOverlays';
 import React, { useLayoutEffect, useRef, useState, useEffect } from 'react';
-import { createPortal } from 'react-dom';
 import type { ResolvedTerminalLink } from '../utils/terminalLinkProvider';
 import { api } from '../api/client';
 import { p2pSession } from '../p2p/p2pSession';
@@ -51,40 +51,8 @@ export function TerminalLinkMenu({
     onClose();
     focusTerminal();
   };
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.left = `${Math.max(10, Math.min(request.x, innerWidth - el.offsetWidth - 10))}px`;
-    el.style.top = `${Math.max(10, Math.min(request.y, innerHeight - el.offsetHeight - 28))}px`;
-    el.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-  }, [request, error]);
-  useEffect(() => {
-    const outside = (event: PointerEvent) => {
-      if (!ref.current?.contains(event.target as Node)) onClose();
-    };
-    const resize = () => onClose();
-    const keydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        onClose();
-        focusTerminal();
-      }
-    };
-    const scroll = (event: Event) => {
-      if (!ref.current?.contains(event.target as Node)) onClose();
-    };
-    document.addEventListener('pointerdown', outside, true);
-    document.addEventListener('keydown', keydown, true);
-    window.addEventListener('resize', resize);
-    document.addEventListener('scroll', scroll, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside, true);
-      document.removeEventListener('keydown', keydown, true);
-      window.removeEventListener('resize', resize);
-      document.removeEventListener('scroll', scroll, true);
-    };
-  }, [onClose]);
+
+
   const action = (run: () => void | Promise<unknown>) => {
     try {
       const result = run();
@@ -123,29 +91,7 @@ export function TerminalLinkMenu({
     </button>
   );
   const mod = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
-  return createPortal(
-    <div
-      ref={ref}
-      role="menu"
-      aria-label="Terminal link actions"
-      className="fixed z-[100] w-80 max-w-[calc(100vw-20px)] max-h-[calc(100dvh-38px)] overflow-y-auto rounded-xl tako-menu p-1.5 text-[#e5e5e5]"
-      onPointerDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          close();
-        }
-        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-          e.preventDefault();
-          const items = Array.from(
-            ref.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'),
-          );
-          const i = items.indexOf(document.activeElement as HTMLButtonElement);
-          items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
-        }
-      }}
-    >
+  return <MenuSurface ref={ref} role="menu" aria-label="Terminal link actions" className="fixed z-[100] w-80 max-w-[calc(100vw-20px)] max-h-[calc(100dvh-38px)] overflow-y-auto rounded-xl tako-menu p-1.5 text-[#e5e5e5]" onPointerDown={(e) => e.stopPropagation()} onClose={onClose} point={{x:request.x,y:request.y}} sideOffset={4}>
       <div className="break-all px-2.5 py-2 text-[11px] text-[#a1a1aa] max-h-24 overflow-auto">
         {destination}
         {link.line ? `:${link.line}${link.column ? `:${link.column}` : ''}` : ''}
@@ -234,7 +180,5 @@ export function TerminalLinkMenu({
           {error}
         </div>
       )}
-    </div>,
-    document.body,
-  );
+    </MenuSurface>;
 }
