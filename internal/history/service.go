@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/cianpixel/tako/internal/accounts"
+	"github.com/cianpixel/tako/internal/agenttitle"
 	"github.com/cianpixel/tako/internal/projects"
 	"github.com/cianpixel/tako/internal/providers"
 	"github.com/fsnotify/fsnotify"
@@ -393,6 +394,7 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 
 	mtimeNs := info.ModTime().UnixNano()
 	now := time.Now().UTC().Format(time.RFC3339)
+	namedTitles := agenttitle.AntigravityTitles(filepath.Dir(histPath))
 
 	allCommitted := true
 	anyCommitted := false
@@ -407,6 +409,9 @@ func (s *Service) ScanAntigravityHistory(ctx context.Context) error {
 			}
 		}
 		title := truncateStr(firstLine(agg.first), 90)
+		if named := namedTitles[agg.convID]; named != "" {
+			title = named
+		}
 		if title == "" {
 			shortID := agg.convID
 			if len(shortID) > 8 {

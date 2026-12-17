@@ -91,6 +91,76 @@ func (s *Server) handleActivityHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
+type sleepingAgentRecord struct {
+	TerminalID      string          `json:"terminalId"`
+	CWD             string          `json:"cwd"`
+	Title           string          `json:"title"`
+	Provider        string          `json:"provider"`
+	SessionID       string          `json:"sessionId,omitempty"`
+	NativeSessionID string          `json:"nativeSessionId,omitempty"`
+	AccountID       string          `json:"accountId,omitempty"`
+	PanePeers       []string        `json:"panePeers,omitempty"`
+	WasSplit        bool            `json:"wasSplit,omitempty"`
+	PaneTree        json.RawMessage `json:"paneTree,omitempty"`
+}
+
+func (s *Server) handleSleepingAgents(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		value, found, err := s.DB.GetSetting("sleeping_agents")
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "SLEEPING_AGENTS_READ_FAILED", err.Error())
+			return
+		}
+		if !found {
+			value = json.RawMessage(`{}`)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"items": value})
+		return
+	}
+	var patch map[string]*sleepingAgentRecord
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxSettingPayloadBytes)).Decode(&patch); err != nil || patch == nil || len(patch) > 1000 {
+		writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid sleeping agent records")
+		return
+	}
+	for id, record := range patch {
+		if id == "" || len(id) > 128 {
+			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid terminal ID")
+			return
+		}
+		if record == nil {
+			continue
+		}
+		if len(record.PanePeers) > 32 {
+			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Too many pane peers")
+			return
+		}
+		if len(record.PaneTree) > 32768 {
+			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Pane layout too large")
+			return
+		}
+		for _, peer := range record.PanePeers {
+			if peer == "" || len(peer) > 128 {
+				writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid pane peer")
+				return
+			}
+		}
+		if record.TerminalID != id || record.CWD == "" || len(record.CWD) > 4096 || len(record.Title) > 4096 || len(record.SessionID) > 512 || len(record.NativeSessionID) > 512 || len(record.AccountID) > 128 || (record.Provider != "codex" && record.Provider != "antigravity") || (record.SessionID == "" && record.NativeSessionID == "") {
+			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid agent session identity")
+			return
+		}
+	}
+	raw, _ := json.Marshal(patch)
+	value, err := s.DB.MergeSleepingAgents(raw)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "SLEEPING_AGENTS_WRITE_FAILED", err.Error())
+		return
+	}
+	if s.Events != nil {
+		s.Events.Publish("workspace.sleeping_agents.updated", nil)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": value})
+}
+
 func (s *Server) handlePutSetting(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.PathValue("key"))
 	if !isValidSettingKey(key) {

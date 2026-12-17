@@ -46,6 +46,7 @@ type activityTracker struct {
 
 	agySubagentParent      string
 	agyOpenSubagents       map[string]bool
+	agySubagentStates      map[string]string
 	agyOpenCommands        map[string]bool
 	agyCompletedTranscript string
 
@@ -62,6 +63,7 @@ type activityTracker struct {
 	capturedTitle   string
 	oscTitle        string
 	manualTitle     bool
+	providerTitle   bool
 }
 
 func newActivityTracker(command, title string) *activityTracker {
@@ -95,6 +97,11 @@ func isInteractiveQuestionTool(toolName string) bool {
 func (a *activityTracker) recomputeState() (nextState string, changed bool) {
 	hasChildWaiting := false
 	hasChildWorking := len(a.agyOpenSubagents) > 0
+	for id := range a.agyOpenSubagents {
+		if a.agySubagentStates[id] == "permission" {
+			hasChildWaiting = true
+		}
+	}
 	for _, st := range a.codexSubagents {
 		if st == "permission" {
 			hasChildWaiting = true
@@ -420,7 +427,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	}
 
 	// 1. Capture agent/CLI OSC window titles (ESC ] 0;... BEL/ST or ESC ] 2;... BEL/ST)
-	if !a.manualTitle {
+	if !a.manualTitle && !a.providerTitle {
 		if osc := a.consumeOSCTitle(raw); osc != "" && osc != a.oscTitle {
 			a.oscTitle = osc
 			a.capturedTitle = osc

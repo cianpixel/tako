@@ -87,6 +87,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
           // Reconcile current terminals and durable Activity on every reconnect.
           void invalidate({ queryKey: ['terminals'] });
           void invalidate({ queryKey: ['activity-history'] });
+          void invalidate({ queryKey: ['sleeping-agents'] });
           void invalidate({ queryKey: ['workspace-tree'] });
           void invalidate({ queryKey: ['workspace-file'] });
           void invalidate({ queryKey: ['workspace-git-file-diff'] });
@@ -110,6 +111,9 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'history.updated':
                 scheduleInvalidate('sessions', ['sessions'], 500);
                 scheduleInvalidate('projects', ['projects'], 500);
+                break;
+              case 'workspace.sleeping_agents.updated':
+                scheduleInvalidate('sleeping-agents', ['sleeping-agents'], 100);
                 break;
               case 'account.changed':
                 scheduleInvalidate('accounts', ['accounts'], 150);

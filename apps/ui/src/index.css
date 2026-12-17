@@ -81,12 +81,24 @@
 }
 
 .workspace-tab {
+  position: relative;
   height: var(--tab-pill-height);
   flex: 0 1 auto;
   min-width: 88px;
   max-width: 220px;
   border: 1px solid transparent;
   border-radius: 6px;
+}
+
+.workspace-tab:not([aria-selected="true"], :hover):has(+ .workspace-tab:not([aria-selected="true"], :hover))::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: calc(-0.5 * var(--tab-strip-gap) - 0.5px);
+  width: 1px;
+  background: rgb(255 255 255 / 16%);
+  pointer-events: none;
 }
 
 .workspace-tab:has([data-tab-rename-input]) {

@@ -217,6 +217,8 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
 	apiMux.HandleFunc("GET /api/v1/activity/marks", s.handleActivityMarks)
 	apiMux.HandleFunc("GET /api/v1/activity/history", s.handleActivityHistory)
+	apiMux.HandleFunc("GET /api/v1/workspace/sleeping-agents", s.handleSleepingAgents)
+	apiMux.HandleFunc("PATCH /api/v1/workspace/sleeping-agents", s.handleSleepingAgents)
 	apiMux.HandleFunc("PATCH /api/v1/activity/marks", s.handleActivityMarks)
 	apiMux.HandleFunc("GET /api/v1/tasks", s.handleWorkspaceTasks)
 	apiMux.HandleFunc("POST /api/v1/tasks", s.handleWorkspaceTasks)

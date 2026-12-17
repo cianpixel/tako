@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/cianpixel/tako/internal/agenttitle"
 	"github.com/google/uuid"
 )
 
@@ -22,35 +24,89 @@ var (
 )
 
 type Info struct {
-	WorkloadID         string  `json:"workload_id,omitempty"`
-	DesktopMirror      bool    `json:"desktop_mirror,omitempty"`
-	GeometryHost       string  `json:"geometry_host,omitempty"`
-	ID                 string  `json:"id"`
-	ProjectID          *string `json:"project_id,omitempty"`
-	AccountID          *string `json:"account_id,omitempty"`
-	AccountName        string  `json:"account_name,omitempty"`
-	ResumedSessionID   *string `json:"resumed_session_id,omitempty"`
-	NativeSessionID    string  `json:"native_session_id,omitempty"`
-	Title              string  `json:"title"`
-	Shell              string  `json:"shell"`
-	Command            string  `json:"command,omitempty"`
-	CWD                string  `json:"cwd"`
-	Cols               int     `json:"cols"`
-	Rows               int     `json:"rows"`
-	PID                int     `json:"pid"`
-	Status             string  `json:"status"`                   // running | exited
-	ActivityState      string  `json:"activity_state,omitempty"` // working | monitoring | permission | failed | interrupted | done | idle | exited
-	ActivityRevision   uint64  `json:"activity_revision"`
-	ActivityTurnID     string  `json:"activity_turn_id"`
-	ActivityUpdatedAt  string  `json:"activity_updated_at,omitempty"` // RFC3339 timestamp of last authoritative status/hook observation
-	LastPreview        string  `json:"last_preview"`                  // latest assistant reply snippet from agent hook
-	LastActiveAt       string  `json:"last_active_at,omitempty"`
-	ExitCode           *int    `json:"exit_code,omitempty"`
-	ControllerClientID string  `json:"controller_client_id,omitempty"`
-	ControllerDevice   string  `json:"controller_device,omitempty"` // "desktop" | "mobile"
-	HeldAtPhoneFit     bool    `json:"held_at_phone_fit,omitempty"`
-	CreatedAt          string  `json:"created_at"`
-	ExitedAt           string  `json:"exited_at,omitempty"`
+	WorkloadID         string       `json:"workload_id,omitempty"`
+	DesktopMirror      bool         `json:"desktop_mirror,omitempty"`
+	GeometryHost       string       `json:"geometry_host,omitempty"`
+	ID                 string       `json:"id"`
+	ProjectID          *string      `json:"project_id,omitempty"`
+	AccountID          *string      `json:"account_id,omitempty"`
+	AccountName        string       `json:"account_name,omitempty"`
+	ResumedSessionID   *string      `json:"resumed_session_id,omitempty"`
+	NativeSessionID    string       `json:"native_session_id,omitempty"`
+	Title              string       `json:"title"`
+	Shell              string       `json:"shell"`
+	Command            string       `json:"command,omitempty"`
+	CWD                string       `json:"cwd"`
+	Cols               int          `json:"cols"`
+	Rows               int          `json:"rows"`
+	PID                int          `json:"pid"`
+	Status             string       `json:"status"`                   // running | exited
+	ActivityState      string       `json:"activity_state,omitempty"` // working | monitoring | permission | failed | interrupted | done | idle | exited
+	ActivityRevision   uint64       `json:"activity_revision"`
+	ActivityTurnID     string       `json:"activity_turn_id"`
+	ActivityChildren   []AgentChild `json:"activity_children"`
+	ActivityUpdatedAt  string       `json:"activity_updated_at,omitempty"` // RFC3339 timestamp of last authoritative status/hook observation
+	LastPreview        string       `json:"last_preview"`                  // latest assistant reply snippet from agent hook
+	LastActiveAt       string       `json:"last_active_at,omitempty"`
+	ExitCode           *int         `json:"exit_code,omitempty"`
+	ControllerClientID string       `json:"controller_client_id,omitempty"`
+	ControllerDevice   string       `json:"controller_device,omitempty"` // "desktop" | "mobile"
+	HeldAtPhoneFit     bool         `json:"held_at_phone_fit,omitempty"`
+	CreatedAt          string       `json:"created_at"`
+	ExitedAt           string       `json:"exited_at,omitempty"`
+}
+
+type AgentChild struct {
+	ID    string `json:"id"`
+	State string `json:"state"`
+}
+
+// refreshAgentChildrenLocked projects only children with live evidence.
+func refreshAgentChildrenLocked(mt *ManagedTerminal) bool {
+	if mt.activity == nil {
+		return false
+	}
+	children := map[string]string{}
+	for id, state := range mt.activity.codexSubagents {
+		children[id] = state
+	}
+	if mt.activity.codexRollout != nil {
+		for id := range mt.activity.codexRollout.children {
+			if _, ok := children[id]; !ok {
+				children[id] = "working"
+			}
+		}
+	}
+	for id := range mt.activity.agyOpenSubagents {
+		state := mt.activity.agySubagentStates[id]
+		if state == "" {
+			state = "working"
+		}
+		children[id] = state
+	}
+	ids := make([]string, 0, len(children))
+	for id := range children {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	result := make([]AgentChild, 0, len(ids))
+	for _, id := range ids {
+		result = append(result, AgentChild{ID: id, State: children[id]})
+	}
+	if len(result) == len(mt.info.ActivityChildren) {
+		equal := true
+		for i := range result {
+			if result[i] != mt.info.ActivityChildren[i] {
+				equal = false
+				break
+			}
+		}
+		if equal {
+			return false
+		}
+	}
+	mt.info.ActivityChildren = result
+	return true
 }
 
 type Subscriber struct {
@@ -124,6 +180,7 @@ type ManagedTerminal struct {
 	subs                    map[string]*Subscriber
 	activity                *activityTracker
 	rolloutWatcherStarted   bool
+	agyTitleWatcherStarted  bool
 	rolloutPollWake         chan struct{}
 	lastEvidenceBroadcastAt time.Time
 	resizedByMobile         bool
@@ -886,6 +943,62 @@ func (m *Manager) startCodexRolloutWatcherLocked(id string, mt *ManagedTerminal)
 	go m.watchCodexRollout(id, mt)
 }
 
+func (m *Manager) startAntigravityTitleWatcherLocked(mt *ManagedTerminal) {
+	if mt.agyTitleWatcherStarted || mt.info.Status != "running" {
+		return
+	}
+	mt.agyTitleWatcherStarted = true
+	go m.watchAntigravityTitle(mt)
+}
+
+func (m *Manager) watchAntigravityTitle(mt *ManagedTerminal) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	root := filepath.Join(home, ".gemini", "antigravity-cli")
+	ticker := time.NewTicker(3 * time.Second)
+	defer ticker.Stop()
+	for {
+		mt.mu.Lock()
+		if mt.info.Status != "running" || mt.activity == nil || mt.activity.manualTitle {
+			mt.mu.Unlock()
+			return
+		}
+		sessionID := mt.info.NativeSessionID
+		mt.mu.Unlock()
+		title := agenttitle.AntigravityTitles(root)[sessionID]
+		if title != "" {
+			mt.mu.Lock()
+			if mt.info.Status != "running" || mt.activity == nil || mt.activity.manualTitle {
+				mt.mu.Unlock()
+				return
+			}
+			if mt.info.NativeSessionID == sessionID && mt.info.Title == title {
+				mt.activity.providerTitle = true
+			}
+			if mt.info.NativeSessionID == sessionID && mt.info.Title != title {
+				mt.info.Title = title
+				mt.activity.capturedTitle = title
+				mt.activity.providerTitle = true
+				info := mt.info
+				mt.mu.Unlock()
+				if m.db != nil {
+					_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, title, info.ID)
+					_, _ = m.db.Exec(`UPDATE native_sessions SET title=? WHERE provider='antigravity' AND native_session_id=? AND title != ?`, title, sessionID, title)
+				}
+				if m.onEvent != nil {
+					m.onEvent("terminal.updated", info)
+					m.onEvent("history.updated", map[string]string{"native_session_id": sessionID})
+				}
+			} else {
+				mt.mu.Unlock()
+			}
+		}
+		<-ticker.C
+	}
+}
+
 func (m *Manager) signalCodexRolloutPollLocked(mt *ManagedTerminal) {
 	if mt.rolloutPollWake != nil {
 		select {
@@ -961,12 +1074,17 @@ func (m *Manager) watchCodexRollout(id string, mt *ManagedTerminal) {
 		// reconcile it even when this poll has no new transcript bytes.
 		{
 			nextState, changed, comp, reply := tr.reconcileCodexRollout(&mt.info, now)
+			childrenChanged := refreshAgentChildrenLocked(mt)
 			if changed {
 				mt.info.ActivityRevision++
 				mt.info.ActivityState = nextState
 				mt.info.ActivityUpdatedAt = nowStr
 				mt.info.LastActiveAt = nowStr
 				mt.lastEvidenceBroadcastAt = now
+				stateChanged = true
+			}
+			if childrenChanged && !stateChanged {
+				mt.info.ActivityRevision++
 				stateChanged = true
 			}
 			if comp {
@@ -1073,14 +1191,29 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 					}
 					if (ev == "stop" || ev == "turnfailed") && !h.StopStillBusy {
 						delete(tr.agyOpenSubagents, sid)
+						delete(tr.agySubagentStates, sid)
 					} else {
 						tr.agyOpenSubagents[sid] = true
+						if tr.agySubagentStates == nil {
+							tr.agySubagentStates = make(map[string]string)
+						}
+						if ev == "permissionrequest" || (ev == "pretooluse" && isInteractiveQuestionTool(h.Tool)) {
+							tr.agySubagentStates[sid] = "permission"
+						} else {
+							tr.agySubagentStates[sid] = "working"
+						}
 					}
+					childrenChanged := refreshAgentChildrenLocked(mt)
 					if nextState, ch := tr.recomputeState(); ch {
 						mt.info.ActivityRevision++
 						mt.info.ActivityState = nextState
 						mt.info.LastActiveAt = nowStr
 						mt.lastEvidenceBroadcastAt = now
+						stateChanged = true
+						infoCopy = mt.info
+					}
+					if childrenChanged && !stateChanged {
+						mt.info.ActivityRevision++
 						stateChanged = true
 						infoCopy = mt.info
 					}
@@ -1092,6 +1225,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 				}
 				tr.agySubagentParent = ""
 				clear(tr.agyOpenSubagents)
+				clear(tr.agySubagentStates)
 			}
 
 			if ev == "preinvocation" {
@@ -1203,6 +1337,10 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 				mt.lastEvidenceBroadcastAt = now
 				stateChanged = true
 			}
+			if refreshAgentChildrenLocked(mt) && !stateChanged {
+				mt.info.ActivityRevision++
+				stateChanged = true
+			}
 			infoCopy = mt.info
 			mt.mu.Unlock()
 			if stateChanged && m.onEvent != nil {
@@ -1258,10 +1396,18 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 			}
 			mt.info.NativeSessionID = sid
 			sessionIDChanged = true
+			if isAgy {
+				tr.providerTitle = false
+				tr.capturedTitle = ""
+			}
+		}
+		if isAgy && mt.info.NativeSessionID != "" {
+			m.startAntigravityTitleWatcherLocked(mt)
 		}
 
 		if isAgy && (stop || ev == "turnfailed") && !h.StopStillBusy {
 			clear(tr.agyOpenSubagents)
+			clear(tr.agySubagentStates)
 			clear(tr.agyOpenCommands)
 			if tp := strings.TrimSpace(h.TranscriptPath); tp != "" {
 				tr.agyCompletedTranscript = tp
@@ -1270,6 +1416,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 		if !isAgy && (stop || ev == "turnfailed") && (tr.codexRollout == nil || len(tr.codexRollout.children) == 0) {
 			clear(tr.codexSubagents)
 		}
+		childrenChanged := refreshAgentChildrenLocked(mt)
 
 		nextState, changed, newTitle := tr.OnHookEvent(ev, h.Tool, h.Prompt)
 		if stop || ev == "interrupt" || ev == "turnfailed" {
@@ -1284,6 +1431,9 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 			mt.info.ActivityState = nextState
 			mt.info.LastActiveAt = nowStr
 			mt.lastEvidenceBroadcastAt = now
+			stateChanged = true
+		} else if childrenChanged {
+			mt.info.ActivityRevision++
 			stateChanged = true
 		} else if (nextState == "working" || nextState == "monitoring" || nextState == "permission") &&
 			now.Sub(mt.lastEvidenceBroadcastAt) >= time.Minute {

@@ -12,6 +12,7 @@ import { normalizePathKey } from '/src/utils/workspaceNames.ts';
 import '/src/index.css';
 
 const state = window.menuTest = { killed: [], attached: [], resumed: [], selected: [], removed: [], opened: [] };
+state.sleepingAgents={};
 state.meta = path => JSON.parse(localStorage.getItem('tako_worktree_ui_meta_v1') || '{}')[normalizePathKey(path)];
 localStorage.removeItem('tako_worktree_ui_meta_v1');
 localStorage.removeItem('tako_project_ui_meta_v1');
@@ -20,9 +21,13 @@ const projects = ['one', 'two', 'three', 'four', 'five', 'six'].map(id => ({id, 
 const worktrees = id => [{path:'C:/fixture/'+id,canonical_path:'C:/fixture/'+id,name:'main',branch:'main',is_main:true,is_git:true,dirty_count:0},
   {path:'C:/fixture/'+id+'/.tako-worktrees/feature',canonical_path:'C:/fixture/'+id+'/.tako-worktrees/feature',name:'feature',branch:'feature',is_main:false,is_git:true,dirty_count:0}];
 const terminals = projects.flatMap(project => worktrees(project.id).map((wt,index) => ({id:project.id+'-'+index,project_id:project.id,cwd:wt.path,title:index?'Review feature':'Review main',shell:'powershell',command:'codex',status:'running',activity_state:'done',cols:100,rows:30,pid:1,created_at:new Date().toISOString()})));
+for (const term of terminals) term.native_session_id = 'native-'+term.id;
 terminals.push({...terminals[0], id:'one-extra', title:'Second agent'});
 api.listWorktrees = async id => ({items:worktrees(id)});
 api.listAccounts = async () => ({items:[]});
+api.listTerminals = async () => ({items:terminals.filter(term => !state.killed.includes(term.id))});
+api.getSleepingAgents = async () => ({items:{...state.sleepingAgents}});
+api.patchSleepingAgents = async patch => { for(const [id,value] of Object.entries(patch)) { if(value===null) delete state.sleepingAgents[id]; else state.sleepingAgents[id]=value; } return {items:{...state.sleepingAgents}}; };
 api.listSessions = async () => ({items:[]});
 api.putSetting = async () => ({});
 api.removeWorktree = async (...args) => {state.removed.push(args);return {};};
@@ -34,6 +39,6 @@ const noop = () => {};
 createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client},
   React.createElement(WorkspaceTreePanel,{projects,terminals,activeProjectId:'one',activeWorktreePath:'C:/fixture/one',openTabIds:new Set(),hasNativePicker:false,
     onSelectWorktree:(...args)=>state.selected.push(args),onRequestCreateWorktree:noop,onQuickCreateWorkspace:async()=>{},onQuickStartCodex:noop,onQuickStartShell:noop,
-    onAttachTerminal:term=>state.attached.push(term.id),onRequestResume:id=>state.resumed.push(id),onKillTerminal:id=>state.killed.push(id),onAddProject:async()=>{},onNativePickFolder:async()=>{},onOpenSettings:noop}),
+    onAttachTerminal:term=>state.attached.push(term.id),onRequestResume:id=>state.resumed.push(id),onKillTerminal:async id=>{if(state.failKill)return false;state.killed.push(id);return true;},onAddProject:async()=>{},onNativePickFolder:async()=>{},onOpenSettings:noop}),
   React.createElement(AppDialogHost)));
 </script></body></html>

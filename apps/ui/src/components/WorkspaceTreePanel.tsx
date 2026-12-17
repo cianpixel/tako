@@ -5,10 +5,12 @@ import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import { loadSettings } from '../utils/settings';
 import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
-import { liveActivityTerminals, terminalActivitySession } from '../utils/terminalActivityIdentity';
+import { terminalActivitySession } from '../utils/terminalActivityIdentity';
+import { activityMarksStorageKey, readActivityMarks } from '../utils/activityMarks';
+import { terminalActivityKey } from '../utils/activityInbox';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree } from '../api/client';
+import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree, type SleepingAgentRecord } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { ActivityInbox } from './ActivityInbox';
 import { pushSyncedPref } from '../utils/syncedPrefs';
@@ -539,13 +541,12 @@ function getWorktreeParentDir(wtPath?: string): string {
   return normalized.slice(0, lastSlash);
 }
 
-function isTakoManagedWorktree(wt: Worktree, wm?: WorktreeUIMeta, terminals: TerminalInfo[] = []): boolean {
+function isTakoManagedWorktree(wt: Worktree, wm?: WorktreeUIMeta): boolean {
   if (wt.is_main) return true;
   if (wt.is_managed) return true;
   if (wm?.managed) return true;
   const norm = wt.path.replace(/\\/g, '/').toLowerCase();
   if (norm.includes('/.tako-worktrees/')) return true;
-  if (terminals.some((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path))) return true;
   return false;
 }
 
@@ -708,6 +709,8 @@ interface WorkspaceTreePanelProps {
   projects: Project[];
   activeProjectId?: string;
   activeWorktreePath?: string;
+  activeTerminalId?: string | null;
+  getSleepingPlacement?: (terminal: TerminalInfo) => { panePeers: string[]; wasSplit: boolean; paneTree?: import('../utils/paneTree').PaneTree } | undefined;
   openTabIds: Set<string>;
   terminals: TerminalInfo[];
   hasNativePicker: boolean;
@@ -717,8 +720,8 @@ interface WorkspaceTreePanelProps {
   onQuickStartCodex: (projectId: string, cwd: string, branch?: string, accountId?: string) => void;
   onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
-  onRequestResume?: (sessionId: string) => void;
-  onKillTerminal: (id: string) => void;
+  onRequestResume?: (sessionId: string, sleepingId?: string) => void;
+  onKillTerminal: (id: string, requireSuccess?: boolean) => Promise<boolean>;
   onAddProject: (path: string) => Promise<void>;
   onNativePickFolder: () => Promise<void>;
   onOpenSettings: (tab?: 'general' | 'terminal' | 'accounts' | 'remote' | 'shortcuts' | 'daemon') => void;
@@ -747,14 +750,17 @@ const ProjectWorkspacesGroup: React.FC<{
   hideSleepingWorkspaces?: boolean;
   agentDisplayMode?: 'compact' | 'expanded' | 'hidden';
   showAgentModels?: boolean;
+  activityScope: string;
+  sleepingAgents: Record<string, SleepingAgentRecord>;
+  getSleepingPlacement?: (terminal: TerminalInfo) => { panePeers: string[]; wasSplit: boolean; paneTree?: import('../utils/paneTree').PaneTree } | undefined;
   onSelectWorktree: (projectId: string, wtPath: string, branch?: string) => void;
   onRequestCreateWorktree: (projectId: string) => void;
   onQuickCreateWorkspace: (projectId: string) => Promise<void>;
   onQuickStartCodex: (projectId: string, cwd: string, branch?: string, accountId?: string) => void;
   onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
-  onRequestResume?: (sessionId: string) => void;
-  onKillTerminal: (id: string) => void;
+  onRequestResume?: (sessionId: string, sleepingId?: string) => void;
+  onKillTerminal: (id: string, requireSuccess?: boolean) => Promise<boolean>;
   onOpenProjectSettings: (projectId: string) => void;
   onRemoveProject: (project: Project) => Promise<void>;
 }> = ({
@@ -773,7 +779,10 @@ const ProjectWorkspacesGroup: React.FC<{
   terminals,
   hideSleepingWorkspaces = false,
   agentDisplayMode = 'compact',
-  showAgentModels = true,
+  showAgentModels = false,
+  activityScope,
+  sleepingAgents,
+  getSleepingPlacement,
   onSelectWorktree,
   onRequestCreateWorktree,
   onQuickCreateWorkspace,
@@ -812,7 +821,20 @@ const ProjectWorkspacesGroup: React.FC<{
   const [deleteModalWt, setDeleteModalWt] = useState<Worktree | null>(null);
   const [editName, setEditName] = useState('');
   const [editComment, setEditComment] = useState('');
-  const [expandedAgentSummaryWTs, setExpandedAgentSummaryWTs] = useState<Record<string, boolean>>({});
+  const expansionStorageKey = `tako_workspace_agent_expansion_v1:${encodeURIComponent(activityScope)}:${encodeURIComponent(project.id)}`;
+  const [expandedAgentSummaryWTs, setExpandedAgentSummaryWTs] = useState<Record<string, boolean>>(() => {
+    try { const value = JSON.parse(localStorage.getItem(expansionStorageKey) || '{}'); return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; } catch { return {}; }
+  });
+  const [expandedAgentChildren, setExpandedAgentChildren] = useState<Record<string, boolean>>({});
+  const [, refreshMarks] = useState(0);
+  useEffect(() => {
+    const refresh = () => refreshMarks(value => value + 1);
+    const onStorage = (event: StorageEvent) => { if (event.key === activityMarksStorageKey()) refresh(); };
+    window.addEventListener('tako:activity-inbox-marks', refresh);
+    window.addEventListener('storage', onStorage);
+    return () => { window.removeEventListener('tako:activity-inbox-marks', refresh); window.removeEventListener('storage', onStorage); };
+  }, []);
+  useEffect(() => { try { localStorage.setItem(expansionStorageKey, JSON.stringify(expandedAgentSummaryWTs)); } catch {} }, [expansionStorageKey, expandedAgentSummaryWTs]);
   const wtMenuRef = useRef<HTMLDivElement | null>(null);
   const wtMenuTriggerRef = useRef<HTMLElement | null>(null);
 
@@ -849,28 +871,30 @@ const ProjectWorkspacesGroup: React.FC<{
   // Share the single ['sessions', 'all'] cache across all project groups to eliminate N+1 requests
   const sessionsQ = useQuery({
     ...useSessionListOptions(),
-    select: (res) => res.items.filter((s) => s.project_id === project.id),
   });
-  const projectSessions = sessionsQ.data ?? [];
+  const projectSessions = sessionsQ.data?.items ?? [];
 
   const rawWorktrees = wtQ.data?.items ?? [];
   const hiddenWTPaths = meta.hiddenWorktreePaths ?? [];
 
   // Tako External / Discovered Worktree Visibility:
-  // Secondary worktrees (!wt.is_main) that were not created inside Tako (/.tako-worktrees/)
-  // and do not have an active running terminal in Tako are treated as discovered external worktrees
-  // and hidden by default unless externalWorktreeVisibility === 'show' or meta.showHiddenWorktrees is true.
+  // Ownership is independent of whether a terminal happens to be running.
+  // Active external workspaces remain visible without changing their origin.
   const externalVisibility: 'hide' | 'show' =
     meta.externalWorktreeVisibility ?? (meta.showHiddenWorktrees ? 'show' : 'hide');
 
   const discoveredExternalWorktrees = rawWorktrees.filter((wt) => {
     if (wt.is_main) return false;
     const wm = wtMetaMap[normalizePathKey(wt.path)];
-    return !isTakoManagedWorktree(wt, wm, terminals);
+    return !isTakoManagedWorktree(wt, wm);
   });
 
+  const isActiveExternal = (wt: Worktree) =>
+    (isActiveProject && Boolean(activeWorktreePath) && pathsMatch(wt.path, activeWorktreePath)) ||
+    terminals.some(t => t.status === 'running' && pathsMatch(t.cwd, wt.path));
+
   const hiddenExternalWorktrees =
-    externalVisibility === 'hide' ? discoveredExternalWorktrees : [];
+    externalVisibility === 'hide' ? discoveredExternalWorktrees.filter(wt => !isActiveExternal(wt)) : [];
 
   const visibleWorktrees = (
     meta.showHiddenWorktrees
@@ -880,7 +904,8 @@ const ProjectWorkspacesGroup: React.FC<{
           if (hiddenWTPaths.some((hp) => pathsMatch(hp, wt.path))) return false;
           if (
             externalVisibility === 'hide' &&
-            !isTakoManagedWorktree(wt, wtMetaMap[normalizePathKey(wt.path)], terminals)
+            !isTakoManagedWorktree(wt, wtMetaMap[normalizePathKey(wt.path)]) &&
+            !isActiveExternal(wt)
           ) {
             return false;
           }
@@ -949,17 +974,60 @@ const ProjectWorkspacesGroup: React.FC<{
   };
 
   const handleSleepWorktree = async (wt: Worktree) => {
+    setWtMenu(null);
     if (wtMetaMap[normalizePathKey(wt.path)]?.sleeping) {
       onUpdateWtMeta(wt.path, { sleeping: false });
-      setWtMenu(null);
       return;
     }
     const wtRunning = terminals.filter((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path));
+    const captures: Record<string, SleepingAgentRecord> = {};
+    for (const term of wtRunning) {
+      const provider = resolveTerminalProvider(term, accounts);
+      if (!provider) continue;
+      const matched = terminalActivitySession(term, projectSessions, accounts);
+      const sessionId = matched?.id || term.resumed_session_id || undefined;
+      const nativeSessionId = term.native_session_id || undefined;
+      if (!sessionId && !nativeSessionId) {
+        void showAlert({ title: 'Could not sleep workspace', description: `The ${provider === 'codex' ? 'Codex' : 'Antigravity'} session is not yet identified. Wait for the agent to start before sleeping this workspace.` });
+        return;
+      }
+      captures[term.id] = { terminalId: term.id, cwd: term.cwd, title: term.title, provider, sessionId, nativeSessionId, accountId: term.account_id || undefined, ...getSleepingPlacement?.(term) };
+    }
+    const pending = new Set(Object.keys(captures));
+    if (pending.size) {
+      try {
+        const result = await api.patchSleepingAgents(captures);
+        qc.setQueryData(['sleeping-agents', activityScope], result);
+      } catch {
+        void showAlert({ title: 'Could not sleep workspace', description: 'Could not save the agent sessions for recovery.' });
+        return;
+      }
+    }
+    const rollbackPending = async () => {
+      if (!pending.size) return;
+      const patch = Object.fromEntries([...pending].map(id => [id, sleepingAgents[id] ?? null]));
+      try { const result = await api.patchSleepingAgents(patch); qc.setQueryData(['sleeping-agents', activityScope], result); }
+      catch { void qc.invalidateQueries({queryKey:['sleeping-agents']}); }
+    };
     for (const t of wtRunning) {
-      onKillTerminal(t.id);
+      if (!await onKillTerminal(t.id, true)) {
+        await rollbackPending();
+        void showAlert({ title: 'Could not sleep workspace', description: 'A terminal could not be closed. The workspace remains awake.' });
+        return;
+      }
+      pending.delete(t.id);
+    }
+    try {
+      const current = await api.listTerminals();
+      if (current.items.some(t => t.status === 'running' && pathsMatch(t.cwd, wt.path))) {
+        void showAlert({ title: 'Could not sleep workspace', description: 'A terminal is still running in this workspace.' });
+        return;
+      }
+    } catch {
+      void showAlert({ title: 'Could not sleep workspace', description: 'Could not verify that its terminals have stopped.' });
+      return;
     }
     onUpdateWtMeta(wt.path, { sleeping: true });
-    setWtMenu(null);
   };
 
   const finishWorktreeDeleted = (wt: Worktree) => {
@@ -1292,10 +1360,10 @@ const ProjectWorkspacesGroup: React.FC<{
             const wtTerminals = terminals.filter((t) => pathsMatch(t.cwd, wt.path));
             const runningTerms = wtTerminals.filter((t) => t.status === 'running');
             const wtSessions = projectSessions.filter(
-              (s) => (s.raw_cwd && pathsMatch(s.raw_cwd, wt.path)) || (wt.is_main && !s.raw_cwd),
+              (s) => s.raw_cwd ? pathsMatch(s.raw_cwd, wt.path) : wt.is_main && s.project_id === project.id,
             );
 
-            // Build unified list of agent rows for this workspace (live agent terminals + recent indexed sessions)
+            // Keep saved conversations visible while distinguishing them from live agents.
             type AgentRowItem = {
               id: string;
               provider: 'codex' | 'antigravity' | 'shell';
@@ -1305,20 +1373,20 @@ const ProjectWorkspacesGroup: React.FC<{
               time: string;
               terminal?: TerminalInfo;
               sessionId?: string;
+              sleepingId?: string;
+              nativeSessionId?: string;
+              accountId?: string;
             };
             const agentRows: AgentRowItem[] = [];
-            const usedSessionIds = new Set<string>();
+            const representedSessionIds = new Set<string>();
 
             for (const term of runningTerms) {
               const provider = resolveTerminalProvider(term, accounts) || 'shell';
               const customAgent = loadSettings().customAgents.find((agent) => agent.command.trim() === (term.command || '').trim());
               if (provider === 'shell' && !customAgent) continue;
               const matchedSession = terminalActivitySession(term, wtSessions, accounts);
-              if (matchedSession) {
-                usedSessionIds.add(matchedSession.id);
-              }
-
-              const dotState: AgentDotState = provider === 'shell' ? 'idle' : resolveEffectiveAgentState(term);
+              if (matchedSession) representedSessionIds.add(matchedSession.id);
+              const dotState: AgentDotState = resolveEffectiveAgentState(term);
 
               agentRows.push({
                 id: term.id,
@@ -1330,23 +1398,31 @@ const ProjectWorkspacesGroup: React.FC<{
                   term.last_active_at || term.created_at || matchedSession?.last_active_at,
                 ),
                 terminal: term,
-                sessionId: matchedSession?.id,
               });
             }
 
-            // Include all recent indexed sessions for this workspace (no arbitrary cap)
-            for (const sess of wtSessions) {
-              if (usedSessionIds.has(sess.id)) continue;
-              const provider: 'codex' | 'antigravity' =
-                sess.provider === 'antigravity' ? 'antigravity' : 'codex';
+            for (const record of Object.values(sleepingAgents)) {
+              if (!pathsMatch(record.cwd, wt.path) || runningTerms.some(term => term.id === record.terminalId)) continue;
+              const session = wtSessions.find(item => item.provider === record.provider &&
+                ((record.sessionId && item.id === record.sessionId) || (record.nativeSessionId && item.native_session_id === record.nativeSessionId)) &&
+                (!record.accountId || !item.owner_account?.id || item.owner_account.id === record.accountId));
+              if (session) representedSessionIds.add(session.id);
+              agentRows.push({ id:`sleeping:${record.terminalId}`, provider:record.provider, state:'idle', title:resolveTerminalDisplayTitle(record.title, session?.title),
+                model:session?.model || '', time:formatShortTimeAgo(session?.last_active_at), sessionId:session?.id || record.sessionId,
+                sleepingId:record.terminalId, nativeSessionId:record.nativeSessionId, accountId:record.accountId });
+            }
+
+            for (const session of wtSessions) {
+              if (representedSessionIds.has(session.id)) continue;
+              if (session.provider !== 'codex' && session.provider !== 'antigravity') continue;
               agentRows.push({
-                id: sess.id,
-                provider,
-                state: 'done',
-                title: sess.title,
-                model: sess.model || '',
-                time: formatShortTimeAgo(sess.last_active_at),
-                sessionId: sess.id,
+                id: `saved:${session.id}`,
+                provider: session.provider,
+                state: 'idle',
+                title: session.title,
+                model: session.model || '',
+                time: formatShortTimeAgo(session.last_active_at),
+                sessionId: session.id,
               });
             }
 
@@ -1355,7 +1431,7 @@ const ProjectWorkspacesGroup: React.FC<{
             // ONLY live agent status verdicts drive the workspace dot — shell exit codes and historical sessions
             // never turn a workspace red or green.
             const liveAgentStates = agentRows
-              .filter((r) => Boolean(r.terminal) && r.provider !== 'shell')
+              .filter((r) => Boolean(r.terminal))
               .map((r) => r.state);
             const hasPermission = liveAgentStates.includes('permission');
             const hasFailed = liveAgentStates.includes('failed');
@@ -1396,19 +1472,16 @@ const ProjectWorkspacesGroup: React.FC<{
             const stateOrder: AgentDotState[] = [
               'permission',
               'failed',
-              'unconfirmed',
               'working',
               'monitoring',
+              'unconfirmed',
               'interrupted',
-              'idle',
               'done',
+              'idle',
             ];
-            const summaryGroups = stateOrder
-              .map((st) => ({
-                state: st,
-                items: agentRows.filter((r) => r.state === st),
-              }))
-              .filter((g) => g.items.length > 0);
+            agentRows.sort((a, b) => stateOrder.indexOf(a.state) - stateOrder.indexOf(b.state) || a.id.localeCompare(b.id));
+            const liveAgentCount = agentRows.filter(row => row.terminal).length;
+            const savedSessionCount = agentRows.length - liveAgentCount;
 
             const renderProviderGlyph = (p: 'codex' | 'antigravity' | 'shell') =>
               p === 'codex' ? (
@@ -1419,22 +1492,33 @@ const ProjectWorkspacesGroup: React.FC<{
                 <TerminalIcon className="w-[13px] h-[13px] text-[#acacac] shrink-0" />
               );
 
-            const renderSingleAgentRow = (row: AgentRowItem) => (
+            const renderSingleAgentRow = (row: AgentRowItem) => {
+              const mark = row.terminal ? readActivityMarks()[terminalActivityKey(row.terminal, row.state)] : undefined;
+              const unread = ['done', 'failed', 'unconfirmed'].includes(row.state) && !mark?.read && !mark?.cleared;
+              const children = row.terminal?.activity_children ?? [];
+              const openRow = () => {
+                if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
+                if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
+                onSelectWorktree(project.id, wt.path, wt.branch);
+                if (row.terminal) onAttachTerminal(row.terminal);
+                else if (row.sessionId) onRequestResume?.(row.sessionId, row.sleepingId);
+                else if (row.sleepingId && row.nativeSessionId) {
+                  void api.rescanHistory().then(() => api.listSessions({})).then(({items}) => {
+                    const match = items.find(item => item.provider === row.provider && item.native_session_id === row.nativeSessionId &&
+                      (!row.accountId || !item.owner_account?.id || item.owner_account.id === row.accountId));
+                    if (match) onRequestResume?.(match.id, row.sleepingId);
+                    else void showAlert({title:'Session not available yet',description:'The saved agent session has not been indexed. Try again after its history becomes available.'});
+                  }).catch(() => { void showAlert({title:'Could not load session',description:'Could not refresh agent history.'}); });
+                }
+              };
+              return (<React.Fragment key={row.id}>
               <div
-                key={row.id}
                 data-workspace-agent-row={row.id}
                 role="button"
                 tabIndex={0}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
-                  if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
-                  onSelectWorktree(project.id, wt.path, wt.branch);
-                  if (row.terminal) {
-                    onAttachTerminal(row.terminal);
-                  } else if (row.sessionId && onRequestResume) {
-                    onRequestResume(row.sessionId);
-                  }
+                  openRow();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
@@ -1444,24 +1528,23 @@ const ProjectWorkspacesGroup: React.FC<{
                   } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
                     e.stopPropagation();
-                    onSelectWorktree(project.id, wt.path, wt.branch);
-                    if (row.terminal) onAttachTerminal(row.terminal);
-                    else if (row.sessionId && onRequestResume) onRequestResume(row.sessionId);
+                    openRow();
                   }
                 }}
                 className="flex h-6 items-center justify-between gap-1 px-1 rounded-sm hover:bg-white/[0.06] text-[11px] leading-none cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-1 min-w-0 flex-1">
-                  <AgentStateDot state={row.state} size="sm" />
+                  {row.terminal ? <AgentStateDot state={row.state} size="sm" /> : <Moon className="size-2.5 shrink-0 text-[#808080]" aria-label={t('sidebar.savedSession', 'Saved session')} />}
                   {renderProviderGlyph(row.provider)}
                   <span
                     title={row.title}
                     className={`truncate ${
-                      wm.unread ? 'font-semibold text-[#f0f0f0]' : 'font-normal text-[#c4c4cc]'
+                      unread ? 'font-semibold text-[#f0f0f0]' : 'font-normal text-[#c4c4cc]'
                     }`}
                   >
                     {row.title}
                   </span>
+                  {children.length > 0 && <button type="button" aria-label={`${children.length} subagents`} aria-expanded={Boolean(expandedAgentChildren[row.id])} onKeyDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setExpandedAgentChildren(previous => ({...previous,[row.id]:!previous[row.id]})); }} className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 text-[10px] text-[#a0a0a0] hover:bg-white/10"><span>{children.length}</span><ChevronDown className={`size-3 ${expandedAgentChildren[row.id] ? '' : '-rotate-90'}`} /></button>}
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {showAgentModels && row.model && (
@@ -1477,7 +1560,8 @@ const ProjectWorkspacesGroup: React.FC<{
                   )}
                 </div>
               </div>
-            );
+              {row.terminal && expandedAgentChildren[row.id] && children.map(child => <button key={child.id} type="button" onClick={event => { event.stopPropagation(); openRow(); }} className="ml-4 flex h-6 items-center gap-1 rounded-sm px-1 text-left text-[11px] text-[#acacac] hover:bg-white/[0.06]" title={child.id}><AgentStateDot state={child.state} size="sm" />{renderProviderGlyph(row.provider)}<span className="truncate">{t('sidebar.subagent', 'Subagent')} · {child.id.slice(0, 8)}</span></button>)}
+            </React.Fragment>); };
 
             return (
               <div
@@ -1656,7 +1740,7 @@ const ProjectWorkspacesGroup: React.FC<{
                           [wtKey]: !prev[wtKey],
                         }));
                       }}
-                      aria-label={`${agentRows.length} agents`}
+                      aria-label={savedSessionCount ? t('sidebar.agentAndSavedCount', '{{agents}} agents, {{sessions}} saved sessions', { agents: liveAgentCount, sessions: savedSessionCount }) : `${agentRows.length} agents`}
                       aria-expanded={summaryExpanded}
                       className={`flex h-6 w-full min-w-0 items-center justify-between gap-1 rounded-sm px-1 text-left text-[11px] leading-none text-[#acacac] hover:bg-white/[0.035] transition-colors cursor-pointer ${
                         summaryExpanded
@@ -1666,30 +1750,20 @@ const ProjectWorkspacesGroup: React.FC<{
                     >
                       {summaryExpanded ? (
                         <span className="min-w-0 flex-1 truncate px-1 font-medium text-[#acacac]">
-                          {agentRows.length} agents
+                          {liveAgentCount} agents{savedSessionCount ? ` · ${savedSessionCount} ${t('sidebar.savedShort', 'saved')}` : ''}
                         </span>
                       ) : (
-                        <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden">
-                          {summaryGroups.map((grp) => (
+                        <span className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
+                            {agentRows.slice(0, 4).map((row) => (
                             <span
-                              key={grp.state}
-                              className="inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded-sm bg-[#2a2a2a]/70 px-1 py-0.5"
+                              key={row.id}
+                              className="relative inline-flex size-3.5 shrink-0 items-center justify-center"
                             >
-                              <AgentStateDot state={grp.state} size="sm" />
-                              <span className="inline-flex items-center -space-x-0.5">
-                                {grp.items.slice(0, 3).map((item) => (
-                                  <span key={item.id} className="inline-flex">
-                                    {renderProviderGlyph(item.provider)}
-                                  </span>
-                                ))}
-                              </span>
-                              {grp.items.length > 3 && (
-                                <span className="text-[10px] tabular-nums text-[#808080]">
-                                  +{grp.items.length - 3}
-                                </span>
-                              )}
+                              <span className="opacity-80 grayscale">{renderProviderGlyph(row.provider)}</span>
+                              {row.state === 'monitoring' ? <Activity aria-hidden="true" className="absolute -bottom-0.5 -right-1 size-2 text-yellow-500" /> : ['permission', 'failed', 'working'].includes(row.state) && <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${row.state === 'permission' ? 'bg-orange-500' : row.state === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}
                             </span>
                           ))}
+                          {agentRows.length > 4 && <span aria-hidden="true" className="relative inline-flex size-3.5 items-center justify-center text-[#808080]">···{['permission','failed','working','monitoring'].includes(agentRows[4].state) && <span className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${agentRows[4].state === 'permission' ? 'bg-orange-500' : agentRows[4].state === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}</span>}
                         </span>
                       )}
                       <ChevronDown
@@ -1837,24 +1911,6 @@ const ProjectWorkspacesGroup: React.FC<{
                       ))}
                     </MenuSubContent></MenuSub>
                 </div>
-
-                <div role="separator" className="my-1 border-t border-white/[0.07]" />
-
-                {/* Group 3: Hand to bot… (not available yet) */}
-                <button role="menuitem"
-                  onClick={() => {
-                    setWtMenu(null);
-                    void showAlert({
-                      title: t('workspace.handToBotTitle', 'Hand to bot'),
-                      description: t('workspace.handToBotComingSoon', 'This feature is under development.'),
-                    });
-                  }}
-
-                  className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
-                >
-                  <Bot className="w-3.5 h-3.5 text-[#a3a3a3]" />
-                  <span>{t('workspace.handToBot', 'Hand to bot…')}</span>
-                </button>
 
                 <div role="separator" className="my-1 border-t border-white/[0.07]" />
 
@@ -2262,6 +2318,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   projects,
   activeProjectId,
   activeWorktreePath,
+  activeTerminalId,
+  getSleepingPlacement,
   openTabIds,
   terminals,
   hasNativePicker,
@@ -2282,6 +2340,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const visibleDocument=useDocumentVisible();
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts,enabled:visibleDocument,staleTime:30_000,refetchOnWindowFocus:true });
   const activityHistoryQ = useQuery({ queryKey: ['activity-history', activityScope], queryFn: api.getActivityHistory, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
+  const sleepingAgentsQ = useQuery({ queryKey: ['sleeping-agents', activityScope], queryFn: api.getSleepingAgents, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
   const allSessionsQ = useQuery({
     ...useSessionListOptions(),
   });
@@ -2355,8 +2414,12 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const dragSwallowClickRef = useRef(false);
   const projectDragCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => projectDragCleanupRef.current?.(), []);
-  const [agentDisplayMode, setAgentDisplayMode] = useState<'compact' | 'expanded' | 'hidden'>('compact');
-  const [showAgentModels, setShowAgentModels] = useState(true);
+  const [agentDisplayMode, setAgentDisplayMode] = useState<'compact' | 'expanded' | 'hidden'>(() => {
+    try { const value = localStorage.getItem('tako_workspace_agent_display_v1'); return value === 'expanded' || value === 'hidden' ? value : 'compact'; } catch { return 'compact'; }
+  });
+  const [showAgentModels, setShowAgentModels] = useState(() => { try { return localStorage.getItem('tako_workspace_agent_models_v1') === 'true'; } catch { return false; } });
+  useEffect(() => { try { localStorage.setItem('tako_workspace_agent_display_v1', agentDisplayMode); } catch {} }, [agentDisplayMode]);
+  useEffect(() => { try { localStorage.setItem('tako_workspace_agent_models_v1', String(showAgentModels)); } catch {} }, [showAgentModels]);
   const [hideSleepingWorkspaces, setHideSleepingWorkspaces] = useState(false);
   const optionsMenuRef = useRef<HTMLDivElement | null>(null);
   const optionsMenuPortalRef = useRef<HTMLDivElement | null>(null);
@@ -2917,60 +2980,37 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   };
 
   // Auto-mark background workspaces as unread when an agent finishes or requests approval
-  const prevTermStatesRef = useRef<Record<string, string>>({});
+  const prevTermStatesRef = useRef<Record<string, { state: string; turn: string }>>({});
   useEffect(() => {
     const prev = prevTermStatesRef.current;
-    const nextMap: Record<string, string> = {};
+    const nextMap: Record<string, { state: string; turn: string }> = {};
     for (const term of terminals) {
       const curState = term.activity_state || 'idle';
-      nextMap[term.id] = curState;
+      const turn = term.activity_turn_id || '';
+      nextMap[term.id] = { state: curState, turn };
       if (!resolveTerminalProvider(term, accountsQ.data?.items ?? [])) continue;
-      const oldState = prev[term.id];
-      if (!oldState || oldState === curState) continue;
-      const becameAttention =
-        curState === 'permission' || (oldState === 'working' && curState === 'done');
+      const previous = prev[term.id];
+      if (!previous || (previous.state === curState && previous.turn === turn)) continue;
+      const becameAttention = curState === 'permission' || curState === 'failed' || curState === 'unconfirmed' ||
+        (curState === 'done' && (previous.turn !== turn || ['working', 'monitoring', 'permission'].includes(previous.state)));
       if (!becameAttention || !term.cwd) continue;
-      if (activeWorktreePath && pathsMatch(term.cwd, activeWorktreePath)) continue;
+      if (term.id === activeTerminalId && document.visibilityState === 'visible' && document.hasFocus()) continue;
+      const mark = readActivityMarks()[terminalActivityKey(term, curState)];
+      if (curState !== 'permission' && (mark?.read || mark?.cleared)) continue;
       const key = normalizePathKey(term.cwd);
       if (!key) continue;
       const curMeta = wtMetaMap[key];
-      if (curMeta?.muted || curMeta?.unread) continue;
+      if (curMeta?.unread) continue;
       updateWorktreeMeta(term.cwd, { unread: true });
     }
     prevTermStatesRef.current = nextMap;
-  }, [terminals, activeWorktreePath, wtMetaMap]);
+  }, [terminals, activeTerminalId, wtMetaMap, accountsQ.data]);
 
-  // Shared helpers for Activity Bell Badge & Activity View (consistent filtering & deduplication)
-  const knownProjectIds = new Set(projects.map((p) => p.id));
-  const knownProjectPaths = projects
-    .map((p) => normalizePathKey(p.display_path))
-    .filter(Boolean);
-  const belongsToRegisteredProject = (projectId?: string | null, normPath?: string) => {
-    if (projectId && knownProjectIds.has(projectId)) return true;
-    if (!normPath) return false;
-    return knownProjectPaths.some(
-      (p) => normPath === p || normPath.startsWith(p + '/') || normPath.startsWith(p + '\\'),
-    );
-  };
-  const liveBadgeAgentTerminals = liveActivityTerminals(terminals, accountsQ.data?.items ?? []);
-
-  // Compute SidebarActivityBadge counts (attention -> working -> unread priority)
-  const liveBadgeEffectiveStates = liveBadgeAgentTerminals.map((t) => resolveEffectiveAgentState(t));
-  const attentionAgentCount = liveBadgeEffectiveStates.filter(
-    (st) => st === 'permission',
-  ).length;
-  const workingAgentCount = liveBadgeEffectiveStates.filter(
-    (st) => st === 'working' || st === 'monitoring',
-  ).length;
-  const unreadWorkspaceCount = Object.entries(wtMetaMap).filter(
-    ([normPath, m]) => Boolean(m?.unread) && belongsToRegisteredProject(undefined, normPath),
-  ).length;
-  const activityBadgeCount = attentionAgentCount || workingAgentCount || unreadWorkspaceCount;
   const activeFilterCount =
     (hideSleepingWorkspaces ? 1 : 0) +
     (showHiddenProjects ? 1 : 0) +
     (agentDisplayMode !== 'compact' ? 1 : 0) +
-    (!showAgentModels ? 1 : 0);
+    (showAgentModels ? 1 : 0);
   const allSessions = allSessionsQ.data?.items ?? [];
 
   const groupedSections = React.useMemo(() => {
@@ -3099,58 +3139,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           {!agentsViewActive && <span className="min-w-0 flex-1" />}
 
           <div className="flex shrink-0 items-center gap-1">
-            {/* 1. Tako Activity Bell Button with Status Dot & Superscript Count */}
-            <TakoTooltip
-              content={
-                agentsViewActive
-                  ? t('sidebar.turnOffActivityView', 'Turn off activity view')
-                  : t('sidebar.viewActivity', 'View activity ({{count}})', { count: activityBadgeCount })
-              }
-            >
-              <button
-                type="button"
-                onClick={() => setAgentsViewActive((v) => !v)}
-                aria-pressed={agentsViewActive}
-                className={`order-3 relative flex h-6 w-6 items-center justify-center rounded-md outline-none focus-visible:ring-1 focus-visible:ring-white/30 transition-colors cursor-pointer ${
-                  agentsViewActive
-                    ? 'bg-white/[0.12] text-[#f0f0f0] hover:bg-white/[0.15]'
-                    : 'text-[#acacac] hover:bg-white/[0.06] hover:text-[#f0f0f0]'
-                }`}
-              >
-                <span className="relative h-5 w-5 shrink-0">
-                  <Bell className="absolute left-0.5 top-1 size-3.5" />
-                  {activityBadgeCount > 0 && (
-                  <span className="pointer-events-none absolute inset-0">
-                    <span className="absolute right-0 top-0 flex h-2 w-3 items-center justify-center">
-                      {attentionAgentCount > 0 ? (
-                        <MessageCircleQuestion className="size-2 text-orange-500" />
-                      ) : (
-                        <span
-                          className={`size-1 rounded-full ${
-                            workingAgentCount > 0
-                              ? 'bg-amber-400'
-                              : unreadWorkspaceCount > 0
-                                ? 'bg-blue-400'
-                                : 'bg-[#acacac]'
-                          }`}
-                        />
-                      )}
-                    </span>
-                    <span className="absolute right-0 top-2.5 flex h-2.5 w-3 items-center justify-center">
-                      <span
-                        className={`z-[3] text-[11px] font-semibold leading-[11px] text-[#f0f0f0] [text-shadow:0px_1px_1px_#171717] ${
-                          activityBadgeCount > 9 ? 'tracking-[-0.02em]' : ''
-                        } ${activityBadgeCount > 99 ? 'origin-center scale-x-65' : ''}`}
-                      >
-                        {activityBadgeCount > 99 ? '99+' : activityBadgeCount}
-                      </span>
-                    </span>
-                  </span>
-                  )}
-                </span>
-              </button>
-            </TakoTooltip>
-
             {/* 2. Tako Workspace Options Button (SlidersHorizontal) */}
             <div ref={optionsMenuRef} className={`order-1 relative flex items-center transition-opacity ${optionsMenuOpen ? '' : '[@media(hover:hover)]:opacity-0 group-hover/sidebar-header:opacity-100 focus-within:opacity-100'}`}>
               <TakoTooltip
@@ -3580,6 +3568,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                         </div>
                       )}
                       <ProjectWorkspacesGroup
+                        key={`${activityScope}:${p.id}`}
+                        activityScope={activityScope}
+                        sleepingAgents={sleepingAgentsQ.data?.items ?? {}}
+                        getSleepingPlacement={getSleepingPlacement}
                         expanded={projectExpanded[p.id] !== false}
                         onExpandedChange={(expanded) => setProjectExpanded((previous) => ({ ...previous, [p.id]: expanded }))}
                         hostPlatform={hostPlatform}
@@ -3649,6 +3641,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     </div>
                   )}
                   <ProjectWorkspacesGroup
+                    key={`${activityScope}:${p.id}`}
+                    activityScope={activityScope}
+                    sleepingAgents={sleepingAgentsQ.data?.items ?? {}}
+                    getSleepingPlacement={getSleepingPlacement}
                     expanded={projectExpanded[p.id] !== false}
                     onExpandedChange={(expanded) => setProjectExpanded((previous) => ({ ...previous, [p.id]: expanded }))}
                     hostPlatform={hostPlatform}

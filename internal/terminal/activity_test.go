@@ -452,6 +452,42 @@ func TestSubagentAndAntigravityMonitoringHold(t *testing.T) {
 	}
 }
 
+func TestSubagentProjectionPublishesWhileParentRemainsWorking(t *testing.T) {
+	var updates []Info
+	m := NewManager(nil, func(event string, payload any) {
+		if event == "terminal.activity" {
+			updates = append(updates, payload.(Info))
+		}
+	})
+	mt := &ManagedTerminal{info: Info{ID: "t", Status: "running", Title: "codex"}, activity: newActivityTracker("codex", "codex")}
+	m.sessions["t"] = mt
+	m.ApplyHookEvent("t", AgentHook{Event: "UserPromptSubmit", SessionID: "s", TurnID: "turn", Prompt: "work"})
+	m.ApplyHookEvent("t", AgentHook{Event: "SubagentStart", SessionID: "s", AgentID: "child"})
+	if len(updates) < 2 || len(updates[len(updates)-1].ActivityChildren) != 1 || updates[len(updates)-1].ActivityChildren[0].ID != "child" {
+		t.Fatalf("missing child update: %+v", updates)
+	}
+	m.ApplyHookEvent("t", AgentHook{Event: "SubagentStop", SessionID: "s", AgentID: "child"})
+	if got := updates[len(updates)-1].ActivityChildren; len(got) != 0 {
+		t.Fatalf("stopped child remains: %+v", got)
+	}
+}
+
+func TestAntigravitySubagentPermissionAppearsOnParent(t *testing.T) {
+	m := NewManager(nil, nil)
+	mt := &ManagedTerminal{info: Info{ID: "t", Status: "running", Title: "agy"}, activity: newActivityTracker("agy", "agy")}
+	m.sessions["t"] = mt
+	m.ApplyHookEvent("t", AgentHook{Provider: "antigravity", Event: "PreInvocation", SessionID: "parent", Prompt: "work"})
+	m.ApplyHookEvent("t", AgentHook{Provider: "antigravity", Event: "PreToolUse", SessionID: "parent", Tool: "invoke_subagent"})
+	m.ApplyHookEvent("t", AgentHook{Provider: "antigravity", Event: "PermissionRequest", SessionID: "child"})
+	if mt.info.ActivityState != "permission" || len(mt.info.ActivityChildren) != 1 || mt.info.ActivityChildren[0].State != "permission" {
+		t.Fatalf("missing child permission: %+v", mt.info)
+	}
+	m.ApplyHookEvent("t", AgentHook{Provider: "antigravity", Event: "Stop", SessionID: "child"})
+	if len(mt.info.ActivityChildren) != 0 {
+		t.Fatalf("stopped child remains: %+v", mt.info.ActivityChildren)
+	}
+}
+
 func TestOSC7501YieldsToActiveHooksUntilSilenceFallback(t *testing.T) {
 	tr := newActivityTracker("codex", "codex")
 	t0 := time.Now()

@@ -6,6 +6,32 @@ export function paneLeaves(tree: PaneTree | null | undefined): Extract<PaneTree,
   return !tree ? [] : tree.type === 'leaf' ? [tree] : [...paneLeaves(tree.first), ...paneLeaves(tree.second)];
 }
 
+/** Replace a saved terminal identity without changing split directions or ratios. */
+export function replacePaneTabId(tree: PaneTree, from: string, to: string): PaneTree {
+  if (tree.type === 'split') return { ...tree, first: replacePaneTabId(tree.first, from, to), second: replacePaneTabId(tree.second, from, to) };
+  return { ...tree, tabId: tree.tabId === from ? to : tree.tabId, tabs: tree.tabs?.map(id => id === from ? to : id) };
+}
+
+/** Restore only available tabs; never discard a currently open tab outside the snapshot. */
+export function restoreSleepingPaneTree(snapshot: unknown, from: string, to: string, openIds: readonly string[]): PaneTree | null {
+  const parsed = parsePaneTree(snapshot);
+  if (!parsed) return null;
+  const replaced = replacePaneTabId(parsed, from, to);
+  const known = new Set([...openIds, to]);
+  const snapshotIds = new Set(paneLeaves(replaced).flatMap(leaf => [leaf.tabId, ...(leaf.tabs || [])]));
+  if (openIds.some(id => !snapshotIds.has(id))) return null;
+  const project = (node: PaneTree): PaneTree | null => {
+    if (node.type === 'split') {
+      const first = project(node.first), second = project(node.second);
+      return first && second ? { ...node, first, second } : first || second;
+    }
+    const tabs = [...new Set([node.tabId, ...(node.tabs || [])])].filter(id => known.has(id));
+    if (!tabs.length) return null;
+    return { ...node, tabId: tabs.includes(to) ? to : tabs.includes(node.tabId) ? node.tabId : tabs[0], tabs };
+  };
+  return project(replaced);
+}
+
 export function parsePaneTree(value: unknown, depth = 0, seen = new Set<string>()): PaneTree | null {
   if (!value || typeof value !== 'object' || depth > 32) return null;
   const node=value as Partial<PaneTree>;

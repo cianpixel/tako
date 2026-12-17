@@ -6,7 +6,29 @@ import { transpile } from './helpers/transpile.mjs';
 
 const context=vm.createContext({exports:{}});
 vm.runInContext(transpile(readFileSync(new URL('../src/utils/paneTree.ts',import.meta.url),'utf8'),{format:'cjs'}).outputText,context);
-const {reconcilePaneTree,paneGeometry,resizePaneTree,paneLeaves,bindPaneTabs,activatePaneTab,parsePaneTree,movePaneTab}=context.exports;
+const {reconcilePaneTree,paneGeometry,resizePaneTree,paneLeaves,bindPaneTabs,activatePaneTab,parsePaneTree,movePaneTab,replacePaneTabId,restoreSleepingPaneTree}=context.exports;
+
+test('sequential sleeping-pane resumes restore saved split ratios without dropping new tabs',()=>{
+  let saved=resizePaneTree(reconcilePaneTree(null,['old-a','old-b'],'old-a','vertical'),'split:old-b',.7);
+  const first=restoreSleepingPaneTree(saved,'old-a','new-a',[]);
+  assert.equal(first.tabId,'new-a');
+  saved=replacePaneTabId(saved,'old-a','new-a');
+  const second=restoreSleepingPaneTree(saved,'old-b','new-b',['new-a']);
+  assert.equal(paneGeometry(second).rects['new-a'].width,70);
+  assert.equal(paneGeometry(second).rects['new-b'].width,30.000000000000004);
+  assert.equal(restoreSleepingPaneTree(saved,'old-b','new-b',['new-a','new-user-tab']),null);
+});
+
+test('resuming a sleeping tab beside a surviving peer preserves its pane group and other splits',()=>{
+  let tree=bindPaneTabs(reconcilePaneTree(null,['left','right'],null,'vertical'),['left','right','peer']);
+  tree=movePaneTab(tree,'peer','right');
+  const peer=paneLeaves(tree).find(leaf=>leaf.tabs.includes('peer'));
+  const restored=activatePaneTab(tree,'resumed',peer.tabId);
+  const leaves=paneLeaves(restored);
+  assert.equal(leaves.length,2);
+  assert.ok(leaves.find(leaf=>leaf.tabId==='resumed').tabs.includes('peer'));
+  assert.ok(leaves.some(leaf=>leaf.tabId==='left'));
+});
 
 test('nested splits retain independent directions and resize ratios after selection and closing a sibling',()=>{
   let tree=reconcilePaneTree(null,['a'],null,'vertical');

@@ -21,7 +21,6 @@ import { AntigravityStatusUsage } from './components/AntigravityStatusUsage';
 import { AppDialogHost, showAlert, showConfirm } from './components/AppDialog';
 import {
   WorkspaceTreePanel,
-  AgentStateDot,
   getWorktreeCodexAccountId,
   clearWorktreeUnread,
   WORKTREE_META_UPDATED_EVENT,
@@ -42,7 +41,7 @@ import { BrowserPane } from './components/BrowserPane';
 import { PaneGroupStrip } from './components/PaneGroupStrip';
 import { MoveTabMenuItems } from './components/MoveTabMenuItems';
 import { PaneDividers } from './components/PaneDividers';
-import { bindPaneTabs, reconcilePaneTree, activatePaneTab, paneGeometry, paneLeaves, resizePaneTree, movePaneTab } from './utils/paneTree';
+import { bindPaneTabs, reconcilePaneTree, activatePaneTab, paneGeometry, paneLeaves, resizePaneTree, movePaneTab, replacePaneTabId, restoreSleepingPaneTree, parsePaneTree } from './utils/paneTree';
 import { ownsWorkspaceTab, claimWorkspaceTab, subscribeWorkspaceWindows, transferWorkspaceTab, workspaceWindowId, windowSelectionKey } from './utils/workspaceWindows';
 import { AppRail, type RailView } from './components/AppRail';
 import { RailCatalogPage } from './components/RailCatalogPage';
@@ -84,6 +83,8 @@ import { useGlobalEvents } from './hooks/useGlobalEvents';
 import { useTranslation } from './i18n';
 import { buildAgentLaunchCommand, loadSettings, saveSettings } from './utils/settings';
 import { resolveTerminalProvider } from './utils/terminalProvider';
+import { shellTabLabels, type ShellTabAssignments } from './utils/shellTabLabels';
+import { TerminalTabStatus } from './components/TerminalTabStatus';
 import { loadTerminalLayouts, restoreTerminalLayouts, saveTerminalLayouts, type WorkspaceLayoutState } from './utils/terminalLayouts';
 import { hydrateSyncedPrefs, pushSyncedPref } from './utils/syncedPrefs';
 import { registerAddedProjects } from './utils/registerAddedProjects';
@@ -242,6 +243,8 @@ export default function App() {
 
 
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
+  const [resumeSleepingId, setResumeSleepingId] = useState<string | null>(null);
+  const [resumeSleepingScope, setResumeSleepingScope] = useState<string | null>(null);
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [dontAskCloseAgain, setDontAskCloseAgain] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -637,6 +640,12 @@ export default function App() {
       return bp - ap;
     });
   }, [openTabs, liveTerminalMap, effectiveWorktreePath, activeProjectId, tabMeta]);
+
+  const shellAssignments = React.useRef(new Map<string, ShellTabAssignments>());
+  const shellScope = `${activeP2PHostId || 'local'}:${workspaceKey}`;
+  let assignments = shellAssignments.current.get(shellScope);
+  if (!assignments) { assignments = new Map(); shellAssignments.current.set(shellScope, assignments); }
+  const shellLabels = shellTabLabels(workspaceTabs, accountsQ.data?.items ?? [], assignments);
 
   const workspaceEditorTabs = useMemo(() => {
     if (!effectiveWorktreePath) return openEditorTabs;
@@ -1036,6 +1045,16 @@ export default function App() {
     [workspaceKey, activeProjectId, effectiveWorktreePath, updateWorkspaceLayout, qc],
   );
 
+  const getSleepingPlacement = useCallback((term: TerminalInfo) => {
+    const layout = workspaceLayouts[normalizePathKey(term.cwd) || '__global__'];
+    if (!layout) return undefined;
+    const tree = bindPaneTabs(reconcilePaneTree(layout.paneTree, layout.splitPaneIds, layout.activeTabId, layout.splitDir), [...openTabs.filter(tab => pathsMatch(tab.cwd, term.cwd)).map(tab => tab.id), ...openEditorTabs.filter(tab => pathsMatch(tab.workspaceCwd || tab.cwd, term.cwd)).map(tab => tab.id)]);
+    const leaves = paneLeaves(tree);
+    const owner = leaves.find(leaf => leaf.tabId === term.id || leaf.tabs?.includes(term.id));
+    if (!owner) return undefined;
+    return { panePeers: (owner.tabs || []).filter(id => id !== term.id).slice(0, 32), wasSplit: leaves.length > 1, paneTree: tree || undefined };
+  }, [workspaceLayouts, openTabs, openEditorTabs]);
+
   const openWorkspaceSurface = (mode: 'chat' | 'browser', options?: { cwd?: string; projectId?: string; prompt?: string; botId?: string }) => {
     const cwd = options?.cwd || effectiveWorktreePath || activeProject?.display_path;
     if (!cwd) { void showAlert({ title: 'Choose a workspace', description: 'Open a project before creating this tab.' }); return; }
@@ -1193,9 +1212,9 @@ export default function App() {
         titleOverride ??
         (command
           ? command.trim().startsWith('agy')
-            ? 'agy'
+            ? 'Antigravity'
             : command.trim().startsWith('codex')
-              ? 'codex'
+              ? 'Codex'
               : command.trim().split(/\s+/)[0]
           : undefined);
       try {
@@ -1436,15 +1455,17 @@ export default function App() {
   );
 
   const killAndCloseTab = useCallback(
-    async (id: string) => {
+    async (id: string, requireSuccess = false): Promise<boolean> => {
       setClosePromptTab(null);
       try {
         await api.killTerminal(id);
       } catch {
+        if (requireSuccess) return false;
         // Proceed with UI detach even if process already exited
       }
       detachTabFromUI(id);
       qc.invalidateQueries({ queryKey: ['terminals'] });
+      return true;
     },
     [detachTabFromUI, qc],
   );
@@ -1541,7 +1562,7 @@ export default function App() {
   const paneStrip = (id: string) => {
     if (!desktopLayout || visiblePanes.length <= 1) return null;
     const group = paneGroups.find((leaf) => leaf.tabId === id);
-    return <PaneGroupStrip workspace={`${activeP2PHostId || 'local'}:${workspaceKey}:${group?.groupId || id}`} tabIds={group?.tabs || [id]} activeId={id} focused={id === activeTabId} terminals={workspaceTabs} editors={workspaceEditorTabs} projectId={activeProjectId}
+    return <PaneGroupStrip workspace={`${activeP2PHostId || 'local'}:${workspaceKey}:${group?.groupId || id}`} tabIds={group?.tabs || [id]} activeId={id} focused={id === activeTabId} terminals={workspaceTabs} editors={workspaceEditorTabs} shellLabels={shellLabels} accounts={accountsQ.data?.items ?? []} projectId={activeProjectId}
       onSelect={handleSelectTab} onClose={(tabId) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) requestCloseTab(tab); else handleCloseEditorTab(tabId); }}
       onNew={(button) => { updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id })); const rect = button.getBoundingClientRect(); setPlusMenuPos({ top: rect.bottom + 5, left: Math.max(8, Math.min(rect.left, innerWidth - 260)) }); setPlusMenuOpen(true); }}
       onContext={(tabId, event) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) setTabCtxMenu({ tab, x: Math.max(8, Math.min(event.clientX, innerWidth - 270)), y: Math.max(8, Math.min(event.clientY, innerHeight - 480)) }); else setEditorCtxMenu({ id: tabId, x: Math.max(8, Math.min(event.clientX, innerWidth - 250)), y: Math.max(8, Math.min(event.clientY, innerHeight - 200)) }); }}
@@ -1831,9 +1852,7 @@ export default function App() {
                   <span className="mr-1 inline-flex shrink-0 items-center gap-1">
                     {(() => {
                       if (tab.status !== 'running' || (!isCodex && !isAgy)) return null;
-                      const effState = resolveEffectiveAgentState(tab);
-                      if (effState === 'idle') return null;
-                      return <AgentStateDot state={effState} size="md" />;
+                      return <TerminalTabStatus terminal={tab} />;
                     })()}
                     <span className={`inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
                       {isCodex ? (
@@ -1856,7 +1875,7 @@ export default function App() {
                     label={t('app.changeTitle', 'Change Title')}
                     onCommit={(next) => { void commitTabTitle(tab, next); }}
                     onCancel={() => setRenamingTabId(null)}
-                  /> : <span className="flex-1 min-w-0 truncate mr-1">{terminalWorkspaceTitle(tab.title, tab.cwd)}</span>}
+                  /> : <span className="flex-1 min-w-0 truncate mr-1">{shellLabels.get(tab.id) ?? terminalWorkspaceTitle(tab.title, tab.cwd)}</span>}
                   {tabColor && (
                     <span
                       className="mr-1.5 size-2 rounded-full shrink-0"
@@ -2238,6 +2257,8 @@ export default function App() {
               projects={projectsQ.data?.items ?? []}
               activeProjectId={activeProjectId}
               activeWorktreePath={effectiveWorktreePath}
+              activeTerminalId={activeTabId}
+              getSleepingPlacement={getSleepingPlacement}
               openTabIds={openTabIdSet}
               terminals={terminalsQ.data?.items ?? []}
               hasNativePicker={hasNativePicker}
@@ -2245,11 +2266,11 @@ export default function App() {
               onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
               onQuickCreateWorkspace={handleQuickCreateWorkspace}
               onQuickStartCodex={(pid, cwd, branch, accId) =>
-                handleNewTerminal(buildAgentLaunchCommand('codex'), accId, false, cwd, pid, branch, undefined, 'codex')
+                handleNewTerminal(buildAgentLaunchCommand('codex'), accId, false, cwd, pid, branch, undefined, 'Codex')
               }
               onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
               onAttachTerminal={(t) => attachTab(t)}
-              onRequestResume={(sid) => setResumeSessionId(sid)}
+              onRequestResume={(sid, sleepingId) => { setResumeSleepingId(sleepingId ?? null); setResumeSleepingScope(activeP2PHostId || 'local'); setResumeSessionId(sid); }}
               onKillTerminal={killAndCloseTab}
               onAddProject={handleAddProject}
               onNativePickFolder={handleNativeFolderPick}
@@ -2582,6 +2603,8 @@ export default function App() {
           projects={projectsQ.data?.items ?? []}
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
+          activeTerminalId={activeTabId}
+          getSleepingPlacement={getSleepingPlacement}
           openTabIds={openTabIdSet}
           terminals={terminalsQ.data?.items ?? []}
           hasNativePicker={hasNativePicker}
@@ -2606,7 +2629,7 @@ export default function App() {
               pid,
               branch,
               undefined,
-              'codex',
+              'Codex',
             )
           }
           onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
@@ -2614,8 +2637,10 @@ export default function App() {
             attachTab(t);
             setMobileDrawerOpen(false);
           }}
-          onRequestResume={(sid) => {
+          onRequestResume={(sid, sleepingId) => {
             setMobileDrawerOpen(false);
+            setResumeSleepingId(sleepingId ?? null);
+            setResumeSleepingScope(activeP2PHostId || 'local');
             setResumeSessionId(sid);
           }}
           onKillTerminal={killAndCloseTab}
@@ -3293,8 +3318,35 @@ export default function App() {
           <ResumeAccountModal
             sessionId={resumeSessionId}
             workspaceProjectId={activeProjectId}
-            onClose={() => setResumeSessionId(null)}
-            onResumed={(t) => attachTab(t)}
+            onClose={() => { setResumeSessionId(null); setResumeSleepingId(null); setResumeSleepingScope(null); }}
+            onResumed={(t) => {
+              const scope = activeP2PHostId || 'local';
+              const record = resumeSleepingId && resumeSleepingScope === scope ? qc.getQueryData<{items:Record<string, import('./api/client').SleepingAgentRecord>}>(['sleeping-agents', scope])?.items[resumeSleepingId] : undefined;
+              const peerIds = new Set(record?.panePeers || []);
+              const layout = workspaceLayouts[normalizePathKey(t.cwd)];
+              const oldTree = layout && bindPaneTabs(reconcilePaneTree(layout.paneTree, layout.splitPaneIds, layout.activeTabId, layout.splitDir), openTabs.filter(tab => pathsMatch(tab.cwd, t.cwd)).map(tab => tab.id));
+              const peer = paneLeaves(oldTree).find(leaf => leaf.tabs?.some(id => peerIds.has(id)) || peerIds.has(leaf.tabId));
+              const currentlyOpen = [...openTabs.filter(tab => pathsMatch(tab.cwd, t.cwd)).map(tab => tab.id), ...openEditorTabs.filter(tab => pathsMatch(tab.workspaceCwd || tab.cwd, t.cwd)).map(tab => tab.id)];
+              const restoredSnapshot = record?.paneTree && resumeSleepingId ? restoreSleepingPaneTree(record.paneTree, resumeSleepingId, t.id, currentlyOpen) : null;
+              attachTab(t, Boolean(record?.wasSplit && !peer && oldTree));
+              if (restoredSnapshot) updateWorkspaceLayout(normalizePathKey(t.cwd), prev => ({ ...prev, activeTabId: t.id, splitPaneIds: paneLeaves(restoredSnapshot).map(leaf => leaf.tabId), paneTree: restoredSnapshot }));
+              else if (peer && oldTree) updateWorkspaceLayout(normalizePathKey(t.cwd), prev => {
+                const restored = activatePaneTab(oldTree, t.id, peer.tabId);
+                return restored ? { ...prev, activeTabId: t.id, splitPaneIds: paneLeaves(restored).map(leaf => leaf.tabId), paneTree: restored } : prev;
+              });
+              if (resumeSleepingId && resumeSleepingScope === scope) {
+                const records = qc.getQueryData<{items:Record<string, import('./api/client').SleepingAgentRecord>}>(['sleeping-agents', scope])?.items ?? {};
+                const patch: Record<string, import('./api/client').SleepingAgentRecord | null> = { [resumeSleepingId]: null };
+                for (const [id, other] of Object.entries(records)) {
+                  if (id === resumeSleepingId || !pathsMatch(other.cwd, t.cwd) || !other.paneTree) continue;
+                  const tree = parsePaneTree(other.paneTree);
+                  if (tree && paneLeaves(tree).some(leaf => leaf.tabId === resumeSleepingId || leaf.tabs?.includes(resumeSleepingId))) patch[id] = { ...other, paneTree: replacePaneTabId(tree, resumeSleepingId, t.id), panePeers: other.panePeers?.map(peerId => peerId === resumeSleepingId ? t.id : peerId) };
+                }
+                void api.patchSleepingAgents(patch).then(() => qc.invalidateQueries({queryKey:['sleeping-agents']})).catch(() => {
+                  void showAlert({title:'Session resumed',description:'Could not update the saved pane record. It will remain available until the host can be reached.'});
+                });
+              }
+            }}
           />
         </Suspense>
       )}</RetainedOverlay>

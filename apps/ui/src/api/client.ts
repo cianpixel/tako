@@ -190,6 +190,7 @@ export interface TerminalInfo {
     | 'idle'
     | 'exited';
   activity_turn_id?: string;
+  activity_children?: { id: string; state: 'working' | 'permission' }[] | null;
   activity_revision?: number;
   activity_updated_at?: string;
   last_preview?: string;
@@ -199,6 +200,19 @@ export interface TerminalInfo {
   controller_device?: 'desktop' | 'mobile' | '';
   held_at_phone_fit?: boolean;
   created_at: string;
+}
+
+export interface SleepingAgentRecord {
+  terminalId: string;
+  cwd: string;
+  title: string;
+  provider: 'codex' | 'antigravity';
+  sessionId?: string;
+  nativeSessionId?: string;
+  accountId?: string;
+  panePeers?: string[];
+  wasSplit?: boolean;
+  paneTree?: import('../utils/paneTree').PaneTree;
 }
 
 /** Matches Orca's AGENT_STATUS_STALE_AFTER_MS (30 minutes of hook silence decays live working/permission to unconfirmed). */
@@ -724,6 +738,8 @@ export const api = {
 
   listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
   getActivityHistory: () => request<{ items: import('../utils/notifications').TakoNotification[] }>('/api/v1/activity/history'),
+  getSleepingAgents: () => request<{ items: Record<string, SleepingAgentRecord> }>('/api/v1/workspace/sleeping-agents'),
+  patchSleepingAgents: (patch: Record<string, SleepingAgentRecord | null>) => request<{ items: Record<string, SleepingAgentRecord> }>('/api/v1/workspace/sleeping-agents', { method: 'PATCH', body: JSON.stringify(patch) }),
   getActivityMarks: () => request<{ marks: Record<string, { read?: boolean; cleared?: boolean }> }>('/api/v1/activity/marks'),
   patchActivityMarks: (marks: Record<string, { read?: boolean; cleared?: boolean }>) =>
     request<{ marks: Record<string, { read?: boolean; cleared?: boolean }> }>('/api/v1/activity/marks', { method: 'PATCH', body: JSON.stringify(marks) }),
