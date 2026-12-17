@@ -5,7 +5,6 @@ package api
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"unsafe"
 
@@ -30,8 +29,11 @@ func TestWorkspaceRevealParsesAbsoluteShellItems(t *testing.T) {
 			if ok == 0 {
 				t.Fatal("Shell item is not an absolute filesystem PIDL")
 			}
-			if actual := windows.UTF16ToString(buffer); !strings.EqualFold(filepath.Clean(actual), expected) {
-				t.Fatalf("Shell item = %q; want %q", actual, expected)
+			actual := windows.UTF16ToString(buffer)
+			actualInfo, actualErr := os.Stat(actual)
+			expectedInfo, expectedErr := os.Stat(expected)
+			if actualErr != nil || expectedErr != nil || !os.SameFile(actualInfo, expectedInfo) {
+				t.Fatalf("Shell item = %q; want %q (stat errors: %v, %v)", actual, expected, actualErr, expectedErr)
 			}
 		}
 		return nil
