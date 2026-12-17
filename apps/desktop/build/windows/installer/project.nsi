@@ -116,8 +116,7 @@ Section "${INFO_PRODUCTNAME} (Required)" SecCore
 
     !insertmacro wails.files
 
-    # The desktop executable stays at $INSTDIR; the console command has its own
-    # executable in bin so a shell can run `tako serve` and other commands.
+    # The console launcher forwards commands and standard streams to the desktop executable.
     SetOutPath "$INSTDIR\bin"
     File "/oname=tako.exe" "${TAKO_CLI_BINARY}"
     SetOutPath "$INSTDIR"

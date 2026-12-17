@@ -122,9 +122,7 @@ try {
     $cliBinary = Join-Path $cliDir 'tako.exe'
     Push-Location $root
     try {
-      $cliArgs = @('build', '-trimpath', '-ldflags', '-s -w', '-o', $cliBinary)
-      if ($BundleConPTY) { $cliArgs += @('-tags', 'bundled_conpty') }
-      $cliArgs += './cmd/tako'
+      $cliArgs = @('build', '-trimpath', '-ldflags', '-s -w', '-o', $cliBinary, './cmd/tako-launcher')
       & go @cliArgs
       if ($LASTEXITCODE -ne 0) { throw 'CLI build for installer failed.' }
     } finally { Pop-Location }

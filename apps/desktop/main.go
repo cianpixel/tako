@@ -18,6 +18,7 @@ import (
 	"github.com/cianpixel/tako/internal/api"
 	"github.com/cianpixel/tako/internal/config"
 	"github.com/cianpixel/tako/internal/daemonrun"
+	"github.com/cianpixel/tako/internal/takocli"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 )
@@ -398,6 +399,15 @@ func isFlagPresent(args []string, flagName string) bool {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "--tako-cli" {
+		os.Args = append(os.Args[:1], os.Args[2:]...)
+		takocli.Run()
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "--daemon-child" {
+		takocli.Run()
+		return
+	}
 	config.TraceStartup("desktop", "process-start")
 	if isFlagPresent(os.Args[1:], "--uninstall-remove-agent-hooks") || (len(os.Args) >= 2 && os.Args[1] == "uninstall-hooks") {
 		_ = daemonrun.RunUninstallHooks()
