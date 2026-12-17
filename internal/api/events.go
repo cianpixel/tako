@@ -76,3 +76,14 @@ func (b *EventBus) Unsubscribe(id string) {
 	}
 	b.mu.Unlock()
 }
+
+func (b *EventBus) hasOtherSubscribers(id string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for subscriber := range b.subs {
+		if subscriber != id {
+			return true
+		}
+	}
+	return false
+}

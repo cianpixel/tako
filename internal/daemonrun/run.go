@@ -259,6 +259,7 @@ func Run(opts Options) error {
 	}
 
 	apiSrv = api.NewServer(db, authMgr, accSvc, prjSvc, hisSvc, trmMgr, remSvc, events, shutdownFn)
+	apiSrv.StartOfflineAgentNotifications(ctx)
 	apiSrv.SetListenAddr(actualAddr)
 	apiSrv.SetLANController(applyLANListeners, isLANListening)
 	httpSrv = &http.Server{

@@ -20,12 +20,12 @@ const (
 
 // activityTracker implements an Orca-aligned structured state machine for AI coding agents
 // (Codex, Antigravity) running inside ConPTY:
-// - Authoritative lifecycle hooks + Codex rollout .jsonl events own root turn state, verdicts
-//   ("done", "failed", "interrupted"), subagent holds, and Antigravity background command monitoring.
-// - Raw visible PTY stdout text is NEVER scraped for errors/failures (preventing false red dots
-//   when agents read error logs, quota docs, or Playwright test results).
-// - In-band structured OSC 7501 (Program Status Protocol) yields to hooks unless hooks go silent
-//   for 2 minutes, matching Orca's hook-precedence.ts.
+//   - Authoritative lifecycle hooks + Codex rollout .jsonl events own root turn state, verdicts
+//     ("done", "failed", "interrupted"), subagent holds, and Antigravity background command monitoring.
+//   - Raw visible PTY stdout text is NEVER scraped for errors/failures (preventing false red dots
+//     when agents read error logs, quota docs, or Playwright test results).
+//   - In-band structured OSC 7501 (Program Status Protocol) yields to hooks unless hooks go silent
+//     for 2 minutes, matching Orca's hook-precedence.ts.
 type activityTracker struct {
 	isAgent           bool
 	hookAuthoritative bool
@@ -58,6 +58,7 @@ type activityTracker struct {
 	state           string
 	inputBuf        []byte
 	osc7501Carry    string
+	oscTitleCarry   []byte
 	capturedTitle   string
 	oscTitle        string
 	manualTitle     bool
@@ -410,9 +411,9 @@ func (a *activityTracker) reconcileCodexRollout(info *Info, now time.Time) (next
 }
 
 // OnOutput analyzes a coalesced PTY output frame:
-// - Extracts OSC 0/2 window titles and structured OSC 7501 Program Status reports.
-// - Never scrapes raw visible terminal text when hookAuthoritative is true (nor guesses "failed"
-//   from terminal text in hookless mode), matching Orca's structured-only PTY architecture.
+//   - Extracts OSC 0/2 window titles and structured OSC 7501 Program Status reports.
+//   - Never scrapes raw visible terminal text when hookAuthoritative is true (nor guesses "failed"
+//     from terminal text in hookless mode), matching Orca's structured-only PTY architecture.
 func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string, changed bool, resetIdleAfter time.Duration, newTitle string) {
 	if len(raw) == 0 {
 		return a.state, false, 0, ""
@@ -420,7 +421,7 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 
 	// 1. Capture agent/CLI OSC window titles (ESC ] 0;... BEL/ST or ESC ] 2;... BEL/ST)
 	if !a.manualTitle {
-		if osc := extractOSCTitle(raw); osc != "" && osc != a.oscTitle {
+		if osc := a.consumeOSCTitle(raw); osc != "" && osc != a.oscTitle {
 			a.oscTitle = osc
 			a.capturedTitle = osc
 			newTitle = osc
@@ -479,6 +480,27 @@ func (a *activityTracker) OnOutput(raw []byte, now time.Time) (nextState string,
 	}
 
 	return a.state, false, 0, newTitle
+}
+
+// consumeOSCTitle retains only an incomplete, bounded OSC title across PTY reads.
+func (a *activityTracker) consumeOSCTitle(raw []byte) string {
+	data := append(a.oscTitleCarry, raw...)
+	a.oscTitleCarry = nil
+	title := extractOSCTitle(data)
+	for i := 0; i < len(data); i++ {
+		if data[i] != 0x1b {
+			continue
+		}
+		tail := data[i:]
+		prefix0, prefix2 := []byte("\x1b]0;"), []byte("\x1b]2;")
+		partial := len(tail) < len(prefix0) && (bytes.HasPrefix(prefix0, tail) || bytes.HasPrefix(prefix2, tail))
+		started := bytes.HasPrefix(tail, prefix0) || bytes.HasPrefix(tail, prefix2)
+		if (partial || (started && !bytes.Contains(tail, []byte{0x07}) && !bytes.Contains(tail, []byte("\x1b\\")))) && len(tail) <= 264 {
+			a.oscTitleCarry = append([]byte(nil), tail...)
+			break
+		}
+	}
+	return title
 }
 
 // consumeOSC7501 parses in-band ESC ] 7501 ; ... BEL/ST Program Status Protocol reports,

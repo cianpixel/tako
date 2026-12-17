@@ -6,6 +6,7 @@ import { acknowledgeTerminalActivity, refreshActivityMarks } from '../utils/acti
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import { pathsMatch } from '../utils/workspaceNames';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
+import { isCurrentReplayedTransition, isRecentAgentReplay } from '../utils/agentEventReplay';
 import { openTakoRealtimeSocket, p2pSession } from '../p2p/p2pSession';
 
 // Subscribes to /api/v1/events so history, accounts, projects, and terminal lists refresh in real time.
@@ -51,10 +52,11 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
       return base + jitter;
     };
 
+    const cachedAccounts = () => qc.getQueryData<{ items: { id: string; provider: string }[] }>(['accounts'])?.items ?? [];
     const findSessionContext = (term: TerminalInfo) => {
       const cachedSessions =
         qc.getQueryData<{ items: SessionSummary[] }>(['sessions', 'all'])?.items ?? [];
-      const termProvider = resolveTerminalProvider(term) ?? 'codex';
+      const termProvider = resolveTerminalProvider(term, cachedAccounts());
       const matchedSess =
         (term.resumed_session_id
           ? cachedSessions.find((s) => s.id === term.resumed_session_id)
@@ -70,6 +72,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
     const connect = async () => {
       if (cancelled) return;
       try {
+        const resumeFromSeq = lastSeq;
         if (p2pSession.isActive()) {
           ws = openTakoRealtimeSocket(`/api/v1/events?after_seq=${lastSeq}`);
         } else {
@@ -80,6 +83,10 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
         }
         ws.onopen = () => {
           retryAttempt = 0;
+          // The event buffer is bounded; a long disconnect can miss transitions.
+          // Reconcile current terminals and durable Activity on every reconnect.
+          void invalidate({ queryKey: ['terminals'] });
+          void invalidate({ queryKey: ['activity-history'] });
           void invalidate({ queryKey: ['workspace-tree'] });
           void invalidate({ queryKey: ['workspace-file'] });
           void invalidate({ queryKey: ['workspace-git-file-diff'] });
@@ -95,6 +102,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
             // Guard against replaying historical EventBus events on initial connect (after_seq=0)
             const msgTs = typeof msg.timestamp === 'string' ? Date.parse(msg.timestamp) : NaN;
             const isFreshLiveEvent = !Number.isFinite(msgTs) || Date.now() - msgTs < 15_000;
+            const isRecentReplay = isRecentAgentReplay(!!msg.replay, resumeFromSeq, msgTs, Date.now());
             switch (msg.type) {
               case 'capabilities.updated':
                 scheduleInvalidate('capabilities', ['capabilities'], 100);
@@ -244,7 +252,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'terminal.turn_completed': {
                 scheduleInvalidate('activity-history', ['activity-history'], 300);
                 const ended = msg.payload as TerminalInfo;
-                if (!msg.replay && isFreshLiveEvent && ended?.activity_turn_id) {
+                if ((!msg.replay && isFreshLiveEvent || isRecentReplay) && ended?.activity_turn_id) {
                   // A newer prompt may have started while this event was in flight.
                   void api.listTerminals().then(({ items }) => {
                     if (cancelled) return;
@@ -254,7 +262,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       const cached = qc.getQueryData<{ items: TerminalInfo[] }>(['terminals'])
                         ?.items.find((item) => item.id === ended.id);
                       if ((cached?.activity_revision ?? 0) > (ended.activity_revision ?? 0)) return;
-                      notificationStore.handleTurnCompleted(current, getActiveIdRef.current?.() ?? null);
+                      notificationStore.handleTurnCompleted(current, getActiveIdRef.current?.() ?? null, cachedAccounts());
                       if (getActiveIdRef.current?.() === current.id && document.visibilityState === 'visible' && document.hasFocus()) acknowledgeTerminalActivity(current);
                     }
                   }).catch(() => {});
@@ -265,6 +273,22 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'terminal.updated': {
                 const updated = msg.payload as TerminalInfo | undefined;
                 if (msg.type === 'terminal.activity') scheduleInvalidate('activity-history', ['activity-history'], 300);
+                // Replayed transitions after a short disconnect may still require attention.
+                // Check the authoritative current revision first so an answered prompt or
+                // a newer turn can never produce a stale alert on reconnection.
+                if (isRecentReplay && updated?.id && typeof updated.activity_revision === 'number' &&
+                    (updated.activity_state === 'permission' || updated.activity_state === 'failed')) {
+                  void api.listTerminals().then(({ items }) => {
+                    if (cancelled) return;
+                    const current = items.find(item => item.id === updated.id);
+                    if (!current || !isCurrentReplayedTransition(updated, current)) return;
+                    notificationStore.handleTerminalTransition(
+                      { ...current, activity_state: 'working' }, current,
+                      getActiveIdRef.current?.() ?? null, findSessionContext(current), cachedAccounts(),
+                    );
+                    if (getActiveIdRef.current?.() === current.id && document.visibilityState === 'visible' && document.hasFocus()) acknowledgeTerminalActivity(current);
+                  }).catch(() => {});
+                }
                 if (updated && updated.id) {
                   let patched = false;
                   let prevTerm: TerminalInfo | undefined;
@@ -287,6 +311,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       mergedTerm,
                       getActiveIdRef.current?.() ?? null,
                       findSessionContext(mergedTerm),
+                      cachedAccounts(),
                     );
                     if (getActiveIdRef.current?.() === mergedTerm.id && document.visibilityState === 'visible' && document.hasFocus()) acknowledgeTerminalActivity(mergedTerm);
                     if (prevTerm.activity_state !== mergedTerm.activity_state) {
@@ -322,6 +347,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       mergedTerm,
                       getActiveIdRef.current?.() ?? null,
                       findSessionContext(mergedTerm),
+                      cachedAccounts(),
                     );
                     if (prevTerm.activity_state !== mergedTerm.activity_state) {
                       scheduleInvalidate('sessions', ['sessions'], 600);

@@ -204,20 +204,26 @@ var (
 
 func (s *Server) handleNativeNotification(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		CompletedTurnID string `json:"completed_turn_id"`
-		ID              string `json:"id"`
-		Title           string `json:"title"`
-		Body            string `json:"body"`
-		Silent          bool   `json:"silent"`
-		TerminalID      string `json:"terminal_id"`
-		ProjectID       string `json:"project_id"`
-		CWD             string `json:"cwd"`
+		CompletedTurnID  string `json:"completed_turn_id"`
+		ActivityState    string `json:"activity_state"`
+		ActivityRevision uint64 `json:"activity_revision"`
+		ID               string `json:"id"`
+		Title            string `json:"title"`
+		Body             string `json:"body"`
+		Silent           bool   `json:"silent"`
+		TerminalID       string `json:"terminal_id"`
+		ProjectID        string `json:"project_id"`
+		CWD              string `json:"cwd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, "INVALID_JSON", "invalid request body")
 		return
 	}
 	if body.CompletedTurnID != "" && !s.Terminals.ClaimCompletionToast(body.TerminalID, body.CompletedTurnID) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "skipped"})
+		return
+	}
+	if body.ActivityState != "" && !s.Terminals.ClaimActivityToast(body.TerminalID, body.ActivityState, body.ActivityRevision) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "skipped"})
 		return
 	}

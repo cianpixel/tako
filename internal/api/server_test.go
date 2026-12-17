@@ -3,6 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -109,6 +110,8 @@ func TestLocalAuthAndOriginGuard(t *testing.T) {
 func TestResumeOptionsHighlightsLastAndWorkspaceDefault(t *testing.T) {
 	ts, authMgr, tmp, cleanup := setupTestServer(t)
 	defer cleanup()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
 
 	// Create two isolated fake CODEX_HOME directories with one rollout JSONL in homeA
 	homeA := filepath.Join(tmp, "homeA")
@@ -118,12 +121,18 @@ func TestResumeOptionsHighlightsLastAndWorkspaceDefault(t *testing.T) {
 	_ = os.MkdirAll(homeB, 0o700)
 	_ = os.MkdirAll(projDir, 0o700)
 
-	rolloutPath := filepath.Join(homeA, "sessions", "2026", "11", "23", "rollout-test.jsonl")
-	sampleJSONL := `{"timestamp":"2026-11-23T10:00:00Z","type":"session_meta","payload":{"id":"sess-uuid-123","cwd":` + mustJSON(projDir) + `}}` + "\n" +
-		`{"timestamp":"2026-11-23T10:01:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix combat physics bug"}]}}` + "\n"
-	if err := os.WriteFile(rolloutPath, []byte(sampleJSONL), 0o600); err != nil {
+	claims := base64.RawURLEncoding.EncodeToString([]byte(`{"email":"test@example.com"}`))
+	credentials, err := json.Marshal(map[string]any{"tokens": map[string]string{"access_token": "test-token", "id_token": "header." + claims + ".signature"}})
+	if err != nil {
 		t.Fatal(err)
 	}
+	for _, home := range []string{homeA, homeB} {
+		if err := os.WriteFile(filepath.Join(home, "auth.json"), credentials, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sampleJSONL := `{"timestamp":"2026-11-23T10:00:00Z","type":"session_meta","payload":{"id":"sess-uuid-123","cwd":` + mustJSON(projDir) + `}}` + "\n" +
+		`{"timestamp":"2026-11-23T10:01:00Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Fix combat physics bug"}]}}` + "\n"
 
 	doReq := func(method, path string, body any) (int, map[string]any) {
 		var rdr *bytes.Reader
@@ -146,13 +155,30 @@ func TestResumeOptionsHighlightsLastAndWorkspaceDefault(t *testing.T) {
 		return resp.StatusCode, out
 	}
 
-	_, accA := doReq("POST", "/api/v1/accounts/codex/import", map[string]any{"display_name": "Codex Work", "home_path": homeA})
-	_, accB := doReq("POST", "/api/v1/accounts/codex/import", map[string]any{"display_name": "Codex Personal", "home_path": homeB})
+	code, accA := doReq("POST", "/api/v1/accounts/codex/import", map[string]any{"display_name": "Codex Work", "home_path": homeA})
+	if code != http.StatusCreated {
+		t.Fatalf("import account A: status %d, response %+v", code, accA)
+	}
+	code, accB := doReq("POST", "/api/v1/accounts/codex/import", map[string]any{"display_name": "Codex Personal", "home_path": homeB})
+	if code != http.StatusCreated {
+		t.Fatalf("import account B: status %d, response %+v", code, accB)
+	}
 	accAID := accA["id"].(string)
 	accBID := accB["id"].(string)
+	managedHome, ok := accA["home_path"].(string)
+	if !ok || managedHome == "" {
+		t.Fatalf("import account A missing managed home: %+v", accA)
+	}
+	rolloutDir := filepath.Join(managedHome, "sessions", "2026", "11", "23")
+	if err := os.MkdirAll(rolloutDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rolloutDir, "rollout-test.jsonl"), []byte(sampleJSONL), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	// Trigger synchronous rescan
-	code, _ := doReq("POST", "/api/v1/history/rescan", nil)
+	code, _ = doReq("POST", "/api/v1/history/rescan", nil)
 	if code != 200 {
 		t.Fatalf("rescan failed: %d", code)
 	}

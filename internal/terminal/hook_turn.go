@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -118,5 +119,26 @@ func (m *Manager) ClaimCompletionToast(id, turn string) bool {
 		return false
 	}
 	mt.nativeNotifiedTurn = turn
+	return true
+}
+
+// ClaimActivityToast prevents stale or duplicated permission/failure alerts across clients.
+func (m *Manager) ClaimActivityToast(id, state string, revision uint64) bool {
+	if state != "permission" && state != "failed" {
+		return false
+	}
+	m.mu.RLock()
+	mt := m.sessions[id]
+	m.mu.RUnlock()
+	if mt == nil {
+		return false
+	}
+	mt.mu.Lock()
+	defer mt.mu.Unlock()
+	key := fmt.Sprintf("%s:%d", state, revision)
+	if mt.info.Status != "running" || mt.info.ActivityState != state || mt.info.ActivityRevision != revision || mt.nativeNotifiedActivity == key {
+		return false
+	}
+	mt.nativeNotifiedActivity = key
 	return true
 }

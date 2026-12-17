@@ -38,6 +38,41 @@ func (d *DB) RecordTerminalActivity(eventType string, info terminal.Info) error 
 	if info.ID == "" || (state != "permission" && info.ActivityUpdatedAt == "" && info.ActivityTurnID == "") {
 		return nil
 	}
+	provider := d.TerminalActivityProvider(info)
+	if provider == "" {
+		return nil
+	}
+	stamp := info.ActivityUpdatedAt
+	if stamp == "" {
+		stamp = info.LastActiveAt
+	}
+	if stamp == "" {
+		stamp = info.CreatedAt
+	}
+	when, err := time.Parse(time.RFC3339Nano, stamp)
+	if err != nil {
+		return nil
+	}
+	turn := info.ActivityTurnID
+	if turn == "" {
+		turn = fmt.Sprint(when.UnixMilli())
+	}
+	key := fmt.Sprintf("terminal:%s:%s:%s", info.ID, turn, state)
+	kind := state
+	if state == "permission" {
+		kind = "needs_input"
+	}
+	_, err = d.SQL.Exec(`INSERT INTO activity_events(activity_key,terminal_id,kind,provider,title,preview,cwd,project_id,occurred_at)
+		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(activity_key) DO UPDATE SET title=excluded.title,preview=excluded.preview,cwd=excluded.cwd,project_id=excluded.project_id,occurred_at=excluded.occurred_at`,
+		key, info.ID, kind, provider, info.Title, info.LastPreview, info.CWD, info.ProjectID, when.UnixMilli())
+	if err != nil {
+		return err
+	}
+	_, err = d.SQL.Exec(`DELETE FROM activity_events WHERE activity_key NOT IN (SELECT activity_key FROM activity_events ORDER BY occurred_at DESC,activity_key DESC LIMIT 2000)`)
+	return err
+}
+
+func (d *DB) TerminalActivityProvider(info terminal.Info) string {
 	provider := ""
 	command := strings.TrimSpace(info.Command)
 	if match := activityExecutable.FindStringSubmatch(command); len(match) > 0 {
@@ -72,36 +107,9 @@ func (d *DB) RecordTerminalActivity(eventType string, info terminal.Info) error 
 		}
 	}
 	if provider != "codex" && provider != "antigravity" {
-		return nil
+		return ""
 	}
-	stamp := info.ActivityUpdatedAt
-	if stamp == "" {
-		stamp = info.LastActiveAt
-	}
-	if stamp == "" {
-		stamp = info.CreatedAt
-	}
-	when, err := time.Parse(time.RFC3339Nano, stamp)
-	if err != nil {
-		return nil
-	}
-	turn := info.ActivityTurnID
-	if turn == "" {
-		turn = fmt.Sprint(when.UnixMilli())
-	}
-	key := fmt.Sprintf("terminal:%s:%s:%s", info.ID, turn, state)
-	kind := state
-	if state == "permission" {
-		kind = "needs_input"
-	}
-	_, err = d.SQL.Exec(`INSERT INTO activity_events(activity_key,terminal_id,kind,provider,title,preview,cwd,project_id,occurred_at)
-		VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(activity_key) DO UPDATE SET title=excluded.title,preview=excluded.preview,cwd=excluded.cwd,project_id=excluded.project_id,occurred_at=excluded.occurred_at`,
-		key, info.ID, kind, provider, info.Title, info.LastPreview, info.CWD, info.ProjectID, when.UnixMilli())
-	if err != nil {
-		return err
-	}
-	_, err = d.SQL.Exec(`DELETE FROM activity_events WHERE activity_key NOT IN (SELECT activity_key FROM activity_events ORDER BY occurred_at DESC,activity_key DESC LIMIT 2000)`)
-	return err
+	return provider
 }
 
 func (d *DB) ListActivityEvents() ([]ActivityEvent, error) {

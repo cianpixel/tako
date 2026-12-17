@@ -176,6 +176,68 @@ func TestActivityTrackerOSCTitleAndManualRenameLock(t *testing.T) {
 	}
 }
 
+func TestHookPromptTitlesReplaceGenericNamesButRespectCustomNames(t *testing.T) {
+	for _, tc := range []struct{ initial, want string }{
+		{"Codex", "Fix login"}, {"PowerShell", "Fix login"}, {"My terminal", "My terminal"},
+	} {
+		t.Run(tc.initial, func(t *testing.T) {
+			m := NewManager(nil, nil)
+			term := &ManagedTerminal{info: Info{ID: "term", Status: "running", Title: tc.initial}, activity: newActivityTracker("codex", tc.initial)}
+			m.sessions["term"] = term
+			m.ApplyHookEvent("term", AgentHook{Event: "UserPromptSubmit", SessionID: "s", TurnID: "t", Prompt: "Fix login"})
+			if term.info.Title != tc.want {
+				t.Fatalf("title = %q, want %q", term.info.Title, tc.want)
+			}
+		})
+	}
+}
+
+func TestOSCTitlesSurviveSplitPTYReads(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		parts []string
+		want  string
+	}{
+		{"split-prefix", []string{"\x1b", "]2", ";Fix ", "login\x07"}, "Fix login"},
+		{"split-st", []string{"\x1b]0;Review code\x1b", "\\"}, "Review code"},
+		{"unicode", []string{"\x1b]2;", "T\xc4", "\x83ng ti\xe1\xba\xbfng Vi\xe1\xbb\x87t\x07"}, "Tăng tiếng Việt"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tr := newActivityTracker("codex", "codex")
+			var title string
+			for _, part := range tc.parts {
+				_, _, _, title = tr.OnOutput([]byte(part), time.Now())
+			}
+			if title != tc.want {
+				t.Fatalf("title = %q, want %q", title, tc.want)
+			}
+		})
+	}
+}
+
+func TestClaimActivityToastRequiresCurrentRevision(t *testing.T) {
+	m := NewManager(nil, nil)
+	mt := &ManagedTerminal{info: Info{ID: "t", Status: "running", ActivityState: "permission", ActivityRevision: 4}}
+	m.sessions["t"] = mt
+	if m.ClaimActivityToast("t", "permission", 3) {
+		t.Fatal("stale revision accepted")
+	}
+	if !m.ClaimActivityToast("t", "permission", 4) {
+		t.Fatal("current revision rejected")
+	}
+	if m.ClaimActivityToast("t", "permission", 4) {
+		t.Fatal("duplicate accepted")
+	}
+	mt.info.ActivityRevision++
+	if !m.ClaimActivityToast("t", "permission", 5) {
+		t.Fatal("new request rejected")
+	}
+	mt.info.ActivityState = "working"
+	if m.ClaimActivityToast("t", "permission", 5) {
+		t.Fatal("answered request accepted")
+	}
+}
+
 func TestActivityTrackerInterruptedSurvivesStopHook(t *testing.T) {
 	tr := newActivityTracker("codex", "codex")
 	t1 := tr.startedAt.Add(3 * time.Second)

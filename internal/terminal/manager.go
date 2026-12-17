@@ -116,6 +116,7 @@ func (r *ringBuffer) Snapshot(afterSeq int64) ([]byte, int64) {
 
 type ManagedTerminal struct {
 	nativeNotifiedTurn      string
+	nativeNotifiedActivity  string
 	mu                      sync.Mutex
 	info                    Info
 	pty                     PTYProcess
@@ -404,7 +405,7 @@ func (m *Manager) pumpOutput(mt *ManagedTerminal) {
 			if m.db != nil {
 				_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
 			}
-			m.syncNativeSessionTitle(infoCopy.NativeSessionID, infoCopy.Title)
+			m.syncNativeSessionTitle(infoCopy)
 			if m.onEvent != nil {
 				m.onEvent("terminal.updated", infoCopy)
 			}
@@ -854,14 +855,22 @@ func isGenericTerminalTitle(title string) bool {
 
 // syncNativeSessionTitle persists a meaningful live terminal/OSC/renamed title onto the
 // matching native_sessions record so Agent Session History keeps the tab title even after close.
-func (m *Manager) syncNativeSessionTitle(nativeSessionID, title string) {
-	if m.db == nil || strings.TrimSpace(nativeSessionID) == "" || isGenericTerminalTitle(title) {
+func (m *Manager) syncNativeSessionTitle(info Info) {
+	if m.db == nil || strings.TrimSpace(info.NativeSessionID) == "" || isGenericTerminalTitle(info.Title) {
 		return
 	}
-	res, err := m.db.Exec(`UPDATE native_sessions SET title=? WHERE native_session_id=? AND title != ?`, title, nativeSessionID, title)
+	// A native ID is unique only within a provider and owner. With no owner, update
+	// only an unambiguous match; a collision must never rename another session.
+	var res sql.Result
+	var err error
+	if info.AccountID != nil && *info.AccountID != "" {
+		res, err = m.db.Exec(`UPDATE native_sessions SET title=? WHERE native_session_id=? AND owner_account_id=? AND provider=(SELECT provider FROM accounts WHERE id=?) AND title != ?`, info.Title, info.NativeSessionID, *info.AccountID, *info.AccountID, info.Title)
+	} else {
+		res, err = m.db.Exec(`UPDATE native_sessions SET title=? WHERE native_session_id=? AND title != ? AND (SELECT COUNT(*) FROM native_sessions WHERE native_session_id=?)=1`, info.Title, info.NativeSessionID, info.Title, info.NativeSessionID)
+	}
 	if err == nil {
 		if rows, _ := res.RowsAffected(); rows > 0 && m.onEvent != nil {
-			m.onEvent("history.updated", map[string]string{"native_session_id": nativeSessionID})
+			m.onEvent("history.updated", map[string]string{"native_session_id": info.NativeSessionID})
 		}
 	}
 }
@@ -1139,7 +1148,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 				infoCopy = mt.info
 				mt.mu.Unlock()
 				if sessionIDChanged {
-					m.syncNativeSessionTitle(infoCopy.NativeSessionID, infoCopy.Title)
+					m.syncNativeSessionTitle(infoCopy)
 					if m.onEvent != nil {
 						m.onEvent("terminal.updated", infoCopy)
 					}
@@ -1283,7 +1292,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 			mt.lastEvidenceBroadcastAt = now
 			evidenceBroadcast = true
 		}
-		if newTitle != "" && (mt.info.Title == "codex" || mt.info.Title == "agy" || mt.info.Title == "Antigravity") {
+		if newTitle != "" && isGenericTerminalTitle(mt.info.Title) {
 			mt.info.Title = newTitle
 			titleChanged = true
 		}
@@ -1302,7 +1311,7 @@ func (m *Manager) ApplyHookEvent(id string, h AgentHook) (Info, bool) {
 		if titleChanged && m.db != nil {
 			_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
 		}
-		m.syncNativeSessionTitle(infoCopy.NativeSessionID, infoCopy.Title)
+		m.syncNativeSessionTitle(infoCopy)
 		if m.onEvent != nil {
 			m.onEvent("terminal.updated", infoCopy)
 		}
@@ -1340,7 +1349,7 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 			mt.info.LastActiveAt = now.UTC().Format(time.RFC3339)
 			stateChanged = true
 		}
-		if newTitle != "" && (mt.info.Title == "codex" || mt.info.Title == "agy" || mt.info.Title == "Antigravity") {
+		if newTitle != "" && isGenericTerminalTitle(mt.info.Title) {
 			mt.info.Title = newTitle
 			titleChanged = true
 		}
@@ -1355,6 +1364,7 @@ func (m *Manager) WriteInput(id, clientID string, data []byte) error {
 		if m.db != nil {
 			_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, infoCopy.Title, infoCopy.ID)
 		}
+		m.syncNativeSessionTitle(infoCopy)
 		if m.onEvent != nil {
 			m.onEvent("terminal.updated", infoCopy)
 		}
@@ -1617,7 +1627,7 @@ func (m *Manager) Rename(id, title string) (*Info, error) {
 	if m.db != nil {
 		_, _ = m.db.Exec(`UPDATE terminal_sessions SET title=? WHERE id=?`, title, id)
 	}
-	m.syncNativeSessionTitle(cp.NativeSessionID, title)
+	m.syncNativeSessionTitle(cp)
 	if m.onEvent != nil {
 		m.onEvent("terminal.updated", cp)
 	}

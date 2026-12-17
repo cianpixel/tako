@@ -1150,6 +1150,8 @@ export const api = {
   },
   sendNativeNotification: (payload: {
     completed_turn_id?: string;
+    activity_state?: 'permission' | 'failed';
+    activity_revision?: number;
     id?: string;
     title: string;
     body: string;

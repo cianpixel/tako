@@ -16,7 +16,7 @@ const filterKey = 'tako_activity_inbox_filter_v1';
 function saved<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback; } catch { return fallback; }
 }
-type Filter = 'all' | 'attention' | 'done' | 'failed';
+type Filter = 'all' | 'attention' | 'done' | 'failed' | 'unconfirmed';
 
 export function ActivityInbox({ terminals, accounts, sessions, hostHistory = [], historyUnavailable = false, onRetryHistory, onAttachTerminal }: {
   terminals: TerminalInfo[]; accounts: Account[]; sessions: SessionSummary[];
@@ -76,7 +76,7 @@ export function ActivityInbox({ terminals, accounts, sessions, hostHistory = [],
   const selected = pickable.filter((entry) => picked.has(entry.key));
   useEffect(() => { if (selectRef.current) selectRef.current.indeterminate = selected.length > 0 && selected.length < pickable.length; }, [selected.length, pickable.length]);
   const unread = entries.filter((entry) => !entry.todo && !entry.read);
-  const labels: Record<Filter, string> = { all: t('activityInbox.all', 'All'), attention: t('activityInbox.attention', 'Needs you'), done: t('activityInbox.done', 'Done'), failed: t('activityInbox.failed', 'Failed') };
+  const labels: Record<Filter, string> = { all: t('activityInbox.all', 'All'), attention: t('activityInbox.attention', 'Needs you'), done: t('activityInbox.done', 'Done'), failed: t('activityInbox.failed', 'Failed'), unconfirmed: t('activityInbox.unconfirmed', 'Unconfirmed') };
   const selectionLabels: Record<string, string> = { all: t('activityInbox.selectAll', 'All'), none: t('activityInbox.selectNone', 'None'), read: t('activityInbox.selectRead', 'Read'), unread: t('activityInbox.selectUnread', 'Unread') };
   const change = (rows: InboxEntry[], action: 'read' | 'unread' | 'clear') => {
     if (picked.size > 0 || action === 'clear') restoreFocus.current = true;
@@ -119,7 +119,7 @@ export function ActivityInbox({ terminals, accounts, sessions, hostHistory = [],
         </>}
       </div>
       <RetainedOverlay>{menu && <MenuSurface role="menu" className="activity-filter-menu tako-menu" onClose={()=>setMenu(null)} anchor={toolbarRef.current?.querySelector<HTMLButtonElement>(`[data-menu="${menu}"]`)} sideOffset={4}>
-        {(menu === 'status' ? ['all', 'attention', 'done', 'failed'] : ['all', 'none', 'read', 'unread']).map((value) => {
+        {(menu === 'status' ? ['all', 'attention', 'done', 'failed', 'unconfirmed'] : ['all', 'none', 'read', 'unread']).map((value) => {
           const count = menu === 'status' || value === 'none' ? undefined : pickable.filter((row) => value === 'all' || (value === 'read' && row.read) || (value === 'unread' && !row.read)).length;
           return <React.Fragment key={value}>
             {menu === 'select' && value === 'read' && <div role="separator" />}

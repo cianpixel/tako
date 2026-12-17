@@ -47,6 +47,7 @@ export function activityInboxEntries(
   const entries: InboxEntry[] = [];
   const terminalIds = new Set(terminals.filter((terminal) => terminal.status === 'running' && resolveTerminalProvider(terminal, accounts)).map((terminal) => terminal.id));
   for (const terminal of terminals) {
+    if (terminal.status !== 'running') continue;
     const provider = resolveTerminalProvider(terminal, accounts);
     if (!provider) continue;
     const state = resolveEffectiveAgentState(terminal, now);
@@ -61,7 +62,8 @@ export function activityInboxEntries(
     if (mark?.cleared && !todo) continue;
     const session = terminalActivitySession(terminal, sessions, accounts);
     const notifications = history.filter((item) => item.terminalId === terminal.id &&
-      item.kind === (todo ? 'needs_input' : status === 'failed' ? 'failed' : 'done') && item.createdAt >= timestamp - 5000);
+      item.kind === (todo ? 'needs_input' : status === 'failed' ? 'failed' : status === 'unconfirmed' ? 'unconfirmed' : 'done') &&
+      (item.activityKey ? item.activityKey === key : item.createdAt >= timestamp - 5000 && item.createdAt <= timestamp + 5000));
     const notification = notifications[0];
     entries.push({ key, status, timestamp, todo, terminal, provider,
       title: session?.title || terminal.title,
@@ -74,13 +76,14 @@ export function activityInboxEntries(
   // Notifications survive a closed PTY. Live PTYs above supply their current turn instead of stale events.
   const seen = new Set<string>();
   for (const item of history) {
-    if (item.kind === 'info' || (item.terminalId && terminalIds.has(item.terminalId))) continue;
+    // A historical permission is not proof that an agent still needs input.
+    if (item.kind === 'info' || item.kind === 'needs_input' || (item.terminalId && terminalIds.has(item.terminalId))) continue;
     const identity = item.terminalId || item.id;
     if (seen.has(identity)) continue;
     seen.add(identity);
     const key = item.activityKey || `notification:${item.id}`;
     if (marks[key]?.cleared) continue;
-    entries.push({ key, status: item.kind === 'needs_input' ? 'attention' : item.kind,
+    entries.push({ key, status: item.kind,
       title: item.title, preview: item.body, timestamp: item.createdAt, provider: item.provider,
       searchText: [item.cwd, item.provider].filter(Boolean).join(' '),
       workspace: item.workspaceName || item.cwd?.split(/[\\/]/).filter(Boolean).pop() || 'Workspace',

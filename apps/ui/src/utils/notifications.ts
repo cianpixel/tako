@@ -2,6 +2,7 @@ import { api, type TerminalInfo } from '../api/client';
 import { loadSettings, NotificationSettings, NotificationSoundPreset } from './settings';
 import { normalizePathKey } from './workspaceNames';
 import { terminalActivityKey } from './activityInbox';
+import { resolveTerminalProvider } from './terminalProvider';
 import { p2pSession } from '../p2p/p2pSession';
 
 function isWorkspaceMuted(cwd?: string): boolean {
@@ -373,6 +374,8 @@ class NotificationStore {
       activityKey?: string;
       dedupeKey?: string;
       completedTurnId?: string;
+      activityState?: 'permission' | 'failed';
+      activityRevision?: number;
       forceDeliver?: boolean;
     },
     opts?: {
@@ -447,6 +450,8 @@ class NotificationStore {
           body: item.body,
           silent: osSilent,
           completed_turn_id: input.completedTurnId,
+          activity_state: input.activityState,
+          activity_revision: input.activityRevision,
           terminal_id: item.terminalId,
           project_id: item.projectId,
           cwd: item.cwd,
@@ -489,9 +494,11 @@ class NotificationStore {
     return item;
   }
 
-  handleTurnCompleted(term: TerminalInfo, activeTerminalId: string | null): void {
+  handleTurnCompleted(term: TerminalInfo, activeTerminalId: string | null, accounts: readonly { id: string; provider: string }[] = []): void {
     if (!term.activity_turn_id) return;
-    const agent = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`) ? 'Antigravity' : 'Codex';
+    const provider = resolveTerminalProvider(term, accounts);
+    if (!provider) return;
+    const agent = provider === 'antigravity' ? 'Antigravity' : 'Codex';
     const workspace = term.cwd?.split(/[\\/]/).filter(Boolean).pop() || term.title || 'Workspace';
     const reply = (term.last_preview || '').replace(/\s+/g, ' ').trim();
     this.notify({
@@ -518,23 +525,20 @@ class NotificationStore {
     next: TerminalInfo,
     activeTerminalId: string | null,
     sessionContext?: { title?: string; latestPreview?: string },
+    accounts: readonly { id: string; provider: string }[] = [],
   ): void {
     if (!prev) return;
     const cfg = loadSettings().notifications;
 
     // Only emit agent alerts for actual AI agent terminals (skip plain PowerShell/cmd tabs)
-    const isAgentTerm =
-      Boolean(next.resumed_session_id) ||
-      Boolean(next.command?.toLowerCase().includes('codex')) ||
-      next.title.toLowerCase().includes('codex') ||
-      /\bagy\b|antigravity/i.test(`${next.title} ${next.command ?? ''}`);
-    if (!isAgentTerm) return;
+    const provider = resolveTerminalProvider(next, accounts);
+    if (!provider) return;
 
     const prevState = prev.activity_state ?? '';
     const nextState = next.activity_state ?? '';
     const wsName =
       next.cwd?.split(/[\\/]/).filter(Boolean).pop() || next.title || 'Workspace';
-    const isAgy = /\bagy\b|antigravity/i.test(`${next.title} ${next.command ?? ''}`);
+    const isAgy = provider === 'antigravity';
     const agentLabel = isAgy ? 'Antigravity' : 'Codex';
     const rawTermTitle = (next.title || '').trim();
     const isGenericTitle =
@@ -563,7 +567,8 @@ class NotificationStore {
           terminalId: next.id,
           provider: isAgy ? 'antigravity' : 'codex',
           activityKey: terminalActivityKey(next, 'permission'),
-          dedupeKey: `${next.id}:permission`,
+          activityState: 'permission', activityRevision: next.activity_revision,
+          dedupeKey: `${terminalActivityKey(next, 'permission')}:${next.activity_revision ?? next.activity_updated_at ?? ''}`,
         },
         { isViewingTarget, alertEnabled: cfg.agentNeedsInput && !isWorkspaceMuted(next.cwd) },
       );
@@ -583,6 +588,7 @@ class NotificationStore {
           terminalId: next.id,
           provider: isAgy ? 'antigravity' : 'codex',
           activityKey: terminalActivityKey(next, 'failed'),
+          activityState: 'failed', activityRevision: next.activity_revision,
           dedupeKey: `${next.id}:turn-failed:${next.activity_turn_id || next.activity_revision || ''}`,
         },
         { isViewingTarget, alertEnabled: cfg.agentFailed && !isWorkspaceMuted(next.cwd) },
