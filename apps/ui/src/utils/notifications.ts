@@ -555,7 +555,7 @@ class NotificationStore {
     const projectId = next.project_id ?? undefined;
 
     // 1. Approval / permission required
-    if (nextState === 'permission' && prevState !== 'permission') {
+    if (['permission', 'waiting', 'blocked'].includes(nextState) && !['permission', 'waiting', 'blocked'].includes(prevState)) {
       this.notify(
         {
           kind: 'needs_input',
@@ -566,9 +566,9 @@ class NotificationStore {
           projectId,
           terminalId: next.id,
           provider: isAgy ? 'antigravity' : 'codex',
-          activityKey: terminalActivityKey(next, 'permission'),
+          activityKey: terminalActivityKey(next, nextState),
           activityState: 'permission', activityRevision: next.activity_revision,
-          dedupeKey: `${terminalActivityKey(next, 'permission')}:${next.activity_revision ?? next.activity_updated_at ?? ''}`,
+          dedupeKey: `${terminalActivityKey(next, nextState)}:${next.activity_revision ?? next.activity_updated_at ?? ''}`,
         },
         { isViewingTarget, alertEnabled: cfg.agentNeedsInput && !isWorkspaceMuted(next.cwd) },
       );

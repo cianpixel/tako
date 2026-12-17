@@ -183,6 +183,9 @@ export interface TerminalInfo {
     | 'working'
     | 'monitoring'
     | 'permission'
+    | 'waiting'
+    | 'blocked'
+    | 'unverifiable'
     | 'failed'
     | 'done'
     | 'interrupted'
@@ -222,6 +225,9 @@ export type EffectiveAgentState =
   | 'working'
   | 'monitoring'
   | 'permission'
+  | 'waiting'
+  | 'blocked'
+  | 'unverifiable'
   | 'failed'
   | 'interrupted'
   | 'unconfirmed'
@@ -236,7 +242,7 @@ export function resolveEffectiveAgentState(
     return 'idle';
   }
   const st = term.activity_state;
-  if (st === 'working' || st === 'monitoring' || st === 'permission') {
+  if (st === 'working' || st === 'monitoring' || st === 'permission' || st === 'waiting' || st === 'blocked') {
     const evidenceIso = term.activity_updated_at || term.last_active_at;
     if (evidenceIso) {
       const observedMs = Date.parse(evidenceIso);
@@ -246,7 +252,7 @@ export function resolveEffectiveAgentState(
     }
     return st;
   }
-  if (st === 'failed' || st === 'done' || st === 'interrupted' || st === 'unconfirmed') {
+  if (st === 'failed' || st === 'done' || st === 'interrupted' || st === 'unconfirmed' || st === 'unverifiable') {
     return st;
   }
   return 'idle';

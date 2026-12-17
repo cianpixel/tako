@@ -6,9 +6,9 @@ import { loadSettings } from '../utils/settings';
 import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { terminalActivitySession } from '../utils/terminalActivityIdentity';
-import { activityMarksStorageKey, readActivityMarks } from '../utils/activityMarks';
+import { acknowledgeTerminalActivity, activityMarksStorageKey, readActivityMarks } from '../utils/activityMarks';
 import { terminalActivityKey } from '../utils/activityInbox';
-import { agentBadge, compareWorkspaceAgentRows, overflowAgentBadge } from '../utils/workspaceAgentSummary';
+import { compareWorkspaceAgentRows, groupWorkspaceAgents, isUnreadAgentActivity } from '../utils/workspaceAgentSummary';
 import { VirtualProjectRows } from './VirtualProjectRows';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -183,6 +183,9 @@ export type AgentDotState =
   | 'working'
   | 'monitoring'
   | 'permission'
+  | 'waiting'
+  | 'blocked'
+  | 'unverifiable'
   | 'failed'
   | 'interrupted'
   | 'unconfirmed'
@@ -265,9 +268,10 @@ export const WorkspaceStatusIndicator: React.FC<{ status: WorktreeActivityStatus
  * Exact Tako AgentStateDot (used inside Agent Rows, Multi-Agent Summary Pill, and Terminal Tabs).
  * Completion uses CircleCheck (✓) while idle/interrupted uses a neutral dot.
  */
-export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' | 'lg' }> = ({
+export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' | 'lg'; unread?: boolean }> = ({
   state,
   size = 'sm',
+  unread = true,
 }) => {
   const box = size === 'lg' ? 'h-3.5 w-3.5' : size === 'md' ? 'h-3 w-3' : 'h-2.5 w-2.5';
   const inner = size === 'lg' ? 'w-2.5 h-2.5' : size === 'md' ? 'w-2 h-2' : 'w-1.5 h-1.5';
@@ -290,18 +294,18 @@ export const AgentStateDot: React.FC<{ state: AgentDotState; size?: 'sm' | 'md' 
   if (state === 'done') {
     return (
       <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Done">
-        <CircleCheck className={`text-emerald-500 ${icon}`} />
+        {unread ? <CircleCheck className={`text-emerald-500 ${icon}`} /> : <Check className={`text-[#acacac]/75 ${icon}`} />}
       </span>
     );
   }
-  if (state === 'unconfirmed') {
+  if (state === 'unconfirmed' || state === 'unverifiable') {
     return (
       <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Unconfirmed">
         <CircleDashed className={`text-amber-500 ${icon}`} />
       </span>
     );
   }
-  if (state === 'permission') {
+  if (state === 'permission' || state === 'waiting' || state === 'blocked') {
     return (
       <span className={`inline-flex shrink-0 items-center justify-center ${box}`} title="Waiting for input">
         <MessageCircleQuestion className={`text-orange-500 ${icon}`} />
@@ -729,8 +733,6 @@ interface WorkspaceTreePanelProps {
   onSelectWorktree: (projectId: string, worktreePath: string, branch?: string) => void;
   onRequestCreateWorktree: (projectId: string) => void;
   onQuickCreateWorkspace: (projectId: string) => Promise<void>;
-  onQuickStartCodex: (projectId: string, cwd: string, branch?: string, accountId?: string) => void;
-  onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
   onRequestResume?: (sessionId: string, sleepingId?: string) => void;
   onDetachTerminal?: (id: string) => void;
@@ -779,8 +781,6 @@ const ProjectWorkspacesGroup: React.FC<{
   onSelectWorktree: (projectId: string, wtPath: string, branch?: string) => void;
   onRequestCreateWorktree: (projectId: string) => void;
   onQuickCreateWorkspace: (projectId: string) => Promise<void>;
-  onQuickStartCodex: (projectId: string, cwd: string, branch?: string, accountId?: string) => void;
-  onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
   onRequestResume?: (sessionId: string, sleepingId?: string) => void;
   onDetachTerminal?: (id: string) => void;
@@ -810,8 +810,6 @@ const ProjectWorkspacesGroup: React.FC<{
   onSelectWorktree,
   onRequestCreateWorktree,
   onQuickCreateWorkspace,
-  onQuickStartCodex,
-  onQuickStartShell,
   onAttachTerminal,
   onRequestResume,
   onDetachTerminal,
@@ -1543,7 +1541,7 @@ const ProjectWorkspacesGroup: React.FC<{
             const liveAgentStates = agentRows
               .filter((r) => Boolean(r.terminal))
               .flatMap((r) => [r.state, ...(r.terminal?.activity_children ?? []).map(child => child.state)]);
-            const hasPermission = liveAgentStates.includes('permission');
+            const hasPermission = liveAgentStates.some(state => state === 'permission' || state === 'waiting' || state === 'blocked');
             const hasFailed = liveAgentStates.includes('failed');
             const hasWorking = liveAgentStates.includes('working');
             const hasMonitoring = liveAgentStates.includes('monitoring');
@@ -1580,7 +1578,9 @@ const ProjectWorkspacesGroup: React.FC<{
 
             // Keep a stable order when a status changes, as Orca does for pane rows.
             agentRows.sort(compareWorkspaceAgentRows);
-            const overflowBadge = overflowAgentBadge(agentRows.slice(4));
+            const summaryGroups = groupWorkspaceAgents(agentRows);
+            const activityMarks = readActivityMarks();
+            const rowUnread = (row: AgentRowItem) => Boolean(row.terminal && isUnreadAgentActivity(row.state, Boolean(row.terminal.activity_updated_at || row.terminal.activity_turn_id), activityMarks[terminalActivityKey(row.terminal, row.state)]));
             const liveAgentCount = agentRows.filter(row => row.terminal).length;
             const savedSessionCount = agentRows.length - liveAgentCount;
 
@@ -1594,12 +1594,12 @@ const ProjectWorkspacesGroup: React.FC<{
               );
 
             const renderSingleAgentRow = (row: AgentRowItem) => {
-              const mark = row.terminal ? readActivityMarks()[terminalActivityKey(row.terminal, row.state)] : undefined;
-              const unread = ['done', 'failed', 'unconfirmed'].includes(row.state) && !mark?.read && !mark?.cleared;
+              const unread = rowUnread(row);
               const children = row.terminal?.activity_children ?? [];
               const openRow = () => {
                 noteWorkspaceOpen();
-                if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
+                if (row.terminal) acknowledgeTerminalActivity(row.terminal);
+                if (wm.unread) onUpdateWtMeta(wt.path, { unread: agentRows.some(other => other.id !== row.id && rowUnread(other)) });
                 if (wm.sleeping && row.terminal) onUpdateWtMeta(wt.path, { sleeping: false });
                 onSelectWorktree(project.id, wt.path, wt.branch);
                 if (row.terminal) onAttachTerminal(row.terminal);
@@ -1636,7 +1636,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 className="flex h-6 items-center justify-between gap-1 px-1 rounded-sm hover:bg-white/[0.06] text-[11px] leading-none cursor-pointer transition-colors"
               >
                 <div className="flex items-center gap-1 min-w-0 flex-1">
-                  {row.terminal ? <AgentStateDot state={row.state} size="sm" /> : <Moon className="size-2.5 shrink-0 text-[#808080]" aria-label={t('sidebar.savedSession', 'Saved session')} />}
+                  {row.terminal ? <AgentStateDot state={row.state} size="sm" unread={unread} /> : <Moon className="size-2.5 shrink-0 text-[#808080]" aria-label={t('sidebar.savedSession', 'Saved session')} />}
                   {renderProviderGlyph(row.provider)}
                   <span
                     title={row.title}
@@ -1712,6 +1712,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
+                        if (wm.unread) agentRows.forEach(row => { if (row.terminal) acknowledgeTerminalActivity(row.terminal); });
                         onUpdateWtMeta(wt.path, { unread: !wm.unread });
                       }}
                       title={wm.unread ? 'Mark as read' : 'Mark as unread'}
@@ -1759,38 +1760,10 @@ const ProjectWorkspacesGroup: React.FC<{
                       </span>
                     )}
                     {wm.muted && <BellOff className="w-2.5 h-2.5 text-[#737373] shrink-0" />}
-                    {wt.dirty_count > 0 && (
-                      <span
-                        title={`${wt.dirty_count} uncommitted changes`}
-                        className="text-[10px] px-1 py-0 rounded bg-white/[0.05] text-[#a3a3a3] font-mono"
-                      >
-                        •{wt.dirty_count}
-                      </span>
-                    )}
                   </div>
 
                   {/* Subtle Hover Action Buttons */}
                   <div className="flex items-center gap-0.5 shrink-0">
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onQuickStartCodex(project.id, wt.path, wt.branch);
-                      }}
-                      title="Start Codex CLI in this workspace"
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#9e9e9e] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
-                    >
-                      <OpenAIIcon className="w-3 h-3" />
-                    </button>
-                    <button
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onQuickStartShell(project.id, wt.path, wt.branch);
-                      }}
-                      title="Open Shell tab in this workspace"
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-white/[0.08] text-[#9e9e9e] hover:text-[#f0f0f0] transition-opacity cursor-pointer"
-                    >
-                      <TerminalIcon className="w-3 h-3" />
-                    </button>
                     {isPinned ? (
                       <Pin
                         onClick={(e) => {
@@ -1860,17 +1833,15 @@ const ProjectWorkspacesGroup: React.FC<{
                           {liveAgentCount} agents{savedSessionCount ? ` · ${savedSessionCount} ${t('sidebar.savedShort', 'saved')}` : ''}
                         </span>
                       ) : (
-                        <span className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
-                            {agentRows.slice(0, 4).map((row) => { const badge = agentBadge(row.state, row.terminal?.activity_children ?? []); return (
-                            <span
-                              key={row.id}
-                              className="relative inline-flex size-3.5 shrink-0 items-center justify-center"
-                            >
-                              <span className="opacity-80 grayscale">{renderProviderGlyph(row.provider)}</span>
-                              {badge === 'monitoring' ? <Activity aria-hidden="true" className="absolute -bottom-0.5 -right-1 size-2 text-yellow-500" /> : badge && <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${badge === 'permission' ? 'bg-orange-500' : badge === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}
+                        <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" aria-hidden="true">
+                          {summaryGroups.slice(0, 3).map(group => (
+                            <span key={group.state} className="inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded-sm bg-[#242424]/70 px-1 py-0.5">
+                              <AgentStateDot state={group.state} size="sm" unread={group.agents.some(rowUnread)} />
+                              <span className="flex items-center">{group.icons.map((row, index) => <span key={row.id} className={`inline-flex size-[13px] shrink-0 items-center justify-center ${index ? '-ml-1' : ''}`}>{renderProviderGlyph(row.provider)}</span>)}</span>
+                              {group.agents.length > group.icons.length && <span className="text-[10px] tabular-nums text-[#acacac]/70">+{group.agents.length - group.icons.length}</span>}
                             </span>
-                          ); })}
-                          {agentRows.length > 4 && <span aria-hidden="true" className="relative inline-flex size-3.5 items-center justify-center text-[#808080]">···{overflowBadge && <span data-overflow-agent-badge={overflowBadge} className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${overflowBadge === 'permission' ? 'bg-orange-500' : overflowBadge === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}</span>}
+                          ))}
+                          {summaryGroups.length > 3 && <span className="text-[10px] tabular-nums text-[#acacac]/70">+{summaryGroups.slice(3).reduce((count, group) => count + group.agents.length, 0)}</span>}
                         </span>
                       )}
                       <ChevronDown
@@ -1913,6 +1884,7 @@ const ProjectWorkspacesGroup: React.FC<{
 
                 <button role="menuitem"
                   {...menuTrigger(() => {
+                    if (wm.unread) terminals.filter(term => pathsMatch(term.cwd, targetWt.path)).forEach(acknowledgeTerminalActivity);
                     onUpdateWtMeta(targetWt.path, { unread: !wm.unread });
                     setWtMenu(null);
                   })}
@@ -2434,8 +2406,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   onSelectWorktree,
   onRequestCreateWorktree,
   onQuickCreateWorkspace,
-  onQuickStartCodex,
-  onQuickStartShell,
   onAttachTerminal,
   onRequestResume,
   onDetachTerminal,
@@ -3136,12 +3106,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       if (!resolveTerminalProvider(term, accountsQ.data?.items ?? [])) continue;
       const previous = prev[term.id];
       if (!previous || (previous.state === curState && previous.turn === turn)) continue;
-      const becameAttention = curState === 'permission' || curState === 'failed' || curState === 'unconfirmed' ||
+      const needsInput = curState === 'permission' || curState === 'waiting' || curState === 'blocked';
+      const becameAttention = needsInput || curState === 'failed' || curState === 'unconfirmed' ||
         (curState === 'done' && (previous.turn !== turn || ['working', 'monitoring', 'permission'].includes(previous.state)));
       if (!becameAttention || !term.cwd) continue;
       if (term.id === activeTerminalId && document.visibilityState === 'visible' && document.hasFocus()) continue;
       const mark = readActivityMarks()[terminalActivityKey(term, curState)];
-      if (curState !== 'permission' && (mark?.read || mark?.cleared)) continue;
+      if (!needsInput && (mark?.read || mark?.cleared)) continue;
       const key = normalizePathKey(term.cwd);
       if (!key) continue;
       const curMeta = wtMetaMap[key];
@@ -3742,8 +3713,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     onSelectWorktree={onSelectWorktree}
                     onRequestCreateWorktree={onRequestCreateWorktree}
                     onQuickCreateWorkspace={onQuickCreateWorkspace}
-                    onQuickStartCodex={onQuickStartCodex}
-                    onQuickStartShell={onQuickStartShell}
                     onAttachTerminal={onAttachTerminal}
                     onRequestResume={onRequestResume}
                     onDetachTerminal={onDetachTerminal}

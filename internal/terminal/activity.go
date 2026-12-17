@@ -112,8 +112,8 @@ func (a *activityTracker) recomputeState() (nextState string, changed bool) {
 
 	var target string
 	switch {
-	case a.leadState == "permission":
-		target = "permission"
+	case a.leadState == "permission" || a.leadState == "waiting" || a.leadState == "blocked":
+		target = a.leadState
 	case hasChildWaiting:
 		target = "permission"
 	case a.leadState == "done" && a.leadOutcome == "failure":
@@ -174,7 +174,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	if hasCtrlCOrEsc {
 		a.promptSubmitted = false
 		a.inputBuf = a.inputBuf[:0]
-		if a.state == "working" || a.state == "permission" || a.state == "monitoring" {
+		if a.state == "working" || a.state == "permission" || a.state == "waiting" || a.state == "blocked" || a.state == "monitoring" {
 			// Do not close turnClosed here: if Esc only interrupted a background command or closed
 			// a TUI popup while the agent turn continues, the next PreToolUse/PostToolUse hook
 			// seamlessly restores "working"; if the turn actually ended, trailing Stop preserves "interrupted".
@@ -187,7 +187,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	}
 
 	// Accumulate typed text for instant first-prompt tab title capture (agent tabs only)
-	if a.isAgent && a.capturedTitle == "" && a.state != "permission" {
+	if a.isAgent && a.capturedTitle == "" && a.state != "permission" && a.state != "waiting" && a.state != "blocked" {
 		// Ignore ANSI escape sequences (arrow keys, paste brackets, etc.)
 		if !(len(data) > 1 && data[0] == 0x1b) {
 			for _, b := range data {
@@ -244,7 +244,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 			next, ch := a.recomputeState()
 			return next, ch, newTitle
 		}
-		if a.state == "permission" {
+		if a.state == "permission" || a.state == "waiting" || a.state == "blocked" {
 			a.leadState = "working"
 			a.leadOutcome = ""
 			next, ch := a.recomputeState()
@@ -254,7 +254,7 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 	}
 
 	a.lastKeyAt = now
-	if a.state == "permission" {
+	if a.state == "permission" || a.state == "waiting" || a.state == "blocked" {
 		b := data[0]
 		if b == 'y' || b == 'Y' || b == 'a' || b == 'A' || b == '1' || b == '2' {
 			a.leadState = "working"
@@ -565,7 +565,7 @@ func (a *activityTracker) consumeOSC7501(raw []byte, now time.Time) bool {
 		if !canApply || strings.TrimSpace(body) == "?" || len(body) > 4087 {
 			continue
 		}
-		var repID, repState string
+		var repID, repState, repKind string
 		for _, pair := range strings.Split(body, ":") {
 			eq := strings.IndexByte(pair, '=')
 			if eq <= 0 {
@@ -578,6 +578,8 @@ func (a *activityTracker) consumeOSC7501(raw []byte, now time.Time) bool {
 				repID = v
 			case "state":
 				repState = v
+			case "kind":
+				repKind = v
 			}
 		}
 		if repID != "" || repState == "" {
@@ -589,7 +591,14 @@ func (a *activityTracker) consumeOSC7501(raw []byte, now time.Time) bool {
 			a.leadState = "working"
 			a.leadOutcome = ""
 		case "blocked":
-			a.leadState = "permission"
+			switch repKind {
+			case "permission":
+				a.leadState = "permission"
+			case "question":
+				a.leadState = "waiting"
+			default:
+				a.leadState = "blocked"
+			}
 			a.leadOutcome = ""
 		case "done":
 			a.leadState = "done"

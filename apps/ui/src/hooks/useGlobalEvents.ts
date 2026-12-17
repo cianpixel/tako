@@ -284,7 +284,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 // Check the authoritative current revision first so an answered prompt or
                 // a newer turn can never produce a stale alert on reconnection.
                 if (isRecentReplay && updated?.id && typeof updated.activity_revision === 'number' &&
-                    (updated.activity_state === 'permission' || updated.activity_state === 'failed')) {
+                    (updated.activity_state === 'permission' || updated.activity_state === 'waiting' || updated.activity_state === 'blocked' || updated.activity_state === 'failed')) {
                   void api.listTerminals().then(({ items }) => {
                     if (cancelled) return;
                     const current = items.find(item => item.id === updated.id);

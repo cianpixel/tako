@@ -2337,10 +2337,6 @@ export default function App() {
               onSelectWorktree={selectWorkspace}
               onRequestCreateWorktree={(pid) => setCreateWTProjectId(pid)}
               onQuickCreateWorkspace={handleQuickCreateWorkspace}
-              onQuickStartCodex={(pid, cwd, branch, accId) =>
-                handleNewTerminal(buildAgentLaunchCommand('codex'), accId, false, cwd, pid, branch, undefined, 'Codex')
-              }
-              onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
               onAttachTerminal={(t) => attachTab(t)}
               onRequestResume={(sid, sleepingId) => { setResumeSleepingId(sleepingId ?? null); setResumeSleepingScope(activeP2PHostId || 'local'); setResumeSessionId(sid); }}
               onDetachTerminal={detachTabFromUI}
@@ -2693,19 +2689,6 @@ export default function App() {
             setMobileDrawerOpen(false);
             await handleQuickCreateWorkspace(pid);
           }}
-          onQuickStartCodex={(pid, cwd, branch, accId) =>
-            handleNewTerminal(
-              buildAgentLaunchCommand('codex'),
-              accId,
-              false,
-              cwd,
-              pid,
-              branch,
-              undefined,
-              'Codex',
-            )
-          }
-          onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
           onAttachTerminal={(t) => {
             attachTab(t);
             setMobileDrawerOpen(false);

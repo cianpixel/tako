@@ -488,6 +488,22 @@ func TestAntigravitySubagentPermissionAppearsOnParent(t *testing.T) {
 	}
 }
 
+func TestOSC7501BlockedKinds(t *testing.T) {
+	for _, tc := range []struct{ report, want string }{
+		{"state=blocked", "blocked"},
+		{"state=blocked:kind=question", "waiting"},
+		{"state=blocked:kind=permission", "permission"},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			tr := newActivityTracker("codex", "")
+			state, changed, _, _ := tr.OnOutput([]byte("\x1b]7501;"+tc.report+"\x07"), time.Now())
+			if !changed || state != tc.want {
+				t.Fatalf("got %q (changed=%v), want %q", state, changed, tc.want)
+			}
+		})
+	}
+}
+
 func TestOSC7501YieldsToActiveHooksUntilSilenceFallback(t *testing.T) {
 	tr := newActivityTracker("codex", "codex")
 	t0 := time.Now()

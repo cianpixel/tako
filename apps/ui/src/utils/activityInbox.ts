@@ -51,14 +51,14 @@ export function activityInboxEntries(
     const provider = resolveTerminalProvider(terminal, accounts);
     if (!provider) continue;
     const state = resolveEffectiveAgentState(terminal, now);
-    if (!['permission', 'done', 'failed', 'unconfirmed'].includes(state)) continue;
+    if (!['permission', 'waiting', 'blocked', 'done', 'failed', 'unconfirmed'].includes(state)) continue;
+    const todo = state === 'permission' || state === 'waiting' || state === 'blocked';
     // An indexed session or an idle shell is not evidence of a completed agent turn.
-    if (state !== 'permission' && !terminal.activity_updated_at && !terminal.activity_turn_id) continue;
-    const status: InboxStatus = state === 'permission' ? 'attention' : state as InboxStatus;
+    if (!todo && !terminal.activity_updated_at && !terminal.activity_turn_id) continue;
+    const status: InboxStatus = todo ? 'attention' : state as InboxStatus;
     const timestamp = Date.parse(terminal.activity_updated_at || terminal.last_active_at || terminal.created_at) || 0;
     const key = terminalActivityKey(terminal, state);
     const mark = marks[key];
-    const todo = state === 'permission';
     if (mark?.cleared && !todo) continue;
     const session = terminalActivitySession(terminal, sessions, accounts);
     const notifications = history.filter((item) => item.terminalId === terminal.id &&

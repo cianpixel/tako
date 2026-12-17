@@ -20,7 +20,7 @@ func TestUpdateRestartsDetachedDaemon(t *testing.T) {
 	_ = listener.Close()
 	home := t.TempDir()
 	binary := filepath.Join(home, "tako")
-	if out, err := exec.Command("go", "build", "-o", binary, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-o", binary, "../../cmd/tako").CombinedOutput(); err != nil {
 		t.Fatalf("build: %v: %s", err, out)
 	}
 	t.Setenv("HOME", home)

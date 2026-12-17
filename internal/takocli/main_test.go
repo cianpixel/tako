@@ -16,20 +16,23 @@ import (
 
 // Exercise the actual executable and detached process with an isolated Tako home.
 func TestCLIStartsAndReusesDaemon(t *testing.T) {
-	listener, err := net.Listen("tcp", "127.0.0.1:47821")
-	if err != nil {
-		t.Skip("default daemon port is already in use")
-	}
-	_ = listener.Close()
 	root := t.TempDir()
 	binary := filepath.Join(root, "tako")
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
 	}
-	build := exec.Command("go", "build", "-o", binary, ".")
+	build := exec.Command("go", "build", "-o", binary, "../../cmd/tako")
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("build CLI: %v\n%s", err, out)
 	}
+	if out, err := exec.Command(binary, "--help").CombinedOutput(); err != nil {
+		t.Fatalf("execute built CLI: %v\n%s", err, out)
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:47821")
+	if err != nil {
+		t.Skip("default daemon port is already in use")
+	}
+	_ = listener.Close()
 	home := filepath.Join(root, "home")
 	if err := os.Mkdir(home, 0700); err != nil {
 		t.Fatal(err)
