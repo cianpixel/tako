@@ -3,11 +3,14 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/cianpixel/tako/internal/uiembed"
 )
 
 func TestUIBundleManifestAndAssetServing(t *testing.T) {
@@ -80,10 +83,18 @@ func TestUIBundleManifestAndAssetServing(t *testing.T) {
 
 func TestUIBundleBotMascotsAreImages(t *testing.T) {
 	srv := &Server{}
+	dist, err := uiembed.DistFS()
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"A1", "E1", "M1"} {
 		t.Run(name, func(t *testing.T) {
+			matches, err := fs.Glob(dist, "assets/"+name+"-*.webp")
+			if err != nil || len(matches) != 1 {
+				t.Fatalf("expected bundled mascot %s, found %v: %v", name, matches, err)
+			}
 			out := httptest.NewRecorder()
-			srv.handleUIBundleAsset(out, httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/asset?path=bot-mascots/"+name+".webp", nil))
+			srv.handleUIBundleAsset(out, httptest.NewRequest(http.MethodGet, "/api/v1/ui-bundle/asset?path="+matches[0], nil))
 			if out.Code != http.StatusOK || out.Header().Get("Content-Type") != "image/webp" || !bytes.HasPrefix(out.Body.Bytes(), []byte("RIFF")) {
 				t.Fatalf("invalid mascot asset: status=%d type=%q", out.Code, out.Header().Get("Content-Type"))
 			}
