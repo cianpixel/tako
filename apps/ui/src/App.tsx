@@ -37,6 +37,7 @@ import { loadInspectorBarPosition, type InspectorBarPosition } from './component
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
+import { acknowledgeTerminalActivity, refreshActivityMarks } from './utils/activityMarks';
 import { BrowserPane } from './components/BrowserPane';
 import { PaneGroupStrip } from './components/PaneGroupStrip';
 import { MoveTabMenuItems } from './components/MoveTabMenuItems';
@@ -287,6 +288,7 @@ export default function App() {
   if(p2pState.phase === 'idle' || p2pState.phase === 'failed' || (p2pState.host?.id && p2pState.host.id!==verifiedRemoteHost.current)) verifiedRemoteHost.current=null;
   const isP2PConnected = p2pState.phase === 'connected' || (p2pState.phase === 'reconnecting' && verifiedRemoteHost.current===p2pState.host?.id);
   const activeP2PHostId = isP2PConnected ? p2pState.host?.id ?? null : null;
+  useEffect(() => { notificationStore.switchScope(); void refreshActivityMarks(); }, [activeP2PHostId]);
   const prevP2PHostIdRef = React.useRef<string | null>(null);
   useEffect(() => {
     if (activeP2PHostId && activeP2PHostId !== prevP2PHostIdRef.current) {
@@ -1079,8 +1081,10 @@ export default function App() {
     activeTabIdRef.current = activeTabId;
     if (activeTabId) {
       notificationStore.markReadForTerminal(activeTabId);
+      const active = qc.getQueryData<{ items: TerminalInfo[] }>(['terminals'])?.items.find((item) => item.id === activeTabId);
+      if (active) acknowledgeTerminalActivity(active);
     }
-  }, [activeTabId]);
+  }, [activeTabId, qc]);
 
   useEffect(() => {
     notificationStore.setJumpHandler((n) => {
@@ -2226,6 +2230,7 @@ export default function App() {
               }`}
             />
             <WorkspaceTreePanel
+              activityScope={activeP2PHostId || 'local'}
               activityView={railView === 'activity'}
               onActivityViewChange={(active) => setRailView(active ? 'activity' : 'workspaces')}
               botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); }} />}
@@ -2570,6 +2575,7 @@ export default function App() {
         }
       >
         <WorkspaceTreePanel
+          activityScope={activeP2PHostId || 'local'}
           navigationSection={<div className="flex shrink-0 gap-2 border-b border-white/10 p-2 md:hidden"><button className="rail-button flex-1" onClick={() => { setMobileDrawerOpen(false); setRailView('tasks'); }}>Tasks</button><button className="rail-button flex-1" onClick={() => { setMobileDrawerOpen(false); setRailView('automations'); }}>Automations</button></div>}
           botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); }} />}
           hostPlatform={healthQ.data?.platform}

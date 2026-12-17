@@ -176,6 +176,23 @@ CREATE TABLE IF NOT EXISTS workspace_tasks (
 CREATE INDEX IF NOT EXISTS idx_workspace_tasks_updated ON workspace_tasks(updated_at DESC);
 `,
 	},
+	{
+		version: 5,
+		sql: `
+CREATE TABLE IF NOT EXISTS activity_events (
+    activity_key TEXT PRIMARY KEY,
+    terminal_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    title TEXT NOT NULL,
+    preview TEXT NOT NULL,
+    cwd TEXT NOT NULL,
+    project_id TEXT,
+    occurred_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity_events_time ON activity_events(occurred_at DESC);
+`,
+	},
 }
 
 func Open(dbPath string) (*DB, error) {

@@ -699,6 +699,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
 };
 
 interface WorkspaceTreePanelProps {
+  activityScope?: string;
   navigationSection?: React.ReactNode;
   activityView?: boolean;
   onActivityViewChange?: (active: boolean) => void;
@@ -2252,6 +2253,7 @@ const ProjectWorkspacesGroup: React.FC<{
 };
 
 export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
+  activityScope = 'local',
   navigationSection,
   activityView,
   onActivityViewChange,
@@ -2279,6 +2281,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const { t } = useTranslation();
   const visibleDocument=useDocumentVisible();
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts,enabled:visibleDocument,staleTime:30_000,refetchOnWindowFocus:true });
+  const activityHistoryQ = useQuery({ queryKey: ['activity-history', activityScope], queryFn: api.getActivityHistory, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
   const allSessionsQ = useQuery({
     ...useSessionListOptions(),
   });
@@ -2991,7 +2994,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
   const accounts = accountsQ.data?.items ?? [];
 
-  if (agentsViewActive) return <ActivityInbox terminals={terminals} accounts={accounts} sessions={allSessions} onAttachTerminal={onAttachTerminal} />;
+  if (agentsViewActive) return <ActivityInbox terminals={terminals} accounts={accounts} sessions={allSessions} hostHistory={activityHistoryQ.data?.items} historyUnavailable={activityHistoryQ.isError} onRetryHistory={() => void activityHistoryQ.refetch()} onAttachTerminal={onAttachTerminal} />;
 
   return (
     <div

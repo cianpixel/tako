@@ -36,6 +36,61 @@ func (s *Server) handleListSettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) handleActivityMarks(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		value, found, err := s.DB.GetSetting("activity_marks")
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "ACTIVITY_MARKS_READ_FAILED", err.Error())
+			return
+		}
+		if !found {
+			value = json.RawMessage(`{}`)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"marks": value})
+		return
+	}
+	var patch map[string]map[string]json.RawMessage
+	if err := json.NewDecoder(io.LimitReader(r.Body, maxSettingPayloadBytes)).Decode(&patch); err != nil || patch == nil || len(patch) > 1000 {
+		writeErr(w, http.StatusBadRequest, "INVALID_ACTIVITY_MARKS", "Invalid activity marks")
+		return
+	}
+	for key, mark := range patch {
+		if len(key) == 0 || len(key) > 512 || len(mark) == 0 || len(mark) > 2 {
+			writeErr(w, http.StatusBadRequest, "INVALID_ACTIVITY_MARKS", "Invalid activity mark")
+			return
+		}
+		for name, raw := range mark {
+			if name != "read" && name != "cleared" {
+				writeErr(w, http.StatusBadRequest, "INVALID_ACTIVITY_MARKS", "Invalid activity mark field")
+				return
+			}
+			if string(raw) != "true" && string(raw) != "false" {
+				writeErr(w, http.StatusBadRequest, "INVALID_ACTIVITY_MARKS", "Activity marks must be boolean")
+				return
+			}
+		}
+	}
+	raw, _ := json.Marshal(patch)
+	value, err := s.DB.MergeActivityMarks(raw)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "ACTIVITY_MARKS_WRITE_FAILED", err.Error())
+		return
+	}
+	if s.Events != nil {
+		s.Events.Publish("activity.marks.updated", nil)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"marks": value})
+}
+
+func (s *Server) handleActivityHistory(w http.ResponseWriter, r *http.Request) {
+	items, err := s.DB.ListActivityEvents()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "ACTIVITY_HISTORY_READ_FAILED", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 func (s *Server) handlePutSetting(w http.ResponseWriter, r *http.Request) {
 	key := strings.TrimSpace(r.PathValue("key"))
 	if !isValidSettingKey(key) {

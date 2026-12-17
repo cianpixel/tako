@@ -1,6 +1,8 @@
 import { api, type TerminalInfo } from '../api/client';
 import { loadSettings, NotificationSettings, NotificationSoundPreset } from './settings';
 import { normalizePathKey } from './workspaceNames';
+import { terminalActivityKey } from './activityInbox';
+import { p2pSession } from '../p2p/p2pSession';
 
 function isWorkspaceMuted(cwd?: string): boolean {
   if (!cwd || typeof localStorage === 'undefined') return false;
@@ -15,7 +17,7 @@ function isWorkspaceMuted(cwd?: string): boolean {
   }
 }
 
-export type NotificationKind = 'done' | 'needs_input' | 'failed' | 'info';
+export type NotificationKind = 'done' | 'needs_input' | 'failed' | 'unconfirmed' | 'info';
 
 export interface TakoNotification {
   id: string;
@@ -26,6 +28,8 @@ export interface TakoNotification {
   cwd?: string;
   projectId?: string;
   terminalId?: string;
+  provider?: 'codex' | 'antigravity';
+  activityKey?: string;
   createdAt: number;
   read: boolean;
 }
@@ -37,7 +41,7 @@ export interface NotificationSnapshot {
 
 type JumpHandler = (n: TakoNotification) => void;
 
-const MAX_HISTORY = 50;
+const MAX_HISTORY = 500;
 const DEDUPE_COOLDOWN_MS = 2500;
 const HISTORY_STORAGE_KEY = 'tako_notifications_history_v1';
 
@@ -183,9 +187,13 @@ export async function requestDesktopNotificationPermission(): Promise<Notificati
   }
 }
 
-function loadInitialHistory(): TakoNotification[] {
+function historyScope(): string { return p2pSession.getState().host?.id || 'local'; }
+function historyKey(scope: string): string { return scope === 'local' ? HISTORY_STORAGE_KEY : `${HISTORY_STORAGE_KEY}:host:${encodeURIComponent(scope)}`; }
+
+function loadInitialHistory(scope = historyScope()): TakoNotification[] {
   try {
-    const raw = localStorage.getItem(HISTORY_STORAGE_KEY) ?? sessionStorage.getItem(HISTORY_STORAGE_KEY);
+    const key = historyKey(scope);
+    const raw = localStorage.getItem(key) ?? sessionStorage.getItem(key);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -195,18 +203,19 @@ function loadInitialHistory(): TakoNotification[] {
   }
 }
 
-function persistHistory(items: TakoNotification[]): void {
+function persistHistory(items: TakoNotification[], scope: string): void {
   try {
     const serialized = JSON.stringify(items.slice(0, MAX_HISTORY));
-    localStorage.setItem(HISTORY_STORAGE_KEY, serialized);
-    sessionStorage.setItem(HISTORY_STORAGE_KEY, serialized);
+    localStorage.setItem(historyKey(scope), serialized);
+    sessionStorage.setItem(historyKey(scope), serialized);
   } catch {
     // ignore storage quota errors
   }
 }
 
 class NotificationStore {
-  private history: TakoNotification[] = loadInitialHistory();
+  private currentScope = historyScope();
+  private history: TakoNotification[] = loadInitialHistory(this.currentScope);
   private listeners = new Set<() => void>();
   private dedupeMap = new Map<string, number>();
   private jumpHandler: JumpHandler | null = null;
@@ -215,6 +224,12 @@ class NotificationStore {
   constructor() {
     this.snapshot = this.buildSnapshot();
     if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (event) => {
+        if (event.key !== historyKey(this.currentScope)) return;
+        this.history = loadInitialHistory(this.currentScope);
+        this.snapshot = this.buildSnapshot();
+        for (const listener of this.listeners) listener();
+      });
       window.addEventListener('tako:native-notification-click', (ev) => {
         const id = (ev as CustomEvent<{ id?: string }>).detail?.id;
         if (id) {
@@ -237,7 +252,7 @@ class NotificationStore {
 
   private emit(): void {
     this.snapshot = this.buildSnapshot();
-    persistHistory(this.history);
+    persistHistory(this.history, this.currentScope);
     for (const fn of this.listeners) {
       fn();
     }
@@ -253,6 +268,15 @@ class NotificationStore {
   getSnapshot = (): NotificationSnapshot => {
     return this.snapshot;
   };
+
+  switchScope(): void {
+    const next = historyScope();
+    if (next === this.currentScope) return;
+    this.currentScope = next;
+    this.history = loadInitialHistory(next);
+    this.snapshot = this.buildSnapshot();
+    for (const listener of this.listeners) listener();
+  }
 
   setJumpHandler(handler: JumpHandler | null): void {
     this.jumpHandler = handler;
@@ -345,6 +369,8 @@ class NotificationStore {
       cwd?: string;
       projectId?: string;
       terminalId?: string;
+      provider?: 'codex' | 'antigravity';
+      activityKey?: string;
       dedupeKey?: string;
       completedTurnId?: string;
       forceDeliver?: boolean;
@@ -352,6 +378,7 @@ class NotificationStore {
     opts?: {
       isViewingTarget?: boolean;
       settingsOverride?: NotificationSettings;
+      alertEnabled?: boolean;
     },
   ): TakoNotification | null {
     const cfg = opts?.settingsOverride ?? loadSettings().notifications;
@@ -388,15 +415,17 @@ class NotificationStore {
       cwd: input.cwd,
       projectId: input.projectId,
       terminalId: input.terminalId,
+      provider: input.provider,
+      activityKey: input.activityKey,
       createdAt: Date.now(),
-      read: suppressAlert,
+      read: isFocusedOnTarget,
     };
 
     this.history = [item, ...this.history].slice(0, MAX_HISTORY);
     this.emit();
 
     // Notification preferences control alerts; Activity still records the agent's outcome.
-    if (!cfg.enabled && !input.forceDeliver) return item;
+    if ((!cfg.enabled || opts?.alertEnabled === false) && !input.forceDeliver) return item;
 
     // Play custom synthesized sound only when a non-system preset is selected
     const useCustomWebAudio = cfg.sound !== 'none' && cfg.sound !== 'system' && cfg.soundVolume > 0;
@@ -461,7 +490,7 @@ class NotificationStore {
   }
 
   handleTurnCompleted(term: TerminalInfo, activeTerminalId: string | null): void {
-    if (!term.activity_turn_id || !loadSettings().notifications.agentTaskComplete || isWorkspaceMuted(term.cwd)) return;
+    if (!term.activity_turn_id) return;
     const agent = /\bagy\b|antigravity/i.test(`${term.title} ${term.command ?? ''}`) ? 'Antigravity' : 'Codex';
     const workspace = term.cwd?.split(/[\\/]/).filter(Boolean).pop() || term.title || 'Workspace';
     const reply = (term.last_preview || '').replace(/\s+/g, ' ').trim();
@@ -473,9 +502,11 @@ class NotificationStore {
       cwd: term.cwd,
       projectId: term.project_id ?? undefined,
       terminalId: term.id,
+      provider: agent === 'Antigravity' ? 'antigravity' : 'codex',
+      activityKey: terminalActivityKey(term, 'done'),
       completedTurnId: term.activity_turn_id,
       dedupeKey: `${term.id}:done:${term.activity_turn_id}`,
-    }, { isViewingTarget: activeTerminalId === term.id });
+    }, { isViewingTarget: activeTerminalId === term.id, alertEnabled: loadSettings().notifications.agentTaskComplete && !isWorkspaceMuted(term.cwd) });
   }
 
   /**
@@ -490,8 +521,6 @@ class NotificationStore {
   ): void {
     if (!prev) return;
     const cfg = loadSettings().notifications;
-    if (!cfg.enabled) return;
-    if (isWorkspaceMuted(next.cwd)) return;
 
     // Only emit agent alerts for actual AI agent terminals (skip plain PowerShell/cmd tabs)
     const isAgentTerm =
@@ -522,7 +551,7 @@ class NotificationStore {
     const projectId = next.project_id ?? undefined;
 
     // 1. Approval / permission required
-    if (nextState === 'permission' && prevState !== 'permission' && cfg.agentNeedsInput) {
+    if (nextState === 'permission' && prevState !== 'permission') {
       this.notify(
         {
           kind: 'needs_input',
@@ -532,15 +561,17 @@ class NotificationStore {
           cwd: next.cwd,
           projectId,
           terminalId: next.id,
+          provider: isAgy ? 'antigravity' : 'codex',
+          activityKey: terminalActivityKey(next, 'permission'),
           dedupeKey: `${next.id}:permission`,
         },
-        { isViewingTarget },
+        { isViewingTarget, alertEnabled: cfg.agentNeedsInput && !isWorkspaceMuted(next.cwd) },
       );
       return;
     }
 
     // 2. Authoritative agent turn failure (Orca rollout / hook verdict)
-    if (nextState === 'failed' && prevState !== 'failed' && cfg.agentFailed) {
+    if (nextState === 'failed' && prevState !== 'failed') {
       this.notify(
         {
           kind: 'failed',
@@ -550,9 +581,11 @@ class NotificationStore {
           cwd: next.cwd,
           projectId,
           terminalId: next.id,
+          provider: isAgy ? 'antigravity' : 'codex',
+          activityKey: terminalActivityKey(next, 'failed'),
           dedupeKey: `${next.id}:turn-failed:${next.activity_turn_id || next.activity_revision || ''}`,
         },
-        { isViewingTarget },
+        { isViewingTarget, alertEnabled: cfg.agentFailed && !isWorkspaceMuted(next.cwd) },
       );
       return;
     }

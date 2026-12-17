@@ -11,6 +11,7 @@ export interface InboxEntry {
   title: string;
   preview: string;
   workspace: string;
+  searchText?: string;
   provider?: string;
   timestamp: number;
   read: boolean;
@@ -18,6 +19,20 @@ export interface InboxEntry {
   terminal?: TerminalInfo;
   notificationIds: string[];
   notification?: TakoNotification;
+}
+
+export function terminalActivityKey(terminal: TerminalInfo, state: string): string {
+  const timestamp = Date.parse(terminal.activity_updated_at || terminal.last_active_at || terminal.created_at) || 0;
+  return `terminal:${terminal.id}:${terminal.activity_turn_id || timestamp}:${state}`;
+}
+
+export function mergeActivityHistory(local: readonly TakoNotification[], host: readonly TakoNotification[]): TakoNotification[] {
+  const byIdentity = new Map<string, TakoNotification>();
+  for (const entry of [...local, ...host]) {
+    const key = entry.activityKey || `notification:${entry.id}`;
+    if (!byIdentity.has(key)) byIdentity.set(key, entry);
+  }
+  return [...byIdentity.values()].sort((a, b) => b.createdAt - a.createdAt);
 }
 
 /** Activity is an inbox of current asks and outcomes, never a session-history browser. */
@@ -40,7 +55,7 @@ export function activityInboxEntries(
     if (state !== 'permission' && !terminal.activity_updated_at && !terminal.activity_turn_id) continue;
     const status: InboxStatus = state === 'permission' ? 'attention' : state as InboxStatus;
     const timestamp = Date.parse(terminal.activity_updated_at || terminal.last_active_at || terminal.created_at) || 0;
-    const key = `terminal:${terminal.id}:${terminal.activity_turn_id || timestamp}:${state}`;
+    const key = terminalActivityKey(terminal, state);
     const mark = marks[key];
     const todo = state === 'permission';
     if (mark?.cleared && !todo) continue;
@@ -51,8 +66,9 @@ export function activityInboxEntries(
     entries.push({ key, status, timestamp, todo, terminal, provider,
       title: session?.title || terminal.title,
       preview: terminal.last_preview || notification?.body || session?.latest_preview || '',
+      searchText: [session?.first_prompt, session?.latest_user_prompt, session?.raw_cwd, terminal.cwd, terminal.title, provider].filter(Boolean).join(' '),
       workspace: session?.project_name || terminal.cwd.split(/[\\/]/).filter(Boolean).pop() || 'Workspace',
-      read: !todo && (mark?.read ?? notification?.read ?? true),
+      read: !todo && (mark?.read ?? notification?.read ?? false),
       notificationIds: notifications.map((item) => item.id), notification });
   }
   // Notifications survive a closed PTY. Live PTYs above supply their current turn instead of stale events.
@@ -62,13 +78,16 @@ export function activityInboxEntries(
     const identity = item.terminalId || item.id;
     if (seen.has(identity)) continue;
     seen.add(identity);
-    const key = `notification:${item.id}`;
+    const key = item.activityKey || `notification:${item.id}`;
     if (marks[key]?.cleared) continue;
     entries.push({ key, status: item.kind === 'needs_input' ? 'attention' : item.kind,
-      title: item.title, preview: item.body, timestamp: item.createdAt,
+      title: item.title, preview: item.body, timestamp: item.createdAt, provider: item.provider,
+      searchText: [item.cwd, item.provider].filter(Boolean).join(' '),
       workspace: item.workspaceName || item.cwd?.split(/[\\/]/).filter(Boolean).pop() || 'Workspace',
       read: marks[key]?.read ?? item.read, todo: false,
-      notificationIds: [item.id], notification: item });
+      notificationIds: item.terminalId
+        ? history.filter((related) => related.terminalId === item.terminalId && related.kind !== 'info').map((related) => related.id)
+        : [item.id], notification: item });
   }
   return entries.sort((a, b) => Number(a.read) - Number(b.read) || b.timestamp - a.timestamp || a.key.localeCompare(b.key));
 }

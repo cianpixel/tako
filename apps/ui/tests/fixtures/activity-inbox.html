@@ -4,12 +4,13 @@
 import React from 'react';
 import {createRoot} from 'react-dom/client';
 import {ActivityInbox} from '/src/components/ActivityInbox.tsx';
-import {activityInboxEntries} from '/src/utils/activityInbox.ts';
+import {activityInboxEntries, mergeActivityHistory} from '/src/utils/activityInbox.ts';
 import {notificationStore} from '/src/utils/notifications.ts';
+import {acknowledgeTerminalActivity, readActivityMarks, refreshActivityMarks, writeActivityMarks} from '/src/utils/activityMarks.ts';
 import '/src/index.css';
 localStorage.setItem('tako_settings_v1', JSON.stringify({language:'en'}));
 const root=createRoot(document.getElementById('root'));
-const state=window.inboxFixture={opened:[],terminals:[],accounts:[],sessions:[],notificationStore,activityInboxEntries};
-state.render=()=>root.render(React.createElement(ActivityInbox,{terminals:state.terminals,accounts:state.accounts,sessions:state.sessions,onAttachTerminal:terminal=>state.opened.push(terminal.id)}));
+const state=window.inboxFixture={opened:[],terminals:[],accounts:[],sessions:[],hostHistory:[],notificationStore,activityInboxEntries,mergeActivityHistory,acknowledgeTerminalActivity,readActivityMarks,refreshActivityMarks,writeActivityMarks};
+state.render=()=>root.render(React.createElement(ActivityInbox,{terminals:state.terminals,accounts:state.accounts,sessions:state.sessions,hostHistory:state.hostHistory,onAttachTerminal:terminal=>state.opened.push(terminal.id)}));
 state.render();
 </script></body></html>

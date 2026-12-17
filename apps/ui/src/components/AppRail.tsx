@@ -28,7 +28,8 @@ import { AppRailMenu } from './AppRailMenu';
 import { api, type Account, type TerminalInfo } from '../api/client';
 import type { SettingsTabId } from './SettingsModal';
 import { notificationStore } from '../utils/notifications';
-import { activityInboxEntries, type InboxMark } from '../utils/activityInbox';
+import { activityInboxEntries, mergeActivityHistory } from '../utils/activityInbox';
+import { activityMarksStorageKey, readActivityMarks, refreshActivityMarks } from '../utils/activityMarks';
 import { useAppRailAutoHide } from '../hooks/useAppRailAutoHide';
 import { RetainedOverlay, MenuSub, MenuSubTrigger, MenuSubContent } from './overlays/RadixOverlays';
 import { useDocumentVisible } from '../hooks/useDocumentVisible';
@@ -103,6 +104,7 @@ export function AppRail({
     staleTime: 30000,
     refetchOnWindowFocus: true,
   });
+  const activityHistory = useQuery({ queryKey: ['activity-history', scope || 'local'], queryFn: api.getActivityHistory, enabled: visible, staleTime: 30_000, refetchOnWindowFocus: true });
   const notifications = useSyncExternalStore(
     notificationStore.subscribe,
     notificationStore.getSnapshot
@@ -137,9 +139,10 @@ export function AppRail({
     window.addEventListener('tako:activity-inbox-marks', refresh);
     const storage = (event: StorageEvent) => {
       if (event.key === preferenceKey) setPrefs(preferences());
-      else if (event.key === 'tako_activity_inbox_marks_v1') refresh();
+      else if (event.key === activityMarksStorageKey()) refresh();
     };
     window.addEventListener('storage', storage);
+    void refreshActivityMarks();
     return () => {
       clearInterval(timer);
       window.removeEventListener('tako:activity-inbox-marks', refresh);
@@ -154,18 +157,13 @@ export function AppRail({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
-  let marks: Record<string, InboxMark> = {};
-  try {
-    marks = JSON.parse(localStorage.getItem('tako_activity_inbox_marks_v1') || '{}') ?? {};
-  } catch {
-    /* Ignore invalid saved marks. */
-  }
+  const marks = readActivityMarks();
   void activityTick;
   const attention = activityInboxEntries(
     terminals,
     accounts,
     [],
-    notifications.history,
+    mergeActivityHistory(notifications.history, activityHistory.data?.items ?? []),
     marks
   ).some((entry) => entry.todo || !entry.read);
   const shown = destinations.filter(({ id }) => prefs[id]);

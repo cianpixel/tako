@@ -723,6 +723,10 @@ export const api = {
     }),
 
   listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
+  getActivityHistory: () => request<{ items: import('../utils/notifications').TakoNotification[] }>('/api/v1/activity/history'),
+  getActivityMarks: () => request<{ marks: Record<string, { read?: boolean; cleared?: boolean }> }>('/api/v1/activity/marks'),
+  patchActivityMarks: (marks: Record<string, { read?: boolean; cleared?: boolean }>) =>
+    request<{ marks: Record<string, { read?: boolean; cleared?: boolean }> }>('/api/v1/activity/marks', { method: 'PATCH', body: JSON.stringify(marks) }),
   codexHistorySharing: () => request<{ enabled: boolean }>('/api/v1/accounts/codex/history-sharing'),
   setCodexHistorySharing: (enabled: boolean) => request<{ enabled: boolean }>('/api/v1/accounts/codex/history-sharing', {
     method: 'PUT', body: JSON.stringify({ enabled }),

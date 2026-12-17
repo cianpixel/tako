@@ -72,6 +72,21 @@ func (d *DB) SetSetting(key string, value json.RawMessage) error {
 	return err
 }
 
+// MergeActivityMarks applies independent row updates atomically across clients.
+func (d *DB) MergeActivityMarks(patch json.RawMessage) (json.RawMessage, error) {
+	if d == nil || d.SQL == nil {
+		return nil, fmt.Errorf("settings database unavailable")
+	}
+	_, err := d.SQL.Exec(`INSERT INTO settings(key,value_json,updated_at) VALUES('activity_marks',?,?)
+		ON CONFLICT(key) DO UPDATE SET value_json=json_patch(settings.value_json,excluded.value_json), updated_at=excluded.updated_at`,
+		string(patch), time.Now().UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	value, _, err := d.GetSetting("activity_marks")
+	return value, err
+}
+
 // SetSettingsBatch upserts multiple settings atomically. When onlyIfMissing is true,
 // existing keys in SQLite are preserved (used for one-time client localStorage migration).
 func (d *DB) SetSettingsBatch(entries map[string]json.RawMessage, onlyIfMissing bool) (int, error) {

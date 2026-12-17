@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useQueryClient, type InvalidateQueryFilters, type InvalidateOptions } from '@tanstack/react-query';
 import { api, GitStatusResponse, SessionSummary, TerminalInfo } from '../api/client';
 import { notificationStore } from '../utils/notifications';
+import { acknowledgeTerminalActivity, refreshActivityMarks } from '../utils/activityMarks';
 import { pullSyncedPrefs } from '../utils/syncedPrefs';
 import { pathsMatch } from '../utils/workspaceNames';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
@@ -216,6 +217,9 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 void invalidate({ queryKey: ['launcher-account'] });
                 void invalidate({ queryKey: ['remote-network'] });
                 break;
+              case 'activity.marks.updated':
+                void refreshActivityMarks();
+                break;
               case 'task.updated':
                 void invalidate({ queryKey: ['workspace-tasks'] });
                 break;
@@ -238,6 +242,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 break;
               }
               case 'terminal.turn_completed': {
+                scheduleInvalidate('activity-history', ['activity-history'], 300);
                 const ended = msg.payload as TerminalInfo;
                 if (!msg.replay && isFreshLiveEvent && ended?.activity_turn_id) {
                   // A newer prompt may have started while this event was in flight.
@@ -250,6 +255,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                         ?.items.find((item) => item.id === ended.id);
                       if ((cached?.activity_revision ?? 0) > (ended.activity_revision ?? 0)) return;
                       notificationStore.handleTurnCompleted(current, getActiveIdRef.current?.() ?? null);
+                      if (getActiveIdRef.current?.() === current.id && document.visibilityState === 'visible' && document.hasFocus()) acknowledgeTerminalActivity(current);
                     }
                   }).catch(() => {});
                 }
@@ -258,6 +264,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'terminal.activity':
               case 'terminal.updated': {
                 const updated = msg.payload as TerminalInfo | undefined;
+                if (msg.type === 'terminal.activity') scheduleInvalidate('activity-history', ['activity-history'], 300);
                 if (updated && updated.id) {
                   let patched = false;
                   let prevTerm: TerminalInfo | undefined;
@@ -281,6 +288,7 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                       getActiveIdRef.current?.() ?? null,
                       findSessionContext(mergedTerm),
                     );
+                    if (getActiveIdRef.current?.() === mergedTerm.id && document.visibilityState === 'visible' && document.hasFocus()) acknowledgeTerminalActivity(mergedTerm);
                     if (prevTerm.activity_state !== mergedTerm.activity_state) {
                       scheduleInvalidate('sessions', ['sessions'], 600);
                     }

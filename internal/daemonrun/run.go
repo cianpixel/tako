@@ -139,6 +139,11 @@ func Run(opts Options) error {
 		}
 	}()
 	trmMgr := terminal.NewManager(db.SQL, func(evType string, payload any) {
+		if info, ok := payload.(terminal.Info); ok {
+			if err := db.RecordTerminalActivity(evType, info); err != nil {
+				log.Printf("[activity] could not save event: %v", err)
+			}
+		}
 		events.Publish(evType, payload)
 		if evType == "terminal.turn_completed" {
 			select {
