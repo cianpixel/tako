@@ -210,7 +210,31 @@ func Open(dbPath string) (*DB, error) {
 		sqlDB.Close()
 		return nil, err
 	}
+	if err := db.ensureIndependentSchemas(); err != nil {
+		sqlDB.Close()
+		return nil, err
+	}
 	return db, nil
+}
+
+// Some existing installations have migration versions from a different schema
+// lineage. The two independent feature tables use idempotent CREATE statements,
+// so ensure them even when a higher version number would skip their migrations.
+func (d *DB) ensureIndependentSchemas() error {
+	tx, err := d.SQL.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, m := range migrations {
+		if m.version != 4 && m.version != 5 {
+			continue
+		}
+		if _, err := tx.Exec(m.sql); err != nil {
+			return fmt.Errorf("ensure schema v%d: %w", m.version, err)
+		}
+	}
+	return tx.Commit()
 }
 
 func (d *DB) Close() error {
