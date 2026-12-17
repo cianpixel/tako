@@ -402,7 +402,7 @@ type WorktreeUIMetaMap = Record<string, WorktreeUIMeta>;
 const PROJECT_META_KEY = 'tako_project_ui_meta_v1';
 const WORKTREE_META_KEY = 'tako_worktree_ui_meta_v1';
 
-function loadProjectMetaMap(): ProjectUIMetaMap {
+export function loadProjectMetaMap(): ProjectUIMetaMap {
   try {
     const raw = localStorage.getItem(PROJECT_META_KEY);
     return raw ? JSON.parse(raw) : {};
@@ -504,7 +504,7 @@ function getRepoBadgeStyle(name: string): { bg: string; fg: string } {
   return TAKO_REPO_BADGE_PALETTE[Math.abs(hash) % TAKO_REPO_BADGE_PALETTE.length];
 }
 
-function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '', customIcon?: string) {
+export function renderProjectIcon(iconKey: ProjectIconKey | undefined, active: boolean, projectName = '', customIcon?: string) {
   const cls = `size-4 shrink-0 ${active ? 'text-[#f0f0f0]' : 'text-[#acacac]'}`;
   if (customIcon) {
     if (/^data:image\/(png|jpeg|webp|gif);base64,[a-zA-Z0-9+/=]+$/.test(customIcon)) return <img src={customIcon} alt="" className="size-4 shrink-0 rounded-sm object-contain" />;

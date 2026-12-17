@@ -166,7 +166,7 @@ interface QuickActionsConfig {
 }
 
 const DEFAULT_QUICK_CONFIG: QuickActionsConfig = {
-  order: QUICK_ACTION_DEFS.map((d) => d.id),
+  order: ['terminal', 'powershell', 'cmd', 'gitbash', 'browser', 'markdown', 'chat', 'remote', 'history', 'accounts'],
   hidden: [],
   shortcuts: {},
 };
@@ -424,7 +424,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [recordingShortcutId]);
 
-  const sessionsQ = useQuery(useSessionListOptions({project_id:activeProjectId}));
+  const sessionsQ = useQuery(useSessionListOptions({project_id:activeProjectId}, Boolean(query.trim())));
 
   useEffect(() => {
     searchInputRef.current?.focus();
@@ -543,6 +543,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
   const hiddenQuickActions = quickConfig.order.filter((id) => supportsQuickAction(id) && quickConfig.hidden.includes(id));
 
   const trimmedQuery = query.trim().toLowerCase();
+  const matchingQuickActions = trimmedQuery ? quickConfig.order.filter(id => supportsQuickAction(id) && (t(QUICK_ACTION_MAP[id].labelKey, QUICK_ACTION_MAP[id].defaultLabel).toLowerCase().includes(trimmedQuery) || QUICK_ACTION_MAP[id].defaultLabel.toLowerCase().includes(trimmedQuery))) : [];
 
   const matchedTabs = useMemo(() => {
     if (!trimmedQuery) return [];
@@ -601,7 +602,7 @@ export const TabLauncherMenu: React.FC<Props> = ({
   }, [activeAgent, modelQuery]);
 
   const isNarrowViewport = window.innerWidth < 640;
-  const mainWidth = isNarrowViewport ? Math.min(340, window.innerWidth - 16) : 248;
+  const mainWidth = isNarrowViewport ? Math.min(340, window.innerWidth - 16) : 288;
   const subWidth = isNarrowViewport
     ? Math.min(360, window.innerWidth - 16)
     : submenu?.kind === 'customize'
@@ -639,6 +640,8 @@ export const TabLauncherMenu: React.FC<Props> = ({
                 } else if (matchedSessions.length > 0) {
                   onClose();
                   onResumeSession(matchedSessions[0].id);
+                } else if (matchingQuickActions.length > 0) {
+                  runQuickAction(matchingQuickActions[0]);
                 }
               }
             }}
@@ -649,10 +652,19 @@ export const TabLauncherMenu: React.FC<Props> = ({
 
         <div className="-mx-[5px] my-[5px] h-px bg-white/10" />
 
+        {matchingQuickActions.length > 0 && <div className="space-y-0.5 pb-1">{matchingQuickActions.map(id => <button key={id} type="button" onClick={() => runQuickAction(id)} className="flex min-h-7 w-full items-center gap-2 rounded-md px-2 text-left text-xs text-[#e5e5e5] hover:bg-white/14">{renderQuickActionIcon(id, 'size-4')}<span>{t(QUICK_ACTION_MAP[id].labelKey, QUICK_ACTION_MAP[id].defaultLabel)}</span></button>)}</div>}
+
         {/* Quick Action Icon Row */}
         <div className="flex items-center gap-0.5">
-          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto no-scrollbar">
-            {visibleQuickActions.filter((id) => !['chat','browser','markdown'].includes(id)).map((id) => {
+          <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto no-scrollbar" role="toolbar" aria-label="Create tab" onKeyDown={(event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'));
+            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            if (index < 0 || buttons.length === 0) return;
+            event.preventDefault();
+            buttons[(index + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length].focus();
+          }}>
+            {visibleQuickActions.map((id) => {
               const def = QUICK_ACTION_MAP[id];
               return (
                 <TakoTooltip
@@ -668,9 +680,9 @@ export const TabLauncherMenu: React.FC<Props> = ({
                     type="button"
                     aria-label={t(def.defaultLabel === 'New Chat' ? 'launcher.newChat' : def.labelKey, def.defaultLabel)}
                     onClick={() => runQuickAction(id)}
-                    className="flex h-[26px] w-[31px] shrink-0 items-center justify-center rounded-[6px] hover:bg-white/14 transition-colors cursor-pointer"
+                    className="flex h-7 w-9 shrink-0 items-center justify-center rounded-[7px] text-[#acacac] hover:bg-white/14 focus-visible:bg-white/14 focus-visible:outline-none transition-colors cursor-pointer"
                   >
-                    {renderQuickActionIcon(id, 'size-[14px]')}
+                    {renderQuickActionIcon(id, 'size-4')}
                   </button>
                 </TakoTooltip>
               );
@@ -703,9 +715,6 @@ export const TabLauncherMenu: React.FC<Props> = ({
 
         <div className="-mx-[5px] my-[5px] h-px bg-white/10" />
 
-        <div className="space-y-0.5 py-0.5">
-          {visibleQuickActions.filter((id) => ['chat','browser','markdown'].includes(id) && (!trimmedQuery || QUICK_ACTION_MAP[id].defaultLabel.toLowerCase().includes(trimmedQuery))).map((id) => <button key={id} type="button" onClick={() => runQuickAction(id)} className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-[#e5e5e5] hover:bg-white/14 cursor-pointer">{renderQuickActionIcon(id,'size-4')}<span>{t(QUICK_ACTION_MAP[id].labelKey,QUICK_ACTION_MAP[id].defaultLabel)}</span></button>)}
-        </div>
         {/* Search Results (when user types a query) */}
         {trimmedQuery && (matchedTabs.length > 0 || matchedSessions.length > 0) && (
           <div className="p-1 border-b border-white/[0.08] space-y-1 max-h-44 overflow-y-auto">

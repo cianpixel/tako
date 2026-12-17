@@ -1,0 +1,9 @@
+<!doctype html><html><body style="margin:0;background:#222"><div id="root"></div>
+<script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
+import {TabLauncherMenu} from '/src/components/TabLauncherMenu.tsx';import {api} from '/src/api/client.ts';import '/src/index.css';
+localStorage.setItem('tako_settings_v1',JSON.stringify({language:'en'}));localStorage.removeItem('tako_plus_menu_actions_v1');
+api.listSettings=async()=>({items:{}});api.listSessions=async()=>({items:[]});api.listAccounts=async()=>({items:[]});api.getSetting=async()=>({value:null});api.putSetting=async()=>({});
+window.launcherTest={actions:[]};const action=name=>()=>window.launcherTest.actions.push(name);
+createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client:new QueryClient({defaultOptions:{queries:{retry:false}}})},React.createElement(TabLauncherMenu,{anchorPos:{top:40,left:40},hostPlatform:'windows',workspaceTabs:[],codexAccounts:[],onClose:()=>{},onSelectTab:action('select'),onResumeSession:action('resume'),onLaunchTerminal:action('terminal'),onOpenRightPanel:action('panel'),onOpenSettings:action('settings'),onNewChat:action('chat'),onNewBrowser:action('browser'),onNewMarkdown:action('markdown')})));
+</script></body></html>

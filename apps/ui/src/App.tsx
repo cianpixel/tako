@@ -60,6 +60,20 @@ const FolderPickerModal=lazy(loadFolderPickerModal);
 const SettingsModal=lazy(loadSettingsModal);
 const RailMobilePage=lazy(() => import('./components/RailMobilePage').then((module) => ({default:module.RailMobilePage})));
 const TabLauncherMenu=lazy(loadTabLauncherMenu);
+type LauncherPosition = { top: number; left: number };
+function createLauncherState() {
+  let position: LauncherPosition | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => position,
+    subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+    set: (next: LauncherPosition | null) => { position = next; listeners.forEach((listener) => listener()); },
+  };
+}
+function LauncherStateView({ state, children }: { state: ReturnType<typeof createLauncherState>; children: (position: LauncherPosition | null) => React.ReactNode }) {
+  const position = React.useSyncExternalStore(state.subscribe, state.get, state.get);
+  return <>{children(position)}</>;
+}
 const FileViewerPane=lazy(loadFileViewerPane);
 const DiffViewerPane=lazy(loadDiffViewerPane);
 const CombinedDiffPane = lazy(loadCombinedDiffPane);
@@ -249,21 +263,15 @@ export default function App() {
   const [closePromptTab, setClosePromptTab] = useState<TerminalInfo | null>(null);
   const [dontAskCloseAgain, setDontAskCloseAgain] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
-  const [plusMenuPos, setPlusMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const [launcherState] = useState(createLauncherState);
   const plusBtnRef = React.useRef<HTMLButtonElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const togglePlusMenu = useCallback(() => {
-    setPlusMenuOpen((prev) => {
-      if (prev) return false;
-      const rect = plusBtnRef.current?.getBoundingClientRect();
-      if (rect) {
-        setPlusMenuPos({ top: rect.bottom + 6, left: rect.left });
-      }
-      return true;
-    });
-  }, []);
+    if (launcherState.get()) { launcherState.set(null); return; }
+    const rect = plusBtnRef.current?.getBoundingClientRect();
+    if (rect) launcherState.set({ top: rect.bottom + 6, left: rect.left });
+  }, [launcherState]);
   const [settingsTab, setSettingsTab] = useState<SettingsTabId>('general');
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const didInitialRestoreRef = React.useRef(false);
@@ -681,30 +689,9 @@ export default function App() {
   const paneTree = bindPaneTabs(reconcilePaneTree(currentLayout.paneTree, visiblePanes, currentLayout.activeTabId, currentLayout.splitDir), [...wsTabIdSet]);
   const paneLayout = paneGeometry(paneTree);
   const paneGroups = paneLeaves(paneTree);
-  const [paneDrop, setPaneDrop] = useState<{ target: string; zone: 'left'|'right'|'up'|'down' } | null>(null);
-  useEffect(() => { const clear = () => setPaneDrop(null); window.addEventListener('dragend', clear); window.addEventListener('drop', clear); return () => { window.removeEventListener('dragend', clear); window.removeEventListener('drop', clear); }; }, []);
-  const paneDragProps = (target: string) => ({
-    onDragOver: (event: React.DragEvent<HTMLDivElement>) => {
-      if (!desktopLayout || !event.dataTransfer.types.includes('application/x-tako-tab')) return;
-      if ((event.target as Element).closest('.workspace-tab-strip')) { setPaneDrop(null); return; }
-      const rect = event.currentTarget.getBoundingClientRect(), x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
-      const zone = x < .2 ? 'left' : x > .8 ? 'right' : y < .2 ? 'up' : y > .8 ? 'down' : null;
-      if (!zone) { setPaneDrop(null); return; }
-      event.preventDefault(); event.dataTransfer.dropEffect = 'move';
-      setPaneDrop(prev => prev?.target === target && prev.zone === zone ? prev : { target, zone });
-    },
-    onDragLeave: (event: React.DragEvent<HTMLDivElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaneDrop(null); },
-    onDrop: (event: React.DragEvent<HTMLDivElement>) => {
-      if (!paneDrop || paneDrop.target !== target) return;
-      const id = event.dataTransfer.getData('application/x-tako-tab');
-      if (!id || !wsTabIdSet.has(id) || !paneTree) return;
-      event.preventDefault(); event.stopPropagation();
-      const tree = splitPaneTab(paneTree, id, target, paneDrop.zone);
-      if (tree !== paneTree) updateWorkspaceLayout(workspaceKey, prev => ({ ...prev, activeTabId:id, splitPaneIds:paneLeaves(tree).map(leaf => leaf.tabId), paneTree:tree }));
-      setPaneDrop(null);
-    },
-  });
-  const dropOverlay = (id: string) => paneDrop?.target === id ? <div aria-hidden="true" className={`pane-drop-preview is-${paneDrop.zone}`}><span>New split</span></div> : null;
+  const paneDropRef = React.useRef<{ target: string; zone: 'left'|'right'|'up'|'down' } | null>(null);
+  const paneDropOverlayRef = React.useRef<HTMLDivElement | null>(null);
+  useEffect(() => () => { paneDropOverlayRef.current?.remove(); paneDropOverlayRef.current = null; }, []);
   const focusedGroup = paneGroups.find((group) => group.tabId === activeTabId) || paneGroups[0];
   const paneStyle = (id: string, visible: boolean): React.CSSProperties => {
     const rect = paneLayout.rects[id];
@@ -727,6 +714,53 @@ export default function App() {
     },
     [],
   );
+
+  useEffect(() => {
+    const clearPreview = () => { paneDropRef.current = null; paneDropOverlayRef.current?.remove(); paneDropOverlayRef.current = null; };
+    const onPointerDrag = (event: Event) => {
+      const detail = (event as CustomEvent<{phase:string;id:string;x:number;y:number}>).detail;
+      if (!detail || !desktopLayout || !wsTabIdSet.has(detail.id)) return;
+      if (detail.phase === 'end') { clearPreview(); return; }
+      if (detail.phase === 'drop') {
+        const candidate = paneDropRef.current;
+        if (candidate && paneTree) {
+          const next = splitPaneTab(paneTree, detail.id, candidate.target, candidate.zone);
+          if (next !== paneTree) updateWorkspaceLayout(workspaceKey, prev => ({...prev, activeTabId:detail.id, splitPaneIds:paneLeaves(next).map(leaf=>leaf.tabId), paneTree:next}));
+        }
+        clearPreview(); return;
+      }
+      const hit = document.elementFromPoint(detail.x,detail.y);
+      const panel = hit?.closest<HTMLElement>('[data-pane-owner]');
+      const target = panel?.dataset.paneOwner;
+      if (!panel || !target || hit?.closest('.workspace-tab-strip')) { clearPreview(); return; }
+      const rect = panel.getBoundingClientRect();
+      // The unsplit pane's tab bar lives in the window header, outside the pane.
+      // Include it in the visual split bounds, as Orca does for its group panel.
+      const sharedTabBar = visiblePanes.length === 1 ? document.querySelector<HTMLElement>('.workspace-tab-bar') : null;
+      const previewTop = sharedTabBar ? Math.min(rect.top, sharedTabBar.getBoundingClientRect().top) : rect.top;
+      const previewHeight = rect.bottom - previewTop;
+      const strip = panel.querySelector<HTMLElement>('.pane-group-tabbar');
+      const bodyTop = strip ? strip.getBoundingClientRect().bottom : rect.top;
+      const sourceGroup = paneGroups.find(group => group.tabId === detail.id || group.tabs?.includes(detail.id));
+      if (detail.y < bodyTop + (sourceGroup?.tabId === target ? 18 : 0)) { clearPreview(); return; }
+      const x=(detail.x-rect.left)/rect.width, y=(detail.y-bodyTop)/Math.max(1,rect.bottom-bodyTop);
+      const zone: 'left'|'right'|'up'|'down'|null = x<.2?'left':x>.8?'right':y<.2?'up':y>.8?'down':null;
+      const candidate = zone ? {target,zone} : null;
+      if (!candidate) { clearPreview(); return; }
+      if (paneDropRef.current?.target === target && paneDropRef.current.zone === zone) return;
+      paneDropRef.current = candidate;
+      let overlay = paneDropOverlayRef.current;
+      if (!overlay) {
+        overlay = document.createElement('div'); overlay.className = 'pane-drop-preview'; overlay.setAttribute('aria-hidden','true');
+        const label = document.createElement('span'); label.textContent = 'New split'; overlay.appendChild(label);
+        document.body.appendChild(overlay); paneDropOverlayRef.current = overlay;
+      }
+      const horizontal = zone === 'left' || zone === 'right';
+      Object.assign(overlay.style, {position:'fixed', left:`${rect.left + (zone === 'right' ? rect.width / 2 : 0)}px`, top:`${previewTop + (zone === 'down' ? previewHeight / 2 : 0)}px`, width:`${horizontal ? rect.width / 2 : rect.width}px`, height:`${horizontal ? previewHeight : previewHeight / 2}px`});
+    };
+    window.addEventListener('tako:tab-pointer-drag',onPointerDrag);
+    return () => window.removeEventListener('tako:tab-pointer-drag',onPointerDrag);
+  }, [desktopLayout, paneTree, paneGroups, workspaceKey, updateWorkspaceLayout, wsTabIdSet]);
 
   const focusOrSplitTab = useCallback(
     (tabId: string, splitRight?: boolean) => {
@@ -759,7 +793,7 @@ export default function App() {
       if (mobileDrawerOpen) { setMobileDrawerOpen(false); return true; }
       if (mobileRightDrawerOpen) { setMobileRightDrawerOpen(false); return true; }
       if (settingsOpen) { setSettingsOpen(false); return true; }
-      if (plusMenuOpen) { setPlusMenuOpen(false); return true; }
+      if (launcherState.get()) { launcherState.set(null); return true; }
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return true;
@@ -767,7 +801,7 @@ export default function App() {
       return false;
     };
     return () => { delete holder.takoHandleBack; };
-  }, [tabSheet, mobileDrawerOpen, mobileRightDrawerOpen, settingsOpen, plusMenuOpen]);
+  }, [tabSheet, mobileDrawerOpen, mobileRightDrawerOpen, settingsOpen, launcherState]);
   useEffect(() => {
     const open = (event: MessageEvent) => {
       if (window.parent===window || event.source!==window.parent || event.origin!==window.location.origin || event.data?.type!=='TAKO_OPEN_WORKSPACE' || event.data.hostId!==p2pSession.getState().host?.id) return;
@@ -1592,7 +1626,7 @@ export default function App() {
     const group = paneGroups.find((leaf) => leaf.tabId === id);
     return <PaneGroupStrip workspace={`${activeP2PHostId || 'local'}:${workspaceKey}:${group?.groupId || id}`} tabIds={group?.tabs || [id]} activeId={id} focused={id === activeTabId} terminals={workspaceTabs} editors={workspaceEditorTabs} shellLabels={shellLabels} accounts={accountsQ.data?.items ?? []} projectId={activeProjectId}
       onSelect={handleSelectTab} onClose={(tabId) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) requestCloseTab(tab); else handleCloseEditorTab(tabId); }}
-      onNew={(button) => { updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id })); const rect = button.getBoundingClientRect(); setPlusMenuPos({ top: rect.bottom + 5, left: Math.max(8, Math.min(rect.left, innerWidth - 260)) }); setPlusMenuOpen(true); }}
+      onNew={(button) => { updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: id })); const rect = button.getBoundingClientRect(); launcherState.set({ top: rect.bottom + 5, left: Math.max(8, Math.min(rect.left, innerWidth - 260)) }); }}
       onContext={(tabId, event) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) setTabCtxMenu({ tab, x: Math.max(8, Math.min(event.clientX, innerWidth - 270)), y: Math.max(8, Math.min(event.clientY, innerHeight - 480)) }); else setEditorCtxMenu({ id: tabId, x: Math.max(8, Math.min(event.clientX, innerWidth - 250)), y: Math.max(8, Math.min(event.clientY, innerHeight - 200)) }); }}
       renamingId={renamingTabId} onRename={(tabId) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) handleRenameTab(tab); else setRenamingTabId(tabId); }}
       onCommit={(tabId, title) => { const tab = workspaceTabs.find((item) => item.id === tabId); if (tab) void commitTabTitle(tab, title); else { setRenamingTabId(null); if (title) setOpenEditorTabs((prev) => prev.map((item) => item.id === tabId ? { ...item, title } : item)); } }} onCancel={() => setRenamingTabId(null)}
@@ -1906,6 +1940,7 @@ export default function App() {
                   /> : <span data-tab-drag-label className="flex-1 min-w-0 truncate mr-1">{shellLabels.get(tab.id) ?? terminalWorkspaceTitle(tab.title, tab.cwd)}</span>}
                   {tabColor && (
                     <span
+                      data-tab-drag-color
                       className="mr-1.5 size-2 rounded-full shrink-0"
                       style={{ backgroundColor: tabColor }}
                     />
@@ -2028,14 +2063,16 @@ export default function App() {
 
             {/* "+" Create Tab Menu flush next to the last tab */}
             <div className="relative flex items-center shrink-0">
+              <LauncherStateView state={launcherState}>{(plusMenuPos) => (
               <TakoTooltip content={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}>
                 <button
                   ref={plusBtnRef}
                   onMouseDown={(e) => e.stopPropagation()}
-                  onClick={togglePlusMenu}
+                  {...onCodeIntent(loadTabLauncherMenu)}
+                  {...menuTrigger(() => togglePlusMenu())}
                   aria-label={t('app.newTabMenuTooltip', 'New tab (Codex / Antigravity / Shell)')}
                   className={`workspace-tab-add size-[26px] rounded-md flex items-center justify-center transition-colors cursor-pointer ${
-                    plusMenuOpen
+                    plusMenuPos
                       ? 'bg-white/[0.09] text-[#f0f0f0]'
                       : 'text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.04]'
                   }`}
@@ -2043,6 +2080,7 @@ export default function App() {
                   <Plus className="w-3.5 h-3.5" />
                 </button>
               </TakoTooltip>
+              )}</LauncherStateView>
             </div>
           </WorkspaceTabStrip>
 
@@ -2085,7 +2123,7 @@ export default function App() {
       </header>
 
       {/* Shared "+" Tab Launcher Menu (accessible from both Desktop tab strip and Mobile tab bar) */}
-      <RetainedOverlay>{plusMenuOpen && plusMenuPos && (
+      <LauncherStateView state={launcherState}>{(plusMenuPos) => <RetainedOverlay>{plusMenuPos && (
         <Suspense fallback={null}>
           <TabLauncherMenu
             anchorPos={plusMenuPos}
@@ -2101,7 +2139,7 @@ export default function App() {
             }}
             onNewChat={() => openWorkspaceSurface('chat')}
             onNewBrowser={() => openWorkspaceSurface('browser')}
-            onClose={() => setPlusMenuOpen(false)}
+            onClose={() => launcherState.set(null)}
             onSelectTab={handleSelectTab}
             onResumeSession={(sid) => setResumeSessionId(sid)}
             onLaunchTerminal={({ command, accountId, inNewSplit, shellOverride, titleOverride }) => {
@@ -2130,7 +2168,7 @@ export default function App() {
             onOpenSettings={(tab) => openSettings(tab ?? 'general')}
           />
         </Suspense>
-      )}</RetainedOverlay>
+      )}</RetainedOverlay>}</LauncherStateView>
 
       {/* Mobile P2P Host Banner & Switcher */}
       {isP2PConnected && p2pState.host && (
@@ -2242,8 +2280,7 @@ export default function App() {
             onNewTab={(anchorEl) => {
               if (anchorEl) {
                 const rect = anchorEl.getBoundingClientRect();
-                setPlusMenuPos({ top: rect.bottom + 4, left: Math.max(8, rect.right - 220) });
-                setPlusMenuOpen((v) => !v);
+                launcherState.set(launcherState.get() ? null : { top: rect.bottom + 4, left: Math.max(8, rect.right - 220) });
               } else {
                 togglePlusMenu();
               }
@@ -2254,15 +2291,20 @@ export default function App() {
 
       {!activeP2PHostId && <UpdateCard hostPlatform={healthQ.data?.platform} enabled={isAuthed && backgroundReady && visible && checkForUpdates} />}
       {/* Main 3-Column Workbench (Tako Architecture: Left Workspaces Sidebar | Center Terminal Stage | Right Inspector Dock) */}
-      <div className="flex-1 min-h-0 flex">
-        <AppRail active={railView} terminals={terminalsQ.data?.items ?? []} accounts={accountsQ.data?.items ?? []} scope={activeP2PHostId || 'local'} onWidthChange={setRailWidth} onNavigate={(view) => {
+      <div className="relative flex-1 min-h-0 flex">
+        <AppRail active={settingsOpen ? null : railView} terminals={terminalsQ.data?.items ?? []} accounts={accountsQ.data?.items ?? []} scope={activeP2PHostId || 'local'} onWidthChange={setRailWidth} onNavigate={(view) => {
+          setSettingsOpen(false);
           if (view === railView && (view === 'workspaces' || view === 'activity')) setLeftSidebarOpen((open) => !open);
           else if (view === 'workspaces' || view === 'activity') setLeftSidebarOpen(true);
           setRailView(view);
         }} onSettings={openSettings} onReveal={() => {
+          setSettingsOpen(false);
           setRailView('workspaces'); setLeftSidebarOpen(true);
           requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-active-workspace="true"]')?.scrollIntoView({ block: 'nearest' }));
         }} />
+        {settingsOpen && <div className="absolute inset-y-0 right-0 left-0 md:left-[var(--settings-rail-width)] z-40" style={{'--settings-rail-width': `${railWidth}px`} as React.CSSProperties}>
+          <Suspense fallback={null}><SettingsModal embedded open initialTab={settingsTab} activeProject={activeProject} onClose={() => setSettingsOpen(false)} onOpenTerminal={(t) => attachTab(t)} onStopDaemon={handleStopDaemon} /></Suspense>
+        </div>}
         {/* Column 1: Left Workspaces & Projects Sidebar */}
         {leftSidebarOpen && !railPage && (
           <aside
@@ -2368,7 +2410,6 @@ export default function App() {
                   <div
                     key={tab.id}
                     data-pane-owner={tab.id}
-                    {...paneDragProps(tab.id)}
                     onMouseDown={() =>
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: tab.id }))
                     }
@@ -2378,7 +2419,6 @@ export default function App() {
                     }`}
                   >
                     {paneStrip(tab.id)}
-                    {dropOverlay(tab.id)}
                     <TerminalPaneHeader
                       title={liveTerminalMap.get(tab.id)?.title ?? tab.title}
                       shell={tab.shell}
@@ -2427,7 +2467,6 @@ export default function App() {
                   <div
                     key={etab.id}
                     data-pane-owner={etab.id}
-                    {...paneDragProps(etab.id)}
                     onMouseDown={() =>
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: etab.id }))
                     }
@@ -2437,7 +2476,6 @@ export default function App() {
                     }`}
                   >
                     {paneStrip(etab.id)}
-                    {dropOverlay(etab.id)}
                     <Suspense
                       fallback={
                         <div className="flex-1 flex items-center justify-center text-xs text-[#737373]">
@@ -2910,20 +2948,6 @@ export default function App() {
               }
             }}
             onOpenSettings={() => openSettings('general')}
-            onStopDaemon={handleStopDaemon}
-          />
-        </Suspense>
-      )}</RetainedOverlay>
-
-      {/* Tako-Style Settings Modal (Ctrl+,) */}
-      <RetainedOverlay>{settingsOpen && (
-        <Suspense fallback={null}>
-          <SettingsModal
-            open={settingsOpen}
-            initialTab={settingsTab}
-            activeProject={activeProject}
-            onClose={() => setSettingsOpen(false)}
-            onOpenTerminal={(t) => attachTab(t)}
             onStopDaemon={handleStopDaemon}
           />
         </Suspense>

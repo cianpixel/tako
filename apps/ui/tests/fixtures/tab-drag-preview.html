@@ -1,0 +1,6 @@
+<!doctype html><html><body style="margin:0;background:#262a32"><div id="root"></div><script type="module">
+import React from 'react';import {createRoot} from 'react-dom/client';import {WorkspaceTabStrip} from '/src/components/WorkspaceTabStrip.tsx';import '/src/index.css';
+createRoot(document.getElementById('root')).render(React.createElement('div',{style:{height:40,width:700}},React.createElement(WorkspaceTabStrip,{workspace:'drag-preview-test',activeId:'a',onActivate:()=>{},label:'Tabs'},
+React.createElement('div',{role:'tab',tabIndex:0,'data-tab-id':'a','aria-selected':true,className:'workspace-tab flex items-center px-2 text-xs',style:{width:220}},React.createElement('span',{'data-tab-drag-icon':''},'◈'),React.createElement('span',{'data-tab-drag-label':'',className:'truncate'},'Network Connection Ping Test')),
+React.createElement('div',{role:'tab',tabIndex:0,'data-tab-id':'b',className:'workspace-tab flex items-center px-2 text-xs',style:{width:160}},React.createElement('span',{'data-tab-drag-label':''},'Second tab')))));
+</script></body></html>

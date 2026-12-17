@@ -9,6 +9,7 @@ import { MobileShortcutSettingsSection } from './MobileShortcutSettingsSection';
 import { TakoSelect } from './TakoSelect';
 import { UsagePanel } from './UsagePanel';
 import { WorktreeSettingsSection } from './WorktreeSettingsSection';
+import { loadProjectMetaMap, renderProjectIcon } from './WorkspaceTreePanel';
 import { CustomAgentsSettings } from './CustomAgentsSettings';
 import { formatUpdateSize, useUpdateStatus } from './UpdateCard';
 import { showConfirm } from './AppDialog';
@@ -49,6 +50,7 @@ import {
   Check,
   ChevronRight,
   Globe,
+  House,
   FolderOpen,
   GitBranch,
   Keyboard,
@@ -61,6 +63,7 @@ import {
   Smartphone,
   Terminal as TerminalIcon,
   Users,
+  UserCog,
   Volume2,
   X,
 } from 'lucide-react';
@@ -81,6 +84,7 @@ export type SettingsTabId =
 
 interface SettingsModalProps {
   open: boolean;
+  embedded?: boolean;
   initialTab?: SettingsTabId;
   activeProject?: Project;
   onClose: () => void;
@@ -247,9 +251,9 @@ const SectionHeader: React.FC<{
   description: string;
   action?: React.ReactNode;
 }> = ({ title, description, action }) => (
-  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.07] pb-5">
+  <div className="flex flex-wrap items-start justify-between gap-4 pb-2">
     <div className="min-w-0 flex-1 space-y-1">
-      <h2 className="text-xl md:text-[22px] font-semibold tracking-tight leading-tight text-[#f0f0f0]">
+      <h2 className="text-xl md:text-2xl font-semibold tracking-tight leading-tight text-[#f0f0f0]">
         {title}
       </h2>
       <p className="text-[13px] leading-relaxed text-[#9a9a9a] max-w-2xl">{description}</p>
@@ -268,7 +272,7 @@ const SettingGroup: React.FC<{
     {(label || rightAccessory) && (
       <div className="flex items-center justify-between gap-2 px-1">
         {label ? (
-          <div className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#737373]">
+          <div className="text-[13px] font-semibold text-[#d4d4d4]">
             {label}
           </div>
         ) : (
@@ -277,7 +281,7 @@ const SettingGroup: React.FC<{
         {rightAccessory}
       </div>
     )}
-    <div className="rounded-xl border border-white/[0.08] bg-[#1c1c1c] divide-y divide-white/[0.06] overflow-hidden">
+    <div className="divide-y divide-white/[0.06]">
       {children}
     </div>
   </div>
@@ -290,14 +294,14 @@ const SettingRow: React.FC<{
   stackOnMobile?: boolean;
 }> = ({ title, description, control, stackOnMobile = false }) => (
   <div
-    className={`px-4 py-3.5 flex gap-3 ${
+    className={`py-3 flex gap-4 ${
       stackOnMobile
         ? 'flex-col sm:flex-row sm:items-center sm:justify-between'
         : 'items-center justify-between'
     }`}
   >
     <div className="min-w-0 flex-1">
-      <div className="text-[13px] font-medium text-[#f0f0f0] leading-snug">{title}</div>
+      <div data-settings-row-title className="text-[13px] font-medium text-[#f0f0f0] leading-snug">{title}</div>
       {description && (
         <div className="text-[11.5px] leading-relaxed text-[#9a9a9a] mt-0.5">{description}</div>
       )}
@@ -308,6 +312,7 @@ const SettingRow: React.FC<{
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
+  embedded = false,
   initialTab = 'general',
   activeProject,
   onClose,
@@ -323,12 +328,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [savedToast, setSavedToast] = useState(false);
   const [expandedAgentId, setExpandedAgentId] = useState<AgentId | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchIndex, setSearchIndex] = useState(0);
+  const [contentScrolled, setContentScrolled] = useState(false);
+  const [projectMeta, setProjectMeta] = useState(loadProjectMetaMap);
+  const searchTargetRef = useRef<string | null>(null);
   const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() =>
     getDesktopNotificationPermission(),
   );
   const searchInputRef = useRef<HTMLInputElement>(null);
   const contentScrollRef = useRef<HTMLDivElement>(null);
   const savedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const refresh = () => setProjectMeta(loadProjectMetaMap());
+    const onStorage = (event: StorageEvent) => { if (event.key === 'tako_project_ui_meta_v1') refresh(); };
+    window.addEventListener('tako:project-meta-updated', refresh);
+    window.addEventListener('storage', onStorage);
+    return () => { window.removeEventListener('tako:project-meta-updated', refresh); window.removeEventListener('storage', onStorage); };
+  }, []);
 
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: open });
   const projects = projectsQ.data?.items ?? (activeProject ? [activeProject] : []);
@@ -409,6 +426,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || document.querySelector('[role="listbox"]')) return;
+      if (embedded && e.key === 'Escape') { e.preventDefault(); if (searchQuery) setSearchQuery(''); else onClose(); return; }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault();
         searchInputRef.current?.focus();
@@ -416,13 +434,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose, searchQuery]);
+  }, [open, onClose, searchQuery, embedded]);
 
   useEffect(() => {
     if (contentScrollRef.current) {
       contentScrollRef.current.scrollTop = 0;
     }
   }, [tab, selectedProject?.id]);
+
+  useEffect(() => {
+    const target = searchTargetRef.current;
+    if (!target || searchQuery) return;
+    const frame = requestAnimationFrame(() => {
+      const root = contentScrollRef.current;
+      if (!root) return;
+      const nodes = root.querySelectorAll<HTMLElement>('h2, h3, label, [data-settings-row-title]');
+      const found = Array.from(nodes).find(node => node.textContent?.trim().toLocaleLowerCase() === target.toLocaleLowerCase());
+      if (found) found.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      searchTargetRef.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab, selectedProject?.id, searchQuery]);
 
   useEffect(() => {
     return () => {
@@ -446,7 +478,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             id: 'general',
             label: t('settings.navGeneralShort', 'General'),
             mobileLabel: t('settings.navGeneralShort', 'General'),
-            icon: <Layers className="size-4" />,
+            icon: <House className="size-4" />,
           },
           {
             id: 'workspace-folder',
@@ -456,7 +488,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           },
           {
             id: 'git',
-            label: t('worktree.gitTitle', 'Git'),
+            label: t('settings.navGitReview', 'Git & review'),
             mobileLabel: t('worktree.gitTitle', 'Git'),
             icon: <GitBranch className="size-4" />,
           },
@@ -486,9 +518,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           },
           {
             id: 'accounts',
-            label: t('settings.navAccountsShort', 'Accounts'),
+            label: t('settings.navProviderAccounts', 'AI Provider Accounts'),
             mobileLabel: t('settings.navAccountsShort', 'Accounts'),
-            icon: <Users className="size-4" />,
+            icon: <UserCog className="size-4" />,
           },
           {
             id: 'usage',
@@ -504,13 +536,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         items: [
           {
             id: 'remote',
-            label: t('settings.navRemoteShort', 'Mobile Remote'),
-            mobileLabel: t('settings.navRemoteShort', 'Remote'),
+            label: t('settings.navMobile', 'Mobile'),
+            mobileLabel: t('settings.navMobile', 'Mobile'),
             icon: <Smartphone className="size-4" />,
           },
           {
             id: 'shortcuts',
-            label: t('settings.navShortcutsShort', 'Shortcuts'),
+            label: t('settings.navKeyboardShortcuts', 'Keyboard shortcuts'),
             mobileLabel: t('settings.navShortcutsShort', 'Shortcuts'),
             icon: <Keyboard className="size-4" />,
           },
@@ -522,12 +554,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           },
         ],
       },
-      {id:'projects',title:t('sidebar.projectsHeader','Projects'),items:projects.map(project=>({id:'project' as SettingsTabId,projectId:project.id,label:project.name,mobileLabel:project.name,icon:<FolderOpen className="size-4" />}))},
+      {id:'projects',title:t('sidebar.projectsHeader','Projects'),items:projects.map(project=>({id:'project' as SettingsTabId,projectId:project.id,label:project.name,mobileLabel:project.name,icon:renderProjectIcon(projectMeta[project.id]?.icon, false, project.name, projectMeta[project.id]?.customIcon)}))},
     ],
-    [t, projects],
+    [t, projects, projectMeta],
   );
 
-  const flatNavItems = useMemo(() => navGroups.flatMap((g) => g.items), [navGroups]);
+  const orderedNavGroups = useMemo(() => {
+    const items = navGroups.flatMap(group => group.items);
+    const select = (...ids: SettingsTabId[]) => ids.flatMap(id => items.filter(item => item.id === id));
+    return [
+      {id:'top', title:'', items:select('general')},
+      {id:'agents', title:t('settings.navAgents', 'Agents'), items:select('agents', 'accounts')},
+      {id:'connections', title:t('settings.groupConnections', 'Connections'), items:select('remote')},
+      {id:'workspace', title:t('settings.groupWorkspace', 'Workspace'), items:select('workspace-folder', 'terminal', 'git')},
+      {id:'app', title:t('settings.groupApp', 'App'), items:select('notifications', 'shortcuts', 'daemon', 'usage')},
+      {id:'projects', title:t('sidebar.projectsHeader', 'Projects'), items:select('project')},
+    ];
+  }, [navGroups, t]);
+  const flatNavItems = useMemo(() => orderedNavGroups.flatMap((g) => g.items), [orderedNavGroups]);
   const activeNavItem = flatNavItems.find((i) => i.id === tab && (i.id !== 'project' || i.projectId === selectedProject?.id)) ?? flatNavItems[0];
 
   const searchResults = useMemo(() => {
@@ -537,7 +581,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       (item) => item.tab !== 'project' || projects.length > 0,
     ).filter(
       (entry) => entry.title.toLowerCase().includes(q) || entry.keywords.toLowerCase().includes(q),
-    );
+    ).sort((a,b) => {
+      const score = (entry: SettingsSearchItem) => entry.title.toLowerCase() === q ? 0 : entry.title.toLowerCase().startsWith(q) ? 1 : entry.title.toLowerCase().includes(q) ? 2 : 3;
+      return score(a) - score(b);
+    });
   }, [searchQuery, projects]);
 
 
@@ -554,7 +601,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const handleResetDefaults = () => {
-    const next = saveSettings(DEFAULT_SETTINGS);
+    const next = saveSettings({
+      fontSize: DEFAULT_SETTINGS.fontSize,
+      fontSizeMobile: DEFAULT_SETTINGS.fontSizeMobile,
+      fontFamily: DEFAULT_SETTINGS.fontFamily,
+      syncTerminalZoomToGlobal: DEFAULT_SETTINGS.syncTerminalZoomToGlobal,
+      terminalLinkClickBehavior: DEFAULT_SETTINGS.terminalLinkClickBehavior,
+      terminalUrlMiddleClickBehavior: DEFAULT_SETTINGS.terminalUrlMiddleClickBehavior,
+      cursorStyle: DEFAULT_SETTINGS.cursorStyle,
+      cursorBlink: DEFAULT_SETTINGS.cursorBlink,
+      scrollbackDesktop: DEFAULT_SETTINGS.scrollbackDesktop,
+    });
     setSettings(next);
     triggerSaved();
   };
@@ -606,22 +663,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     });
   };
 
-  return (
-    <ModalSurface onEscapeKeyDown={event => {if(searchQuery){event.preventDefault();setSearchQuery('');}}} open={open} onClose={onClose} title={t('settings.title','Settings')} className="fixed inset-0 z-50 flex" >
+  const content = (
     <div data-overlay-motion="fullscreen"
-      className="fixed inset-0 z-50 flex flex-col md:flex-row bg-[#171717] text-[#f0f0f0] overflow-hidden select-none"
-      role="dialog"
-      aria-modal="true"
+      className={`${embedded ? 'absolute inset-0' : 'fixed inset-0 z-50'} flex flex-col md:flex-row bg-[#2a2a2a] text-[#f0f0f0] overflow-hidden select-none`}
+      role={embedded ? 'region' : 'dialog'}
+      aria-modal={embedded ? undefined : 'true'}
       aria-label={t('settings.title', 'Settings')}
     >
       {/* LEFT SIDEBAR (Desktop 268px rail, Mobile compact top bar) */}
-      <aside className="md:w-[264px] shrink-0 flex flex-col border-b md:border-b-0 md:border-r border-white/[0.07] bg-[#202020]">
+      <aside aria-label={t('settings.title', 'Settings')} className="md:w-64 shrink-0 flex flex-col border-b md:border-b-0 border-white/[0.07] bg-[#2a2a2a]">
         {/* Top 48px Back bar — aligns cleanly with right header's 48px height */}
-        <div className="h-12 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-white/[0.07]">
+        <div className="h-12 shrink-0 flex items-center justify-between gap-2 px-3">
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-2 px-2 py-1.5 rounded-lg text-[13px] font-medium text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer md:w-full"
+            className="inline-flex h-8 items-center gap-2 px-3 rounded-md text-sm font-medium text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.06] transition-colors cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#737373] md:w-full"
           >
             <ArrowLeft className="size-4 shrink-0" />
             <span>{t('settings.backToApp', 'Back to app')}</span>
@@ -647,20 +703,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Search Settings input (Desktop) */}
-        <div className="hidden md:block px-3 pt-3 pb-2">
-          <div className="flex h-8 items-center gap-2 rounded-lg border border-white/[0.08] bg-[#171717]/80 px-2.5 focus-within:border-white/25 transition-colors">
-            <Search className="size-3.5 text-[#737373] shrink-0" />
+        <div className="px-3 pt-1 pb-3">
+          <div className="flex h-8 items-center gap-2 rounded-md border border-white/[0.15] bg-white/[0.045] px-3 focus-within:border-white/25 transition-colors">
+            <Search className="size-4 text-[#acacac] shrink-0" />
             <input
               ref={searchInputRef}
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t('settings.searchPlaceholder', 'Search settings...')}
-              className="flex-1 min-w-0 bg-transparent text-[12.5px] text-[#f0f0f0] placeholder:text-[#737373] focus:outline-none"
+              onChange={(e) => { setSearchQuery(e.target.value); setSearchIndex(0); }}
+              role="combobox"
+              aria-autocomplete="list"
+              aria-label={t('settings.searchOrca', 'Search settings')}
+              aria-expanded={Boolean(searchQuery.trim() && searchResults.length)}
+              aria-controls="settings-search-results"
+              aria-activedescendant={searchQuery.trim() && searchResults.length ? `settings-result-${Math.min(searchIndex, searchResults.length - 1)}` : undefined}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing) return;
+                if (event.key === 'Escape' && searchQuery) { event.preventDefault(); event.stopPropagation(); setSearchQuery(''); return; }
+                if (!searchResults.length) return;
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  setSearchIndex(index => (index + (event.key === 'ArrowDown' ? 1 : -1) + searchResults.length) % searchResults.length);
+                } else if (event.key === 'Enter') {
+                  event.preventDefault();
+                  const result = searchResults[Math.min(searchIndex, searchResults.length - 1)];
+                  searchTargetRef.current = result.title;
+                  if (result.projectId) setSelectedProjectId(result.projectId);
+                  setTab(result.tab);
+                  setSearchQuery('');
+                }
+              }}
+              placeholder={t('settings.searchOrca', 'Search settings')}
+              className="flex-1 min-w-0 bg-transparent text-[13px] text-[#f0f0f0] placeholder:text-[#acacac] focus:outline-none"
             />
             {searchQuery && (
               <button
                 type="button"
-                onClick={() => setSearchQuery('')}
+                aria-label={t('settings.clearSearch', 'Clear search')}
+                onMouseDown={event => event.preventDefault()}
+                onClick={() => { setSearchQuery(''); searchInputRef.current?.focus(); }}
                 className="p-0.5 text-[#737373] hover:text-[#f0f0f0] cursor-pointer"
               >
                 <X className="size-3" />
@@ -670,26 +750,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Desktop Grouped Navigation or Search Results */}
-        <div className="hidden md:block flex-1 min-h-0 overflow-y-auto px-3 py-2">
+        <div className={`${searchQuery.trim() ? 'block max-h-[40vh]' : 'hidden md:block'} md:max-h-none md:flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-4`}>
           {searchQuery.trim() ? (
-            <div className="space-y-1">
+            <div id="settings-search-results" role="listbox" className="space-y-1">
               {searchResults.length === 0 ? (
                 <div className="px-2.5 py-6 text-center text-xs text-[#737373]">
                   {t('settings.noSearchResults', 'No matching settings')}
                 </div>
               ) : (
-                searchResults.map((res) => {
+                searchResults.map((res, index) => {
                   const targetNav = flatNavItems.find((i) => i.id === res.tab && (!res.projectId || i.projectId === res.projectId));
                   return (
                     <button
                       key={res.id}
+                      id={`settings-result-${index}`}
+                      role="option"
+                      aria-selected={index === Math.min(searchIndex, searchResults.length - 1)}
                       type="button"
                       onClick={() => {
+                        searchTargetRef.current = res.title;
                         if (res.projectId) setSelectedProjectId(res.projectId);
                         setTab(res.tab);
                         setSearchQuery('');
                       }}
-                      className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-[#e5e5e5] hover:bg-white/[0.06] transition-colors cursor-pointer"
+                      className={`w-full flex items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-[12.5px] text-[#e5e5e5] hover:bg-white/[0.06] transition-colors cursor-pointer ${index === Math.min(searchIndex, searchResults.length - 1) ? 'bg-white/[0.08]' : ''}`}
                     >
                       <span className="truncate font-medium">{res.title}</span>
                       <span className="shrink-0 text-[10.5px] text-[#737373]">
@@ -701,12 +785,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </div>
           ) : (
-            <div className="space-y-5 py-1">
-              {navGroups.map((group) => (
+            <div className="space-y-5">
+              {orderedNavGroups.map((group) => (
                 <div key={group.id} data-settings-nav-group={group.id} className="space-y-1">
-                  <div className="px-2.5 pb-1 text-[10.5px] font-medium uppercase tracking-[0.14em] text-[#737373]">
+                  {group.title && <div className="px-3 text-xs font-medium text-[#f0f0f0]/65">
                     {group.title}
-                  </div>
+                  </div>}
                   {group.id === 'projects' && projectsQ.isPending && <p role="status" className="px-2.5 text-xs text-[#acacac]">{t('common.loading', 'Loading…')}</p>}
                   {group.id === 'projects' && projectsQ.error && <div className="px-2.5 text-xs"><p role="alert" className="text-rose-400">{projectsQ.error.message}</p><button type="button" onClick={() => void projectsQ.refetch()} className="wt-outline mt-2">{t('common.retry', 'Retry')}</button></div>}
                   {group.items.map((item) => {
@@ -719,13 +803,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         title={item.projectId ? projects.find(project => project.id === item.projectId)?.display_path : undefined}
                         aria-current={active ? 'page' : undefined}
                         onClick={() => { if (item.projectId) setSelectedProjectId(item.projectId); setTab(item.id); }}
-                        className={`w-full flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-left text-[13px] transition-colors cursor-pointer ${
+                        className={`w-full flex min-h-8 items-center gap-2 rounded-md px-3 py-1 text-left text-[13px] leading-5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#737373] ${
                           active
-                            ? 'bg-white/[0.09] text-[#f0f0f0] font-medium'
-                            : 'text-[#acacac] hover:bg-white/[0.05] hover:text-[#f0f0f0]'
+                            ? 'bg-[#353535] text-[#f0f0f0] font-medium'
+                            : 'text-[#f0f0f0]/80 hover:bg-[#353535]/70 hover:text-[#f0f0f0]'
                         }`}
                       >
-                        <span className={active ? 'text-[#f0f0f0]' : 'text-[#808080]'}>
+                        <span className={active ? 'text-[#f0f0f0]' : 'text-[#f0f0f0]/65'}>
                           {item.icon}
                         </span>
                         <span className="truncate">{item.label}</span>
@@ -739,7 +823,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Mobile Horizontal Pill Navigation */}
-        <nav className="flex md:hidden items-center gap-1.5 px-3 py-2 overflow-x-auto no-scrollbar">
+        <nav className={`${searchQuery.trim() ? 'hidden' : 'flex'} md:hidden items-center gap-1.5 px-3 pb-2 overflow-x-auto no-scrollbar`}>
           {flatNavItems.map((item) => {
             const active = tab === item.id && (item.id !== 'project' || item.projectId === selectedProject?.id);
             return (
@@ -765,14 +849,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       </aside>
 
       {/* RIGHT CONTENT SHELL */}
-      <div className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#171717]">
+      <div data-settings-card className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden bg-[#0a0a0a] md:mr-[6px] md:rounded-lg md:border md:border-white/[0.07]">
         {/* Desktop 48px Breadcrumb Header */}
-        <header className="hidden md:flex h-12 shrink-0 items-center justify-between gap-3 border-b border-white/[0.07] px-6 text-[13px]">
+        <header className={`hidden md:flex h-12 shrink-0 items-center justify-between gap-3 border-b px-4 text-[13px] transition-colors ${contentScrolled ? 'border-white/[0.07]' : 'border-transparent'}`}>
           <nav aria-label="Settings breadcrumb" className="flex items-center gap-2 min-w-0">
             <span className="text-[#808080]">{t('settings.title', 'Settings')}</span>
-            <span aria-hidden="true" className="text-[#525252]">
-              /
-            </span>
+            <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-[#808080]" />
             <span aria-current="page" className="truncate font-medium text-[#f0f0f0]">
               {activeNavItem.label}
             </span>
@@ -799,11 +881,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Scrollable Content Viewport */}
         <div
           ref={contentScrollRef}
+          onScroll={event => setContentScrolled(event.currentTarget.scrollTop > 0)}
           className="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
         >
           <div
             className={`mx-auto w-full px-4 sm:px-6 md:px-8 pt-6 md:pt-7 pb-[max(4rem,env(safe-area-inset-bottom))] space-y-6 select-text ${
-              tab === 'usage' ? 'max-w-4xl' : 'max-w-[760px]'
+              tab === 'usage' ? 'max-w-4xl' : 'max-w-[784px]'
             }`}
           >
             {tab === 'workspace-folder' && <WorktreeSettingsSection mode="folder" />}
@@ -824,7 +907,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'general' && (
               <div className="space-y-6">
                 <SectionHeader
-                  title={t('settings.generalTitle', 'General & Workspace')}
+                  title={t('settings.navGeneralShort', 'General')}
                   description={t(
                     'settings.generalSubtitle',
                     'Configure interface language, default behavior when creating new Git Worktrees, and terminal tab management.',
@@ -1985,7 +2068,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'accounts' && (
               <div className="space-y-6">
                 <SectionHeader
-                  title={t('settings.accountsTitle', 'Accounts & AI Providers')}
+                  title={t('settings.navProviderAccounts', 'AI Provider Accounts')}
                   description={t(
                     'settings.accountsSubtitle',
                     'Manage multiple OpenAI Codex CLI accounts (isolated via separate CODEX_HOME directories) and inspect Google Antigravity CLI.',
@@ -2022,7 +2105,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'remote' && (
               <div className="space-y-6">
                 <SectionHeader
-                  title={t('settings.remoteTitle', 'Mobile Remote & Device Pairing')}
+                  title={t('settings.navMobile', 'Mobile')}
                   description={t(
                     'settings.remoteSubtitle',
                     'Generate a one-time 6-digit pairing code to control terminals from your phone over LAN or Tailscale.',
@@ -2038,7 +2121,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {tab === 'shortcuts' && (
               <div className="space-y-6">
                 <SectionHeader
-                  title={t('settings.shortcutsTitle', 'Keyboard Shortcuts')}
+                  title={t('settings.navKeyboardShortcuts', 'Keyboard shortcuts')}
                   description={t(
                     'settings.shortcutsSubtitle',
                     'All shortcuts use Ctrl+Shift or Alt modifiers so they never conflict with keybindings inside TUI agents or shells.',
@@ -2171,6 +2254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
     </div>
-    </ModalSurface>
   );
+  if (embedded) return open ? content : null;
+  return <ModalSurface onEscapeKeyDown={event => {if(searchQuery){event.preventDefault();setSearchQuery('');}}} open={open} onClose={onClose} title={t('settings.title','Settings')} className="fixed inset-0 z-50 flex">{content}</ModalSurface>;
 };

@@ -81,48 +81,68 @@ export function WorkspaceTabStrip({ children, workspace, activeId, onActivate, l
         const nextElement = [...scroller.current!.children].find((el) => (el as HTMLElement).dataset.tabId === ids[next]) as HTMLElement;
         nextElement?.focus();
       }}
-      onDragStart={(event) => {
+      onPointerDown={(event) => {
         const tab = targetTab(event.target);
-        if (!tab || tab.querySelector('input')) { event.preventDefault(); return; }
-        dragged.current = tab.dataset.tabId!;
-        event.dataTransfer.effectAllowed = 'move';
-        event.dataTransfer.setData('application/x-tako-tab', dragged.current);
-        const preview = document.createElement('div');
-        preview.className = 'workspace-tab-drag-preview';
-        preview.style.width = `${Math.max(100, Math.min(280, tab.getBoundingClientRect().width))}px`;
-        const icon = tab.querySelector('[data-tab-drag-icon]');
-        if (icon) preview.appendChild(icon.cloneNode(true));
-        const label = document.createElement('span');
-        label.className = 'workspace-tab-drag-preview-label';
-        label.textContent = tab.querySelector('[data-tab-drag-label]')?.textContent || '';
-        preview.appendChild(label);
-        document.body.appendChild(preview);
-        event.dataTransfer.setDragImage(preview, Math.min(30, tab.clientWidth / 2), 14);
-        requestAnimationFrame(() => preview.remove());
+        if (!tab || !event.isPrimary || event.button !== 0 || tab.hasAttribute('data-pinned') || (event.target as Element).closest('button,input')) return;
+        const pointerId = event.pointerId, sourceId = tab.dataset.tabId!;
+        const startX = event.clientX, startY = event.clientY, bounds = tab.getBoundingClientRect();
+        const offsetX = startX - bounds.left, offsetY = startY - bounds.top;
+        let preview: HTMLDivElement | null = null;
+        let insertion: {id: string; after: boolean} | null = null;
+        let started = false;
+        const notify = (phase: string, x: number, y: number) => window.dispatchEvent(new CustomEvent('tako:tab-pointer-drag', {detail:{phase,id:sourceId,x,y}}));
+        const cleanup = () => {
+          document.removeEventListener('pointermove', move); document.removeEventListener('pointerup', up);
+          document.removeEventListener('pointercancel', cancel); window.removeEventListener('blur', cancel);
+          document.removeEventListener('keydown', keydown); preview?.remove(); setDrop(null); dragged.current = null;
+          document.body.classList.remove('tako-dragging-grabbing');
+        };
+        const move = (e: PointerEvent) => {
+          if (e.pointerId !== pointerId) return;
+          if (!started) {
+            if (Math.hypot(e.clientX-startX,e.clientY-startY) < 6) return;
+            started = true; dragged.current = sourceId;
+            preview = document.createElement('div'); preview.className = 'workspace-tab-drag-preview';
+            preview.style.width = `${bounds.width}px`; preview.style.height = `${bounds.height}px`;
+            const icon = tab.querySelector('[data-tab-drag-icon]'); if (icon) preview.appendChild(icon.cloneNode(true));
+            const text = document.createElement('span'); text.className = 'workspace-tab-drag-preview-label'; text.textContent = tab.querySelector('[data-tab-drag-label]')?.textContent || ''; preview.appendChild(text);
+            const color = tab.querySelector('[data-tab-drag-color]'); if (color) preview.appendChild(color.cloneNode(true));
+            document.body.appendChild(preview); document.body.classList.add('tako-dragging-grabbing');
+          }
+          e.preventDefault();
+          preview!.style.transform = `translate(${e.clientX-offsetX}px, ${e.clientY-offsetY}px)`;
+          const hit = document.elementFromPoint(e.clientX,e.clientY);
+          const destination = targetTab(hit);
+          let nextInsertion: typeof insertion = null;
+          if (destination && destination.parentElement === scroller.current && destination.dataset.tabId !== sourceId && !destination.hasAttribute('data-pinned')) {
+            const rect = destination.getBoundingClientRect(); nextInsertion = {id:destination.dataset.tabId!,after:e.clientX > rect.left + rect.width/2};
+          }
+          if (insertion?.id !== nextInsertion?.id || insertion?.after !== nextInsertion?.after) {
+            insertion = nextInsertion; setDrop(insertion);
+          }
+          notify('move',e.clientX,e.clientY);
+        };
+        const up = (e: PointerEvent) => {
+          if (e.pointerId !== pointerId) return;
+          if (started) {
+            if (insertion) {
+              const next = ids.filter(id => id !== sourceId); next.splice(next.indexOf(insertion.id)+Number(insertion.after),0,sourceId);
+              setSaved({workspace,ids:next});
+              try {const all=JSON.parse(localStorage.getItem(ORDER_KEY)||'{}');localStorage.setItem(ORDER_KEY,JSON.stringify({...all,[workspace]:next}));} catch {}
+            } else notify('drop',e.clientX,e.clientY);
+            const stopClick = (click: MouseEvent) => {click.preventDefault();click.stopPropagation();};
+            document.addEventListener('click',stopClick,{capture:true,once:true}); setTimeout(()=>document.removeEventListener('click',stopClick,true),0);
+          }
+          notify('end',e.clientX,e.clientY); cleanup();
+        };
+        const cancel = () => { if (started) notify('end',0,0); cleanup(); };
+        const keydown = (e: KeyboardEvent) => {if(e.key==='Escape') cancel();};
+        document.addEventListener('pointermove',move,{passive:false}); document.addEventListener('pointerup',up);
+        document.addEventListener('pointercancel',cancel); window.addEventListener('blur',cancel); document.addEventListener('keydown',keydown);
       }}
-      onDragOver={(event) => {
-        if (!dragged.current) return;
-        const tab = targetTab(event.target);
-        if (!tab || tab.dataset.tabId === dragged.current) return;
-        event.preventDefault();
-        event.dataTransfer.dropEffect = 'move';
-        const rect = tab.getBoundingClientRect();
-        setDrop({ id: tab.dataset.tabId!, after: event.clientX > rect.left + rect.width / 2 });
-      }}
-      onDrop={(event) => {
-        if (!dragged.current || !drop) return;
-        event.preventDefault();
-        const next = ids.filter((id) => id !== dragged.current);
-        next.splice(next.indexOf(drop.id) + Number(drop.after), 0, dragged.current);
-        setSaved({ workspace, ids: next });
-        try { const all = JSON.parse(localStorage.getItem(ORDER_KEY) || '{}'); localStorage.setItem(ORDER_KEY, JSON.stringify({ ...all, [workspace]: next })); } catch { /* Storage can be unavailable. */ }
-        dragged.current = null;
-        setDrop(null);
-      }}
-      onDragEnd={() => { dragged.current = null; setDrop(null); }}
     >
       {sorted.map((tab) => React.cloneElement(tab as React.ReactElement<Record<string, unknown>>, {
-        draggable: !tab.props['data-pinned'],
+        draggable: false,
         'data-tab-drop': drop && drop.id === tab.props['data-tab-id'] ? drop.after ? 'after' : 'before' : undefined,
       }))}
     </div>

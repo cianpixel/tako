@@ -34,6 +34,9 @@ function Fixture(){const [open,setOpen]=React.useState(false);const [mode,setMod
  React.createElement('button',{onClick:()=>setOpen(true),style:{padding:12}},'New Workspace'),
  React.createElement('button',{onClick:()=>setFull(true),style:{padding:12}},'Full settings'),
  React.createElement(WorktreeSettingsSection,{key:mode,mode,project}),
+ new URLSearchParams(location.search).has('embedded') ? React.createElement('div',{style:{position:'fixed',inset:0,display:full?'flex':'none'}},
+   React.createElement('nav',{'data-fixture-rail':'',style:{width:40,flexShrink:0,background:'#2a2a2a'}},React.createElement('button',{onClick:()=>setFull(false)},'Projects')),
+   React.createElement('div',{style:{position:'relative',flex:1}},React.createElement(SettingsModal,{embedded:true,open:full,activeProject:project,onClose:()=>setFull(false),onOpenTerminal:()=>{},onStopDaemon:()=>{}}))) :
  React.createElement(SettingsModal,{open:full,activeProject:project,onClose:()=>setFull(false),onOpenTerminal:()=>{},onStopDaemon:()=>{}}),
  React.createElement(CreateWorktreeModal,{projectId:open?'demo':null,projects:[project],accounts:[],onClose:()=>setOpen(false),onCreated:action=>state.created.push(action)}),
  React.createElement(AppDialogHost));}

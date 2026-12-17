@@ -86,7 +86,7 @@ export function AppRail({
   onReveal,
   onWidthChange,
 }: {
-  active: RailView;
+  active: RailView | null;
   terminals?: TerminalInfo[];
   accounts?: Account[];
   scope?: string;
