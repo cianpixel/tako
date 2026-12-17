@@ -23,6 +23,7 @@ import {
   WorkspaceTreePanel,
   getWorktreeCodexAccountId,
   clearWorktreeUnread,
+  wakeWorktree,
   WORKTREE_META_UPDATED_EVENT,
 } from './components/WorkspaceTreePanel';
 import type { WorkspaceCreatedAction } from './components/CreateWorktreeModal';
@@ -41,7 +42,7 @@ import { BrowserPane } from './components/BrowserPane';
 import { PaneGroupStrip } from './components/PaneGroupStrip';
 import { MoveTabMenuItems } from './components/MoveTabMenuItems';
 import { PaneDividers } from './components/PaneDividers';
-import { bindPaneTabs, reconcilePaneTree, activatePaneTab, paneGeometry, paneLeaves, resizePaneTree, movePaneTab, replacePaneTabId, restoreSleepingPaneTree, parsePaneTree } from './utils/paneTree';
+import { bindPaneTabs, reconcilePaneTree, activatePaneTab, paneGeometry, paneLeaves, resizePaneTree, movePaneTab, splitPaneTab, replacePaneTabId, restoreSleepingPaneTree, parsePaneTree } from './utils/paneTree';
 import { ownsWorkspaceTab, claimWorkspaceTab, subscribeWorkspaceWindows, transferWorkspaceTab, workspaceWindowId, windowSelectionKey } from './utils/workspaceWindows';
 import { AppRail, type RailView } from './components/AppRail';
 import { RailCatalogPage } from './components/RailCatalogPage';
@@ -680,6 +681,30 @@ export default function App() {
   const paneTree = bindPaneTabs(reconcilePaneTree(currentLayout.paneTree, visiblePanes, currentLayout.activeTabId, currentLayout.splitDir), [...wsTabIdSet]);
   const paneLayout = paneGeometry(paneTree);
   const paneGroups = paneLeaves(paneTree);
+  const [paneDrop, setPaneDrop] = useState<{ target: string; zone: 'left'|'right'|'up'|'down' } | null>(null);
+  useEffect(() => { const clear = () => setPaneDrop(null); window.addEventListener('dragend', clear); window.addEventListener('drop', clear); return () => { window.removeEventListener('dragend', clear); window.removeEventListener('drop', clear); }; }, []);
+  const paneDragProps = (target: string) => ({
+    onDragOver: (event: React.DragEvent<HTMLDivElement>) => {
+      if (!desktopLayout || !event.dataTransfer.types.includes('application/x-tako-tab')) return;
+      if ((event.target as Element).closest('.workspace-tab-strip')) { setPaneDrop(null); return; }
+      const rect = event.currentTarget.getBoundingClientRect(), x = (event.clientX - rect.left) / rect.width, y = (event.clientY - rect.top) / rect.height;
+      const zone = x < .2 ? 'left' : x > .8 ? 'right' : y < .2 ? 'up' : y > .8 ? 'down' : null;
+      if (!zone) { setPaneDrop(null); return; }
+      event.preventDefault(); event.dataTransfer.dropEffect = 'move';
+      setPaneDrop(prev => prev?.target === target && prev.zone === zone ? prev : { target, zone });
+    },
+    onDragLeave: (event: React.DragEvent<HTMLDivElement>) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaneDrop(null); },
+    onDrop: (event: React.DragEvent<HTMLDivElement>) => {
+      if (!paneDrop || paneDrop.target !== target) return;
+      const id = event.dataTransfer.getData('application/x-tako-tab');
+      if (!id || !wsTabIdSet.has(id) || !paneTree) return;
+      event.preventDefault(); event.stopPropagation();
+      const tree = splitPaneTab(paneTree, id, target, paneDrop.zone);
+      if (tree !== paneTree) updateWorkspaceLayout(workspaceKey, prev => ({ ...prev, activeTabId:id, splitPaneIds:paneLeaves(tree).map(leaf => leaf.tabId), paneTree:tree }));
+      setPaneDrop(null);
+    },
+  });
+  const dropOverlay = (id: string) => paneDrop?.target === id ? <div aria-hidden="true" className={`pane-drop-preview is-${paneDrop.zone}`}><span>New split</span></div> : null;
   const focusedGroup = paneGroups.find((group) => group.tabId === activeTabId) || paneGroups[0];
   const paneStyle = (id: string, visible: boolean): React.CSSProperties => {
     const rect = paneLayout.rects[id];
@@ -1425,6 +1450,9 @@ export default function App() {
     (id: string) => {
       setOpenTabs((prevTabs) => {
         const closingTab = prevTabs.find((t) => t.id === id);
+        // A host sleep can close terminals owned by another window. There is
+        // no local pane to detach for those terminals.
+        if (!closingTab) return prevTabs;
         const nextTabs = prevTabs.filter((t) => t.id !== id);
         const targetKey = normalizePathKey(closingTab?.cwd) || workspaceKey;
         const remainingInWs = nextTabs.filter((t) => (normalizePathKey(t.cwd) || workspaceKey) === targetKey);
@@ -1849,7 +1877,7 @@ export default function App() {
                         : 'text-[#acacac] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  <span className="mr-1 inline-flex shrink-0 items-center gap-1">
+                  <span data-tab-drag-icon className="mr-1 inline-flex shrink-0 items-center gap-1">
                     {(() => {
                       if (tab.status !== 'running' || (!isCodex && !isAgy)) return null;
                       return <TerminalTabStatus terminal={tab} />;
@@ -1875,7 +1903,7 @@ export default function App() {
                     label={t('app.changeTitle', 'Change Title')}
                     onCommit={(next) => { void commitTabTitle(tab, next); }}
                     onCancel={() => setRenamingTabId(null)}
-                  /> : <span className="flex-1 min-w-0 truncate mr-1">{shellLabels.get(tab.id) ?? terminalWorkspaceTitle(tab.title, tab.cwd)}</span>}
+                  /> : <span data-tab-drag-label className="flex-1 min-w-0 truncate mr-1">{shellLabels.get(tab.id) ?? terminalWorkspaceTitle(tab.title, tab.cwd)}</span>}
                   {tabColor && (
                     <span
                       className="mr-1.5 size-2 rounded-full shrink-0"
@@ -1954,7 +1982,7 @@ export default function App() {
                         : 'text-[#acacac] hover:text-[#f0f0f0]'
                   }`}
                 >
-                  <span className={`mr-1.5 inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
+                  <span data-tab-drag-icon className={`mr-1.5 inline-flex shrink-0 ${!isFocused ? 'opacity-70' : ''}`}>
                     {etab.mode === 'browser' ? <Globe className="w-3 h-3" /> : etab.mode === 'chat' ? <MessageSquare className="w-3 h-3" /> : etab.mode === 'edit' ? (
                       <FileText className="w-3 h-3 text-sky-400" />
                     ) : etab.mode === 'git-graph' ? (
@@ -1964,6 +1992,7 @@ export default function App() {
                     )}
                   </span>
                   <span
+                    data-tab-drag-label
                     className={`flex-1 min-w-0 truncate mr-1 ${etab.isPreview ? 'italic' : ''}`}
                   >
                     {label}
@@ -2255,6 +2284,7 @@ export default function App() {
               botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); }} />}
               hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
+              projectsLoading={projectsQ.isFetching && !projectsQ.data}
               activeProjectId={activeProjectId}
               activeWorktreePath={effectiveWorktreePath}
               activeTerminalId={activeTabId}
@@ -2271,7 +2301,7 @@ export default function App() {
               onQuickStartShell={(pid, cwd, branch) => handleNewTerminal(undefined, undefined, false, cwd, pid, branch)}
               onAttachTerminal={(t) => attachTab(t)}
               onRequestResume={(sid, sleepingId) => { setResumeSleepingId(sleepingId ?? null); setResumeSleepingScope(activeP2PHostId || 'local'); setResumeSessionId(sid); }}
-              onKillTerminal={killAndCloseTab}
+              onDetachTerminal={detachTabFromUI}
               onAddProject={handleAddProject}
               onNativePickFolder={handleNativeFolderPick}
               onOpenSettings={openSettings}
@@ -2338,6 +2368,7 @@ export default function App() {
                   <div
                     key={tab.id}
                     data-pane-owner={tab.id}
+                    {...paneDragProps(tab.id)}
                     onMouseDown={() =>
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: tab.id }))
                     }
@@ -2347,6 +2378,7 @@ export default function App() {
                     }`}
                   >
                     {paneStrip(tab.id)}
+                    {dropOverlay(tab.id)}
                     <TerminalPaneHeader
                       title={liveTerminalMap.get(tab.id)?.title ?? tab.title}
                       shell={tab.shell}
@@ -2395,6 +2427,7 @@ export default function App() {
                   <div
                     key={etab.id}
                     data-pane-owner={etab.id}
+                    {...paneDragProps(etab.id)}
                     onMouseDown={() =>
                       updateWorkspaceLayout(workspaceKey, (prev) => ({ ...prev, activeTabId: etab.id }))
                     }
@@ -2404,6 +2437,7 @@ export default function App() {
                     }`}
                   >
                     {paneStrip(etab.id)}
+                    {dropOverlay(etab.id)}
                     <Suspense
                       fallback={
                         <div className="flex-1 flex items-center justify-center text-xs text-[#737373]">
@@ -2601,6 +2635,7 @@ export default function App() {
           botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); }} />}
           hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}
+          projectsLoading={projectsQ.isFetching && !projectsQ.data}
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
           activeTerminalId={activeTabId}
@@ -2643,7 +2678,7 @@ export default function App() {
             setResumeSleepingScope(activeP2PHostId || 'local');
             setResumeSessionId(sid);
           }}
-          onKillTerminal={killAndCloseTab}
+          onDetachTerminal={detachTabFromUI}
           onAddProject={handleAddProject}
           onNativePickFolder={handleNativeFolderPick}
           onOpenSettings={(tab) => {
@@ -3320,6 +3355,8 @@ export default function App() {
             workspaceProjectId={activeProjectId}
             onClose={() => { setResumeSessionId(null); setResumeSleepingId(null); setResumeSleepingScope(null); }}
             onResumed={(t) => {
+              wakeWorktree(t.cwd);
+              void api.wakeWorkspace(t.cwd).then(() => qc.invalidateQueries({queryKey:['workspace-sleep-states']})).catch(() => {});
               const scope = activeP2PHostId || 'local';
               const record = resumeSleepingId && resumeSleepingScope === scope ? qc.getQueryData<{items:Record<string, import('./api/client').SleepingAgentRecord>}>(['sleeping-agents', scope])?.items[resumeSleepingId] : undefined;
               const peerIds = new Set(record?.panePeers || []);

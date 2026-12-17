@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -104,6 +105,32 @@ type sleepingAgentRecord struct {
 	PaneTree        json.RawMessage `json:"paneTree,omitempty"`
 }
 
+func validateSleepingAgentRecords(patch map[string]*sleepingAgentRecord) error {
+	if patch == nil || len(patch) > 1000 {
+		return errors.New("invalid sleeping agent records")
+	}
+	for id, record := range patch {
+		if id == "" || len(id) > 128 {
+			return errors.New("invalid terminal ID")
+		}
+		if record == nil {
+			continue
+		}
+		if len(record.PanePeers) > 32 || len(record.PaneTree) > 32768 {
+			return errors.New("pane layout too large")
+		}
+		for _, peer := range record.PanePeers {
+			if peer == "" || len(peer) > 128 {
+				return errors.New("invalid pane peer")
+			}
+		}
+		if record.TerminalID != id || record.CWD == "" || len(record.CWD) > 4096 || len(record.Title) > 4096 || len(record.SessionID) > 512 || len(record.NativeSessionID) > 512 || len(record.AccountID) > 128 || (record.Provider != "codex" && record.Provider != "antigravity") || (record.SessionID == "" && record.NativeSessionID == "") {
+			return errors.New("invalid agent session identity")
+		}
+	}
+	return nil
+}
+
 func (s *Server) handleSleepingAgents(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		value, found, err := s.DB.GetSetting("sleeping_agents")
@@ -122,32 +149,9 @@ func (s *Server) handleSleepingAgents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid sleeping agent records")
 		return
 	}
-	for id, record := range patch {
-		if id == "" || len(id) > 128 {
-			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid terminal ID")
-			return
-		}
-		if record == nil {
-			continue
-		}
-		if len(record.PanePeers) > 32 {
-			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Too many pane peers")
-			return
-		}
-		if len(record.PaneTree) > 32768 {
-			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Pane layout too large")
-			return
-		}
-		for _, peer := range record.PanePeers {
-			if peer == "" || len(peer) > 128 {
-				writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid pane peer")
-				return
-			}
-		}
-		if record.TerminalID != id || record.CWD == "" || len(record.CWD) > 4096 || len(record.Title) > 4096 || len(record.SessionID) > 512 || len(record.NativeSessionID) > 512 || len(record.AccountID) > 128 || (record.Provider != "codex" && record.Provider != "antigravity") || (record.SessionID == "" && record.NativeSessionID == "") {
-			writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", "Invalid agent session identity")
-			return
-		}
+	if err := validateSleepingAgentRecords(patch); err != nil {
+		writeErr(w, http.StatusBadRequest, "INVALID_SLEEPING_AGENTS", err.Error())
+		return
 	}
 	raw, _ := json.Marshal(patch)
 	value, err := s.DB.MergeSleepingAgents(raw)

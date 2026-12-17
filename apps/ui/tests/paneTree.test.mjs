@@ -6,7 +6,21 @@ import { transpile } from './helpers/transpile.mjs';
 
 const context=vm.createContext({exports:{}});
 vm.runInContext(transpile(readFileSync(new URL('../src/utils/paneTree.ts',import.meta.url),'utf8'),{format:'cjs'}).outputText,context);
-const {reconcilePaneTree,paneGeometry,resizePaneTree,paneLeaves,bindPaneTabs,activatePaneTab,parsePaneTree,movePaneTab,replacePaneTabId,restoreSleepingPaneTree}=context.exports;
+const {reconcilePaneTree,paneGeometry,resizePaneTree,paneLeaves,bindPaneTabs,activatePaneTab,parsePaneTree,movePaneTab,splitPaneTab,replacePaneTabId,restoreSleepingPaneTree}=context.exports;
+
+test('dragging a tab to pane edges splits the target and keeps each tab exactly once',()=>{
+  const original=bindPaneTabs(reconcilePaneTree(null,['a'],null,'vertical'),['a','b']);
+  for (const [zone,x,y] of [['left',0,0],['right',50,0],['up',0,0],['down',0,50]]) {
+    const result=splitPaneTab(original,'b','a',zone);
+    assert.equal(paneLeaves(result).length,2);
+    assert.equal(paneGeometry(result).rects.b.x,x);
+    assert.equal(paneGeometry(result).rects.b.y,y);
+    assert.equal(paneLeaves(result).flatMap(leaf=>leaf.tabs).sort().join(','),'a,b');
+  }
+  assert.equal(splitPaneTab(original,'a','missing','left'),original);
+  const one=reconcilePaneTree(null,['a'],null,'vertical');
+  assert.equal(splitPaneTab(one,'a','a','left'),one);
+});
 
 test('sequential sleeping-pane resumes restore saved split ratios without dropping new tabs',()=>{
   let saved=resizePaneTree(reconcilePaneTree(null,['old-a','old-b'],'old-a','vertical'),'split:old-b',.7);

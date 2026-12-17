@@ -8,8 +8,10 @@ import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { terminalActivitySession } from '../utils/terminalActivityIdentity';
 import { activityMarksStorageKey, readActivityMarks } from '../utils/activityMarks';
 import { terminalActivityKey } from '../utils/activityInbox';
+import { agentBadge, compareWorkspaceAgentRows, overflowAgentBadge } from '../utils/workspaceAgentSummary';
+import { VirtualProjectRows } from './VirtualProjectRows';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree, type SleepingAgentRecord } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { ActivityInbox } from './ActivityInbox';
@@ -444,6 +446,14 @@ export function clearWorktreeUnread(wtPath?: string): void {
   saveWorktreeMetaMap(next);
 }
 
+export function wakeWorktree(wtPath?: string): void {
+  const key = normalizePathKey(wtPath);
+  if (!key) return;
+  const cur = loadWorktreeMetaMap();
+  if (!cur[key]?.sleeping) return;
+  saveWorktreeMetaMap({ ...cur, [key]: { ...cur[key], sleeping: false } });
+}
+
 function saveWorktreeMetaMap(next: WorktreeUIMetaMap) {
   localStorage.setItem(WORKTREE_META_KEY, JSON.stringify(next));
   pushSyncedPref('worktree_meta', next);
@@ -572,7 +582,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
     list.push(wt);
     groupsMap.set(parent, list);
   }
-  const groups = Array.from(groupsMap.entries()).map(([path, items]) => ({ path, items }));
+  const groups = Array.from(groupsMap.entries()).slice(0, 5).map(([path, items]) => ({ path, items }));
   const PREVIEW_LIMIT = 3;
 
   return (
@@ -671,6 +681,7 @@ const ImportedWorktreesVisibilityLine: React.FC<{
               </div>
             );
           })}
+          {groupsMap.size > groups.length && <div className="py-1 pl-7 pr-2 text-[11px] leading-4 text-[#acacac]">+ {t('sidebar.moreWorktreeGroups', '{{count}} more locations', {count: groupsMap.size - groups.length})}</div>}
 
           <div className="grid gap-1.5 px-1 pb-1 pt-0.5">
             <p className="rounded-lg bg-white/[0.04] border border-white/[0.05] px-2.5 py-1.5 text-[10.5px] font-medium leading-4 text-[#d4d4d4]">
@@ -707,6 +718,7 @@ interface WorkspaceTreePanelProps {
   botsSection?: React.ReactNode;
   hostPlatform?: string;
   projects: Project[];
+  projectsLoading?: boolean;
   activeProjectId?: string;
   activeWorktreePath?: string;
   activeTerminalId?: string | null;
@@ -721,7 +733,7 @@ interface WorkspaceTreePanelProps {
   onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
   onRequestResume?: (sessionId: string, sleepingId?: string) => void;
-  onKillTerminal: (id: string, requireSuccess?: boolean) => Promise<boolean>;
+  onDetachTerminal?: (id: string) => void;
   onAddProject: (path: string) => Promise<void>;
   onNativePickFolder: () => Promise<void>;
   onOpenSettings: (tab?: 'general' | 'terminal' | 'accounts' | 'remote' | 'shortcuts' | 'daemon') => void;
@@ -730,6 +742,17 @@ interface WorkspaceTreePanelProps {
 
 type WorkspaceMenuOrigin = 'workspace' | 'agent';
 const WORKSPACE_CONTEXT_MENU_OPEN = 'tako:workspace-context-menu-open';
+
+function WorkspaceLoadingStatus({ loading }: { loading: boolean }) {
+  const { t } = useTranslation();
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    if (!loading) { setVisible(false); return; }
+    const timer = window.setTimeout(() => setVisible(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+  return loading && visible ? <div role="status" className="mx-3 mb-2 flex shrink-0 items-center gap-2 text-xs text-[#acacac]"><Loader2 className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true"/><span>{t('sidebar.loadingWorkspaces', 'Loading workspaces…')}</span></div> : null;
+}
 
 
 
@@ -760,7 +783,8 @@ const ProjectWorkspacesGroup: React.FC<{
   onQuickStartShell: (projectId: string, cwd: string, branch?: string) => void;
   onAttachTerminal: (term: TerminalInfo) => void;
   onRequestResume?: (sessionId: string, sleepingId?: string) => void;
-  onKillTerminal: (id: string, requireSuccess?: boolean) => Promise<boolean>;
+  onDetachTerminal?: (id: string) => void;
+  onSleepProgress: (projectId: string, active: boolean) => void;
   onOpenProjectSettings: (projectId: string) => void;
   onRemoveProject: (project: Project) => Promise<void>;
 }> = ({
@@ -790,12 +814,16 @@ const ProjectWorkspacesGroup: React.FC<{
   onQuickStartShell,
   onAttachTerminal,
   onRequestResume,
-  onKillTerminal,
+  onDetachTerminal,
+  onSleepProgress,
   onOpenProjectSettings,
   onRemoveProject,
 }) => {
   const qc = useQueryClient();
   const { t } = useTranslation();
+  const sleepInFlight = useRef(new Set<string>());
+  const reopenedDuringSleep = useRef(new Set<string>());
+  const sleepOperationIds = useRef(new Map<string, string>());
   const visible=useDocumentVisible();
   const projectElementRef = useRef<HTMLDivElement>(null);
   const [nearViewport, setNearViewport] = useState(false);
@@ -865,7 +893,7 @@ const ProjectWorkspacesGroup: React.FC<{
     queryKey: ['worktrees', project.id],
     queryFn: () => api.listWorktrees(project.id),
     staleTime: 15000,
-    enabled: visible && expanded && (isActiveProject || (nearViewport && backgroundReady)),
+    enabled: visible && (expanded || Boolean(filterQuery.trim())) && (Boolean(filterQuery.trim()) || isActiveProject || (nearViewport && backgroundReady)),
   });
 
   // Share the single ['sessions', 'all'] cache across all project groups to eliminate N+1 requests
@@ -895,6 +923,10 @@ const ProjectWorkspacesGroup: React.FC<{
 
   const hiddenExternalWorktrees =
     externalVisibility === 'hide' ? discoveredExternalWorktrees.filter(wt => !isActiveExternal(wt)) : [];
+  const hiddenWorktreeCount = new Set([
+    ...hiddenExternalWorktrees.map(wt => normalizePathKey(wt.path)),
+    ...rawWorktrees.filter(wt => !wt.is_main && hiddenWTPaths.some(path => pathsMatch(path, wt.path))).map(wt => normalizePathKey(wt.path)),
+  ]).size;
 
   const visibleWorktrees = (
     meta.showHiddenWorktrees
@@ -975,11 +1007,30 @@ const ProjectWorkspacesGroup: React.FC<{
 
   const handleSleepWorktree = async (wt: Worktree) => {
     setWtMenu(null);
+    const sleepKey = normalizePathKey(wt.path);
+    if (sleepInFlight.current.has(sleepKey)) return;
     if (wtMetaMap[normalizePathKey(wt.path)]?.sleeping) {
       onUpdateWtMeta(wt.path, { sleeping: false });
       return;
     }
-    const wtRunning = terminals.filter((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path));
+    sleepInFlight.current.add(sleepKey);
+    onSleepProgress(project.id, true);
+    // randomUUID is unavailable on non-secure LAN origins, while the remote
+    // UI still has access to getRandomValues for operation identifiers.
+    const operationId = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+    sleepOperationIds.current.set(sleepKey, operationId);
+    reopenedDuringSleep.current.delete(sleepKey);
+    try {
+    // The rendered terminal list can lag behind another window or a remote
+    // client. Capture from the host immediately before closing anything.
+    let wtRunning: TerminalInfo[];
+    try {
+      const current = await api.listTerminals();
+      wtRunning = current.items.filter((t) => t.status === 'running' && pathsMatch(t.cwd, wt.path));
+    } catch {
+      void showAlert({ title: 'Could not sleep workspace', description: 'Could not load its running terminals from the host.' });
+      return;
+    }
     const captures: Record<string, SleepingAgentRecord> = {};
     for (const term of wtRunning) {
       const provider = resolveTerminalProvider(term, accounts);
@@ -994,28 +1045,67 @@ const ProjectWorkspacesGroup: React.FC<{
       captures[term.id] = { terminalId: term.id, cwd: term.cwd, title: term.title, provider, sessionId, nativeSessionId, accountId: term.account_id || undefined, ...getSleepingPlacement?.(term) };
     }
     const pending = new Set(Object.keys(captures));
-    if (pending.size) {
-      try {
-        const result = await api.patchSleepingAgents(captures);
-        qc.setQueryData(['sleeping-agents', activityScope], result);
-      } catch {
-        void showAlert({ title: 'Could not sleep workspace', description: 'Could not save the agent sessions for recovery.' });
-        return;
-      }
-    }
     const rollbackPending = async () => {
       if (!pending.size) return;
-      const patch = Object.fromEntries([...pending].map(id => [id, sleepingAgents[id] ?? null]));
+      // A failed close can still have removed the terminal on the host (for
+      // example, if the response is lost). Only discard recovery records for
+      // terminals that the host confirms are still running.
+      let runningIds: Set<string>;
+      try {
+        const current = await api.listTerminals();
+        runningIds = new Set(current.items.filter(t => t.status === 'running').map(t => t.id));
+      } catch {
+        void qc.invalidateQueries({queryKey:['sleeping-agents']});
+        return;
+      }
+      const patch = Object.fromEntries([...pending].filter(id => runningIds.has(id)).map(id => [id, sleepingAgents[id] ?? null]));
+      if (!Object.keys(patch).length) return;
       try { const result = await api.patchSleepingAgents(patch); qc.setQueryData(['sleeping-agents', activityScope], result); }
       catch { void qc.invalidateQueries({queryKey:['sleeping-agents']}); }
     };
-    for (const t of wtRunning) {
-      if (!await onKillTerminal(t.id, true)) {
-        await rollbackPending();
-        void showAlert({ title: 'Could not sleep workspace', description: 'A terminal could not be closed. The workspace remains awake.' });
+    if (reopenedDuringSleep.current.has(sleepKey)) return;
+    let outcome: { closed: string[]; failure?: string };
+    try {
+      outcome = await api.sleepWorkspace(wt.path, wtRunning.map(term => term.id), captures, operationId);
+    } catch (error) {
+      // Older paired hosts predate the coordinated endpoint. Only fall back
+      // when the route is absent; a lost response may already have closed PTYs.
+      if ((error as {status?: number})?.status !== 404) {
+        void qc.invalidateQueries({queryKey:['sleeping-agents']});
+        void qc.invalidateQueries({queryKey:['terminals']});
+        if (!reopenedDuringSleep.current.has(sleepKey)) void showAlert({title:'Could not sleep workspace',description:'Could not confirm the host operation. Refresh the terminal list before retrying.'});
         return;
       }
-      pending.delete(t.id);
+      try {
+        if (pending.size) {
+          const saved = await api.patchSleepingAgents(captures);
+          qc.setQueryData(['sleeping-agents', activityScope], saved);
+        }
+      } catch {
+        void showAlert({title:'Could not sleep workspace',description:'Could not save the agent sessions for recovery.'});
+        return;
+      }
+      outcome = {closed: []};
+      for (const term of wtRunning) {
+        if (reopenedDuringSleep.current.has(sleepKey)) { outcome.failure = 'Workspace was reopened'; break; }
+        try { await api.killTerminal(term.id); outcome.closed.push(term.id); }
+        catch { outcome.failure = 'A terminal could not be closed.'; break; }
+      }
+    }
+    for (const id of outcome.closed) { pending.delete(id); onDetachTerminal?.(id); }
+    void qc.invalidateQueries({queryKey:['sleeping-agents']});
+    void qc.invalidateQueries({queryKey:['terminals']});
+    if (outcome.failure || reopenedDuringSleep.current.has(sleepKey)) {
+      // Kill can report an error after the host has already removed a PTY.
+      // Reconcile those tabs as well, while keeping their recovery records.
+      try {
+        const current = await api.listTerminals();
+        const runningIds = new Set(current.items.filter(term => term.status === 'running').map(term => term.id));
+        for (const term of wtRunning) if (!runningIds.has(term.id) && !outcome.closed.includes(term.id)) { pending.delete(term.id); onDetachTerminal?.(term.id); }
+      } catch { /* Keep recovery records when host state is unknown. */ }
+      await rollbackPending();
+      if (!reopenedDuringSleep.current.has(sleepKey)) void showAlert({title:'Could not sleep workspace',description:outcome.failure || 'The workspace remains awake.'});
+      return;
     }
     try {
       const current = await api.listTerminals();
@@ -1027,7 +1117,13 @@ const ProjectWorkspacesGroup: React.FC<{
       void showAlert({ title: 'Could not sleep workspace', description: 'Could not verify that its terminals have stopped.' });
       return;
     }
-    onUpdateWtMeta(wt.path, { sleeping: true });
+    if (!reopenedDuringSleep.current.has(sleepKey)) onUpdateWtMeta(wt.path, { sleeping: true });
+    } finally {
+      sleepInFlight.current.delete(sleepKey);
+      onSleepProgress(project.id, sleepInFlight.current.size > 0);
+      sleepOperationIds.current.delete(sleepKey);
+      reopenedDuringSleep.current.delete(sleepKey);
+    }
   };
 
   const finishWorktreeDeleted = (wt: Worktree) => {
@@ -1268,9 +1364,9 @@ const ProjectWorkspacesGroup: React.FC<{
                   : 'Show hidden worktrees'}
               </span>
             </span>
-            {hiddenExternalWorktrees.length + hiddenWTPaths.length > 0 && (
+            {hiddenWorktreeCount > 0 && (
               <span className="text-[10px] px-1.5 py-0.2 rounded bg-white/[0.07] text-[#a3a3a3] font-mono">
-                {hiddenExternalWorktrees.length + hiddenWTPaths.length}
+                {hiddenWorktreeCount}
               </span>
             )}
           </button>
@@ -1330,7 +1426,7 @@ const ProjectWorkspacesGroup: React.FC<{
       )}</RetainedOverlay>
 
       {/* Workspace Cards */}
-      {expanded && (
+      {(expanded || Boolean(filterQuery.trim())) && (
         <div className="space-y-0.5">
           {hiddenExternalWorktrees.length > 0 && !meta.externalWorktreePromptDismissed && (
             <ImportedWorktreesVisibilityLine
@@ -1353,6 +1449,17 @@ const ProjectWorkspacesGroup: React.FC<{
           {worktrees.map((wt) => {
             const wtKey = normalizePathKey(wt.path);
             const wm = wtMetaMap[wtKey] ?? {};
+            const noteWorkspaceOpen = () => {
+              if (sleepInFlight.current.has(wtKey)) {
+                reopenedDuringSleep.current.add(wtKey);
+                const operationId = sleepOperationIds.current.get(wtKey);
+                if (operationId) void api.cancelWorkspaceSleep(operationId, wt.path).then(() => qc.invalidateQueries({queryKey:['workspace-sleep-states']})).catch(() => {});
+              } else if (!wm.sleeping) {
+                // A different window may be sleeping this workspace even when
+                // this window has not yet received that operation's events.
+                void api.wakeWorkspace(wt.path).catch(() => {});
+              }
+            };
             const isSelected =
               isActiveProject &&
               (pathsMatch(wt.path, activeWorktreePath) || (!activeWorktreePath && wt.is_main));
@@ -1376,6 +1483,7 @@ const ProjectWorkspacesGroup: React.FC<{
               sleepingId?: string;
               nativeSessionId?: string;
               accountId?: string;
+              startedAt: string;
             };
             const agentRows: AgentRowItem[] = [];
             const representedSessionIds = new Set<string>();
@@ -1398,6 +1506,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   term.last_active_at || term.created_at || matchedSession?.last_active_at,
                 ),
                 terminal: term,
+                startedAt: term.created_at,
               });
             }
 
@@ -1409,7 +1518,7 @@ const ProjectWorkspacesGroup: React.FC<{
               if (session) representedSessionIds.add(session.id);
               agentRows.push({ id:`sleeping:${record.terminalId}`, provider:record.provider, state:'idle', title:resolveTerminalDisplayTitle(record.title, session?.title),
                 model:session?.model || '', time:formatShortTimeAgo(session?.last_active_at), sessionId:session?.id || record.sessionId,
-                sleepingId:record.terminalId, nativeSessionId:record.nativeSessionId, accountId:record.accountId });
+                sleepingId:record.terminalId, nativeSessionId:record.nativeSessionId, accountId:record.accountId, startedAt:session?.last_active_at || '' });
             }
 
             for (const session of wtSessions) {
@@ -1423,6 +1532,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 model: session.model || '',
                 time: formatShortTimeAgo(session.last_active_at),
                 sessionId: session.id,
+                startedAt: session.last_active_at || '',
               });
             }
 
@@ -1432,7 +1542,7 @@ const ProjectWorkspacesGroup: React.FC<{
             // never turn a workspace red or green.
             const liveAgentStates = agentRows
               .filter((r) => Boolean(r.terminal))
-              .map((r) => r.state);
+              .flatMap((r) => [r.state, ...(r.terminal?.activity_children ?? []).map(child => child.state)]);
             const hasPermission = liveAgentStates.includes('permission');
             const hasFailed = liveAgentStates.includes('failed');
             const hasWorking = liveAgentStates.includes('working');
@@ -1468,18 +1578,9 @@ const ProjectWorkspacesGroup: React.FC<{
             const isPinned = Boolean(wm.pinned);
             const summaryExpanded = Boolean(expandedAgentSummaryWTs[wtKey]);
 
-            // Group agentRows by state for CompactAgentSummaryButton pill (Orca attention rank order)
-            const stateOrder: AgentDotState[] = [
-              'permission',
-              'failed',
-              'working',
-              'monitoring',
-              'unconfirmed',
-              'interrupted',
-              'done',
-              'idle',
-            ];
-            agentRows.sort((a, b) => stateOrder.indexOf(a.state) - stateOrder.indexOf(b.state) || a.id.localeCompare(b.id));
+            // Keep a stable order when a status changes, as Orca does for pane rows.
+            agentRows.sort(compareWorkspaceAgentRows);
+            const overflowBadge = overflowAgentBadge(agentRows.slice(4));
             const liveAgentCount = agentRows.filter(row => row.terminal).length;
             const savedSessionCount = agentRows.length - liveAgentCount;
 
@@ -1497,8 +1598,9 @@ const ProjectWorkspacesGroup: React.FC<{
               const unread = ['done', 'failed', 'unconfirmed'].includes(row.state) && !mark?.read && !mark?.cleared;
               const children = row.terminal?.activity_children ?? [];
               const openRow = () => {
+                noteWorkspaceOpen();
                 if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
-                if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
+                if (wm.sleeping && row.terminal) onUpdateWtMeta(wt.path, { sleeping: false });
                 onSelectWorktree(project.id, wt.path, wt.branch);
                 if (row.terminal) onAttachTerminal(row.terminal);
                 else if (row.sessionId) onRequestResume?.(row.sessionId, row.sleepingId);
@@ -1570,6 +1672,7 @@ const ProjectWorkspacesGroup: React.FC<{
                 tabIndex={0}
                 data-active-workspace={isSelected ? 'true' : undefined}
                 onClick={() => {
+                  noteWorkspaceOpen();
                   if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
                   if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
                   onSelectWorktree(project.id, wt.path, wt.branch);
@@ -1587,6 +1690,9 @@ const ProjectWorkspacesGroup: React.FC<{
                     openWorkspaceMenu(wt, e.currentTarget);
                   } else if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    noteWorkspaceOpen();
+                    if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
+                    if (wm.sleeping) onUpdateWtMeta(wt.path, { sleeping: false });
                     onSelectWorktree(project.id, wt.path, wt.branch);
                   }
                 }}
@@ -1611,7 +1717,7 @@ const ProjectWorkspacesGroup: React.FC<{
                       title={wm.unread ? 'Mark as read' : 'Mark as unread'}
                       className="group/unread relative flex w-4 h-4 shrink-0 items-center justify-center rounded hover:bg-white/[0.08] cursor-pointer"
                     >
-                      {wm.unread ? (
+                      {wm.unread && worktreeActivityStatus !== 'working' && worktreeActivityStatus !== 'permission' ? (
                         <FilledBellIcon className="w-[13px] h-[13px] text-blue-400 drop-shadow-sm" />
                       ) : wm.sleeping ? (
                         <>
@@ -1622,6 +1728,7 @@ const ProjectWorkspacesGroup: React.FC<{
                         <>
                           <span className="inline-flex transition-opacity group-hover/unread:opacity-0">
                             <WorkspaceStatusIndicator status={worktreeActivityStatus} />
+                            {wm.unread && <span data-worktree-unread-alert className="absolute right-0 bottom-0 size-1.5 rounded-full bg-blue-400" />}
                           </span>
                           <Bell className="absolute w-3 h-3 text-[#acacac]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
                         </>
@@ -1754,16 +1861,16 @@ const ProjectWorkspacesGroup: React.FC<{
                         </span>
                       ) : (
                         <span className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
-                            {agentRows.slice(0, 4).map((row) => (
+                            {agentRows.slice(0, 4).map((row) => { const badge = agentBadge(row.state, row.terminal?.activity_children ?? []); return (
                             <span
                               key={row.id}
                               className="relative inline-flex size-3.5 shrink-0 items-center justify-center"
                             >
                               <span className="opacity-80 grayscale">{renderProviderGlyph(row.provider)}</span>
-                              {row.state === 'monitoring' ? <Activity aria-hidden="true" className="absolute -bottom-0.5 -right-1 size-2 text-yellow-500" /> : ['permission', 'failed', 'working'].includes(row.state) && <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${row.state === 'permission' ? 'bg-orange-500' : row.state === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}
+                              {badge === 'monitoring' ? <Activity aria-hidden="true" className="absolute -bottom-0.5 -right-1 size-2 text-yellow-500" /> : badge && <span aria-hidden="true" className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${badge === 'permission' ? 'bg-orange-500' : badge === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}
                             </span>
-                          ))}
-                          {agentRows.length > 4 && <span aria-hidden="true" className="relative inline-flex size-3.5 items-center justify-center text-[#808080]">···{['permission','failed','working','monitoring'].includes(agentRows[4].state) && <span className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${agentRows[4].state === 'permission' ? 'bg-orange-500' : agentRows[4].state === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}</span>}
+                          ); })}
+                          {agentRows.length > 4 && <span aria-hidden="true" className="relative inline-flex size-3.5 items-center justify-center text-[#808080]">···{overflowBadge && <span data-overflow-agent-badge={overflowBadge} className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full ${overflowBadge === 'permission' ? 'bg-orange-500' : overflowBadge === 'failed' ? 'bg-red-500' : 'bg-yellow-500'}`} />}</span>}
                         </span>
                       )}
                       <ChevronDown
@@ -2316,6 +2423,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   botsSection,
   hostPlatform,
   projects,
+  projectsLoading = false,
   activeProjectId,
   activeWorktreePath,
   activeTerminalId,
@@ -2330,7 +2438,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   onQuickStartShell,
   onAttachTerminal,
   onRequestResume,
-  onKillTerminal,
+  onDetachTerminal,
   onAddProject,
   onNativePickFolder,
   onOpenSettings,
@@ -2338,9 +2446,21 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const qc = useQueryClient();
   const { t } = useTranslation();
   const visibleDocument=useDocumentVisible();
+  const pendingInitialWorktrees = useIsFetching({ queryKey: ['worktrees'], predicate: query => !query.state.data });
+  const [startupRefreshComplete, setStartupRefreshComplete] = useState(false);
+  const observedInitialWorktreeFetch = useRef(false);
+  useEffect(() => { observedInitialWorktreeFetch.current = false; setStartupRefreshComplete(false); }, [activityScope]);
+  useEffect(() => {
+    if (pendingInitialWorktrees > 0) observedInitialWorktreeFetch.current = true;
+    if (startupRefreshComplete || projectsLoading || pendingInitialWorktrees > 0 || !visibleDocument) return;
+    if (projects.length > 0 && !observedInitialWorktreeFetch.current && !qc.getQueryCache().findAll({ queryKey: ['worktrees'] }).some(query => query.state.data !== undefined)) return;
+    const timer = window.setTimeout(() => setStartupRefreshComplete(true), 250);
+    return () => window.clearTimeout(timer);
+  }, [startupRefreshComplete, projectsLoading, pendingInitialWorktrees, visibleDocument, activityScope, projects.length, qc]);
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts,enabled:visibleDocument,staleTime:30_000,refetchOnWindowFocus:true });
   const activityHistoryQ = useQuery({ queryKey: ['activity-history', activityScope], queryFn: api.getActivityHistory, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
   const sleepingAgentsQ = useQuery({ queryKey: ['sleeping-agents', activityScope], queryFn: api.getSleepingAgents, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
+  const sleepStatesQ = useQuery({ queryKey: ['workspace-sleep-states', activityScope], queryFn: api.getWorkspaceSleepStates, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true, retry: false });
   const allSessionsQ = useQuery({
     ...useSessionListOptions(),
   });
@@ -2349,6 +2469,14 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [metaMap, setMetaMap] = useState<ProjectUIMetaMap>(() => loadProjectMetaMap());
   const [wtMetaMap, setWtMetaMap] = useState<WorktreeUIMetaMap>(() => loadWorktreeMetaMap());
+  const effectiveWtMetaMap = React.useMemo(() => {
+    const next = { ...wtMetaMap };
+    for (const state of Object.values(sleepStatesQ.data?.items ?? {})) {
+      const key = normalizePathKey(state.cwd);
+      if (key) next[key] = { ...next[key], sleeping: state.sleeping };
+    }
+    return next;
+  }, [wtMetaMap, sleepStatesQ.data]);
 
   useEffect(() => {
     const onProjectMeta = () => setMetaMap(loadProjectMetaMap());
@@ -2405,6 +2533,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     }
   });
   const [draggingProjectId, setDraggingProjectId] = useState<string | null>(null);
+  const [sleepingProjectIds, setSleepingProjectIds] = useState<Set<string>>(() => new Set());
+  const onSleepProgress = (projectId: string, active: boolean) => setSleepingProjectIds(previous => {
+    if (previous.has(projectId) === active) return previous;
+    const next = new Set(previous);
+    if (active) next.add(projectId); else next.delete(projectId);
+    return next;
+  });
   const [dragPointerPos, setDragPointerPos] = useState<{ x: number; y: number } | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     projectId: string;
@@ -2736,6 +2871,16 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const updateWorktreeMeta = (wtPath: string, patch: Partial<WorktreeUIMeta>) => {
     const key = normalizePathKey(wtPath);
     if (!key) return;
+    if (typeof patch.sleeping === 'boolean') {
+      qc.setQueryData<{items:Record<string,{cwd:string;sleeping:boolean;operationId?:string}>}>(['workspace-sleep-states', activityScope], previous => {
+        if (!previous?.items) return previous;
+        const existingKey = Object.keys(previous.items).find(itemKey => pathsMatch(previous.items[itemKey].cwd, wtPath)) ?? key;
+        return {items:{...previous.items,[existingKey]:{cwd:wtPath,sleeping:patch.sleeping!}}};
+      });
+      if (!patch.sleeping) void api.wakeWorkspace(wtPath).then(() => qc.invalidateQueries({queryKey:['workspace-sleep-states']})).catch((error: {status?: number}) => {
+        if (error?.status !== 404) { void qc.invalidateQueries({queryKey:['workspace-sleep-states']}); void showAlert({title:'Could not wake workspace',description:'The host could not update its workspace state.'}); }
+      });
+    }
     setWtMetaMap((prev) => {
       const next: WorktreeUIMetaMap = {
         ...prev,
@@ -3536,85 +3681,18 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
         {!projectsSectionCollapsed ? (
           <>
-            {groupedSections.groups.map(([groupName, groupProjects]) => (
-              <div key={groupName} className="space-y-1.5 pb-1">
-                <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">
-                  {groupName}
-                </div>
-                {groupProjects.map((p) => {
-                  const isDragging = draggingProjectId === p.id;
-                  const dropPos =
-                    dropTarget?.projectId === p.id && draggingProjectId && draggingProjectId !== p.id
-                      ? dropTarget.position
-                      : null;
-                  return (
-                    <div
-                      key={p.id}
-                      data-project-drag-item={p.id}
-                      data-project-drag-group={groupName}
-                      onPointerDown={(e) => startProjectPointerDrag(e, p.id)}
-                      onClickCapture={(e) => {
-                        if (dragSwallowClickRef.current) {
-                          e.preventDefault();
-                          e.stopPropagation();
-                        }
-                      }}
-                      className={`relative transition-opacity ${isDragging ? 'opacity-40' : ''}`}
-                    >
-                      {dropPos === 'before' && (
-                        <div className="pointer-events-none absolute -top-1 left-1 right-1 z-20 flex items-center">
-                          <span className="size-1.5 rounded-full bg-[#f0f0f0]" />
-                          <span className="h-[2px] flex-1 rounded-full bg-[#f0f0f0]" />
-                        </div>
-                      )}
-                      <ProjectWorkspacesGroup
-                        key={`${activityScope}:${p.id}`}
-                        activityScope={activityScope}
-                        sleepingAgents={sleepingAgentsQ.data?.items ?? {}}
-                        getSleepingPlacement={getSleepingPlacement}
-                        expanded={projectExpanded[p.id] !== false}
-                        onExpandedChange={(expanded) => setProjectExpanded((previous) => ({ ...previous, [p.id]: expanded }))}
-                        hostPlatform={hostPlatform}
-                        project={p}
-                        meta={metaMap[p.id] ?? {}}
-                        onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
-                        wtMetaMap={wtMetaMap}
-                        onUpdateWtMeta={updateWorktreeMeta}
-                        accounts={accounts}
-                        isActiveProject={p.id === activeProjectId}
-                        activeWorktreePath={activeWorktreePath}
-                        filterQuery={searchQuery}
-                        terminals={terminals}
-                        hideSleepingWorkspaces={hideSleepingWorkspaces}
-                        agentDisplayMode={agentDisplayMode}
-                        showAgentModels={showAgentModels}
-                        onSelectWorktree={onSelectWorktree}
-                        onRequestCreateWorktree={onRequestCreateWorktree}
-                        onQuickCreateWorkspace={onQuickCreateWorkspace}
-                        onQuickStartCodex={onQuickStartCodex}
-                        onQuickStartShell={onQuickStartShell}
-                        onAttachTerminal={onAttachTerminal}
-                        onRequestResume={onRequestResume}
-                        onKillTerminal={onKillTerminal}
-                        onOpenProjectSettings={(pid) => {
-                          onSelectWorktree(pid, p.display_path, p.git_branch);
-                          onOpenSettings('general');
-                        }}
-                        onRemoveProject={handleRemoveProject}
-                      />
-                      {dropPos === 'after' && (
-                        <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-20 flex items-center">
-                          <span className="size-1.5 rounded-full bg-[#f0f0f0]" />
-                          <span className="h-[2px] flex-1 rounded-full bg-[#f0f0f0]" />
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            ))}
-
-            {groupedSections.ungrouped.map((p) => {
+            <WorkspaceLoadingStatus loading={!startupRefreshComplete && (projectsLoading || pendingInitialWorktrees > 0)} />
+            <VirtualProjectRows
+              viewportRef={listViewportRef}
+              disabled={Boolean(searchQuery.trim())}
+              rows={[...groupedSections.groups.flatMap(([groupName, groupProjects]) => [
+                {key:`header:${groupName}`, kind:'header' as const, groupName},
+                ...groupProjects.map(project => ({key:`project:${project.id}`, kind:'project' as const, project, groupName})),
+              ]), ...groupedSections.ungrouped.map(project => ({key:`project:${project.id}`, kind:'project' as const, project, groupName:''}))]}
+              retainedKeys={new Set([activeProjectId, draggingProjectId, ...sleepingProjectIds].filter(Boolean).map(id => `project:${id}`))}
+              renderRow={(row) => {
+              if (row.kind === 'header') return <div className="px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[#737373]">{row.groupName}</div>;
+              const p = row.project!;
               const isDragging = draggingProjectId === p.id;
               const dropPos =
                 dropTarget?.projectId === p.id && draggingProjectId && draggingProjectId !== p.id
@@ -3624,7 +3702,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                 <div
                   key={p.id}
                   data-project-drag-item={p.id}
-                  data-project-drag-group=""
+                  data-project-drag-group={row.groupName}
                   onPointerDown={(e) => startProjectPointerDrag(e, p.id)}
                   onClickCapture={(e) => {
                     if (dragSwallowClickRef.current) {
@@ -3651,7 +3729,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     project={p}
                     meta={metaMap[p.id] ?? {}}
                     onUpdateMeta={(patch) => updateProjectMeta(p.id, patch)}
-                    wtMetaMap={wtMetaMap}
+                    wtMetaMap={effectiveWtMetaMap}
                     onUpdateWtMeta={updateWorktreeMeta}
                     accounts={accounts}
                     isActiveProject={p.id === activeProjectId}
@@ -3668,7 +3746,8 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                     onQuickStartShell={onQuickStartShell}
                     onAttachTerminal={onAttachTerminal}
                     onRequestResume={onRequestResume}
-                    onKillTerminal={onKillTerminal}
+                    onDetachTerminal={onDetachTerminal}
+                    onSleepProgress={onSleepProgress}
                     onOpenProjectSettings={(pid) => {
                       onSelectWorktree(pid, p.display_path, p.git_branch);
                       onOpenSettings('general');
@@ -3683,7 +3762,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
                   )}
                 </div>
               );
-            })}
+            }} />
 
             {draggingProjectId && dragPointerPos && (() => {
               const draggedProj = projects.find((x) => x.id === draggingProjectId);

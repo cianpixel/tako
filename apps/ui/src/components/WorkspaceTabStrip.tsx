@@ -87,6 +87,18 @@ export function WorkspaceTabStrip({ children, workspace, activeId, onActivate, l
         dragged.current = tab.dataset.tabId!;
         event.dataTransfer.effectAllowed = 'move';
         event.dataTransfer.setData('application/x-tako-tab', dragged.current);
+        const preview = document.createElement('div');
+        preview.className = 'workspace-tab-drag-preview';
+        preview.style.width = `${Math.max(100, Math.min(280, tab.getBoundingClientRect().width))}px`;
+        const icon = tab.querySelector('[data-tab-drag-icon]');
+        if (icon) preview.appendChild(icon.cloneNode(true));
+        const label = document.createElement('span');
+        label.className = 'workspace-tab-drag-preview-label';
+        label.textContent = tab.querySelector('[data-tab-drag-label]')?.textContent || '';
+        preview.appendChild(label);
+        document.body.appendChild(preview);
+        event.dataTransfer.setDragImage(preview, Math.min(30, tab.clientWidth / 2), 14);
+        requestAnimationFrame(() => preview.remove());
       }}
       onDragOver={(event) => {
         if (!dragged.current) return;

@@ -10,6 +10,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || require.resolve('p
     await summary.waitFor();
     await summary.click();
     assert.equal(await card.locator('[data-workspace-agent-row]').count(),3);
+    assert.deepEqual(await card.locator('[data-workspace-agent-row]').evaluateAll(rows => rows.map(row => row.getAttribute('data-workspace-agent-row'))), ['t-0', 't-1', 'sleeping:sleep-pane']);
     const saved = card.getByText('Historical session only');
     await saved.waitFor();
     assert.equal(await saved.locator('xpath=ancestor::*[@data-workspace-agent-row]').locator('[aria-label="Saved session"]').count(),1);
@@ -20,8 +21,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || require.resolve('p
     await card.getByText('Subagent · child-12').waitFor();
     await page.evaluate(() => window.activityTest.reverse());
     assert.equal(await card.locator('[data-workspace-agent-row]').count(),3);
+    assert.deepEqual(await card.locator('[data-workspace-agent-row]').evaluateAll(rows => rows.map(row => row.getAttribute('data-workspace-agent-row'))), ['t-0', 't-1', 'sleeping:sleep-pane']);
     await page.evaluate(() => window.activityTest.setState('t-0','monitoring'));
     await card.locator('[data-workspace-agent-row="t-0"] [title="Monitoring"]').waitFor();
+    await page.evaluate(() => window.activityTest.setChildState('t-0','permission'));
+    await card.locator('[title="Needs attention"]').waitFor();
+    await page.evaluate(() => window.activityTest.setChildState('t-0','working'));
     await page.evaluate(() => window.activityTest.setState('t-0','done'));
     await page.waitForFunction(() => Object.values(JSON.parse(localStorage.getItem('tako_worktree_ui_meta_v1') || '{}')).some(value => value.unread === true));
     await page.evaluate(() => window.activityTest.exitAll());

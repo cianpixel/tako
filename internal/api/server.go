@@ -50,23 +50,27 @@ type Server struct {
 	Events          *EventBus
 	Shutdown        func()
 
-	probeMu          sync.RWMutex
-	probeOnce        sync.Once
-	probeContext     context.Context
-	probeCancel      context.CancelFunc
-	codexProbe       providers.ProviderProbe
-	agyProbe         providers.ProviderProbe
-	gitWatcher       *gitWatchManager
-	fileOpsInit      sync.Once
-	fileOps          *workspaceFileOperationManager
-	handlerOnce      sync.Once
-	cachedHandler    http.Handler
-	firstWorkMu      sync.Mutex
-	firstWorkBusy    map[string]bool
-	firstWorkSettled map[string]bool
-	listenAddr       string
-	lanApplyFn       func(enabled bool) bool
-	lanStatusFn      func() bool
+	probeMu                 sync.RWMutex
+	probeOnce               sync.Once
+	probeContext            context.Context
+	probeCancel             context.CancelFunc
+	codexProbe              providers.ProviderProbe
+	agyProbe                providers.ProviderProbe
+	gitWatcher              *gitWatchManager
+	fileOpsInit             sync.Once
+	fileOps                 *workspaceFileOperationManager
+	handlerOnce             sync.Once
+	cachedHandler           http.Handler
+	firstWorkMu             sync.Mutex
+	workspaceSleepMu        sync.Mutex
+	workspaceSleepCancelMu  sync.Mutex
+	workspaceSleepCancelled map[string]time.Time
+	workspaceWakeGeneration map[string]uint64
+	firstWorkBusy           map[string]bool
+	firstWorkSettled        map[string]bool
+	listenAddr              string
+	lanApplyFn              func(enabled bool) bool
+	lanStatusFn             func() bool
 }
 
 func (s *Server) SetListenAddr(addr string) {
@@ -219,6 +223,10 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("GET /api/v1/activity/history", s.handleActivityHistory)
 	apiMux.HandleFunc("GET /api/v1/workspace/sleeping-agents", s.handleSleepingAgents)
 	apiMux.HandleFunc("PATCH /api/v1/workspace/sleeping-agents", s.handleSleepingAgents)
+	apiMux.HandleFunc("POST /api/v1/workspace/sleep", s.handleWorkspaceSleep)
+	apiMux.HandleFunc("POST /api/v1/workspace/sleep/cancel", s.handleCancelWorkspaceSleep)
+	apiMux.HandleFunc("GET /api/v1/workspace/sleep-states", s.handleWorkspaceSleepStates)
+	apiMux.HandleFunc("POST /api/v1/workspace/wake", s.handleWorkspaceWake)
 	apiMux.HandleFunc("PATCH /api/v1/activity/marks", s.handleActivityMarks)
 	apiMux.HandleFunc("GET /api/v1/tasks", s.handleWorkspaceTasks)
 	apiMux.HandleFunc("POST /api/v1/tasks", s.handleWorkspaceTasks)

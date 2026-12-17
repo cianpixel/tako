@@ -115,6 +115,9 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
               case 'workspace.sleeping_agents.updated':
                 scheduleInvalidate('sleeping-agents', ['sleeping-agents'], 100);
                 break;
+              case 'workspace.sleep_states.updated':
+                scheduleInvalidate('workspace-sleep-states', ['workspace-sleep-states'], 100);
+                break;
               case 'account.changed':
                 scheduleInvalidate('accounts', ['accounts'], 150);
                 scheduleInvalidate('usage', ['usage'], 300);

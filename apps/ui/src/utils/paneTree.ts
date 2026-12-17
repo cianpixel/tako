@@ -115,6 +115,27 @@ export function movePaneTab(tree: PaneTree, tabId: string, targetTabId: string):
   return move(tree)||tree;
 }
 
+export function splitPaneTab(tree: PaneTree, tabId: string, targetTabId: string, zone: 'left'|'right'|'up'|'down'): PaneTree {
+  const source = paneLeaves(tree).find(leaf => leaf.tabId === tabId || leaf.tabs?.includes(tabId));
+  const target = paneLeaves(tree).find(leaf => leaf.tabId === targetTabId);
+  if (!source || !target || (source === target && (source.tabs || [source.tabId]).length <= 1)) return tree;
+  if (paneLeaves(tree).length >= 32 && (source.tabs || [source.tabId]).length > 1) return tree;
+  const remove = (node: PaneTree): PaneTree | null => {
+    if (node.type === 'split') { const first = remove(node.first), second = remove(node.second); return first && second ? { ...node, first, second } : first || second; }
+    if (node !== source) return node;
+    const tabs = (node.tabs || [node.tabId]).filter(id => id !== tabId);
+    return tabs.length ? { ...node, tabs, tabId: node.tabId === tabId ? tabs[0] : node.tabId } : null;
+  };
+  const cleaned = remove(tree);
+  if (!cleaned) return tree;
+  const newTarget = source === target && target.tabId === tabId ? (source.tabs || []).find(id => id !== tabId) : targetTabId;
+  if (!newTarget || !paneLeaves(cleaned).some(leaf => leaf.tabId === newTarget)) return tree;
+  return mapLeaf(cleaned, newTarget, leaf => {
+    const added: PaneTree = { type:'leaf', tabId, groupId:`pane:${tabId}`, tabs:[tabId] };
+    return { type:'split', id:`split:${tabId}:${targetTabId}`, direction: zone === 'left' || zone === 'right' ? 'vertical' : 'horizontal', ratio:.5, first: zone === 'left' || zone === 'up' ? added : leaf, second: zone === 'left' || zone === 'up' ? leaf : added };
+  });
+}
+
 export function paneGeometry(tree: PaneTree|null): { rects: Record<string,PaneRect>; dividers: PaneDivider[] } {
   const rects:Record<string,PaneRect>={},dividers:PaneDivider[]=[];
   const visit=(node:PaneTree,box:PaneRect)=>{

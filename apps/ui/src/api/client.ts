@@ -740,6 +740,10 @@ export const api = {
   getActivityHistory: () => request<{ items: import('../utils/notifications').TakoNotification[] }>('/api/v1/activity/history'),
   getSleepingAgents: () => request<{ items: Record<string, SleepingAgentRecord> }>('/api/v1/workspace/sleeping-agents'),
   patchSleepingAgents: (patch: Record<string, SleepingAgentRecord | null>) => request<{ items: Record<string, SleepingAgentRecord> }>('/api/v1/workspace/sleeping-agents', { method: 'PATCH', body: JSON.stringify(patch) }),
+  sleepWorkspace: (cwd: string, terminals: string[], captures: Record<string, SleepingAgentRecord>, operationId: string) => request<{ closed: string[]; failure?: string }>('/api/v1/workspace/sleep', { method: 'POST', body: JSON.stringify({ cwd, terminals, captures, operationId }) }),
+  cancelWorkspaceSleep: (operationId: string, cwd?: string) => request<{ cancelled: boolean }>('/api/v1/workspace/sleep/cancel', { method: 'POST', body: JSON.stringify({ operationId, cwd }) }),
+  getWorkspaceSleepStates: () => request<{items: Record<string, {cwd: string; sleeping: boolean; operationId?: string}>}>('/api/v1/workspace/sleep-states'),
+  wakeWorkspace: (cwd: string) => request<{sleeping: boolean}>('/api/v1/workspace/wake', {method:'POST',body:JSON.stringify({cwd})}),
   getActivityMarks: () => request<{ marks: Record<string, { read?: boolean; cleared?: boolean }> }>('/api/v1/activity/marks'),
   patchActivityMarks: (marks: Record<string, { read?: boolean; cleared?: boolean }>) =>
     request<{ marks: Record<string, { read?: boolean; cleared?: boolean }> }>('/api/v1/activity/marks', { method: 'PATCH', body: JSON.stringify(marks) }),

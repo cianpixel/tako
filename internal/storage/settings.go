@@ -101,6 +101,21 @@ func (d *DB) MergeSleepingAgents(patch json.RawMessage) (json.RawMessage, error)
 	return value, err
 }
 
+// MergeWorkspaceSleepStates updates workspace lifecycle state without replacing
+// other workspaces' state when multiple clients act at the same time.
+func (d *DB) MergeWorkspaceSleepStates(patch json.RawMessage) (json.RawMessage, error) {
+	if d == nil || d.SQL == nil {
+		return nil, fmt.Errorf("settings database unavailable")
+	}
+	_, err := d.SQL.Exec(`INSERT INTO settings(key,value_json,updated_at) VALUES('workspace_sleep_states',json_patch('{}',?),?)
+		ON CONFLICT(key) DO UPDATE SET value_json=json_patch(settings.value_json,?),updated_at=excluded.updated_at`, string(patch), time.Now().UTC().Format(time.RFC3339Nano), string(patch))
+	if err != nil {
+		return nil, err
+	}
+	value, _, err := d.GetSetting("workspace_sleep_states")
+	return value, err
+}
+
 // SetSettingsBatch upserts multiple settings atomically. When onlyIfMissing is true,
 // existing keys in SQLite are preserved (used for one-time client localStorage migration).
 func (d *DB) SetSettingsBatch(entries map[string]json.RawMessage, onlyIfMissing bool) (int, error) {

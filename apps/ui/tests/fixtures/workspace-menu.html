@@ -17,17 +17,43 @@ state.meta = path => JSON.parse(localStorage.getItem('tako_worktree_ui_meta_v1')
 localStorage.removeItem('tako_worktree_ui_meta_v1');
 localStorage.removeItem('tako_project_ui_meta_v1');
 localStorage.removeItem('tako_skip_clean_wt_delete_confirm_v1');
-const projects = ['one', 'two', 'three', 'four', 'five', 'six'].map(id => ({id, name: 'Project '+id, canonical_path: 'C:/fixture/'+id, display_path: 'C:/fixture/'+id, default_codex_account_id:null, git_dirty:false, remote_allowed:false, session_count:0}));
+const projectIds = new URLSearchParams(location.search).has('many') ? ['one', ...Array.from({length:99},(_,i)=>`p${String(i+1).padStart(3,'0')}`)] : ['one', 'two', 'three', 'four', 'five', 'six'];
+const projects = projectIds.map(id => ({id, name: 'Project '+id, canonical_path: 'C:/fixture/'+id, display_path: 'C:/fixture/'+id, default_codex_account_id:null, git_dirty:false, remote_allowed:false, session_count:0}));
 const worktrees = id => [{path:'C:/fixture/'+id,canonical_path:'C:/fixture/'+id,name:'main',branch:'main',is_main:true,is_git:true,dirty_count:0},
-  {path:'C:/fixture/'+id+'/.tako-worktrees/feature',canonical_path:'C:/fixture/'+id+'/.tako-worktrees/feature',name:'feature',branch:'feature',is_main:false,is_git:true,dirty_count:0}];
+  {path:'C:/fixture/'+id+'/.tako-worktrees/feature',canonical_path:'C:/fixture/'+id+'/.tako-worktrees/feature',name:'feature',branch:id==='p099'?'unique-target-branch':'feature',is_main:false,is_git:true,dirty_count:0}];
 const terminals = projects.flatMap(project => worktrees(project.id).map((wt,index) => ({id:project.id+'-'+index,project_id:project.id,cwd:wt.path,title:index?'Review feature':'Review main',shell:'powershell',command:'codex',status:'running',activity_state:'done',cols:100,rows:30,pid:1,created_at:new Date().toISOString()})));
 for (const term of terminals) term.native_session_id = 'native-'+term.id;
 terminals.push({...terminals[0], id:'one-extra', title:'Second agent'});
-api.listWorktrees = async id => ({items:worktrees(id)});
+state.hostSleepStates={};
+if (new URLSearchParams(location.search).has('hostSleep')) {
+  const termIndex=terminals.findIndex(term=>term.id==='one-1');
+  terminals.splice(termIndex,1);
+  state.hostSleepStates['host-path']={cwd:'C:/fixture/one/.tako-worktrees/feature',sleeping:true};
+}
+if (new URLSearchParams(location.search).has('overlap')) localStorage.setItem('tako_project_ui_meta_v1', JSON.stringify({one:{hiddenWorktreePaths:['C:/outside/feature','C:/outside/deleted']}}));
+api.listWorktrees = async id => ({items:[...worktrees(id), ...(id === 'one' && new URLSearchParams(location.search).has('overlap') ? [{path:'C:/outside/feature',name:'feature',branch:'feature',is_main:false}] : []), ...(id === 'one' && new URLSearchParams(location.search).has('manyExternal') ? Array.from({length:6},(_,i)=>({path:`C:/outside${i}/feature`,name:'feature',branch:`external-${i}`,is_main:false})) : [])]});
 api.listAccounts = async () => ({items:[]});
-api.listTerminals = async () => ({items:terminals.filter(term => !state.killed.includes(term.id))});
+api.listTerminals = async () => ({items:[...terminals, ...(state.hostOnlyTerminals || [])].filter(term => !state.killed.includes(term.id))});
 api.getSleepingAgents = async () => ({items:{...state.sleepingAgents}});
+api.getWorkspaceSleepStates = async () => ({items:{...state.hostSleepStates}});
+api.wakeWorkspace = async cwd => { const entry=Object.values(state.hostSleepStates).find(value=>normalizePathKey(value.cwd)===normalizePathKey(cwd)); if(entry)entry.sleeping=false; return {sleeping:false}; };
 api.patchSleepingAgents = async patch => { for(const [id,value] of Object.entries(patch)) { if(value===null) delete state.sleepingAgents[id]; else state.sleepingAgents[id]=value; } return {items:{...state.sleepingAgents}}; };
+api.cancelWorkspaceSleep = async operationId => { (state.cancelled ||= new Set()).add(operationId); return {cancelled:true}; };
+api.sleepWorkspace = async (cwd, ids, captures, operationId) => {
+  if (state.oldHost) throw Object.assign(new Error('not found'),{status:404});
+  if (state.cancelled?.has(operationId)) return {closed:[],failure:'workspace was reopened'};
+  await api.patchSleepingAgents(captures);
+  const closed=[];
+  for (const id of ids) {
+    if (state.cancelled?.has(operationId)) return {closed,failure:'workspace was reopened'};
+    if (state.delayKill) await new Promise(resolve=>state.releaseKill=resolve);
+    if (state.failKillAfterClose) {state.killed.push(id);return {closed,failure:'close failed'};}
+    if (state.failKill) return {closed,failure:'close failed'};
+    state.killed.push(id);closed.push(id);
+  }
+  return {closed};
+};
+api.killTerminal = async id => { state.killed.push(id); return {killed:id}; };
 api.listSessions = async () => ({items:[]});
 api.putSetting = async () => ({});
 api.removeWorktree = async (...args) => {state.removed.push(args);return {};};
@@ -39,6 +65,6 @@ const noop = () => {};
 createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client},
   React.createElement(WorkspaceTreePanel,{projects,terminals,activeProjectId:'one',activeWorktreePath:'C:/fixture/one',openTabIds:new Set(),hasNativePicker:false,
     onSelectWorktree:(...args)=>state.selected.push(args),onRequestCreateWorktree:noop,onQuickCreateWorkspace:async()=>{},onQuickStartCodex:noop,onQuickStartShell:noop,
-    onAttachTerminal:term=>state.attached.push(term.id),onRequestResume:id=>state.resumed.push(id),onKillTerminal:async id=>{if(state.failKill)return false;state.killed.push(id);return true;},onAddProject:async()=>{},onNativePickFolder:async()=>{},onOpenSettings:noop}),
+    onAttachTerminal:term=>state.attached.push(term.id),onRequestResume:id=>state.resumed.push(id),onKillTerminal:async id=>{if(state.delayKill)await new Promise(resolve=>state.releaseKill=resolve);if(state.failKillAfterClose){state.killed.push(id);return false;}if(state.failKill)return false;state.killed.push(id);return true;},onAddProject:async()=>{},onNativePickFolder:async()=>{},onOpenSettings:noop}),
   React.createElement(AppDialogHost)));
 </script></body></html>
