@@ -219,7 +219,7 @@ func TestAntigravityLoginPublishesOnlyAfterCredentialIsSaved(t *testing.T) {
 	}
 }
 
-func TestAntigravityRemoveDoesNotSignOutOrReimportNativeAccount(t *testing.T) {
+func TestAntigravityRemoveRequiresSwitchAndPreservesNativeLogin(t *testing.T) {
 	s, host := agyAccountFixture(t)
 	ctx := context.Background()
 	raw := accountCredential(false, "old")
@@ -228,12 +228,17 @@ func TestAntigravityRemoveDoesNotSignOutOrReimportNativeAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Delete(acc.ID); err != nil {
-		t.Fatal(err)
+	if err = s.Delete(acc.ID); err == nil {
+		t.Fatal("removed active account")
 	}
 	active, _ := host.Read()
 	if !bytes.Equal(active.Raw, raw) {
 		t.Fatal("removing saved account signed out agy")
+	}
+	other := accountCredential(false, "other")
+	publishFixture(t, host, other)
+	if err = s.Delete(acc.ID); err != nil {
+		t.Fatal(err)
 	}
 	if err = s.refreshAntigravityLogin(ctx, raw); err != nil {
 		t.Fatal(err)

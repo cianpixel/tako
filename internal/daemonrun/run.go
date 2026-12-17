@@ -96,7 +96,9 @@ func Run(opts Options) error {
 	accSvc := accounts.NewService(db.SQL, paths.CodexHomesDir)
 	_ = accSvc.RegisterDefaultCodexHome(ctx)
 	if homeDir, err := os.UserHomeDir(); err == nil && homeDir != "" {
-		_ = accSvc.EnableSharedCodexSessions(filepath.Join(homeDir, ".codex", "sessions"))
+		if err := accSvc.EnableSharedCodexSessions(filepath.Join(homeDir, ".codex", "sessions")); err != nil {
+			log.Printf("[codex-history] sharing deferred: %v", err)
+		}
 	}
 	if db.IsAgentStatusHooksEnabled() {
 		if hookCmd, err := accounts.EnsureCodexHookScript(paths.DataDir); err == nil && hookCmd != "" {

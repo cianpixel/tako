@@ -41,7 +41,12 @@ type Service struct {
 	codexHomesDir          string
 	sharedCodexSessionsDir string
 	sharedCodexSqliteDir   string
+	historySharingDisabled bool
 	mu                     sync.RWMutex
+	codexLoginMu           sync.Mutex
+	codexConfigMu          sync.Mutex
+	sharedHistoryMu        sync.Mutex
+	historyIndexMu         sync.Mutex
 	codexHookCmd           string
 	agyLoginPending        bool
 }
@@ -288,7 +293,9 @@ func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName str
 	if err := os.MkdirAll(homePath, 0o700); err != nil {
 		return nil, fmt.Errorf("create managed CODEX_HOME: %w", err)
 	}
-	_ = s.ensureSharedSessionsForHome(homePath)
+	if err := s.ensureSharedSessionsForHome(homePath); err != nil {
+		log.Printf("[codex-history] sharing deferred: %v", err)
+	}
 	s.ensureCodexHooksForHome(homePath)
 	now := time.Now().UTC().Format(time.RFC3339)
 	status, reason := providers.CheckCodexLoginStatus(ctx, homePath)
@@ -304,6 +311,84 @@ func (s *Service) CreateManagedCodexAccount(ctx context.Context, displayName str
 
 func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath string) (*Account, error) {
 	return s.importCodexHome(ctx, displayName, homePath, true)
+}
+
+// ImportCodexCredentials copies a login into an independent managed home.
+func (s *Service) ImportCodexCredentials(ctx context.Context, displayName, sourceHome string) (*Account, error) {
+	source := config.CleanDisplayPath(sourceHome)
+	configSource := source
+	if userHome, homeErr := os.UserHomeDir(); homeErr == nil {
+		canonical := filepath.Join(userHome, ".codex")
+		if err := validateCodexOAuthConfig(canonical); err != nil {
+			return nil, err
+		}
+		if _, err := os.Stat(filepath.Join(canonical, "config.toml")); err == nil {
+			configSource = canonical
+		} else if !os.IsNotExist(err) {
+			return nil, err
+		}
+	}
+	if err := validateCodexOAuthConfig(configSource); err != nil {
+		return nil, err
+	}
+	raw, err := os.ReadFile(filepath.Join(source, "auth.json"))
+	if err != nil {
+		return nil, fmt.Errorf("read Codex credentials: %w", err)
+	}
+	id := "acc_" + uuid.NewString()[:8]
+	home := filepath.Join(s.codexHomesDir, id)
+	if err = os.MkdirAll(s.codexHomesDir, 0o700); err != nil {
+		return nil, err
+	}
+	if err = os.Mkdir(home, 0o700); err != nil {
+		return nil, err
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = os.RemoveAll(home)
+		}
+	}()
+	if err = writeFileAtomic(filepath.Join(home, "auth.json"), raw, 0o600); err != nil {
+		return nil, err
+	}
+	if err = writeCodexFileStoreConfig(configSource, home); err != nil {
+		return nil, fmt.Errorf("copy Codex configuration: %w", err)
+	}
+	meta := providers.ReadCodexIdentity(home)
+	if !meta.HasAuthCredentials {
+		return nil, fmt.Errorf("no valid Codex credentials found in source home")
+	}
+	if meta.Email == "" {
+		return nil, fmt.Errorf("Codex credentials do not contain an account email")
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.ExecContext(ctx, `UPDATE accounts SET is_global_default=0 WHERE provider='codex'`); err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
+		VALUES (?, 'codex', ?, ?, 'managed', ?, 'ready', 'Imported Codex login', 1, ?, ?, ?)`,
+		id, strings.TrimSpace(displayName), config.CleanDisplayPath(home), meta.IdentityLabel, now, now, now)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	committed = true
+	if err := s.ensureSharedSessionsForHome(home); err != nil {
+		log.Printf("[codex-history] sharing deferred: %v", err)
+	}
+	s.ensureCodexHooksForHome(home)
+	if err := s.SyncCodexConfig(home); err != nil {
+		log.Printf("[codex-config] cannot initialize synchronization: %v", err)
+	}
+	return s.Get(id)
 }
 
 func (s *Service) importCodexHome(ctx context.Context, displayName, homePath string, checkLogin bool) (*Account, error) {
@@ -338,7 +423,9 @@ func (s *Service) importCodexHome(ctx context.Context, displayName, homePath str
 	if err != nil {
 		return nil, err
 	}
-	_ = s.ensureSharedSessionsForHome(cleanPath)
+	if err := s.ensureSharedSessionsForHome(cleanPath); err != nil {
+		log.Printf("[codex-history] sharing deferred: %v", err)
+	}
 	s.ensureCodexHooksForHome(cleanPath)
 	return s.Get(id)
 }
@@ -395,16 +482,45 @@ func (s *Service) CheckStatus(ctx context.Context, id string) (*Account, error) 
 	return s.Get(id)
 }
 
-// Delete removes saved AGY credentials or a Codex reference; original CODEX_HOME files remain.
+// Delete removes saved credentials from managed homes, retaining Codex history.
 func (s *Service) Delete(id string) error {
+	s.codexLoginMu.Lock()
+	defer s.codexLoginMu.Unlock()
 	acc, err := s.Get(id)
 	if err != nil {
 		return err
 	}
 	staged := ""
+	var codexStaged *stagedCodexRemoval
+	if acc.Provider == "codex" && acc.SourceType == "managed" {
+		root, rootErr := filepath.Abs(s.codexHomesDir)
+		home, homeErr := filepath.Abs(acc.HomePath)
+		info, statErr := os.Lstat(home)
+		if rootErr != nil || homeErr != nil || !strings.EqualFold(filepath.Dir(home), root) || filepath.Base(home) != acc.ID || (statErr == nil && (!info.IsDir() || info.Mode()&os.ModeSymlink != 0 || isReparsePoint(home))) {
+			return fmt.Errorf("refusing to remove credentials outside managed Codex homes")
+		}
+		if statErr != nil && !os.IsNotExist(statErr) {
+			return statErr
+		}
+		codexStaged, err = stageCodexRemoval(home)
+		if err != nil {
+			return err
+		}
+	}
 	if acc.Provider == "antigravity" {
 		providers.AntigravityKeyringMu.Lock()
 		defer providers.AntigravityKeyringMu.Unlock()
+		saved, readErr := ReadSavedAntigravityCredential(acc.HomePath)
+		if readErr != nil {
+			return fmt.Errorf("read saved Antigravity account: %w", readErr)
+		}
+		active, _, readErr := providers.ReadActiveAntigravityToken()
+		if readErr != nil && !os.IsNotExist(readErr) {
+			return fmt.Errorf("read active Antigravity login: %w", readErr)
+		}
+		if len(active) > 0 && sameAntigravityAccount(saved, active) {
+			return fmt.Errorf("switch Antigravity to another account before removing the active account")
+		}
 		root, rootErr := filepath.Abs(s.antigravityHomesDir())
 		home, homeErr := filepath.Abs(acc.HomePath)
 		if rootErr != nil || homeErr != nil || !strings.EqualFold(filepath.Dir(home), root) {
@@ -417,6 +533,9 @@ func (s *Service) Delete(id string) error {
 	}
 	res, err := s.db.Exec(`DELETE FROM accounts WHERE id=?`, id)
 	if err != nil {
+		if restoreErr := codexStaged.restore(); restoreErr != nil {
+			return fmt.Errorf("remove account: %v; restore managed files: %w", err, restoreErr)
+		}
 		if staged != "" {
 			_ = os.Rename(staged, acc.HomePath)
 		}
@@ -424,6 +543,9 @@ func (s *Service) Delete(id string) error {
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
+		if restoreErr := codexStaged.restore(); restoreErr != nil {
+			return fmt.Errorf("account not found; restore managed files: %w", restoreErr)
+		}
 		if staged != "" {
 			_ = os.Rename(staged, acc.HomePath)
 		}
@@ -432,7 +554,7 @@ func (s *Service) Delete(id string) error {
 	if staged != "" {
 		return os.RemoveAll(staged)
 	}
-	return nil
+	return codexStaged.remove()
 }
 
 func writeFileAtomic(destPath string, data []byte, perm os.FileMode) error {

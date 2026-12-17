@@ -16,7 +16,7 @@ This change aligns Tako's native AGY account management on Windows with the beha
 | Repeated auth requests | Hold failed sign-in probes until credentials change or the user explicitly refreshes. Latch runtimes that turn a usage request into a model turn. |
 | Inactive accounts on Windows | Return the last successful, account-scoped reading with its original timestamp and a cached label. Never temporarily swap the machine's login to collect quota. |
 | Actual versus selected account | Return `is_active` from the native credential separately from the saved default. Native-login changes invalidate account and usage views. |
-| Removing an account | Remove its protected snapshot while leaving AGY's native login alone. Background reconciliation does not reimport it. Save current account is the explicit import action. |
+| Removing an account | Refuse to remove the active native login; switch to another account first. Remove an inactive account's protected snapshot without changing AGY's native login. Background reconciliation does not reimport it. |
 
 ## Validation
 

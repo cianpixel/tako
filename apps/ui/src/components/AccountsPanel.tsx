@@ -32,6 +32,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const qc = useQueryClient();
   const { t } = useTranslation();
   const { data: accData } = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
+  const { data: historySharing } = useQuery({ queryKey: ['codex-history-sharing'], queryFn: api.codexHistorySharing });
   const { data: capData } = useQuery({ queryKey: ['capabilities'], queryFn: api.capabilities });
   const { data: usageData } = useQuery({
     queryKey: ['usage', '30d'],
@@ -81,6 +82,23 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
     }
   };
 
+  const handleHistorySharing = async (enabled: boolean) => {
+    if (busyId) return;
+    setBusyId('history-sharing');
+    setErr(null);
+    try {
+      await api.setCodexHistorySharing(enabled);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['codex-history-sharing'] }),
+        qc.invalidateQueries({ queryKey: ['accounts'] }),
+        qc.invalidateQueries({ queryKey: ['sessions'] }),
+      ]);
+    } catch (error: any) {
+      setErr(error.message);
+      await qc.invalidateQueries({ queryKey: ['codex-history-sharing'] });
+    } finally { setBusyId(null); }
+  };
+
   const handleRename = async (e: React.MouseEvent, acc: Account) => {
     e.stopPropagation();
     const next = await showPrompt({
@@ -125,12 +143,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
     setBusyId(`relogin:${acc.id}`);
     setErr(null);
     try {
-      const trm = await api.createTerminal({
-        account_id: acc.id,
-        command: 'codex login',
-        title: `Login: ${acc.display_name}`,
-      });
-      onOpenTerminal(trm);
+      const result = await api.reloginCodexAccount(acc.id);
+      onOpenTerminal(result.terminal);
     } catch (ex: any) {
       setErr(ex.message);
     } finally {
@@ -214,12 +228,18 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
   const handleDelete = async (e: React.MouseEvent, id: string, name: string) => {
     e.stopPropagation();
+    const account = [...accounts, ...agyAccounts].find((item) => item.id === id);
+    if (account?.provider === 'antigravity' && account.is_active) {
+      setErr(t('accounts.agyRemoveActive', 'Switch Antigravity to another account before removing the active account.'));
+      return;
+    }
     const ok = await showConfirm({
       title: t('accounts.removeConfirmTitle', 'Remove account "{{name}}"?', { name }),
-      description: t(
-        'accounts.removeConfirmDesc',
-        'This account will be removed from Tako. The original CODEX_HOME directory and session data on disk will NOT be deleted.',
-      ),
+      description: account?.provider === 'antigravity'
+        ? t('accounts.removeAgyConfirmDesc', 'The saved Antigravity credentials will be removed from Tako.')
+        : account?.source_type === 'managed'
+          ? t('accounts.removeManagedCodexDesc', 'The saved login will be removed. Session history will be kept.')
+          : t('accounts.removeConfirmDesc', 'This account will be removed from Tako. The original CODEX_HOME directory and session data on disk will NOT be deleted.'),
       confirmLabel: t('accounts.removeConfirmBtn', 'Remove Account'),
       danger: true,
     });
@@ -229,6 +249,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
       await api.deleteAccount(id);
       qc.invalidateQueries({ queryKey: ['accounts'] });
       qc.invalidateQueries({ queryKey: ['usage'] });
+    } catch (error: any) {
+      setErr(error.message);
     } finally {
       setBusyId(null);
     }
@@ -309,12 +331,17 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                 'Each account keeps an isolated CODEX_HOME directory on this machine. Click an account to set it as default.',
               )}
             </p>
-            <div className="text-[10.5px] text-[#737373]">
+            {historySharing?.enabled && <div className="text-[10.5px] text-[#737373]">
               {t('accounts.codexSharedSessionsNote', 'Shared sessions (cross-account Native Resume):')}{' '}
               <code className="font-mono text-[#acacac] select-text break-all">
                 %USERPROFILE%\.codex\sessions
               </code>
-            </div>
+            </div>}
+            <label className="flex items-center gap-2 text-[11px] text-[#acacac]">
+              <input type="checkbox" checked={historySharing?.enabled ?? false} disabled={!historySharing || !!busyId}
+                onChange={(event) => void handleHistorySharing(event.target.checked)} />
+              {t('accounts.shareCodexHistory', 'Share Codex history across accounts')}
+            </label>
           </div>
         </div>
 
@@ -960,8 +987,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               <form onSubmit={handleImport} className="p-4 space-y-4">
                 <p className="text-[11px] text-[#acacac] leading-relaxed">
                   {t(
-                    'accounts.importAccountDesc',
-                    'Link an existing CODEX_HOME directory on this machine. Existing sign-in credentials and session history remain untouched.',
+                    'accounts.importCopiedAccountDesc',
+                    'Copy sign-in credentials from an existing CODEX_HOME into a managed account. The original home remains unchanged.',
                   )}
                 </p>
 

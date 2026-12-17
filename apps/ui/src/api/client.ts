@@ -723,12 +723,20 @@ export const api = {
     }),
 
   listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
+  codexHistorySharing: () => request<{ enabled: boolean }>('/api/v1/accounts/codex/history-sharing'),
+  setCodexHistorySharing: (enabled: boolean) => request<{ enabled: boolean }>('/api/v1/accounts/codex/history-sharing', {
+    method: 'PUT', body: JSON.stringify({ enabled }),
+  }),
   getUsage: (range = '30d', refresh = false) =>
     request<UsageSnapshot>(`/api/v1/usage?range=${encodeURIComponent(range)}${refresh ? '&refresh=1' : ''}`),
   createCodexAccount: (display_name: string, device_auth = false) =>
-    request<{ account: Account; login_terminal_id: string; terminal: TerminalInfo }>('/api/v1/accounts/codex', {
+    request<{ login_terminal_id: string; terminal: TerminalInfo }>('/api/v1/accounts/codex', {
       method: 'POST',
       body: JSON.stringify({ display_name, device_auth, client_id: CLIENT_ID }),
+    }),
+  reloginCodexAccount: (id: string) =>
+    request<{ login_terminal_id: string; terminal: TerminalInfo }>(`/api/v1/accounts/codex/${id}/relogin`, {
+      method: 'POST', body: JSON.stringify({ client_id: CLIENT_ID }),
     }),
   importCodexHome: (display_name: string, home_path: string) =>
     request<Account>('/api/v1/accounts/codex/import', {
