@@ -3,6 +3,7 @@ package daemonrun
 import (
 	"context"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -315,9 +316,10 @@ func Run(opts Options) error {
 				}
 			}
 		}()
-		if acc, err := accSvc.SyncActiveAntigravityAccount(ctx); err == nil && acc != nil {
-			events.Publish("account.changed", acc)
+		if err := accSvc.MigrateAntigravityAccounts(ctx); err != nil {
+			log.Printf("[antigravity] account migration requires attention: %v", err)
 		}
+		go accSvc.WatchAntigravityLogins(ctx, func() { events.Publish("account.changed", nil) })
 		_ = hisSvc.StartWatcher(ctx)
 	}()
 	config.TraceStartup("daemon", "http-serving")

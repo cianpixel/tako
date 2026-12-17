@@ -286,9 +286,7 @@ func ReadCodexIdentity(codexHome string) CodexIdentityMetadata {
 	return meta
 }
 
-// AntigravityKeyringMu serializes all reads/writes/swaps of the host Antigravity
-// credential (OS keyring + ~/.gemini/jetski-standalone-oauth-token) across account
-// switching, syncing, and multi-account quota probing.
+// AntigravityKeyringMu serializes account mutations and active quota reads.
 var AntigravityKeyringMu sync.Mutex
 
 var (
@@ -357,28 +355,31 @@ type AntigravityIdentityMetadata struct {
 // AntigravityTokenFilePath returns the host path where Antigravity CLI stores its fallback OAuth token file.
 func AntigravityTokenFilePath() string {
 	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".gemini", "jetski-standalone-oauth-token")
+	store := NewAntigravityCredentialStore(home)
+	slot, err := store.activeSlot()
+	if err != nil {
+		return ""
+	}
+	return store.tokenPath(slot)
 }
 
-// ReadActiveAntigravityToken reads the currently active Antigravity OAuth token
-// matching the CLI's ChainedAuth precedence: OS keyring first, then file fallback.
-// Returns (rawBytes, source, err) where source is "keyring" or "file".
+// ReadActiveAntigravityToken follows agy's selected slot and storage backend.
 func ReadActiveAntigravityToken() ([]byte, string, error) {
-	if raw, err := ReadAntigravityKeyringToken(); err == nil && len(raw) > 0 {
-		return raw, "keyring", nil
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, "", err
 	}
-	p := AntigravityTokenFilePath()
-	if p == "" {
+	login, err := NewAntigravityCredentialStore(home).Read()
+	if err != nil {
+		return nil, "", err
+	}
+	if len(login.Raw) == 0 {
 		return nil, "", os.ErrNotExist
 	}
-	raw, err := os.ReadFile(p)
-	if err != nil || len(raw) == 0 {
-		return nil, "", os.ErrNotExist
-	}
-	return raw, "file", nil
+	return login.Raw, login.Source, nil
 }
 
 // CompactAntigravityKeyringToken converts a full jetski-standalone-oauth-token JSON
@@ -399,6 +400,10 @@ func CompactAntigravityKeyringToken(raw []byte) []byte {
 	}
 	if am, ok := m["auth_method"]; ok {
 		compact["auth_method"] = am
+	}
+	// AGY 1.5.32 uses this discriminator to load the unified OAuth session.
+	if unified, ok := m["unified"]; ok {
+		compact["unified"] = unified
 	}
 	if email != "" {
 		compact["id_token_email"] = email
@@ -461,6 +466,11 @@ func ReadAntigravityIdentityFromBytes(b []byte) AntigravityIdentityMetadata {
 	idToken, _ := raw["id_token"].(string)
 	if idToken == "" {
 		idToken, _ = raw["idToken"].(string)
+	}
+	if idToken == "" {
+		if token, ok := raw["token"].(map[string]any); ok {
+			idToken, _ = token["id_token"].(string)
+		}
 	}
 	if parts := strings.Split(idToken, "."); len(parts) >= 2 {
 		if payloadBytes, err := base64.RawURLEncoding.DecodeString(parts[1]); err == nil {

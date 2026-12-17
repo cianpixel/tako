@@ -146,6 +146,11 @@ export const AccountQuotaCard: React.FC<{
             quota.email.trim().toLowerCase() !== quota.display_name.trim().toLowerCase() && (
               <div className="text-[11px] text-[#acacac] truncate mt-0.5">{quota.email}</div>
             )}
+          {quota.cached && (
+            <div className="text-[11px] text-[#acacac] mt-0.5" title={new Date(quota.updated_at).toLocaleString()}>
+              {t('usage.agyCachedReading', 'Last recorded usage · select this account to refresh')}
+            </div>
+          )}
         </div>
       </div>
 

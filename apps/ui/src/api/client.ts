@@ -21,6 +21,7 @@ export interface Account {
   status: 'ready' | 'expired' | 'unavailable' | 'active' | 'unknown';
   status_reason?: string;
   is_global_default: boolean;
+  is_active?: boolean;
   last_checked_at?: string;
 }
 
@@ -312,6 +313,8 @@ export interface AccountQuota {
   credits_balance?: string;
   reset_credits?: number;
   buckets?: RateLimitBucket[];
+  cached?: boolean;
+  failure_kind?: string;
   updated_at: number;
 }
 

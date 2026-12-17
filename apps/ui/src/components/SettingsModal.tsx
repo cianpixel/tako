@@ -579,7 +579,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const codexAccounts = accountsQ.data?.items.filter((a) => a.provider === 'codex') ?? [];
   const agyAccounts = accountsQ.data?.items.filter((a) => a.provider === 'antigravity') ?? [];
-  const activeAgyAccount = agyAccounts.find((a) => a.is_global_default) ?? agyAccounts[0];
+  const activeAgyAccount = agyAccounts.find((a) => a.is_active);
 
   const handleActiveAgyAccount = async (accountId: string) => {
     if (!accountId || accountId === activeAgyAccount?.id) return;
@@ -1004,6 +1004,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       control={
                         <TakoSelect
                           value={activeAgyAccount?.id ?? ''}
+                          placeholder={t('settings.agyUnsavedLogin', 'Current login is not saved')}
                           onChange={handleActiveAgyAccount}
                           align="right"
                           className="w-full sm:w-auto sm:min-w-[215px] rounded-lg bg-[#141414] border-white/[0.09]"

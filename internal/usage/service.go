@@ -3,6 +3,7 @@ package usage
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -66,6 +68,8 @@ type AccountQuota struct {
 	ResetCredits   int               `json:"reset_credits,omitempty"`
 	Buckets        []RateLimitBucket `json:"buckets,omitempty"`
 	UpdatedAt      int64             `json:"updated_at"` // Unix milliseconds
+	Cached         bool              `json:"cached,omitempty"`
+	FailureKind    string            `json:"failure_kind,omitempty"`
 }
 
 type TokenAnalyticsSummary struct {
@@ -166,13 +170,16 @@ type Service struct {
 	projects *projects.Service
 	httpCli  *http.Client
 
-	mu             sync.Mutex
-	fileCache      map[string]parsedFileCacheEntry
-	quotaCache     map[string]AccountQuota
-	lastQuotaFetch time.Time
-	quotaGate      chan struct{}
-	analyticsGate  chan struct{}
-	analyticsCache map[string]analyticsCacheEntry
+	mu                  sync.Mutex
+	fileCache           map[string]parsedFileCacheEntry
+	quotaCache          map[string]AccountQuota
+	lastQuotaFetch      time.Time
+	agyLoginFingerprint string
+	agySignInHolds      map[string]bool
+	agyUnsupported      map[string]bool
+	quotaGate           chan struct{}
+	analyticsGate       chan struct{}
+	analyticsCache      map[string]analyticsCacheEntry
 }
 
 func NewService(accSvc *accounts.Service, prjSvc *projects.Service) *Service {
@@ -242,14 +249,18 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 		force = false
 	}
 	s.mu.Unlock()
+	rawLogin, _, _ := providers.ReadActiveAntigravityToken()
+	loginFingerprint := antigravityFingerprint(rawLogin)
 	accs, _ := s.accounts.List("codex")
 	if force {
-		_, _ = s.accounts.SyncActiveAntigravityAccount(ctx)
+		s.mu.Lock()
+		s.agySignInHolds = map[string]bool{}
+		s.mu.Unlock()
 	}
 	agyAccs, _ := s.accounts.List("antigravity")
 
 	s.mu.Lock()
-	useCached := !force && time.Since(s.lastQuotaFetch) < rateLimitCacheTTL && len(s.quotaCache) > 0
+	useCached := !force && loginFingerprint == s.agyLoginFingerprint && time.Since(s.lastQuotaFetch) < rateLimitCacheTTL && len(s.quotaCache) > 0
 	if useCached {
 		var out []AccountQuota
 		for _, a := range accs {
@@ -265,25 +276,27 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 			for _, a := range agyAccs {
 				if q, ok := s.quotaCache[a.ID]; ok {
 					q.DisplayName = a.DisplayName
-					q.IsDefault = a.IsGlobalDefault
+					q.IsDefault = a.IsActive
 					agyList = append(agyList, q)
-					if a.IsGlobalDefault {
+					if a.IsActive {
 						copyQ := q
 						agy = &copyQ
 					}
 				}
 			}
-			if agy == nil && len(agyList) > 0 {
-				copyQ := agyList[0]
+
+		}
+		if agy == nil {
+			if q, ok := s.quotaCache["__antigravity__"]; ok {
+				copyQ := q
 				agy = &copyQ
+				if len(agyAccs) == 0 {
+					agyList = []AccountQuota{copyQ}
+				}
 			}
-		} else if q, ok := s.quotaCache["__antigravity__"]; ok {
-			copyQ := q
-			agy = &copyQ
-			agyList = []AccountQuota{copyQ}
 		}
 		s.mu.Unlock()
-		if len(out) == len(accs) && len(agyList) == len(agyAccs) {
+		if len(out) == len(accs) && (len(agyList) == len(agyAccs) || len(agyAccs) == 0) && agy != nil {
 			return out, agy, agyList
 		}
 	} else {
@@ -303,11 +316,6 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 	var agyResult *AccountQuota
 	var agyResults []AccountQuota
 	if len(agyAccs) > 0 {
-		// Sync active keyring account before probing so IsGlobalDefault matches the real host credential.
-		_, _ = s.accounts.SyncActiveAntigravityAccount(ctx)
-		if refreshed, lerr := s.accounts.List("antigravity"); lerr == nil && len(refreshed) > 0 {
-			agyAccs = refreshed
-		}
 		agyResults = make([]AccountQuota, len(agyAccs))
 		// Probe Antigravity accounts sequentially inside one goroutine so concurrent `agy`
 		// processes do not collide on local language-server locks/ports or OS keyring.
@@ -318,12 +326,14 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 				agyResults[i] = s.fetchAntigravityAccountQuota(ctx, acc)
 			}
 		}()
-	} else {
+	}
+	hasActive := false
+	for _, a := range agyAccs {
+		hasActive = hasActive || a.IsActive
+	}
+	if !hasActive {
 		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			agyResult = s.fetchAntigravityQuota(ctx)
-		}()
+		go func() { defer wg.Done(); agyResult = s.fetchAntigravityQuota(ctx) }()
 	}
 
 	wg.Wait()
@@ -336,12 +346,12 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 				break
 			}
 		}
-		if agyResult == nil {
-			copyQ := agyResults[0]
-			agyResult = &copyQ
-		}
+
 	} else if agyResult != nil {
 		agyResults = []AccountQuota{*agyResult}
+	}
+	if agyResult == nil {
+		agyResult = s.fetchAntigravityQuota(ctx)
 	}
 
 	if ctx.Err() != nil {
@@ -358,6 +368,8 @@ func (s *Service) getRateLimits(ctx context.Context, force bool) ([]AccountQuota
 		s.quotaCache["__antigravity__"] = *agyResult
 	}
 	s.lastQuotaFetch = time.Now()
+	refreshedLogin, _, _ := providers.ReadActiveAntigravityToken()
+	s.agyLoginFingerprint = antigravityFingerprint(refreshedLogin)
 	s.mu.Unlock()
 
 	return codexResults, agyResult, agyResults
@@ -598,32 +610,40 @@ func mapRawCodexWindow(rw *rawCodexWindow) *RateLimitWindow {
 	}
 }
 
-func envWithOverriddenHome(base []string, homeDir string) []string {
-	out := make([]string, 0, len(base)+3)
-	for _, kv := range base {
-		upper := strings.ToUpper(kv)
-		if strings.HasPrefix(upper, "USERPROFILE=") || strings.HasPrefix(upper, "HOME=") {
-			continue
-		}
-		out = append(out, kv)
-	}
-	out = append(out,
-		"USERPROFILE="+homeDir,
-		"HOME="+homeDir,
-		"AGY_CLI_DISABLE_AUTO_UPDATE=true",
-	)
-	return out
-}
-
 func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts.Account) AccountQuota {
-	q := AccountQuota{
-		AccountID:   acc.ID,
-		Provider:    "antigravity",
-		DisplayName: acc.DisplayName,
-		Email:       acc.Email,
-		PlanLabel:   acc.PlanLabel,
-		IsDefault:   acc.IsGlobalDefault,
-		UpdatedAt:   time.Now().UnixMilli(),
+	q := AccountQuota{AccountID: acc.ID, Provider: "antigravity", DisplayName: acc.DisplayName, Email: acc.Email, PlanLabel: acc.PlanLabel, IsDefault: acc.IsActive, UpdatedAt: time.Now().UnixMilli()}
+	raw, _, err := providers.ReadActiveAntigravityToken()
+	saved, serr := accounts.ReadSavedAntigravityCredential(acc.HomePath)
+	if err != nil || serr != nil || !providers.SameAntigravityAccount(raw, saved) {
+		var cached AccountQuota
+		cachePath := filepath.Join(acc.HomePath, "quota.json")
+		data, rerr := os.ReadFile(cachePath)
+		if rerr == nil && json.Unmarshal(data, &cached) == nil && cached.Status == "ok" && cached.AccountID == acc.ID && strings.EqualFold(cached.Email, acc.Email) {
+			cached.DisplayName = acc.DisplayName
+			cached.IsDefault = false
+			cached.Cached = true
+			return cached
+		}
+		q.Status = "unavailable"
+		q.Error = "Select this account to read its quota"
+		return q
+	}
+	providers.AntigravityKeyringMu.Lock()
+	defer providers.AntigravityKeyringMu.Unlock()
+	before, _, err := providers.ReadActiveAntigravityToken()
+	if err != nil || !providers.SameAntigravityAccount(before, saved) {
+		q.Status = "unavailable"
+		q.Error = "Antigravity login changed; refresh usage"
+		return q
+	}
+	fingerprint := antigravityFingerprint(before)
+	s.mu.Lock()
+	held := s.agySignInHolds[fingerprint]
+	s.mu.Unlock()
+	if held {
+		q.Status = "unavailable"
+		q.Error = "Sign in to Antigravity, then refresh usage"
+		return q
 	}
 	path, err := exec.LookPath("agy")
 	if err != nil {
@@ -631,195 +651,102 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 		q.Error = "agy CLI not found"
 		return q
 	}
-
-	providers.WaitAntigravityLaunchCooldown(ctx)
-	providers.AntigravityKeyringMu.Lock()
-	defer providers.AntigravityKeyringMu.Unlock()
-
-	origKeyringBytes, krErr := providers.ReadAntigravityKeyringToken()
-	hadKeyring := krErr == nil && len(origKeyringBytes) > 0
-	activeEmail := ""
-	if hadKeyring {
-		activeEmail = providers.ReadAntigravityIdentityFromBytes(origKeyringBytes).Email
-	} else {
-		activeEmail = providers.ReadAntigravityIdentityFromFile(providers.AntigravityTokenFilePath()).Email
-	}
-
-	targetEmail := acc.Email
-	if targetEmail == "" {
-		targetEmail = acc.DisplayName
-	}
-	isHostActive := targetEmail != "" && activeEmail != "" && strings.EqualFold(targetEmail, activeEmail)
-
-	var env []string
-	var tmpTokenPath string
-	var profileTokenPath string
-	var origProfileBytes []byte
-	swappedKeyring := false
-
-	if isHostActive {
-		env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
-	} else {
-		profileTokenPath = filepath.Join(acc.HomePath, "jetski-standalone-oauth-token")
-		raw, rerr := os.ReadFile(profileTokenPath)
-		if rerr != nil || len(raw) == 0 {
-			q.Status = "unavailable"
-			q.Error = "Saved token missing — switch to this account once to sync"
-			return q
-		}
-		origProfileBytes = raw
-
-		if hadKeyring {
-			// On Windows, agy's ChainedAuth ALWAYS reads Windows Credential Manager ("gemini:antigravity")
-			// before ~/.gemini/jetski-standalone-oauth-token. Temporarily swap the keyring entry under
-			// AntigravityKeyringMu with a crash-recovery backup file, then immediately restore it.
-			recoveryPath := s.accounts.AntigravityKeyringRecoveryPath()
-			_ = os.MkdirAll(filepath.Dir(recoveryPath), 0o700)
-			if berr := os.WriteFile(recoveryPath, origKeyringBytes, 0o600); berr != nil {
-				q.Status = "error"
-				q.Error = "Failed to back up active keyring credential: " + berr.Error()
-				return q
-			}
-			origHostMeta := providers.ReadAntigravityIdentityFromBytes(origKeyringBytes)
-			providers.SetAntigravityProbePinnedIdentity(&origHostMeta)
-			if werr := providers.WriteAntigravityKeyringToken(raw); werr != nil {
-				providers.SetAntigravityProbePinnedIdentity(nil)
-				_ = os.Remove(recoveryPath)
-				q.Status = "error"
-				q.Error = "Failed to load account credential for quota probe: " + werr.Error()
-				return q
-			}
-			swappedKeyring = true
-			defer func() {
-				if rerr := providers.WriteAntigravityKeyringToken(origKeyringBytes); rerr == nil {
-					_ = os.Remove(recoveryPath)
-				}
-				providers.SetAntigravityProbePinnedIdentity(nil)
-			}()
-			env = append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true")
-		} else {
-			tmpHome, terr := os.MkdirTemp("", "tako-agy-probe-*")
-			if terr != nil {
-				q.Status = "error"
-				q.Error = terr.Error()
-				return q
-			}
-			defer os.RemoveAll(tmpHome)
-			geminiDir := filepath.Join(tmpHome, ".gemini")
-			if merr := os.MkdirAll(geminiDir, 0o700); merr != nil {
-				q.Status = "error"
-				q.Error = merr.Error()
-				return q
-			}
-			tmpTokenPath = filepath.Join(geminiDir, "jetski-standalone-oauth-token")
-			if werr := os.WriteFile(tmpTokenPath, raw, 0o600); werr != nil {
-				q.Status = "error"
-				q.Error = werr.Error()
-				return q
-			}
-			env = envWithOverriddenHome(os.Environ(), tmpHome)
-		}
-	}
-
-	res, authedEmail := s.runAntigravityUsageProbe(ctx, path, env)
-
-	// Persist refreshed OAuth token back to the managed profile before restoring host keyring.
-	if swappedKeyring && profileTokenPath != "" {
-		if refreshed, rerr := providers.ReadAntigravityKeyringToken(); rerr == nil && len(refreshed) > 0 {
-			refMeta := providers.ReadAntigravityIdentityFromBytes(refreshed)
-			if refMeta.Email == "" || targetEmail == "" || strings.EqualFold(refMeta.Email, targetEmail) {
-				if string(refreshed) != string(origProfileBytes) {
-					_ = os.WriteFile(profileTokenPath, refreshed, 0o600)
-				}
-			}
-		}
-	} else if tmpTokenPath != "" && profileTokenPath != "" {
-		if refreshed, rerr := os.ReadFile(tmpTokenPath); rerr == nil && len(refreshed) > 0 && string(refreshed) != string(origProfileBytes) {
-			_ = os.WriteFile(profileTokenPath, refreshed, 0o600)
-		}
-	}
-
-	// Anti-cross-contamination guard: never display another account's quota under this account.
-	if authedEmail != "" && targetEmail != "" && !strings.EqualFold(authedEmail, targetEmail) {
-		q.Status = "error"
-		q.Error = fmt.Sprintf("Quota probe authenticated as %s instead of %s", authedEmail, targetEmail)
+	res, email := s.runAntigravityUsageProbe(ctx, path, append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true"))
+	after, _, readErr := providers.ReadActiveAntigravityToken()
+	if readErr != nil || !providers.SameAntigravityAccount(before, after) || (email != "" && acc.Email != "" && !strings.EqualFold(email, acc.Email)) {
+		q.Status = "unavailable"
+		q.Error = "Antigravity login changed while reading quota; refresh usage"
 		return q
 	}
-
 	res.AccountID = q.AccountID
-	res.Provider = "antigravity"
 	res.DisplayName = q.DisplayName
 	res.Email = q.Email
+	res.IsDefault = true
 	if res.Status == "ok" {
-		var token []byte
-		if tmpTokenPath != "" {
-			token, _ = os.ReadFile(tmpTokenPath)
-		} else {
-			token, _, _ = providers.ReadActiveAntigravityToken()
+		// CLI refreshes belong to the same OAuth grant, and are kept in the encrypted snapshot.
+		if err := accounts.SaveAntigravityCredential(acc.HomePath, after); err != nil {
+			res.Status = "error"
+			res.Error = "Could not preserve refreshed Antigravity credentials"
+			return res
 		}
-		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, token)
-		providers.SaveAntigravityPlan(acc.HomePath, providers.AntigravityPlanMetadata{
-			Email: acc.Email, Label: res.PlanLabel, Type: res.PlanType,
-		})
+		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, after)
+		providers.SaveAntigravityPlan(acc.HomePath, providers.AntigravityPlanMetadata{Email: acc.Email, Label: res.PlanLabel, Type: res.PlanType})
+		if data, err := json.Marshal(res); err == nil {
+			_ = providers.AtomicAntigravityFile(filepath.Join(acc.HomePath, "quota.json"), data)
+		}
+	} else if res.FailureKind == "missing-credentials" {
+		s.mu.Lock()
+		if s.agySignInHolds == nil {
+			s.agySignInHolds = map[string]bool{}
+		}
+		s.agySignInHolds[antigravityFingerprint(after)] = true
+		s.mu.Unlock()
 	}
 	if res.PlanLabel == "" {
 		res.PlanLabel = q.PlanLabel
 	}
-	res.IsDefault = q.IsDefault
 	return res
 }
 
-func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
-	path, err := exec.LookPath("agy")
-	if err != nil {
-		return nil
-	}
-	providers.WaitAntigravityLaunchCooldown(ctx)
-	providers.AntigravityKeyringMu.Lock()
-	defer providers.AntigravityKeyringMu.Unlock()
-	agyMeta := providers.ReadAntigravityIdentity()
-	displayName := "Antigravity (AGY)"
-	if agyMeta.Email != "" {
-		displayName = agyMeta.Email
-	}
-	res, _ := s.runAntigravityUsageProbe(ctx, path, append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true"))
-	res.AccountID = "antigravity"
-	res.Provider = "antigravity"
-	res.DisplayName = displayName
-	res.Email = agyMeta.Email
-	if res.Status == "ok" {
-		token, _, _ := providers.ReadActiveAntigravityToken()
-		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, token)
-	}
-	res.IsDefault = true
-	return &res
+func antigravityFingerprint(raw []byte) string {
+	sum := sha256.Sum256(raw)
+	return fmt.Sprintf("%x", sum[:])
 }
 
-func extractAntigravityAuthedEmailFromLog(logPath string) string {
-	b, err := os.ReadFile(logPath)
-	if err != nil || len(b) == 0 {
-		return ""
+func (s *Service) fetchAntigravityQuota(ctx context.Context) *AccountQuota {
+	q := AccountQuota{AccountID: "antigravity", Provider: "antigravity", DisplayName: "Antigravity (AGY)", IsDefault: true, UpdatedAt: time.Now().UnixMilli()}
+	providers.AntigravityKeyringMu.Lock()
+	defer providers.AntigravityKeyringMu.Unlock()
+	before, _, err := providers.ReadActiveAntigravityToken()
+	if err != nil {
+		q.Status = "unavailable"
+		q.Error = "Sign in to Antigravity to read quota"
+		q.FailureKind = "missing-credentials"
+		return &q
 	}
-	const markerAuth = "OAuth: authenticated successfully as "
-	const markerApply = "applyAuthResult: email="
-	for _, line := range strings.Split(string(b), "\n") {
-		if idx := strings.Index(line, markerAuth); idx >= 0 {
-			email := strings.TrimSpace(line[idx+len(markerAuth):])
-			if fields := strings.Fields(email); len(fields) > 0 {
-				return strings.TrimRight(fields[0], ",;")
-			}
-		}
-		if idx := strings.Index(line, markerApply); idx >= 0 {
-			rest := line[idx+len(markerApply):]
-			if comma := strings.IndexAny(rest, ", \r\n"); comma >= 0 {
-				rest = rest[:comma]
-			}
-			if email := strings.TrimSpace(rest); email != "" {
-				return email
-			}
-		}
+	meta := providers.ReadAntigravityIdentityFromBytes(before)
+	q.Email = meta.Email
+	if meta.Email != "" {
+		q.DisplayName = meta.Email
 	}
-	return ""
+	fingerprint := antigravityFingerprint(before)
+	s.mu.Lock()
+	held := s.agySignInHolds[fingerprint]
+	s.mu.Unlock()
+	if held {
+		q.Status = "unavailable"
+		q.Error = "Sign in to Antigravity, then refresh usage"
+		return &q
+	}
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		q.Status = "unavailable"
+		q.Error = "agy CLI not found"
+		return &q
+	}
+	res, email := s.runAntigravityUsageProbe(ctx, path, append(os.Environ(), "AGY_CLI_DISABLE_AUTO_UPDATE=true"))
+	after, _, err := providers.ReadActiveAntigravityToken()
+	if err != nil || !providers.SameAntigravityAccount(before, after) || email != "" && meta.Email != "" && !strings.EqualFold(email, meta.Email) {
+		q.Status = "unavailable"
+		q.Error = "Antigravity login changed while reading quota; refresh usage"
+		return &q
+	}
+	res.AccountID = q.AccountID
+	res.DisplayName = q.DisplayName
+	res.Email = q.Email
+	res.IsDefault = true
+	if res.Status == "ok" {
+		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, after)
+	}
+	if res.FailureKind == "missing-credentials" {
+		s.mu.Lock()
+		if s.agySignInHolds == nil {
+			s.agySignInHolds = map[string]bool{}
+		}
+		s.agySignInHolds[antigravityFingerprint(after)] = true
+		s.mu.Unlock()
+	}
+	return &res
 }
 
 func (s *Service) runAntigravityUsageProbe(ctx context.Context, path string, env []string) (AccountQuota, string) {
@@ -828,25 +755,50 @@ func (s *Service) runAntigravityUsageProbe(ctx context.Context, path string, env
 		UpdatedAt: time.Now().UnixMilli(),
 	}
 
-	cctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-
-	var logPath string
-	args := []string{"-p", "/usage", "--output-format", "json", "--print-timeout", "15s"}
-	if lf, lerr := os.CreateTemp("", "tako-agy-usage-*.log"); lerr == nil {
-		logPath = lf.Name()
-		_ = lf.Close()
-		defer os.Remove(logPath)
-		args = append([]string{"--log-file", logPath}, args...)
+	versionCmd := config.HideWindow(exec.CommandContext(cctx, path, "--version"))
+	versionCmd.Env = env
+	versionOut, versionErr := boundedAntigravityOutput(versionCmd)
+	version := regexp.MustCompile(`\d+\.\d+\.\d+`).FindString(string(versionOut))
+	args, versionOK := antigravityUsageArguments(version)
+	if versionErr != nil || !versionOK {
+		q.Status = "unavailable"
+		q.Error = "Antigravity quota requires agy 1.1.11 or newer with a readable version"
+		q.FailureKind = "cli-unavailable"
+		return q, ""
+	}
+	runtimeKey := path + ":" + version
+	s.mu.Lock()
+	unsupported := s.agyUnsupported[runtimeKey]
+	s.mu.Unlock()
+	if unsupported {
+		q.Status = "unavailable"
+		q.Error = "This agy runtime does not support quota reads"
+		q.FailureKind = "unsupported-command"
+		return q, ""
 	}
 
+	// Status is read-only and must succeed before any background quota request.
+	// Never fall back to a print prompt: it can open OAuth in the browser.
+	statusCmd := config.HideWindow(exec.CommandContext(cctx, path, "login", "--status"))
+	statusCmd.Env = env
+	statusOut, statusErr := boundedAntigravityOutput(statusCmd)
+	if statusErr != nil {
+		q.Status = "unavailable"
+		q.Error = "Antigravity is not signed in or its credentials have expired; sign in using Add account"
+		q.FailureKind = "missing-credentials"
+		return q, ""
+	}
+	authedEmail := ""
+	if _, rest, ok := strings.Cut(string(statusOut), "Signed in as "); ok {
+		if fields := strings.Fields(rest); len(fields) > 0 {
+			authedEmail = fields[0]
+		}
+	}
 	cmd := config.HideWindow(exec.CommandContext(cctx, path, args...))
 	cmd.Env = env
-	out, err := cmd.CombinedOutput()
-	authedEmail := ""
-	if logPath != "" {
-		authedEmail = extractAntigravityAuthedEmailFromLog(logPath)
-	}
+	out, err := boundedAntigravityOutput(cmd)
 	if err != nil && len(out) == 0 {
 		q.Status = "error"
 		q.Error = err.Error()
@@ -889,6 +841,27 @@ func (s *Service) runAntigravityUsageProbe(ctx context.Context, path string, env
 	if !parsedOK {
 		q.Status = "unavailable"
 		q.Error = "Could not read Antigravity usage quota"
+		lower := strings.ToLower(string(out))
+		if strings.Contains(lower, "sign in") || strings.Contains(lower, "not logged") || strings.Contains(lower, "oauth") {
+			q.FailureKind = "missing-credentials"
+		}
+		var turn struct {
+			NumTurns       int    `json:"num_turns"`
+			ConversationID string `json:"conversation_id"`
+		}
+		for _, line := range lines {
+			if json.Unmarshal([]byte(strings.TrimSpace(line)), &turn) == nil && (turn.NumTurns > 0 || turn.ConversationID != "") {
+				s.mu.Lock()
+				if s.agyUnsupported == nil {
+					s.agyUnsupported = map[string]bool{}
+				}
+				s.agyUnsupported[runtimeKey] = true
+				s.mu.Unlock()
+				q.FailureKind = "unsupported-command"
+				q.Error = "This agy runtime started a model turn instead of reading quota; automatic probes stopped"
+				break
+			}
+		}
 		return q, authedEmail
 	}
 
@@ -954,8 +927,49 @@ func (s *Service) runAntigravityUsageProbe(ctx context.Context, path string, env
 
 	q.SessionWindow = bestSession
 	q.WeeklyWindow = bestWeekly
+	if len(q.Buckets) == 0 {
+		q.Status = "unavailable"
+		q.Error = "Antigravity returned no quota buckets"
+		return q, authedEmail
+	}
 	q.Status = "ok"
 	return q, authedEmail
+}
+
+func antigravityUsageArguments(version string) ([]string, bool) {
+	var major, minor, patch int
+	if _, err := fmt.Sscanf(version, "%d.%d.%d", &major, &minor, &patch); err != nil {
+		return nil, false
+	}
+	atLeast := func(a, b, c int) bool { return major > a || major == a && (minor > b || minor == b && patch >= c) }
+	if atLeast(1, 5, 22) {
+		return []string{"usage", "--json"}, true
+	}
+	if atLeast(1, 1, 11) {
+		return []string{"-p", "/usage", "--output-format", "json", "--print-timeout", "20s"}, true
+	}
+	return nil, false
+}
+
+type antigravityOutput struct{ data []byte }
+
+func (b *antigravityOutput) Write(p []byte) (int, error) {
+	n := len(p)
+	room := 512*1024 - len(b.data)
+	if room > len(p) {
+		room = len(p)
+	}
+	if room > 0 {
+		b.data = append(b.data, p[:room]...)
+	}
+	return n, nil
+}
+func boundedAntigravityOutput(cmd *exec.Cmd) ([]byte, error) {
+	var out antigravityOutput
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	err := cmd.Run()
+	return out.data, err
 }
 
 // Model pricing table per 1M tokens (synced with Tako's codex-model-pricing.ts)

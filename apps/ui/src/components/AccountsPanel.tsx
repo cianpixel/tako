@@ -155,7 +155,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
         );
       } else {
         setAgyNotice(
-          t('accounts.agyNoActiveToken', 'No signed-in Antigravity token found in ~/.gemini yet.'),
+          t('accounts.agyNoActiveToken', 'No signed-in Antigravity credentials found. Use Add account to sign in.'),
         );
       }
     } catch (e: any) {
@@ -188,7 +188,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   };
 
   const handleSwitchAgy = async (acc: Account) => {
-    if (acc.is_global_default || busyId) return;
+    if (acc.is_active || busyId) return;
     setBusyId(`agy:switch:${acc.id}`);
     setErr(null);
     setAgyNotice(null);
@@ -582,7 +582,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
               className="px-2.5 py-1.5 sm:py-1 rounded-md text-[11px] font-medium border bg-white/[0.04] hover:bg-white/[0.08] disabled:opacity-40 border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0] flex items-center gap-1.5 transition-colors cursor-pointer"
             >
               <RefreshCw className={`w-3 h-3 text-[#9e9e9e] shrink-0 ${busyId === 'agy:sync' ? 'animate-spin' : ''}`} />
-              <span>{t('accounts.syncCurrent', 'Sync current')}</span>
+              <span>{t('accounts.saveCurrentAgy', 'Save current account')}</span>
             </button>
 
             {capData?.antigravity.installed && (
@@ -625,7 +625,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
             </div>
           ) : (
             agyAccounts.map((acc) => {
-              const isActive = acc.is_global_default;
+              const isActive = acc.is_active === true;
               const isSwitching = busyId === `agy:switch:${acc.id}`;
               const agyQuota =
                 usageData?.antigravity_accounts?.find((q) => q.account_id === acc.id) ??
@@ -675,6 +675,9 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           <Check className="w-2.5 h-2.5 text-emerald-400" /> {t('common.active', 'Active')}
                         </span>
                       )}
+                      {!isActive && acc.is_global_default && (
+                        <span className="text-[10px] text-[#acacac]">{t('accounts.agySelected', 'Selected')}</span>
+                      )}
                       {isSwitching && (
                         <span className="text-[10px] text-[#acacac] inline-flex items-center gap-1">
                           <RefreshCw className="w-2.5 h-2.5 animate-spin" />
@@ -706,6 +709,17 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                       );
                     })()}
 
+                    {agyQuota?.cached && (
+                      <div className="pl-0 sm:pl-3.5 pt-1 text-[10px] text-[#737373]" title={new Date(agyQuota.updated_at).toLocaleString()}>
+                        {t('accounts.agyCachedQuota', 'Last recorded usage · select this account to refresh')}
+                      </div>
+                    )}
+                    {agyQuota?.status !== 'ok' && agyQuota?.error && (
+                      <div className="pl-0 sm:pl-3.5 pt-1 text-[11px] text-[#acacac]">{agyQuota.error}</div>
+                    )}
+                    {acc.status === 'unavailable' && acc.status_reason && (
+                      <div className="pl-0 sm:pl-3.5 pt-1 text-[11px] text-[#acacac]">{acc.status_reason}</div>
+                    )}
                     {/* Row 3: Compact inline quota bars matching Codex (5h / 7d pills) */}
                     {agyQuota?.status === 'ok' && (agyQuota.buckets?.length ?? 0) > 0 && (() => {
                       const orderedBuckets = [...agyQuota.buckets!].sort((a, b) => {

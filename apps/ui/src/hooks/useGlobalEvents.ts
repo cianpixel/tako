@@ -104,8 +104,17 @@ export function useGlobalEvents(enabled: boolean, getActiveTerminalId?: () => st
                 break;
               case 'account.changed':
                 scheduleInvalidate('accounts', ['accounts'], 150);
+                scheduleInvalidate('usage', ['usage'], 300);
                 scheduleInvalidate('sessions', ['sessions'], 300);
                 break;
+              case 'account.login.failed': {
+                const payload = msg.payload as { message?: string };
+                if (isFreshLiveEvent && payload?.message) {
+                  notificationStore.notify({ kind: 'failed', title: 'Antigravity sign-in', body: payload.message, dedupeKey: `agy-login:${payload.message}` });
+                }
+                scheduleInvalidate('accounts', ['accounts'], 150);
+                break;
+              }
               case 'project.updated':
                 scheduleInvalidate('projects', ['projects'], 150);
                 scheduleInvalidate('worktrees', ['worktrees'], 200);
