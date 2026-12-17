@@ -1,0 +1,4 @@
+<!doctype html><div id="root"></div><script type="module">
+import React,{useState} from 'react'; import {createRoot} from 'react-dom/client'; import {WorkspaceTabStrip} from '/src/components/WorkspaceTabStrip.tsx'; import '/src/index.css';
+function App(){const [count,setCount]=useState(1);return React.createElement('div',{style:{width:'320px',height:'40px',display:'flex'}},React.createElement(WorkspaceTabStrip,{workspace:'test',activeId:'0',onActivate:()=>{},label:'tabs'},...Array.from({length:count},(_,i)=>React.createElement('button',{key:i,'data-tab-id':String(i),className:'workspace-tab',role:'tab'},'Long filename '+i)),React.createElement('button',{onClick:()=>setCount(v=>v+1)},'Open file')))}createRoot(document.getElementById('root')).render(React.createElement(App));
+</script>

@@ -10,7 +10,9 @@ const Presence = createContext({ open: true, register: (_element: HTMLElement | 
 export const useHubOverlayPresence = () => useContext(Presence);
 export function HubOverlayPresence({ children }: { children: React.ReactNode }) {
   const visible = React.isValidElement(children) ? children : null;
-  const [last, setLast] = useState<React.ReactElement | null>(null);
+  const last = useRef<React.ReactElement | null>(null);
+  const [, refresh] = useState(0);
+  if (visible) last.current = visible;
   const current = useRef(visible);
   current.current = visible;
   const node = useRef<HTMLElement | null>(null);
@@ -18,14 +20,13 @@ export function HubOverlayPresence({ children }: { children: React.ReactNode }) 
     node.current = element;
     if (!element)
       queueMicrotask(() => {
-        if (!current.current) setLast(null);
+        if (!current.current && last.current) { last.current = null; refresh((value) => value + 1); }
       });
   }, []);
   useLayoutEffect(() => {
-    if (visible) setLast(visible);
-    else if (!node.current) setLast(null);
-  }, [visible]);
+    if (!visible && !node.current && last.current) { last.current = null; refresh((value) => value + 1); }
+  }, [!!visible]);
   return (
-    <Presence.Provider value={{ open: !!visible, register }}>{visible || last}</Presence.Provider>
+    <Presence.Provider value={{ open: !!visible, register }}>{visible || last.current}</Presence.Provider>
   );
 }

@@ -107,6 +107,11 @@
 .workspace-tab[data-tab-drop='after']::before { right: -4px; }
 
 .workspace-tab-scroll {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--bg-secondary);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -117,6 +122,8 @@
   color: var(--fg-secondary);
   cursor: pointer;
 }
+.workspace-tab-scroll[aria-label="Scroll tabs left"] { left: 0; }
+.workspace-tab-scroll[aria-label="Scroll tabs right"] { right: 0; }
 .workspace-tab-scroll:hover { background: var(--bg-hover); }
 .workspace-tab-scroll:disabled { opacity: 0.3; cursor: default; }
 

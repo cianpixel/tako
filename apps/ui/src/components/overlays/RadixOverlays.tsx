@@ -40,22 +40,26 @@ export function RetainedOverlay({ children }: { children: React.ReactNode }) {
   const parentOpen = useOverlayOpen();
   const parent = useContext(OverlayLifecycleContext);
   const visible = React.isValidElement(children) ? children : null;
-  const [previous, setPrevious] = useState<React.ReactElement | null>(null);
+  const previous = useRef<React.ReactElement | null>(null);
+  const [, refresh] = useState(0);
+  if (visible) previous.current = visible;
   const current = useRef<React.ReactNode>(visible);
   current.current = parentOpen && visible;
   const nodes = useRef(new Set<HTMLElement>());
   const finish = useCallback(() => {
-    if (!current.current && nodes.current.size === 0) setPrevious(null);
+    if (!current.current && nodes.current.size === 0 && previous.current) {
+      previous.current = null;
+      refresh((value) => value + 1);
+    }
   }, []);
   useLayoutEffect(() => {
-    if (visible) setPrevious(visible);
-    else queueMicrotask(finish);
-  }, [visible, finish]);
+    if (!visible) queueMicrotask(finish);
+  }, [!!visible, finish]);
   return (
     <OverlayLifecycleContext.Provider
       value={{ open: parentOpen && !!visible, nodes: nodes.current, finish, parent }}
     >
-      {visible || previous}
+      {visible || previous.current}
     </OverlayLifecycleContext.Provider>
   );
 }

@@ -49,7 +49,7 @@ export function WorkspaceTabStrip({ children, workspace, activeId, onActivate, l
     const el = scroller.current;
     if (el) { observer.observe(el); for (const child of el.children) observer.observe(child); }
     return () => observer.disconnect();
-  }, [layoutKey, children]);
+  }, [layoutKey]);
   useEffect(() => {
     const el = scroller.current?.querySelector<HTMLElement>('[aria-selected="true"]');
     if (!el || !scroller.current) return;
@@ -61,6 +61,7 @@ export function WorkspaceTabStrip({ children, workspace, activeId, onActivate, l
   const scroll = (direction: number) => scroller.current?.scrollBy({ left: direction * Math.max(120, scroller.current.clientWidth * 0.65), behavior: 'smooth' });
   const hasOverflow = overflow.left || overflow.right;
   return <div className="workspace-tabs hidden md:flex flex-1 min-w-0 items-center h-full">
+    <div className="relative flex min-w-0 h-full">
     {hasOverflow && <button type="button" aria-label="Scroll tabs left" disabled={!overflow.left} className="workspace-tab-scroll" onClick={() => scroll(-1)}><ChevronLeft className="size-3.5" /></button>}
     <div
       ref={scroller}
@@ -114,6 +115,7 @@ export function WorkspaceTabStrip({ children, workspace, activeId, onActivate, l
       }))}
     </div>
     {hasOverflow && <button type="button" aria-label="Scroll tabs right" disabled={!overflow.right} className="workspace-tab-scroll" onClick={() => scroll(1)}><ChevronRight className="size-3.5" /></button>}
+    </div>
     {actions}
   </div>;
 }

@@ -463,9 +463,9 @@ const MonacoCodeSurface = React.forwardRef<MonacoDiffHandle, MonacoSurfaceProps>
       updateSub.dispose();
       cursorSub.dispose();
       diffEditor.setModel(null);
+      diffEditor.dispose();
       origModel.dispose();
       modModel.dispose();
-      diffEditor.dispose();
       diffEditorRef.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
