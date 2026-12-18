@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ModalSurface } from './overlays/RadixOverlays';
 import { Settings, X } from 'lucide-react';
 import { useTranslation } from '../i18n';
@@ -11,6 +12,34 @@ interface MobileRightDrawerProps {
   headerLeft?: React.ReactNode;
   onOpenSettings?: () => void;
   children: React.ReactNode;
+  preserveContent?: boolean;
+}
+
+// Keep a stable portal target: Radix can unmount its focus trap and backdrop
+// while the workspace list retains its nodes, measurements and scroll offset.
+const drawerScrollPositions = new WeakMap<HTMLElement, Map<HTMLElement, {top:number;left:number}>>();
+function DrawerContentSlot({ target }: { target: HTMLDivElement }) {
+  const slot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    slot.current?.appendChild(target);
+    target.style.display = 'flex';
+    const positions = drawerScrollPositions.get(target) ?? new Map<HTMLElement,{top:number;left:number}>();
+    drawerScrollPositions.set(target,positions);
+    const remember = (event: Event) => {
+      const element=event.target;
+      if(element instanceof HTMLElement && element.getClientRects().length) positions.set(element,{top:element.scrollTop,left:element.scrollLeft});
+    };
+    const restore = () => positions.forEach((position,element)=>{element.scrollTop=position.top;element.scrollLeft=position.left;});
+    restore();
+    const frame=requestAnimationFrame(restore);
+    target.addEventListener('scroll',remember,true);
+    return () => {
+      cancelAnimationFrame(frame);
+      target.removeEventListener('scroll',remember,true);
+      target.style.display = 'none'; document.body.appendChild(target);
+    };
+  }, [target]);
+  return <div ref={slot} className="flex flex-1 min-h-0 flex-col overflow-hidden" />;
 }
 
 export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
@@ -21,10 +50,22 @@ export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
   headerLeft,
   onOpenSettings,
   children,
+  preserveContent = false,
 }) => {
   const { t } = useTranslation();
   const isLeft = side === 'left';
+  const [hasOpened, setHasOpened] = useState(open);
+  if (open && !hasOpened) setHasOpened(true);
+  const [retainedTarget] = useState(() => {
+    const element = document.createElement('div');
+    element.className = 'flex h-full min-h-0 flex-1 flex-col overflow-hidden';
+    element.style.display = 'none';
+    return element;
+  });
+  useEffect(() => () => retainedTarget.remove(), [retainedTarget]);
   return (
+    <>
+    {preserveContent && hasOpened && createPortal(children, retainedTarget)}
     <ModalSurface
       open={open}
       onClose={onClose}
@@ -68,8 +109,9 @@ export const MobileRightDrawer: React.FC<MobileRightDrawerProps> = ({
             </button>
           </div>
         </div>
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
+        {preserveContent ? <DrawerContentSlot target={retainedTarget} /> : <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>}
       </div>
     </ModalSurface>
+    </>
   );
 };

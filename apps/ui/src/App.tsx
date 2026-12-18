@@ -2334,7 +2334,7 @@ export default function App() {
               botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); }} />}
               hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
-              projectsLoading={projectsQ.isFetching && !projectsQ.data}
+              projectsLoading={projectsQ.isPending || (projectsQ.isFetching && !projectsQ.data)}
               startupWorktreesComplete={startupWorktreesComplete}
               activeProjectId={activeProjectId}
               activeWorktreePath={effectiveWorktreePath}
@@ -2660,7 +2660,8 @@ export default function App() {
       </MobileRightDrawer>}</RetainedOverlay>
 
       {/* Mobile Left Slide-Over Drawer (Workspaces Sidebar — matches Desktop left sidebar) */}
-      <RetainedOverlay>{(mobileDrawerOpen) && <MobileRightDrawer
+      <MobileRightDrawer
+        preserveContent
         open={mobileDrawerOpen}
         onClose={() => setMobileDrawerOpen(false)}
         side="left"
@@ -2678,7 +2679,7 @@ export default function App() {
           botsSection={<BotsSidebar scope={activeP2PHostId || 'local'} selected={botsOpen ? selectedBot : ''} onCreateIntent={() => void loadBotsPanel()} onOpen={(id) => { setCreateBotRequest(0); setSelectedBot(id); setMobileDrawerOpen(false); setBotsOpen(true); }} onCreate={() => { if (!botsOpen) setSelectedBot(''); setCreateBotRequest((n) => n + 1); setMobileDrawerOpen(false); }} />}
           hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}
-          projectsLoading={projectsQ.isFetching && !projectsQ.data}
+          projectsLoading={projectsQ.isPending || (projectsQ.isFetching && !projectsQ.data)}
           startupWorktreesComplete={startupWorktreesComplete}
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
@@ -2717,7 +2718,7 @@ export default function App() {
             openSettings(tab);
           }}
         />
-      </MobileRightDrawer>}</RetainedOverlay>
+      </MobileRightDrawer>
 
       {/* Compact Bottom Status Bar (Desktop) */}
       <footer className="hidden md:flex min-h-6 flex-wrap gap-x-3 gap-y-1 py-0.5 shrink-0 items-center justify-between px-3 border-t border-white/[0.07] bg-[#171717] text-[11px] text-[#acacac] select-none">

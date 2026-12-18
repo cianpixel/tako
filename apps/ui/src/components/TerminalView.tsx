@@ -1847,7 +1847,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   const showAttachNotice = (kind: 'ok' | 'err', text: string) => {
     setAttachStatus({ kind, text });
     if (attachStatusTimerRef.current) window.clearTimeout(attachStatusTimerRef.current);
-    attachStatusTimerRef.current = window.setTimeout(() => setAttachStatus(null), 2600);
+    attachStatusTimerRef.current = window.setTimeout(() => setAttachStatus(null), kind === 'err' ? 10_000 : 4000);
   };
 
   const uploadFilesArray = async (files: File[]) => {
@@ -1855,16 +1855,28 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     const targetTerminal = termRef.current;
     setUploadingFiles(true);
     try {
+      const waitForStream = async () => {
+        const deadline = Date.now() + 12_000;
+        while (wsRef.current?.readyState !== WebSocket.OPEN || replayingRef.current) {
+          if (!targetTerminal || termRef.current !== targetTerminal) throw new Error('The terminal changed while attaching files. Select the images again in the intended terminal.');
+          if (Date.now() >= deadline) throw new Error('The terminal is still reconnecting. Try attaching the images again once connected.');
+          await new Promise(resolve => window.setTimeout(resolve, 50));
+        }
+      };
+      await waitForStream();
       const res = await api.uploadTerminalFiles(terminalId, files);
       if (!targetTerminal || termRef.current !== targetTerminal)
         throw new Error('The terminal changed while uploading. Select the images again in the intended terminal.');
       const items = res.items ?? [];
+      if (items.length !== files.length) throw new Error('The host did not confirm the uploaded files. Reconnect and try attaching the images again.');
       if (items.length > 0) {
+        await waitForStream();
         resetLiveInput();
         if (roleRef.current !== 'controller') {
           if (clientDeviceRef.current !== 'mobile') throw new Error('Take control before attaching files.');
           await handleTakeControl(true);
         }
+        await waitForStream();
         if (termRef.current !== targetTerminal || wsRef.current?.readyState !== WebSocket.OPEN)
           throw new Error('The terminal disconnected. Reconnect and select the images again.');
         wsRef.current.send(JSON.stringify({

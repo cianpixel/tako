@@ -15,6 +15,21 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || require.resolve('pla
     await page.evaluate(()=>window.menuTest.setActivity(false));
     await card.waitFor();
     assert.equal(await page.evaluate(()=>window.originalProjectCard===document.querySelector('[data-workspace-card="C:/fixture/one"]')),true,'Activity navigation must retain the loaded project card');
+    await page.waitForFunction(()=>window.menuTest.worktreeReads.length>=100);
+    await page.getByRole('status').filter({hasText:'Loading workspaces'}).waitFor({state:'hidden'});
+    const beforeHideReads=await page.evaluate(()=>window.menuTest.worktreeReads.length);
+    await page.evaluate(()=>{
+      window.sidebarRows=[...document.querySelectorAll('[data-project-drag-item]')];
+      window.menuTest.expireWorktrees();
+      window.menuTest.setSidebarShown(false);
+    });
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(()=>window.sidebarRows.every(row=>row.isConnected)),true,'hiding sidebar must not unmount its visible projects');
+    await page.evaluate(()=>window.menuTest.setSidebarShown(true));
+    await card.waitFor();
+    assert.equal(await page.evaluate(()=>window.sidebarRows.every(row=>row.isConnected)),true,'reopening sidebar must reuse project nodes');
+    await page.waitForTimeout(300);
+    assert.equal(await page.evaluate(()=>window.menuTest.worktreeReads.length),beforeHideReads,'reopening must not refetch stale worktrees');
     await page.goto('http://127.0.0.1:5184/tests/fixtures/workspace-menu.html?many&slowLast');
     await page.waitForFunction(()=>typeof window.menuTest.finishLastWorktree==='function');
     const loading=page.getByRole('status').filter({hasText:'Loading workspaces'});
@@ -31,7 +46,7 @@ const {chromium} = require(process.env.PLAYWRIGHT_MODULE || require.resolve('pla
     await card.waitFor();
     assert.equal(await page.evaluate(()=>window.menuTest.worktreeReads.length),reads,'navigation must not restart the completed scan');
     await page.goto('http://127.0.0.1:5184/tests/fixtures/workspace-menu.html?many&failLast');
-    await page.waitForFunction(()=>window.menuTest.worktreeReads?.includes('p099'));
+    await page.waitForFunction(()=>window.menuTest.lastWorktreeAttempted);
     await loading.waitFor({state:'hidden'});
     await card.waitFor();
     console.log('Returning from Activity retains the mounted Projects tree.');

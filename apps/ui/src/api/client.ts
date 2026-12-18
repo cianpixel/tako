@@ -1173,6 +1173,9 @@ export const api = {
       const msg = data?.error?.message || `HTTP ${res.status}`;
       throw new Error(msg);
     }
+    if (!Array.isArray(data.items) || data.items.length !== files.length || data.items.some((item: UploadedTerminalFile) => typeof item?.path !== 'string' || !item.path)) {
+      throw new Error('The host did not confirm the uploaded files. Reconnect and try attaching the images again.');
+    }
     return data as { items: UploadedTerminalFile[] };
   },
   sendNativeNotification: (payload: {

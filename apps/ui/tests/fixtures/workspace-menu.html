@@ -6,6 +6,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { WorkspaceTreePanel } from '/src/components/WorkspaceTreePanel.tsx';
+import { MobileRightDrawer } from '/src/components/MobileRightDrawer.tsx';
 import { AppDialogHost } from '/src/components/AppDialog.tsx';
 import { api } from '/src/api/client.ts';
 import { normalizePathKey } from '/src/utils/workspaceNames.ts';
@@ -33,13 +34,15 @@ if (new URLSearchParams(location.search).has('hostSleep')) {
 if (new URLSearchParams(location.search).has('overlap')) localStorage.setItem('tako_project_ui_meta_v1', JSON.stringify({one:{hiddenWorktreePaths:['C:/outside/feature','C:/outside/deleted']}}));
 api.listWorktrees = async id => ({items:[...worktrees(id), ...(id === 'one' && new URLSearchParams(location.search).has('overlap') ? [{path:'C:/outside/feature',name:'feature',branch:'feature',is_main:false}] : []), ...(id === 'one' && new URLSearchParams(location.search).has('manyExternal') ? Array.from({length:6},(_,i)=>({path:`C:/outside${i}/feature`,name:'feature',branch:`external-${i}`,is_main:false})) : [])]});
 api.listAccounts = async () => ({items:[]});
+state.worktreeReads=[];
+const trackedWorktrees=api.listWorktrees;
+api.listWorktrees=async id=>{state.worktreeReads.push(id);return trackedWorktrees(id);};
 if (new URLSearchParams(location.search).has('slowLast') || new URLSearchParams(location.search).has('failLast')) {
   localStorage.setItem('tako_project_ui_meta_v1',JSON.stringify({p099:{hidden:true}}));
-  state.worktreeReads=[];
   const listWorktrees=api.listWorktrees;
   api.listWorktrees=async id=>{
-    state.worktreeReads.push(id);
     if(id==='p099') {
+      state.lastWorktreeAttempted=true;
       if(new URLSearchParams(location.search).has('failLast')) throw new Error('fixture unavailable');
       await new Promise(resolve=>state.finishLastWorktree=resolve);
     }
@@ -76,9 +79,18 @@ api.openExternalTerminal = async (...args) => {state.opened.push(args);return {}
 const client = new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
 const noop = () => {};
 function Panel(props) {
+  const drawerMode=new URLSearchParams(location.search).has('mobileDrawer');
   const [activity,setActivity]=React.useState(false);
+  const [shown,setShown]=React.useState(!drawerMode);
   state.setActivity=setActivity;
-  return React.createElement(WorkspaceTreePanel,{...props,activityView:activity});
+  state.setSidebarShown=setShown;
+  state.expireWorktrees=()=>client.getQueryCache().findAll({queryKey:['worktrees']}).forEach(query=>query.setState({dataUpdatedAt:1}));
+  state.startLateWorkspaceLoad=()=>{void client.fetchQuery({queryKey:['worktrees','late-project'],queryFn:()=>new Promise(resolve=>state.finishLateWorkspaceLoad=()=>resolve({items:[]}))});};
+  const panel=React.createElement(WorkspaceTreePanel,{...props,activityView:activity});
+  if(drawerMode) return React.createElement(React.Fragment,null,
+    React.createElement('button',{onClick:()=>setShown(true)},'Open Projects'),
+    React.createElement(MobileRightDrawer,{open:shown,preserveContent:true,side:'left',onClose:()=>setShown(false)},panel));
+  return React.createElement('div',{style:{height:'100%',display:shown?'block':'none'}},panel);
 }
 createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client},
   React.createElement(Panel,{projects,terminals,activeProjectId:'one',activeWorktreePath:'C:/fixture/one',openTabIds:new Set(),hasNativePicker:false,

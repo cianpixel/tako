@@ -14,7 +14,7 @@ import { terminalActivityKey } from '../utils/activityInbox';
 import { compareWorkspaceAgentRows, groupWorkspaceAgents, isUnreadAgentActivity } from '../utils/workspaceAgentSummary';
 import { VirtualProjectRows } from './VirtualProjectRows';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree, type SleepingAgentRecord } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { ActivityInbox } from './ActivityInbox';
@@ -835,7 +835,11 @@ const ProjectWorkspacesGroup: React.FC<{
     const element = projectElementRef.current;
     if (!element) return;
     if (typeof IntersectionObserver === 'undefined') { setNearViewport(true); return; }
-    const observer = new IntersectionObserver(entries => setNearViewport(entries.some(entry=>entry.isIntersecting)), {rootMargin:'160px'});
+    // Admission is sticky: sidebar visibility must not disable/re-enable a
+    // loaded query and trigger another Git scan when it becomes stale.
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry=>entry.isIntersecting)) setNearViewport(true);
+    }, {rootMargin:'160px'});
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
@@ -2372,6 +2376,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const qc = useQueryClient();
   const { t } = useTranslation();
   const visibleDocument=useDocumentVisible();
+  const pendingWorkspaceLoads = useIsFetching({queryKey:['worktrees'], predicate:query=>query.state.data === undefined});
   const worktreeStartupReady = useStartupBackground(true);
   const standaloneStartupComplete = useStartupWorktreeRefresh(projects, activityScope, startupWorktreesComplete === undefined && !projectsLoading && worktreeStartupReady);
   const startupRefreshComplete = startupWorktreesComplete ?? standaloneStartupComplete;
@@ -3570,7 +3575,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       </div>
 
       {/* Project -> Worktree Workspace List OR Activity View */}
-      {!projectsSectionCollapsed && <WorkspaceLoadingStatus loading={!startupRefreshComplete} />}
+      {!projectsSectionCollapsed && <WorkspaceLoadingStatus loading={projectsLoading || !startupRefreshComplete || pendingWorkspaceLoads > 0} />}
       <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
         {!projectsSectionCollapsed ? (
           <>
