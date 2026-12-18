@@ -110,11 +110,33 @@ export async function refreshActivityMarks(): Promise<void> {
   } catch { retry(host); }
 }
 
-export function acknowledgeTerminalActivity(terminal: TerminalInfo): void {
+const manualUnread = new Set<string>();
+let viewedTerminalId: string | null = null;
+export function setViewedActivityTerminal(id: string | null): void {
+  if (id !== viewedTerminalId) manualUnread.clear();
+  viewedTerminalId = id;
+}
+
+export function setTerminalActivitiesRead(terminals: readonly TerminalInfo[], read: boolean): void {
+  const marks = readActivityMarks();
+  for (const terminal of terminals) {
+    const state = resolveEffectiveAgentState(terminal);
+    if (!['done', 'failed', 'unconfirmed'].includes(state) || (!terminal.activity_updated_at && !terminal.activity_turn_id)) continue;
+    const key = terminalActivityKey(terminal, state);
+    marks[key] = {...marks[key], read, cleared: false};
+    if (!read && terminal.id === viewedTerminalId) manualUnread.add(key);
+    else manualUnread.delete(key);
+  }
+  writeActivityMarks(marks);
+}
+
+export function acknowledgeTerminalActivity(terminal: TerminalInfo, explicit = false): void {
   const state = resolveEffectiveAgentState(terminal, Date.now());
   if (!['done', 'failed', 'unconfirmed'].includes(state)) return;
   if (!terminal.activity_updated_at && !terminal.activity_turn_id) return;
   const key = terminalActivityKey(terminal, state);
+  if (!explicit && manualUnread.has(key)) return;
+  manualUnread.delete(key);
   const marks = readActivityMarks();
   if (marks[key]?.read === true || marks[key]?.cleared) return;
   writeActivityMarks({ ...marks, [key]: { ...marks[key], read: true } });

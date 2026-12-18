@@ -488,6 +488,19 @@ func TestAntigravitySubagentPermissionAppearsOnParent(t *testing.T) {
 	}
 }
 
+func TestCompletedVerdictSurvivesInputUntilNextTurn(t *testing.T) {
+	tr := newActivityTracker("agy", "")
+	tr.OnHookEvent("stop", "", "")
+	state, changed, _ := tr.OnInput([]byte("\r"), time.Now())
+	if state != "done" || changed {
+		t.Fatalf("input discarded completed verdict: %q %v", state, changed)
+	}
+	state, _, _ = tr.OnHookEvent("preinvocation", "", "")
+	if state != "working" {
+		t.Fatalf("next turn did not start: %q", state)
+	}
+}
+
 func TestOSC7501BlockedKinds(t *testing.T) {
 	for _, tc := range []struct{ report, want string }{
 		{"state=blocked", "blocked"},

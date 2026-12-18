@@ -1,4 +1,5 @@
 import {menuTrigger} from './components/overlays/RadixOverlays';
+import { useStartupWorktreeRefresh } from './hooks/useStartupWorktreeRefresh';
 import { MenuSurface, ModalSurface, RetainedOverlay, MenuSub, MenuSubTrigger, MenuSubContent } from './components/overlays/RadixOverlays';
 import {loadFileViewerPane,loadDiffViewerPane,warmEditorOnIntent} from './utils/editorPrewarm';
 import { useWorkspaceEditorTabs } from './hooks/useWorkspaceEditorTabs';
@@ -37,7 +38,7 @@ import { loadInspectorBarPosition, type InspectorBarPosition } from './component
 import { AnimatedBottomSheet } from './components/MobileCustomKeyModal';
 import { SidebarToggleIcon } from './components/SidebarToggleIcon';
 import { notificationStore } from './utils/notifications';
-import { acknowledgeTerminalActivity, refreshActivityMarks } from './utils/activityMarks';
+import { acknowledgeTerminalActivity, refreshActivityMarks, setViewedActivityTerminal } from './utils/activityMarks';
 import { BrowserPane } from './components/BrowserPane';
 import { PaneGroupStrip } from './components/PaneGroupStrip';
 import { MoveTabMenuItems } from './components/MoveTabMenuItems';
@@ -369,6 +370,7 @@ export default function App() {
     return () => { cancelled = true; };
   }, [codeWarmReady, desktopLayout]);
   const projectsQ = useQuery({ queryKey: ['projects'], queryFn: api.listProjects, enabled: isAuthed && visible,staleTime:15_000,refetchOnWindowFocus:true });
+  const startupWorktreesComplete = useStartupWorktreeRefresh(projectsQ.data?.items ?? [], activeP2PHostId || 'local', isAuthed && backgroundReady && (projectsQ.isSuccess || projectsQ.isError));
   const [checkForUpdates, setCheckForUpdates] = useState(() => loadSettings().checkForUpdates);
   useEffect(() => {
     const refresh = () => setCheckForUpdates(loadSettings().checkForUpdates);
@@ -1156,13 +1158,19 @@ export default function App() {
   }), [activeP2PHostId, attachTab, projectsQ.data, updateWorkspaceLayout, qc]);
 
   useEffect(() => {
-    activeTabIdRef.current = activeTabId;
-    if (activeTabId) {
+    activeTabIdRef.current = settingsOpen || railPage ? null : activeTabId;
+    setViewedActivityTerminal(activeTabId);
+    const acknowledgeViewed = () => {
+      if (!activeTabId || settingsOpen || railPage || document.visibilityState !== 'visible' || !document.hasFocus()) return;
       notificationStore.markReadForTerminal(activeTabId);
       const active = qc.getQueryData<{ items: TerminalInfo[] }>(['terminals'])?.items.find((item) => item.id === activeTabId);
       if (active) acknowledgeTerminalActivity(active);
-    }
-  }, [activeTabId, qc]);
+    };
+    acknowledgeViewed();
+    window.addEventListener('focus', acknowledgeViewed);
+    document.addEventListener('visibilitychange', acknowledgeViewed);
+    return () => {window.removeEventListener('focus', acknowledgeViewed); document.removeEventListener('visibilitychange', acknowledgeViewed);};
+  }, [activeTabId, qc, settingsOpen, railPage, terminalsQ.data]);
 
   useEffect(() => {
     notificationStore.setJumpHandler((n) => {
@@ -2306,9 +2314,9 @@ export default function App() {
           <Suspense fallback={null}><SettingsModal embedded open initialTab={settingsTab} activeProject={activeProject} onClose={() => setSettingsOpen(false)} onOpenTerminal={(t) => attachTab(t)} onStopDaemon={handleStopDaemon} /></Suspense>
         </div>}
         {/* Column 1: Left Workspaces & Projects Sidebar */}
-        {leftSidebarOpen && !railPage && (
+        {(
           <aside
-            style={{ width: leftSidebarWidth }}
+            style={{ width: leftSidebarWidth, ...(!leftSidebarOpen || railPage ? { display: 'none' } : {}) }}
             className="relative hidden md:flex md:shrink-0 border-r border-white/[0.07] bg-[#2a2a2a] flex-col min-h-0"
           >
             <div
@@ -2327,6 +2335,7 @@ export default function App() {
               hostPlatform={healthQ.data?.platform}
               projects={projectsQ.data?.items ?? []}
               projectsLoading={projectsQ.isFetching && !projectsQ.data}
+              startupWorktreesComplete={startupWorktreesComplete}
               activeProjectId={activeProjectId}
               activeWorktreePath={effectiveWorktreePath}
               activeTerminalId={activeTabId}
@@ -2670,6 +2679,7 @@ export default function App() {
           hostPlatform={healthQ.data?.platform}
           projects={projectsQ.data?.items ?? []}
           projectsLoading={projectsQ.isFetching && !projectsQ.data}
+          startupWorktreesComplete={startupWorktreesComplete}
           activeProjectId={activeProjectId}
           activeWorktreePath={effectiveWorktreePath}
           activeTerminalId={activeTabId}

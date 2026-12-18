@@ -10,6 +10,15 @@ sessions.push({id:'old-session',native_session_id:'old-native',provider:'codex',
 api.listAccounts=async()=>({items:[{id:'acc',provider:'codex'}]});api.listSessions=async()=>({items:sessions});api.listWorktrees=async()=>{if(new URLSearchParams(location.search).has('loading'))await new Promise(resolve=>window.finishWorktreeLoading=resolve);return {items:[{path:project.display_path,is_main:true,branch:'main'}]}};
 api.getSleepingAgents=async()=>({items:{'sleep-pane':{terminalId:'sleep-pane',cwd:project.display_path,title:'Historical session only',provider:'codex',sessionId:'old-session',nativeSessionId:'old-native'}}});
 const client=new QueryClient();const root=createRoot(document.getElementById('root'));const noop=()=>{};
+if(new URLSearchParams(location.search).has('historyOnly')){
+  terminals=[];
+  for(let i=0;i<15;i++) sessions.push({id:`history-${i}`,provider:'codex',title:`Old conversation ${i}`,project_id:'p',raw_cwd:project.display_path});
+  api.getSleepingAgents=async()=>({items:{}});
+}
+if(new URLSearchParams(location.search).has('sleepDone')){
+  terminals=[];
+  api.getSleepingAgents=async()=>({items:{a:{terminalId:'a',cwd:project.display_path,title:'Codex done',provider:'codex',sessionId:'s-a',activityState:'done'},b:{terminalId:'b',cwd:project.display_path,title:'AGY done',provider:'antigravity',nativeSessionId:'agy-done',activityState:'done'}}});
+}
 const render=()=>root.render(React.createElement(QueryClientProvider,{client},React.createElement(WorkspaceTreePanel,{projects:[project],terminals,openTabIds:new Set(),onSelectWorktree:noop,onRequestCreateWorktree:noop,onQuickCreateWorkspace:noop,onQuickStartCodex:noop,onQuickStartShell:noop,onAttachTerminal:noop,onRequestResume:(id,pane)=>{window.resumedSession=id;window.resumedPane=pane},onKillTerminal:noop,onAddProject:noop,onNativePickFolder:noop,onOpenSettings:noop})));
 window.activityTest={reverse(){terminals=[...terminals].reverse();render();},setState(id,state){terminals=terminals.map(term=>term.id===id?{...term,activity_state:state,activity_turn_id:'turn-1',activity_updated_at:new Date().toISOString()}:term);render();},setChildState(id,state){terminals=terminals.map(term=>term.id===id?{...term,activity_children:[{id:'child-123',state}]}:term);render();},exitAll(){terminals=terminals.map(term=>({...term,status:'exited'}));render();}};render();
 </script></body></html>

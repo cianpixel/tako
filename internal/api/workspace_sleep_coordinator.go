@@ -290,6 +290,7 @@ func executeWorkspaceSleep(ports workspaceSleepPorts, cwd string, expected []str
 			(term.NativeSessionID != "" && record.NativeSessionID != "" && term.NativeSessionID != record.NativeSessionID) {
 			return result, fmt.Errorf("invalid recovery record for terminal %s", id)
 		}
+		record.ActivityState = term.ActivityState
 	}
 	if len(captures) != 0 {
 		if err := ports.save(captures); err != nil {

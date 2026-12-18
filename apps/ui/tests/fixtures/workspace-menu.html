@@ -33,6 +33,19 @@ if (new URLSearchParams(location.search).has('hostSleep')) {
 if (new URLSearchParams(location.search).has('overlap')) localStorage.setItem('tako_project_ui_meta_v1', JSON.stringify({one:{hiddenWorktreePaths:['C:/outside/feature','C:/outside/deleted']}}));
 api.listWorktrees = async id => ({items:[...worktrees(id), ...(id === 'one' && new URLSearchParams(location.search).has('overlap') ? [{path:'C:/outside/feature',name:'feature',branch:'feature',is_main:false}] : []), ...(id === 'one' && new URLSearchParams(location.search).has('manyExternal') ? Array.from({length:6},(_,i)=>({path:`C:/outside${i}/feature`,name:'feature',branch:`external-${i}`,is_main:false})) : [])]});
 api.listAccounts = async () => ({items:[]});
+if (new URLSearchParams(location.search).has('slowLast') || new URLSearchParams(location.search).has('failLast')) {
+  localStorage.setItem('tako_project_ui_meta_v1',JSON.stringify({p099:{hidden:true}}));
+  state.worktreeReads=[];
+  const listWorktrees=api.listWorktrees;
+  api.listWorktrees=async id=>{
+    state.worktreeReads.push(id);
+    if(id==='p099') {
+      if(new URLSearchParams(location.search).has('failLast')) throw new Error('fixture unavailable');
+      await new Promise(resolve=>state.finishLastWorktree=resolve);
+    }
+    return listWorktrees(id);
+  };
+}
 api.listTerminals = async () => ({items:[...terminals, ...(state.hostOnlyTerminals || [])].filter(term => !state.killed.includes(term.id))});
 api.getSleepingAgents = async () => ({items:{...state.sleepingAgents}});
 api.getWorkspaceSleepStates = async () => ({items:{...state.hostSleepStates}});
@@ -62,8 +75,13 @@ api.workspaceGitStatus = async () => ({staged:[],unstaged:[],untracked:[],commit
 api.openExternalTerminal = async (...args) => {state.opened.push(args);return {};};
 const client = new QueryClient({defaultOptions:{queries:{retry:false,refetchOnWindowFocus:false}}});
 const noop = () => {};
+function Panel(props) {
+  const [activity,setActivity]=React.useState(false);
+  state.setActivity=setActivity;
+  return React.createElement(WorkspaceTreePanel,{...props,activityView:activity});
+}
 createRoot(document.getElementById('root')).render(React.createElement(QueryClientProvider,{client},
-  React.createElement(WorkspaceTreePanel,{projects,terminals,activeProjectId:'one',activeWorktreePath:'C:/fixture/one',openTabIds:new Set(),hasNativePicker:false,
+  React.createElement(Panel,{projects,terminals,activeProjectId:'one',activeWorktreePath:'C:/fixture/one',openTabIds:new Set(),hasNativePicker:false,
     onSelectWorktree:(...args)=>state.selected.push(args),onRequestCreateWorktree:noop,onQuickCreateWorkspace:async()=>{},onQuickStartCodex:noop,onQuickStartShell:noop,
     onAttachTerminal:term=>state.attached.push(term.id),onRequestResume:id=>state.resumed.push(id),onKillTerminal:async id=>{if(state.delayKill)await new Promise(resolve=>state.releaseKill=resolve);if(state.failKillAfterClose){state.killed.push(id);return false;}if(state.failKill)return false;state.killed.push(id);return true;},onAddProject:async()=>{},onNativePickFolder:async()=>{},onOpenSettings:noop}),
   React.createElement(AppDialogHost)));

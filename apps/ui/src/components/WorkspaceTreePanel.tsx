@@ -1,17 +1,20 @@
+import { CompactAgentSummary } from './CompactAgentSummary';
+import antigravityAgentIcon from '../assets/antigravity.png';
 import {menuTrigger} from './overlays/RadixOverlays';
 import { MenuSurface, ModalSurface, PopoverSurface, RetainedOverlay, MenuSub, MenuSubTrigger, MenuSubContent } from './overlays/RadixOverlays';
 import {useDocumentVisible} from '../hooks/useDocumentVisible';
+import { useStartupWorktreeRefresh } from '../hooks/useStartupWorktreeRefresh';
 import {useSessionListOptions} from '../hooks/useSessionListOptions';
 import { loadSettings } from '../utils/settings';
 import { useStartupBackground } from '../utils/startup';
 import { resolveTerminalProvider } from '../utils/terminalProvider';
 import { terminalActivitySession } from '../utils/terminalActivityIdentity';
-import { acknowledgeTerminalActivity, activityMarksStorageKey, readActivityMarks } from '../utils/activityMarks';
+import { acknowledgeTerminalActivity, activityMarksStorageKey, readActivityMarks, setTerminalActivitiesRead } from '../utils/activityMarks';
 import { terminalActivityKey } from '../utils/activityInbox';
 import { compareWorkspaceAgentRows, groupWorkspaceAgents, isUnreadAgentActivity } from '../utils/workspaceAgentSummary';
 import { VirtualProjectRows } from './VirtualProjectRows';
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, Project, resolveEffectiveAgentState, TerminalInfo, Worktree, type SleepingAgentRecord } from '../api/client';
 import { normalizePathKey, pathsMatch } from '../utils/workspaceNames';
 import { ActivityInbox } from './ActivityInbox';
@@ -51,6 +54,7 @@ import {
   FolderGit2,
   FolderOpen,
   FolderPlus,
+  Hourglass,
   GitBranch,
   Globe,
   Kanban,
@@ -723,6 +727,7 @@ interface WorkspaceTreePanelProps {
   hostPlatform?: string;
   projects: Project[];
   projectsLoading?: boolean;
+  startupWorktreesComplete?: boolean;
   activeProjectId?: string;
   activeWorktreePath?: string;
   activeTerminalId?: string | null;
@@ -753,7 +758,7 @@ function WorkspaceLoadingStatus({ loading }: { loading: boolean }) {
     const timer = window.setTimeout(() => setVisible(true), 200);
     return () => window.clearTimeout(timer);
   }, [loading]);
-  return loading && visible ? <div role="status" className="mx-3 mb-2 flex shrink-0 items-center gap-2 text-xs text-[#acacac]"><Loader2 className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true"/><span>{t('sidebar.loadingWorkspaces', 'Loading workspaces…')}</span></div> : null;
+  return loading && visible ? <div role="status" className="mx-3 mb-2 flex shrink-0 items-center gap-2 text-xs text-[#acacac]"><span className="inline-flex size-4 shrink-0 animate-spin motion-reduce:hidden" aria-hidden="true"><Loader2 className="block size-full" /></span><Hourglass className="size-4 shrink-0 motion-safe:hidden" aria-hidden="true"/><span>{t('sidebar.loadingWorkspaces', 'Loading workspaces…')}</span></div> : null;
 }
 
 
@@ -1040,7 +1045,7 @@ const ProjectWorkspacesGroup: React.FC<{
         void showAlert({ title: 'Could not sleep workspace', description: `The ${provider === 'codex' ? 'Codex' : 'Antigravity'} session is not yet identified. Wait for the agent to start before sleeping this workspace.` });
         return;
       }
-      captures[term.id] = { terminalId: term.id, cwd: term.cwd, title: term.title, provider, sessionId, nativeSessionId, accountId: term.account_id || undefined, ...getSleepingPlacement?.(term) };
+      captures[term.id] = { terminalId: term.id, cwd: term.cwd, title: term.title, provider, activityState: resolveEffectiveAgentState(term), sessionId, nativeSessionId, accountId: term.account_id || undefined, ...getSleepingPlacement?.(term) };
     }
     const pending = new Set(Object.keys(captures));
     const rollbackPending = async () => {
@@ -1468,7 +1473,7 @@ const ProjectWorkspacesGroup: React.FC<{
               (s) => s.raw_cwd ? pathsMatch(s.raw_cwd, wt.path) : wt.is_main && s.project_id === project.id,
             );
 
-            // Keep saved conversations visible while distinguishing them from live agents.
+            // Workspace cards list placed agents and sleeping panes, not the history index.
             type AgentRowItem = {
               id: string;
               provider: 'codex' | 'antigravity' | 'shell';
@@ -1484,14 +1489,12 @@ const ProjectWorkspacesGroup: React.FC<{
               startedAt: string;
             };
             const agentRows: AgentRowItem[] = [];
-            const representedSessionIds = new Set<string>();
 
             for (const term of runningTerms) {
               const provider = resolveTerminalProvider(term, accounts) || 'shell';
               const customAgent = loadSettings().customAgents.find((agent) => agent.command.trim() === (term.command || '').trim());
               if (provider === 'shell' && !customAgent) continue;
               const matchedSession = terminalActivitySession(term, wtSessions, accounts);
-              if (matchedSession) representedSessionIds.add(matchedSession.id);
               const dotState: AgentDotState = resolveEffectiveAgentState(term);
 
               agentRows.push({
@@ -1513,26 +1516,11 @@ const ProjectWorkspacesGroup: React.FC<{
               const session = wtSessions.find(item => item.provider === record.provider &&
                 ((record.sessionId && item.id === record.sessionId) || (record.nativeSessionId && item.native_session_id === record.nativeSessionId)) &&
                 (!record.accountId || !item.owner_account?.id || item.owner_account.id === record.accountId));
-              if (session) representedSessionIds.add(session.id);
-              agentRows.push({ id:`sleeping:${record.terminalId}`, provider:record.provider, state:'idle', title:resolveTerminalDisplayTitle(record.title, session?.title),
+              agentRows.push({ id:`sleeping:${record.terminalId}`, provider:record.provider, state:record.activityState || 'idle', title:resolveTerminalDisplayTitle(record.title, session?.title),
                 model:session?.model || '', time:formatShortTimeAgo(session?.last_active_at), sessionId:session?.id || record.sessionId,
                 sleepingId:record.terminalId, nativeSessionId:record.nativeSessionId, accountId:record.accountId, startedAt:session?.last_active_at || '' });
             }
 
-            for (const session of wtSessions) {
-              if (representedSessionIds.has(session.id)) continue;
-              if (session.provider !== 'codex' && session.provider !== 'antigravity') continue;
-              agentRows.push({
-                id: `saved:${session.id}`,
-                provider: session.provider,
-                state: 'idle',
-                title: session.title,
-                model: session.model || '',
-                time: formatShortTimeAgo(session.last_active_at),
-                sessionId: session.id,
-                startedAt: session.last_active_at || '',
-              });
-            }
 
             // Compute rolled-up WorktreeStatus for the 16x16 Workspace Status Lane (in front of workspace name).
             // Matches Orca's rankWorktreeStatus (worktree-status-rollup.ts) 1:1:
@@ -1581,14 +1569,13 @@ const ProjectWorkspacesGroup: React.FC<{
             const summaryGroups = groupWorkspaceAgents(agentRows);
             const activityMarks = readActivityMarks();
             const rowUnread = (row: AgentRowItem) => Boolean(row.terminal && isUnreadAgentActivity(row.state, Boolean(row.terminal.activity_updated_at || row.terminal.activity_turn_id), activityMarks[terminalActivityKey(row.terminal, row.state)]));
-            const liveAgentCount = agentRows.filter(row => row.terminal).length;
-            const savedSessionCount = agentRows.length - liveAgentCount;
+            const workspaceUnread = Boolean(wm.unread) || agentRows.some(rowUnread);
 
             const renderProviderGlyph = (p: 'codex' | 'antigravity' | 'shell') =>
               p === 'codex' ? (
                 <OpenAIIcon className="w-[13px] h-[13px] text-[#d4d4d4] shrink-0" />
               ) : p === 'antigravity' ? (
-                <AntigravityIcon className="w-[13px] h-[13px] shrink-0" />
+                <img src={antigravityAgentIcon} width={13} height={13} className="shrink-0 rounded-[2px]" alt="" aria-hidden="true" />
               ) : (
                 <TerminalIcon className="w-[13px] h-[13px] text-[#acacac] shrink-0" />
               );
@@ -1598,8 +1585,8 @@ const ProjectWorkspacesGroup: React.FC<{
               const children = row.terminal?.activity_children ?? [];
               const openRow = () => {
                 noteWorkspaceOpen();
-                if (row.terminal) acknowledgeTerminalActivity(row.terminal);
-                if (wm.unread) onUpdateWtMeta(wt.path, { unread: agentRows.some(other => other.id !== row.id && rowUnread(other)) });
+                if (row.terminal) acknowledgeTerminalActivity(row.terminal, true);
+                if (wm.unread) onUpdateWtMeta(wt.path, { unread: false });
                 if (wm.sleeping && row.terminal) onUpdateWtMeta(wt.path, { sleeping: false });
                 onSelectWorktree(project.id, wt.path, wt.branch);
                 if (row.terminal) onAttachTerminal(row.terminal);
@@ -1700,7 +1687,7 @@ const ProjectWorkspacesGroup: React.FC<{
                   hasNestedParent ? 'ml-4 border-l-2 border-l-white/[0.16]' : ''
                 } ${
                   isSelected
-                    ? 'bg-white/[0.1] border-white/[0.2] text-[#f0f0f0]'
+                    ? 'bg-[#3e3e3e] border-white/[0.2] text-[#f0f0f0]'
                     : 'bg-transparent border-transparent text-[#acacac] hover:bg-[#353535] hover:text-[#f0f0f0]'
                 } ${isHiddenWT || wm.sleeping ? 'opacity-60' : ''}`}
               >
@@ -1712,13 +1699,13 @@ const ProjectWorkspacesGroup: React.FC<{
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (wm.unread) agentRows.forEach(row => { if (row.terminal) acknowledgeTerminalActivity(row.terminal); });
-                        onUpdateWtMeta(wt.path, { unread: !wm.unread });
+                        setTerminalActivitiesRead(runningTerms, workspaceUnread);
+                        onUpdateWtMeta(wt.path, { unread: !workspaceUnread });
                       }}
-                      title={wm.unread ? 'Mark as read' : 'Mark as unread'}
+                      title={workspaceUnread ? 'Mark as read' : 'Mark as unread'}
                       className="group/unread relative flex w-4 h-4 shrink-0 items-center justify-center rounded hover:bg-white/[0.08] cursor-pointer"
                     >
-                      {wm.unread && worktreeActivityStatus !== 'working' && worktreeActivityStatus !== 'permission' ? (
+                      {workspaceUnread && worktreeActivityStatus !== 'working' && worktreeActivityStatus !== 'permission' ? (
                         <FilledBellIcon className="w-[13px] h-[13px] text-blue-400 drop-shadow-sm" />
                       ) : wm.sleeping ? (
                         <>
@@ -1729,7 +1716,7 @@ const ProjectWorkspacesGroup: React.FC<{
                         <>
                           <span className="inline-flex transition-opacity group-hover/unread:opacity-0">
                             <WorkspaceStatusIndicator status={worktreeActivityStatus} />
-                            {wm.unread && <span data-worktree-unread-alert className="absolute right-0 bottom-0 size-1.5 rounded-full bg-blue-400" />}
+                            {workspaceUnread && <span data-worktree-unread-alert className="absolute right-0 bottom-0 size-1.5 rounded-full bg-blue-400" />}
                           </span>
                           <Bell className="absolute w-3 h-3 text-[#acacac]/60 opacity-0 transition-opacity group-hover/unread:opacity-100" />
                         </>
@@ -1738,7 +1725,7 @@ const ProjectWorkspacesGroup: React.FC<{
 
                     <span
                       className={`truncate text-[13px] leading-tight ${
-                        isSelected || wm.unread
+                        isSelected || workspaceUnread
                           ? 'font-semibold text-[#f0f0f0]'
                           : 'font-medium text-[#d4d4d4] group-hover:text-[#f0f0f0]'
                       }`}
@@ -1810,52 +1797,14 @@ const ProjectWorkspacesGroup: React.FC<{
                     className="pl-[18px] pt-0.5 flex flex-col gap-0.5"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setExpandedAgentSummaryWTs((prev) => ({
-                          ...prev,
-                          [wtKey]: !prev[wtKey],
-                        }));
-                      }}
-                      aria-label={savedSessionCount ? t('sidebar.agentAndSavedCount', '{{agents}} agents, {{sessions}} saved sessions', { agents: liveAgentCount, sessions: savedSessionCount }) : `${agentRows.length} agents`}
-                      aria-expanded={summaryExpanded}
-                      className={`flex h-6 w-full min-w-0 items-center justify-between gap-1 rounded-sm px-1 text-left text-[11px] leading-none text-[#acacac] hover:bg-white/[0.035] transition-colors cursor-pointer ${
-                        summaryExpanded
-                          ? 'bg-transparent'
-                          : 'border border-white/[0.07] bg-[#353535]/35'
-                      }`}
+                    <CompactAgentSummary
+                      groups={summaryGroups.map(group => ({state:group.state, count:group.agents.length, unread:group.agents.some(rowUnread), icons:group.icons.map(row => ({key:row.id, icon:renderProviderGlyph(row.provider)}))}))}
+                      subjectLabel={t('sidebar.agentCount', '{{count}} agents', {count:agentRows.length})}
+                      expanded={summaryExpanded}
+                      onToggle={() => setExpandedAgentSummaryWTs(previous => ({...previous,[wtKey]:!previous[wtKey]}))}
                     >
-                      {summaryExpanded ? (
-                        <span className="min-w-0 flex-1 truncate px-1 font-medium text-[#acacac]">
-                          {liveAgentCount} agents{savedSessionCount ? ` · ${savedSessionCount} ${t('sidebar.savedShort', 'saved')}` : ''}
-                        </span>
-                      ) : (
-                        <span className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden" aria-hidden="true">
-                          {summaryGroups.slice(0, 3).map(group => (
-                            <span key={group.state} className="inline-flex min-w-0 shrink-0 items-center gap-0.5 rounded-sm bg-[#242424]/70 px-1 py-0.5">
-                              <AgentStateDot state={group.state} size="sm" unread={group.agents.some(rowUnread)} />
-                              <span className="flex items-center">{group.icons.map((row, index) => <span key={row.id} className={`inline-flex size-[13px] shrink-0 items-center justify-center ${index ? '-ml-1' : ''}`}>{renderProviderGlyph(row.provider)}</span>)}</span>
-                              {group.agents.length > group.icons.length && <span className="text-[10px] tabular-nums text-[#acacac]/70">+{group.agents.length - group.icons.length}</span>}
-                            </span>
-                          ))}
-                          {summaryGroups.length > 3 && <span className="text-[10px] tabular-nums text-[#acacac]/70">+{summaryGroups.slice(3).reduce((count, group) => count + group.agents.length, 0)}</span>}
-                        </span>
-                      )}
-                      <ChevronDown
-                        className={`w-3 h-3 shrink-0 text-[#808080] transition-transform duration-150 ${
-                          !summaryExpanded ? '-rotate-90' : ''
-                        }`}
-                      />
-                    </button>
-
-                    {summaryExpanded && (
-                      <div className="flex flex-col gap-0.5 pl-1 pt-0.5">
-                        {agentRows.map((row) => renderSingleAgentRow(row))}
-                      </div>
-                    )}
+                      {agentRows.map(row => renderSingleAgentRow(row))}
+                    </CompactAgentSummary>
                   </div>
                 )}
               </div>
@@ -1870,6 +1819,12 @@ const ProjectWorkspacesGroup: React.FC<{
           {(() => {
             const targetWt = wtMenu.wt;
             const wm = wtMetaMap[normalizePathKey(targetWt.path)] ?? {};
+            const targetTerms = terminals.filter(term => term.status === 'running' && pathsMatch(term.cwd, targetWt.path) && resolveTerminalProvider(term, accounts));
+            const targetMarks = readActivityMarks();
+            const targetUnread = Boolean(wm.unread) || targetTerms.some(term => {
+              const state = resolveEffectiveAgentState(term);
+              return isUnreadAgentActivity(state, Boolean(term.activity_updated_at || term.activity_turn_id), targetMarks[terminalActivityKey(term, state)]);
+            });
             return (
               <>
                 {/* Group 1: Sleep, Mark Unread, Mute Notifications, Delete Worktree, Remove Project */}
@@ -1884,15 +1839,15 @@ const ProjectWorkspacesGroup: React.FC<{
 
                 <button role="menuitem"
                   {...menuTrigger(() => {
-                    if (wm.unread) terminals.filter(term => pathsMatch(term.cwd, targetWt.path)).forEach(acknowledgeTerminalActivity);
-                    onUpdateWtMeta(targetWt.path, { unread: !wm.unread });
+                    setTerminalActivitiesRead(targetTerms, targetUnread);
+                    onUpdateWtMeta(targetWt.path, { unread: !targetUnread });
                     setWtMenu(null);
                   })}
 
                   className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg hover:bg-white/[0.07] text-left cursor-pointer"
                 >
                   <Bell className="w-3.5 h-3.5 text-[#a3a3a3]" />
-                  <span>{wm.unread ? 'Mark Read' : 'Mark Unread'}</span>
+                  <span>{targetUnread ? 'Mark Read' : 'Mark Unread'}</span>
                 </button>
 
                 <button role="menuitem"
@@ -2396,6 +2351,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   hostPlatform,
   projects,
   projectsLoading = false,
+  startupWorktreesComplete,
   activeProjectId,
   activeWorktreePath,
   activeTerminalId,
@@ -2416,17 +2372,9 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
   const qc = useQueryClient();
   const { t } = useTranslation();
   const visibleDocument=useDocumentVisible();
-  const pendingInitialWorktrees = useIsFetching({ queryKey: ['worktrees'], predicate: query => !query.state.data });
-  const [startupRefreshComplete, setStartupRefreshComplete] = useState(false);
-  const observedInitialWorktreeFetch = useRef(false);
-  useEffect(() => { observedInitialWorktreeFetch.current = false; setStartupRefreshComplete(false); }, [activityScope]);
-  useEffect(() => {
-    if (pendingInitialWorktrees > 0) observedInitialWorktreeFetch.current = true;
-    if (startupRefreshComplete || projectsLoading || pendingInitialWorktrees > 0 || !visibleDocument) return;
-    if (projects.length > 0 && !observedInitialWorktreeFetch.current && !qc.getQueryCache().findAll({ queryKey: ['worktrees'] }).some(query => query.state.data !== undefined)) return;
-    const timer = window.setTimeout(() => setStartupRefreshComplete(true), 250);
-    return () => window.clearTimeout(timer);
-  }, [startupRefreshComplete, projectsLoading, pendingInitialWorktrees, visibleDocument, activityScope, projects.length, qc]);
+  const worktreeStartupReady = useStartupBackground(true);
+  const standaloneStartupComplete = useStartupWorktreeRefresh(projects, activityScope, startupWorktreesComplete === undefined && !projectsLoading && worktreeStartupReady);
+  const startupRefreshComplete = startupWorktreesComplete ?? standaloneStartupComplete;
   const accountsQ = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts,enabled:visibleDocument,staleTime:30_000,refetchOnWindowFocus:true });
   const activityHistoryQ = useQuery({ queryKey: ['activity-history', activityScope], queryFn: api.getActivityHistory, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
   const sleepingAgentsQ = useQuery({ queryKey: ['sleeping-agents', activityScope], queryFn: api.getSleepingAgents, enabled: visibleDocument, staleTime: 30_000, refetchOnWindowFocus: true });
@@ -3094,34 +3042,6 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
     window.addEventListener('blur', cleanup);
   };
 
-  // Auto-mark background workspaces as unread when an agent finishes or requests approval
-  const prevTermStatesRef = useRef<Record<string, { state: string; turn: string }>>({});
-  useEffect(() => {
-    const prev = prevTermStatesRef.current;
-    const nextMap: Record<string, { state: string; turn: string }> = {};
-    for (const term of terminals) {
-      const curState = term.activity_state || 'idle';
-      const turn = term.activity_turn_id || '';
-      nextMap[term.id] = { state: curState, turn };
-      if (!resolveTerminalProvider(term, accountsQ.data?.items ?? [])) continue;
-      const previous = prev[term.id];
-      if (!previous || (previous.state === curState && previous.turn === turn)) continue;
-      const needsInput = curState === 'permission' || curState === 'waiting' || curState === 'blocked';
-      const becameAttention = needsInput || curState === 'failed' || curState === 'unconfirmed' ||
-        (curState === 'done' && (previous.turn !== turn || ['working', 'monitoring', 'permission'].includes(previous.state)));
-      if (!becameAttention || !term.cwd) continue;
-      if (term.id === activeTerminalId && document.visibilityState === 'visible' && document.hasFocus()) continue;
-      const mark = readActivityMarks()[terminalActivityKey(term, curState)];
-      if (!needsInput && (mark?.read || mark?.cleared)) continue;
-      const key = normalizePathKey(term.cwd);
-      if (!key) continue;
-      const curMeta = wtMetaMap[key];
-      if (curMeta?.unread) continue;
-      updateWorktreeMeta(term.cwd, { unread: true });
-    }
-    prevTermStatesRef.current = nextMap;
-  }, [terminals, activeTerminalId, wtMetaMap, accountsQ.data]);
-
   const activeFilterCount =
     (hideSleepingWorkspaces ? 1 : 0) +
     (showHiddenProjects ? 1 : 0) +
@@ -3150,12 +3070,13 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
 
   const accounts = accountsQ.data?.items ?? [];
 
-  if (agentsViewActive) return <ActivityInbox terminals={terminals} accounts={accounts} sessions={allSessions} hostHistory={activityHistoryQ.data?.items} historyUnavailable={activityHistoryQ.isError} onRetryHistory={() => void activityHistoryQ.refetch()} onAttachTerminal={onAttachTerminal} />;
-
   return (
+    <div className="relative flex h-full min-h-0 flex-col">
+      {agentsViewActive && <div className="absolute inset-0 z-10"><ActivityInbox terminals={terminals} accounts={accounts} sessions={allSessions} hostHistory={activityHistoryQ.data?.items} historyUnavailable={activityHistoryQ.isError} onRetryHistory={() => void activityHistoryQ.refetch()} onAttachTerminal={onAttachTerminal} /></div>}
     <div
       ref={sidebarDropRef}
-      style={{ ['--wails-drop-target' as string]: 'drop' } as React.CSSProperties}
+      inert={agentsViewActive || undefined}
+      style={{ ['--wails-drop-target' as string]: 'drop', visibility: agentsViewActive ? 'hidden' : undefined } as React.CSSProperties}
       onDragEnter={handleSidebarDragEnter}
       onDragOver={handleSidebarDragOver}
       onDragLeave={handleSidebarDragLeave}
@@ -3649,10 +3570,10 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
       </div>
 
       {/* Project -> Worktree Workspace List OR Activity View */}
+      {!projectsSectionCollapsed && <WorkspaceLoadingStatus loading={!startupRefreshComplete} />}
       <div ref={listViewportRef} className="flex-1 min-h-0 overflow-y-auto px-1 pt-0.5 pb-1.5 space-y-2">
         {!projectsSectionCollapsed ? (
           <>
-            <WorkspaceLoadingStatus loading={!startupRefreshComplete && (projectsLoading || pendingInitialWorktrees > 0)} />
             <VirtualProjectRows
               viewportRef={listViewportRef}
               disabled={Boolean(searchQuery.trim())}
@@ -3881,6 +3802,7 @@ export const WorkspaceTreePanel: React.FC<WorkspaceTreePanelProps> = ({
           }
         }}
       /></Suspense>}</RetainedOverlay>
+    </div>
     </div>
   );
 };

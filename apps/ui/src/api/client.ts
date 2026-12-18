@@ -210,6 +210,7 @@ export interface SleepingAgentRecord {
   cwd: string;
   title: string;
   provider: 'codex' | 'antigravity';
+  activityState?: EffectiveAgentState;
   sessionId?: string;
   nativeSessionId?: string;
   accountId?: string;

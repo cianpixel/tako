@@ -230,19 +230,10 @@ func (a *activityTracker) OnInput(data []byte, now time.Time) (nextState string,
 				newTitle = candidate
 			}
 		}
-		if a.state == "done" && !a.hookAuthoritative {
-			a.leadState = "idle"
-			a.leadOutcome = ""
-			next, ch := a.recomputeState()
-			return next, ch, newTitle
-		}
-		if a.state == "done" && a.hookAuthoritative {
-			// Keep hook-authoritative enter aligned with existing behavior: clear settled green check to idle
-			// while waiting for the next turn's UserPromptSubmit hook.
-			a.leadState = "idle"
-			a.leadOutcome = ""
-			next, ch := a.recomputeState()
-			return next, ch, newTitle
+		if a.state == "done" {
+			// Input is not evidence of a new agent turn. Preserve the verdict
+			// until a lifecycle hook or structured program report starts work.
+			return a.state, false, newTitle
 		}
 		if a.state == "permission" || a.state == "waiting" || a.state == "blocked" {
 			a.leadState = "working"

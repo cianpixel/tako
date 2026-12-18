@@ -97,6 +97,7 @@ type sleepingAgentRecord struct {
 	CWD             string          `json:"cwd"`
 	Title           string          `json:"title"`
 	Provider        string          `json:"provider"`
+	ActivityState   string          `json:"activityState,omitempty"`
 	SessionID       string          `json:"sessionId,omitempty"`
 	NativeSessionID string          `json:"nativeSessionId,omitempty"`
 	AccountID       string          `json:"accountId,omitempty"`
@@ -115,6 +116,11 @@ func validateSleepingAgentRecords(patch map[string]*sleepingAgentRecord) error {
 		}
 		if record == nil {
 			continue
+		}
+		switch record.ActivityState {
+		case "", "idle", "working", "monitoring", "permission", "waiting", "blocked", "failed", "done", "interrupted", "unconfirmed", "unverifiable":
+		default:
+			return errors.New("invalid agent activity state")
 		}
 		if len(record.PanePeers) > 32 || len(record.PaneTree) > 32768 {
 			return errors.New("pane layout too large")

@@ -16,7 +16,7 @@ import (
 )
 
 func TestWorkspaceSleepCoordinator(t *testing.T) {
-	terms := []terminal.Info{{ID: "a", CWD: "C:/Repo", Status: "running", NativeSessionID: "native"}, {ID: "b", CWD: "C:/Repo", Status: "running"}}
+	terms := []terminal.Info{{ID: "a", CWD: "C:/Repo", Status: "running", NativeSessionID: "native", ActivityState: "done"}, {ID: "b", CWD: "C:/Repo", Status: "running"}}
 	captures := map[string]*sleepingAgentRecord{"a": {TerminalID: "a", CWD: "c:\\repo", Provider: "codex", NativeSessionID: "native"}}
 	var actions []string
 	ports := workspaceSleepPorts{
@@ -31,6 +31,9 @@ func TestWorkspaceSleepCoordinator(t *testing.T) {
 		},
 	}
 	result, err := executeWorkspaceSleep(ports, "C:/repo", []string{"b", "a"}, captures)
+	if captures["a"].ActivityState != "done" {
+		t.Fatalf("sleep discarded the host verdict: %+v", captures["a"])
+	}
 	if err != nil || result.Failure == "" || !reflect.DeepEqual(result.Closed, []string{"a"}) || !reflect.DeepEqual(actions, []string{"save", "close:a", "close:b"}) {
 		t.Fatalf("result=%+v actions=%v err=%v", result, actions, err)
 	}
