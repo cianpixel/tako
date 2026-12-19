@@ -53,6 +53,8 @@ public final class MainActivity extends Activity {
     private PermissionRequest pendingCamera;
     private boolean foreground;
     private ValueCallback<Uri[]> fileSelection;
+    private Uri[] selectedFiles;
+    private boolean fileResultPending;
     private String pendingOpenHost;
     private String pendingOpenTerminal;
     private String updateStatus = "never";
@@ -92,7 +94,7 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 if (sameOrigin(uri)) return false;
-                if ("https".equalsIgnoreCase(uri.getScheme())) {
+                if ("https".equalsIgnoreCase(uri.getScheme()) || "http".equalsIgnoreCase(uri.getScheme())) {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); } catch (Exception ignored) { }
                 }
                 return true;
@@ -100,11 +102,18 @@ public final class MainActivity extends Activity {
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (fileSelection != null) fileSelection.onReceiveValue(null);
+                ValueCallback<Uri[]> previous = fileSelection;
+                fileSelection = null;
+                selectedFiles = null;
+                fileResultPending = false;
+                if (previous != null) previous.onReceiveValue(null);
                 fileSelection = callback;
                 try {
                     Intent intent = params.createIntent();
+                    intent.setAction(Intent.ACTION_OPEN_DOCUMENT);
                     intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                     startActivityForResult(intent, 3);
                     return true;
                 } catch (Exception failure) {
@@ -479,10 +488,30 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == 3 && fileSelection != null) {
-            fileSelection.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data));
-            fileSelection = null;
+        if (requestCode == 3 && fileSelection == null && resultCode == RESULT_OK) {
+            Toast.makeText(this, "The page changed while choosing files. Open the terminal and select the photo again.", Toast.LENGTH_LONG).show();
         }
+        if (requestCode == 3 && fileSelection != null) {
+            selectedFiles = WebFileSelection.parse(resultCode, data);
+            fileResultPending = true;
+            if (resultCode == RESULT_OK && selectedFiles == null) {
+                Toast.makeText(this, "Android did not return a readable file. Please select the photo again.", Toast.LENGTH_LONG).show();
+            }
+            deliverFileSelection();
+        }
+    }
+
+    private void deliverFileSelection() {
+        if (!foreground || web == null || !fileResultPending || fileSelection == null) return;
+        web.post(() -> {
+            if (!foreground || !fileResultPending || fileSelection == null) return;
+            ValueCallback<Uri[]> callback = fileSelection;
+            Uri[] files = selectedFiles;
+            fileSelection = null;
+            selectedFiles = null;
+            fileResultPending = false;
+            callback.onReceiveValue(files);
+        });
     }
 
     @Override protected void onPause() {
@@ -495,6 +524,7 @@ public final class MainActivity extends Activity {
         super.onResume();
         foreground = true;
         if (web != null) web.onResume();
+        deliverFileSelection();
         if (web != null) publishUpdateState();
         checkForUpdates(false);
     }

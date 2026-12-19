@@ -123,7 +123,12 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
   onStatusChange,
 }) => {
   const { t } = useTranslation();
-  const [linkRequest, setLinkRequest] = useState<TerminalLinkRequest | null>(null);
+  const [linkRequest, setLinkRequestState] = useState<TerminalLinkRequest | null>(null);
+  const linkRequestRef = useRef<TerminalLinkRequest | null>(null);
+  const setLinkRequest = (request: TerminalLinkRequest | null) => {
+    linkRequestRef.current = request;
+    setLinkRequestState(request);
+  };
   const onOpenFileRef = useRef(onOpenFile);
   onOpenFileRef.current = onOpenFile;
   const onOpenFolderRef = useRef(onOpenFolder);
@@ -1500,6 +1505,9 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
         return 0;
       },
       onTap: () => {
+        // Link activation starts on mouseup; its synthetic click must not
+        // focus the mobile input and dismiss the menu opened by that same tap.
+        if (linkRequestRef.current) return;
         if (window.innerWidth < 768 && liveInputRef.current) {
           liveInputRef.current.focus();
         } else {

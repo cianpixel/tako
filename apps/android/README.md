@@ -12,6 +12,15 @@ QR scanning prefers Android's default compatible rear camera and requests 1× zo
 pnpm build:android
 ```
 
+The WebView file picker uses Android's document picker, supports both a single
+content URI and multiple `ClipData` items, and delivers the selected files only
+after the WebView resumes. Picker failures are shown by the APK rather than
+silently dropping the selection.
+
+Build the native picker regression tests with `gradle -p apps/android assembleDebugAndroidTest`.
+Run them on an attached Android device or emulator with
+`gradle -p apps/android connectedDebugAndroidTest`.
+
 The generated APK is signed with the local Android debug key. It is for testing, not a release-signed distribution build; updates must use the same signing key.
 
 For pull requests, CI builds a debug APK as the `tako-hub-android-debug` workflow artifact. Each runner has its own debug key, so these APKs are not a reliable upgrade path. Other builds produce a release APK signed with the repository's Android signing secrets. A release tag can reuse the verified main-branch APK for the same commit.
