@@ -1,6 +1,7 @@
 package takocli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cianpixel/tako/internal/config"
+	"github.com/cianpixel/tako/internal/daemon"
 )
 
 // planUpdateRestart captures the existing startup mode before replacing the binary.
@@ -54,12 +56,8 @@ func planUpdateRestart() (func(string) error, error) {
 		if _, _, err := apiCall("POST", "/api/v1/daemon/stop", nil); err != nil {
 			return fmt.Errorf("updated, but could not stop the daemon: %w", err)
 		}
-		deadline := time.Now().Add(30 * time.Second)
-		for daemonHealthy() && time.Now().Before(deadline) {
-			time.Sleep(150 * time.Millisecond)
-		}
-		if daemonHealthy() {
-			return fmt.Errorf("updated, but the daemon did not stop")
+		if err := waitForDaemonShutdown(30 * time.Second); err != nil {
+			return fmt.Errorf("updated, but the daemon did not stop: %w", err)
 		}
 		paths, err := config.DefaultPaths()
 		if err != nil {
@@ -80,6 +78,40 @@ func planUpdateRestart() (func(string) error, error) {
 		go func() { _ = cmd.Wait() }()
 		return waitForUpdatedDaemon(info.PID)
 	}, nil
+}
+
+// HTTP shutdown precedes deferred cleanup (including daemon.json removal and
+// releasing the instance lock). Starting in that gap makes the replacement exit
+// with ErrAlreadyRunning. Acquiring the lock proves cleanup has finished.
+func waitForDaemonShutdown(timeout time.Duration) error {
+	return waitForDaemonRelease(timeout, func() error {
+		if daemonHealthy() {
+			return daemon.ErrAlreadyRunning
+		}
+		lock, err := daemon.AcquireInstanceLock()
+		if err != nil {
+			return err
+		}
+		lock.Release()
+		return nil
+	})
+}
+
+func waitForDaemonRelease(timeout time.Duration, probe func() error) error {
+	deadline := time.Now().Add(timeout)
+	for {
+		err := probe()
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, daemon.ErrAlreadyRunning) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("timed out waiting for daemon cleanup")
+		}
+		time.Sleep(150 * time.Millisecond)
+	}
 }
 
 func waitForUpdatedDaemon(oldPID int) error {
