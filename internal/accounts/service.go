@@ -315,6 +315,10 @@ func (s *Service) ImportCodexHome(ctx context.Context, displayName, homePath str
 
 // ImportCodexCredentials copies a login into an independent managed home.
 func (s *Service) ImportCodexCredentials(ctx context.Context, displayName, sourceHome string) (*Account, error) {
+	return s.importCodexCredentials(ctx, displayName, sourceHome, true)
+}
+
+func (s *Service) importCodexCredentials(ctx context.Context, displayName, sourceHome string, selectDefault bool) (*Account, error) {
 	source := config.CleanDisplayPath(sourceHome)
 	configSource := source
 	if userHome, homeErr := os.UserHomeDir(); homeErr == nil {
@@ -368,12 +372,14 @@ func (s *Service) ImportCodexCredentials(ctx context.Context, displayName, sourc
 		return nil, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `UPDATE accounts SET is_global_default=0 WHERE provider='codex'`); err != nil {
-		return nil, err
+	if selectDefault {
+		if _, err = tx.ExecContext(ctx, `UPDATE accounts SET is_global_default=0 WHERE provider='codex'`); err != nil {
+			return nil, err
+		}
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(id, provider, display_name, home_path, source_type, identity_label, status, status_reason, is_global_default, last_checked_at, created_at, updated_at)
-		VALUES (?, 'codex', ?, ?, 'managed', ?, 'ready', 'Imported Codex login', 1, ?, ?, ?)`,
-		id, strings.TrimSpace(displayName), config.CleanDisplayPath(home), meta.IdentityLabel, now, now, now)
+		VALUES (?, 'codex', ?, ?, 'managed', ?, 'ready', 'Imported Codex login', ?, ?, ?, ?)`,
+		id, strings.TrimSpace(displayName), config.CleanDisplayPath(home), meta.IdentityLabel, selectDefault, now, now, now)
 	if err != nil {
 		return nil, err
 	}

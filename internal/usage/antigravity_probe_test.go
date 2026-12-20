@@ -38,6 +38,23 @@ func TestMain(m *testing.M) {
 			}
 			fmt.Println("Signed in as account@example.com (Google OAuth).")
 		case "usage --json":
+			if os.Getenv("TAKO_AGY_TEST_REFRESH") == "1" {
+				home, _ := os.UserHomeDir()
+				store := providers.NewAntigravityCredentialStore(home)
+				before, err := store.Read()
+				if err != nil {
+					os.Exit(3)
+				}
+				var raw map[string]any
+				if json.Unmarshal(before.Raw, &raw) != nil {
+					os.Exit(3)
+				}
+				raw["token"].(map[string]any)["access_token"] = "refreshed-test-access"
+				updated, _ := json.Marshal(raw)
+				if store.CompareAndSwap(updated, before) != nil {
+					os.Exit(3)
+				}
+			}
 			if os.Getenv("TAKO_AGY_TEST_USAGE_MODE") == "model-turn" {
 				fmt.Println(`{"status":"SUCCESS","num_turns":1,"conversation_id":"unexpected-model-turn"}`)
 				os.Exit(0)

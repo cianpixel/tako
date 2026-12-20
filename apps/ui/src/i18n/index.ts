@@ -14,6 +14,15 @@ export const SUPPORTED_LANGUAGES: readonly { id: UILanguage; label: string; nati
  * All code comments and internal logs use English.
  */
 const VI_DICTIONARY: Record<string, string> = {
+  'accounts.agyCachedQuota': 'Hạn mức đã lưu · làm mới để thử lại',
+  'usage.agyCachedReading': 'Hạn mức đã lưu · làm mới để thử lại',
+  'accounts.managedTooltip': 'Tako lưu và quản lý thông tin đăng nhập trong thư mục riêng trên máy này.',
+  'accounts.refreshAgy': 'Làm mới thông tin gói và hạn mức',
+  'accounts.importBackup': 'Nhập tài khoản',
+  'accounts.exportBackup': 'Xuất tài khoản',
+  'accounts.backupTooLarge': 'File sao lưu vượt quá 16 MB.',
+  'accounts.backupResult': 'Đã nhập: {{imported}} · Bỏ qua: {{skipped}}',
+  'accounts.backupPrivacy': 'File sao lưu chứa thông tin đăng nhập. Hãy giữ file riêng tư. Khi nhập, các đăng nhập đã lưu sẽ được bỏ qua và tài khoản mặc định được giữ nguyên.',
   'activityInbox.unreads': 'Chưa đọc',
   'activityInbox.now': 'vừa xong',
   'activityInbox.historyUnavailable': 'Không thể tải hoạt động đã lưu từ máy này.',

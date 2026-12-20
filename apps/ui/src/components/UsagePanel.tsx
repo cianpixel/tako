@@ -148,7 +148,7 @@ export const AccountQuotaCard: React.FC<{
             )}
           {quota.cached && (
             <div className="text-[11px] text-[#acacac] mt-0.5" title={new Date(quota.updated_at).toLocaleString()}>
-              {t('usage.agyCachedReading', 'Last recorded usage · select this account to refresh')}
+              {t('usage.agyCachedReading', 'Last recorded usage · refresh to retry')}
             </div>
           )}
         </div>

@@ -744,6 +744,8 @@ export const api = {
     }),
 
   listAccounts: () => request<{ items: Account[] }>('/api/v1/accounts'),
+  exportAccounts: () => request<unknown>('/api/v1/accounts/export'),
+  importAccounts: (backup: unknown) => request<{ imported: number; skipped: number; errors: string[] }>('/api/v1/accounts/import', { method: 'POST', body: JSON.stringify(backup) }),
   getActivityHistory: () => request<{ items: import('../utils/notifications').TakoNotification[] }>('/api/v1/activity/history'),
   getSleepingAgents: () => request<{ items: Record<string, SleepingAgentRecord> }>('/api/v1/workspace/sleeping-agents'),
   patchSleepingAgents: (patch: Record<string, SleepingAgentRecord | null>) => request<{ items: Record<string, SleepingAgentRecord> }>('/api/v1/workspace/sleeping-agents', { method: 'PATCH', body: JSON.stringify(patch) }),

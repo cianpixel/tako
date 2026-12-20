@@ -219,6 +219,8 @@ func (s *Server) buildHandler() http.Handler {
 	apiMux.HandleFunc("DELETE /api/v1/remote/hub/devices/{id}", s.handleHubRevokeDevice)
 
 	apiMux.HandleFunc("GET /api/v1/accounts", s.handleListAccounts)
+	apiMux.HandleFunc("GET /api/v1/accounts/export", s.handleExportAccounts)
+	apiMux.HandleFunc("POST /api/v1/accounts/import", s.handleImportAccounts)
 	apiMux.HandleFunc("GET /api/v1/activity/marks", s.handleActivityMarks)
 	apiMux.HandleFunc("GET /api/v1/activity/history", s.handleActivityHistory)
 	apiMux.HandleFunc("GET /api/v1/workspace/sleeping-agents", s.handleSleepingAgents)

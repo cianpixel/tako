@@ -1,6 +1,6 @@
 import { ModalSurface, RetainedOverlay } from './overlays/RadixOverlays';
 import {useDocumentVisible} from '../hooks/useDocumentVisible';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Account, api, TerminalInfo } from '../api/client';
 import { showConfirm, showPrompt } from './AppDialog';
@@ -13,6 +13,7 @@ import { shortPlanLabel } from '../utils/accountPlans';
 import {
   AlertTriangle,
   Check,
+  Download,
   FolderOpen,
   LogIn,
   Pencil,
@@ -20,6 +21,7 @@ import {
   RefreshCw,
   Terminal as TerminalIcon,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 
@@ -43,6 +45,33 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
   const usageMode = useUsagePercentMode();
 
   const [mode, setMode] = useState<'idle' | 'add' | 'import'>('idle');
+  const backupInput = useRef<HTMLInputElement>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState('');
+  const exportBackup = async () => {
+    setBackupBusy(true); setErr(null); setBackupMessage('');
+    try {
+      const backup = await api.exportAccounts();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = 'tako-accounts-backup.json';
+      document.body.appendChild(link); link.click(); link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBackupBusy(false); }
+  };
+  const importBackup = async (file: File) => {
+    setBackupBusy(true); setErr(null); setBackupMessage('');
+    try {
+      if (file.size > 16 * 1024 * 1024) throw new Error(t('accounts.backupTooLarge', 'Backup file exceeds 16 MB.'));
+      const result = await api.importAccounts(JSON.parse((await file.text()).replace(/^\uFEFF/, '')));
+      setBackupMessage(t('accounts.backupResult', 'Imported: {{imported}} · Skipped: {{skipped}}', { imported: result.imported, skipped: result.skipped }));
+      if (result.errors.length) setErr(result.errors.join('; '));
+      await qc.invalidateQueries({ queryKey: ['accounts'] });
+      void qc.invalidateQueries({ queryKey: ['usage'] });
+    } catch (e) { setErr(e instanceof Error ? e.message : String(e)); }
+    finally { setBackupBusy(false); }
+  };
   const [newName, setNewName] = useState('');
   const [authMethod, setAuthMethod] = useState<'browser' | 'device'>('browser');
   const [importName, setImportName] = useState('');
@@ -131,7 +160,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
       qc.invalidateQueries({ queryKey: ['accounts'] });
       void api.getUsage('30d', true).then((fresh) => {
         qc.setQueryData(['usage', '30d'], fresh);
-      });
+        void qc.invalidateQueries({ queryKey: ['accounts'] });
+      }).catch((e: Error) => setErr(e.message));
     } finally {
       setBusyId(null);
     }
@@ -304,6 +334,21 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
   return (
     <div className="p-3.5 space-y-6 overflow-y-auto h-full text-xs bg-[#171717] select-none">
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" disabled={backupBusy || !!busyId} onClick={() => backupInput.current?.click()} className="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+            <Upload className="w-3 h-3 text-[#9e9e9e]" />
+            <span>{t('accounts.importBackup', 'Import accounts')}</span>
+          </button>
+          <button type="button" disabled={backupBusy || !!busyId} onClick={() => void exportBackup()} className="px-2.5 py-1 rounded-md text-[11px] font-medium border bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-[#c4c4c4] hover:text-[#f0f0f0] flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+            <Download className="w-3 h-3 text-[#9e9e9e]" />
+            <span>{t('accounts.exportBackup', 'Export accounts')}</span>
+          </button>
+          <input ref={backupInput} type="file" accept=".json,application/json" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void importBackup(file); }} />
+        </div>
+        <p className="text-[#a3a3a3]">{t('accounts.backupPrivacy', 'Backup files contain login credentials. Keep them private. Import skips saved logins and preserves your current default account.')}</p>
+        {backupMessage && <p role="status" className="text-green-400">{backupMessage}</p>}
+      </div>
       {err && (
         <div className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-red-950/50 border border-red-900/70 text-red-300">
           <span>{err}</span>
@@ -695,7 +740,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                           {acc.workspace_label}
                         </span>
                       )}
-                      <span className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#acacac] border border-white/[0.06]">
+                      <span title={t('accounts.managedTooltip', 'Login credentials are stored and managed by Tako in a separate local directory.')} className="px-1.5 py-0 rounded text-[10px] bg-white/[0.04] text-[#acacac] border border-white/[0.06]">
                         {t('accounts.sourceManaged', 'Managed')}
                       </span>
                       {isActive && (
@@ -739,7 +784,7 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
 
                     {agyQuota?.cached && (
                       <div className="pl-0 sm:pl-3.5 pt-1 text-[10px] text-[#737373]" title={new Date(agyQuota.updated_at).toLocaleString()}>
-                        {t('accounts.agyCachedQuota', 'Last recorded usage · select this account to refresh')}
+                        {t('accounts.agyCachedQuota', 'Last recorded usage · refresh to retry')}
                       </div>
                     )}
                     {agyQuota?.status !== 'ok' && agyQuota?.error && (
@@ -815,6 +860,27 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ onOpenTerminal }) 
                         <TerminalIcon className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={!!busyId}
+                      onClick={async () => {
+                        setBusyId(`agy:refresh:${acc.id}`);
+                        setErr(null);
+                        try {
+                          const fresh = await api.getUsage('30d', true);
+                          qc.setQueryData(['usage', '30d'], fresh);
+                          await qc.invalidateQueries({ queryKey: ['accounts'] });
+                        } catch (e) {
+                          setErr(e instanceof Error ? e.message : String(e));
+                        } finally {
+                          setBusyId(null);
+                        }
+                      }}
+                      title={t('accounts.refreshAgy', 'Refresh subscription and quota')}
+                      className="p-2 sm:p-1.5 rounded-md text-[#acacac] hover:text-[#f0f0f0] hover:bg-white/[0.07] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 sm:w-3 sm:h-3 ${busyId === `agy:refresh:${acc.id}` ? 'animate-spin' : ''}`} />
+                    </button>
                     <button
                       type="button"
                       onClick={(e) => handleRename(e, acc)}

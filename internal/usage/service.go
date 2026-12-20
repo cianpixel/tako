@@ -614,6 +614,14 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 	q := AccountQuota{AccountID: acc.ID, Provider: "antigravity", DisplayName: acc.DisplayName, Email: acc.Email, PlanLabel: acc.PlanLabel, IsDefault: acc.IsActive, UpdatedAt: time.Now().UnixMilli()}
 	raw, _, err := providers.ReadActiveAntigravityToken()
 	saved, serr := accounts.ReadSavedAntigravityCredential(acc.HomePath)
+	if serr == nil && s.httpCli != nil {
+		if credential, parseErr := providers.ParseAntigravityCredential(saved); parseErr == nil && credential.Unified {
+			return s.fetchSavedAntigravityQuota(ctx, acc, saved)
+		}
+	}
+	if serr == nil {
+		s.fillAntigravityPlan(ctx, acc, saved, &q)
+	}
 	if err != nil || serr != nil || !providers.SameAntigravityAccount(raw, saved) {
 		var cached AccountQuota
 		cachePath := filepath.Join(acc.HomePath, "quota.json")
@@ -622,6 +630,9 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 			cached.DisplayName = acc.DisplayName
 			cached.IsDefault = false
 			cached.Cached = true
+			if cached.PlanLabel == "" {
+				cached.PlanLabel, cached.PlanType = q.PlanLabel, q.PlanType
+			}
 			return cached
 		}
 		q.Status = "unavailable"
@@ -670,6 +681,9 @@ func (s *Service) fetchAntigravityAccountQuota(ctx context.Context, acc accounts
 			return res
 		}
 		res.PlanLabel, res.PlanType = s.fetchAntigravityPlan(ctx, after)
+		if res.PlanLabel == "" {
+			res.PlanLabel, res.PlanType = q.PlanLabel, q.PlanType
+		}
 		providers.SaveAntigravityPlan(acc.HomePath, providers.AntigravityPlanMetadata{Email: acc.Email, Label: res.PlanLabel, Type: res.PlanType})
 		if data, err := json.Marshal(res); err == nil {
 			_ = providers.AtomicAntigravityFile(filepath.Join(acc.HomePath, "quota.json"), data)
