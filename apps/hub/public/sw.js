@@ -21,7 +21,7 @@ self.addEventListener('activate', (event) =>
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type === 'TAKO_SW_HELLO') {
-    event.ports?.[0]?.postMessage({ version: 2, loader_version: 3 });
+    event.ports?.[0]?.postMessage({ version: 2, loader_version: 3, fetch_probe: true });
     return;
   }
   if (data?.type === 'TAKO_SW_CLAIM') {
@@ -263,6 +263,10 @@ async function pcAsset(route, event) {
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/__tako_worker_probe__') {
+    event.respondWith(new Response(null, { status: 204, headers: { 'X-Tako-Worker': 'active', 'Cache-Control': 'no-store' } }));
+    return;
+  }
   const direct = parseRoute(url.pathname);
   if (direct) {
     event.respondWith(

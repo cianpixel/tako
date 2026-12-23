@@ -35,6 +35,9 @@ async (page) => {
     for (const width of [1440, 768, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await workspace.getByRole('button', { name: 'Switch PC', exact: true }).waitFor({ state: 'visible' });
+      if (width >= 768) {
+        await workspace.locator('footer').getByRole('button', { name: 'Switch PC', exact: true }).waitFor({ state: 'visible' });
+      }
     }
     await page.screenshot({ path: 'output/playwright/separate-hub-pc-ui-mobile.png' });
     return 'Built PC workspace: entry, styles, fonts, parent RPC bridge and Switch PC at desktop/tablet/mobile sizes passed without JavaScript errors.';

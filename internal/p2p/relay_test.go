@@ -78,6 +78,11 @@ func TestEncryptedRelayWithBrowserClient(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"build_id": "relay-test", "index_html": "<html><head></head><body></body></html>"})
 	})
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{"status":"ok"}`)) })
+	uiAsset := bytes.Repeat([]byte("// PC interface asset\n"), 60000)
+	mux.HandleFunc("GET /api/v1/ui-bundle/asset", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript")
+		_, _ = w.Write(uiAsset)
+	})
 	mux.HandleFunc("POST /api/v1/echo", func(w http.ResponseWriter, r *http.Request) { _, _ = io.Copy(w, r.Body) })
 	mux.HandleFunc("GET /api/v1/terminals/test/stream", func(w http.ResponseWriter, r *http.Request) {
 		socket, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})

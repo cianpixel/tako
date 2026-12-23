@@ -21,6 +21,12 @@ to reclaim the tab and prepare its interface without a reload. Persistent browse
 policy blocks still produce an actionable error; HTTPS and the worker protocol
 check remain required.
 
+`workerBypass.browser.js` enables DevTools network bypass after a workspace has
+loaded, then requests a lazy module. It checks the specific bypass error and
+successful recovery after disabling bypass and pressing Retry. The diagnostic
+uses an actual fetch intercepted by the worker, because controller/message probes
+can still succeed while DevTools bypasses fetch handling.
+
 For browser checks, run the UI Vite fixture server on 127.0.0.1:5184 and the Hub
 Vite server on 127.0.0.1:5185. The `.browser.js` files export an async page function
 for the same Playwright harness used by the UI fixtures. Start pages through

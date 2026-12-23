@@ -7,6 +7,7 @@ export function HubApp() {
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [loadErrorDetail, setLoadErrorDetail] = useState('');
   const [assets, setAssets] = useState<
     Record<string, { loaded: number; complete: boolean; cached: boolean }>
   >({});
@@ -58,8 +59,45 @@ export function HubApp() {
     if (!showWorkspace) return;
     setLoading(true);
     setLoadError(false);
+    setLoadErrorDetail('');
     setAssets({});
     let waiting = true;
+    let disposed = false;
+    let diagnosing = false;
+    const diagnoseLoadError = () => {
+      if (diagnosing) return;
+      diagnosing = true;
+      const workerProbe = new Promise<boolean>(resolve => {
+        const controller = navigator.serviceWorker?.controller;
+        if (!controller) { resolve(true); return; }
+        const channel = new MessageChannel();
+        const timer = window.setTimeout(() => { channel.port1.close(); resolve(false); }, 1500);
+        channel.port1.onmessage = event => {
+          window.clearTimeout(timer);
+          channel.port1.close();
+          resolve(event.data?.fetch_probe === true);
+        };
+        try { controller.postMessage({ type: 'TAKO_SW_HELLO' }, [channel.port2]); }
+        catch { window.clearTimeout(timer); channel.port1.close(); resolve(false); }
+      });
+      void workerProbe.then(async supported => {
+        if (disposed) return;
+        // An older worker does not serve the probe URL. Do not mistake that
+        // for DevTools bypass while an updated Hub is activating its worker.
+        if (!supported) {
+          setLoadErrorDetail('The Hub Service Worker could not verify request routing. Close and reopen the Hub tab to load its latest worker, then retry.');
+          return;
+        }
+        const response = await fetch('/__tako_worker_probe__', { cache: 'no-store', signal: AbortSignal.timeout(3000) });
+        if (disposed) return;
+        setLoadErrorDetail(response.headers.get('X-Tako-Worker') === 'active'
+          ? 'The PC interface could not finish loading. Check the PC connection, then retry.'
+          : 'Browser requests are bypassing the Hub Service Worker. Turn off "Bypass for network" in DevTools → Application → Service Workers, then retry.');
+        })
+        .catch(() => {
+          if (!disposed) setLoadErrorDetail('Could not check the Hub Service Worker. Check the connection and turn off "Bypass for network" in DevTools → Application → Service Workers before retrying.');
+        });
+    };
     const deadline = Date.now() + 120000;
     let timer: number;
     const arm = () => {
@@ -69,6 +107,7 @@ export function HubApp() {
           waiting = false;
           setLoadError(true);
           setLoading(true);
+          diagnoseLoadError();
         },
         Math.min(30000, Math.max(1, deadline - Date.now())),
       );
@@ -109,6 +148,7 @@ export function HubApp() {
         waiting = false;
         setLoading(true);
         setLoadError(true);
+        diagnoseLoadError();
         return;
       }
       waiting = false;
@@ -125,6 +165,7 @@ export function HubApp() {
     window.addEventListener('message', ready);
     window.addEventListener('tako:host-ui-progress', progress);
     return () => {
+      disposed = true;
       window.clearTimeout(timer);
       window.removeEventListener('message', ready);
       window.removeEventListener('tako:host-ui-progress', progress);
@@ -175,6 +216,7 @@ export function HubApp() {
                 <p className="hub-download-title">
                   {loadError ? 'Could not load the PC interface.' : label}
                 </p>
+                {loadError && loadErrorDetail && <p className="hub-download-caption mt-3" role="alert">{loadErrorDetail}</p>}
                 {!loadError && (
                   <>
                     <div

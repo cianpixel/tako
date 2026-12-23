@@ -2178,9 +2178,9 @@ export default function App() {
         </Suspense>
       )}</RetainedOverlay>}</LauncherStateView>
 
-      {/* Remote host banner and switcher on every viewport size. */}
+      {/* Mobile remote host banner; desktop uses the bottom status bar. */}
       {isP2PConnected && p2pState.host && (
-        <div className="shrink-0 flex items-center justify-between gap-3 px-3 py-1 bg-[#141414] border-b border-white/[0.07] text-[11px]">
+        <div className="md:hidden shrink-0 flex items-center justify-between gap-3 px-3 py-1 bg-[#141414] border-b border-white/[0.07] text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -2770,6 +2770,20 @@ export default function App() {
           })()}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-x-2.5 gap-y-1 min-w-0 max-w-full ml-auto">
+          {isP2PConnected && p2pState.host && (
+            <button
+              type="button"
+              aria-label="Switch PC"
+              title={`${p2pState.routeMode === 'lan' ? 'LAN' : p2pState.routeMode === 'tailscale' ? 'Tailscale' : p2pState.routeMode === 'hub' ? 'Hub Relay' : 'Direct P2P'} · ${p2pState.host.name}`}
+              onClick={handleSwitchP2PHost}
+              className="inline-flex min-w-0 max-w-64 items-center gap-1.5 rounded px-1.5 py-0.5 hover:bg-white/[0.06] hover:text-[#f0f0f0] focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+            >
+              <span className={`size-1.5 shrink-0 rounded-full ${p2pState.routeMode === 'hub' ? 'bg-amber-400' : 'bg-emerald-400'}`} />
+              <span className="truncate">{p2pState.host.name}</span>
+              <span className="shrink-0 text-[#737373]">·</span>
+              <span className="shrink-0">Switch PC</span>
+            </button>
+          )}
           {(() => {
             const activeTab = activeTabId ? workspaceTabs.find((t) => t.id === activeTabId) : undefined;
             const provider = resolveTerminalProvider(activeTab, accountsQ.data?.items);

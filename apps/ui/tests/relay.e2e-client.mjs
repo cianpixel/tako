@@ -141,6 +141,15 @@ try {
   assert.ok(session.isActive());
   const health = await session.fetchOverP2P('/api/v1/health');
   assert.deepEqual(await health.json(), { status: 'ok' });
+  // The PC UI loads many entry chunks at once. Cover cold-cache asset responses
+  // through the actual relay, not just small JSON and client-to-host uploads.
+  await Promise.all(Array.from({ length: 8 }, async (_, index) => {
+    const response = await session.fetchOverP2P('/api/v1/ui-bundle/asset?path=' + encodeURIComponent(`/assets/chunk-${index}.js`));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('Content-Type'), 'text/javascript');
+    const text = await response.text();
+    assert.equal(text, '// PC interface asset\n'.repeat(60000), 'parallel UI downloads must remain complete and ordered');
+  }));
   const upload = new Uint8Array(6 * 1024 * 1024);
   for (let i = 0; i < upload.length; i++) upload[i] = i % 251;
   const echoRequest = session.fetchOverP2P('/api/v1/echo', { method: 'POST', body: upload });
@@ -184,7 +193,7 @@ try {
   // relayTransport.test.mjs verifies congestion and ordered delivery in isolation; this test checks
   // complete, ordered delivery through the actual host and Hub.
   console.log(
-    `Encrypted Hub relay passed: 32 concurrent RPCs during 6 MiB upload, 2 MiB replay, 100 immediate messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
+    `Encrypted Hub relay passed: 8 concurrent 1.2 MiB UI assets, 32 concurrent RPCs during 6 MiB upload, 2 MiB replay, 100 immediate messages, keyboard echo (${sentFrames} client / ${receivedFrames} host encrypted envelopes).`,
   );
   assert.equal(sentAcks,0,'updated client sends without relay ACKs');
   assert.equal(receivedAcks,0,'updated Go host sends without relay ACKs');
