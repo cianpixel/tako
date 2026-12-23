@@ -83,6 +83,20 @@ Tako service is preserved. Uninstalling stops the service and its terminal
 sessions; it keeps user data and the lingering setting. Logs are available via
 `journalctl --user -u tako-daemon -f`.
 
+Update the server with `tako update` or **Settings → Update and restart** in the
+browser. The restart runs in an independent process, so updating from Tako's own
+terminal works even though restarting closes active terminals. For systemd
+installations the restart helper runs in a separate transient user service.
+The browser reconnects when the new daemon is ready. Restart errors are recorded
+in `~/.tako/update-restart.log` (or the configured `TAKO_HOME`); browser updates
+also write `web-update.log` there. A first upgrade from an older release with
+the restart bug should be run from an external SSH terminal.
+
+The Linux regression test runs both update paths against a mocked release, with
+an isolated user directory: `go test ./internal/takocli -run TestUpdateRestartsDetachedDaemon -v`.
+It needs the default daemon port to be free and never installs over the real
+user's Tako binary.
+
 The tray requires a desktop that supports StatusNotifierItem, such as a GNOME
 session with an AppIndicator extension. When no tray is available, closing the
 window stops the daemon. Desktop notifications require a notification service

@@ -36,6 +36,15 @@ func Run() {
 	}
 
 	switch os.Args[1] {
+	case "--internal-restart":
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "invalid restart helper arguments")
+			os.Exit(1)
+		}
+		if err := runRestartHelper(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "uninstall-hooks", "--uninstall-remove-agent-hooks":
 		_ = daemonrun.RunUninstallHooks()
 	case "hook", "--hook":

@@ -201,6 +201,7 @@ func (s *Server) handleStartLinuxUpdate(w http.ResponseWriter, r *http.Request) 
 	}
 	cmd.Stdin = nil
 	cmd.Stdout, cmd.Stderr = log, log
+	configureUpdateProcess(cmd)
 	if err := cmd.Start(); err != nil {
 		webUpdateRunning.Store(false)
 		writeErr(w, 500, "UPDATE_FAILED", "Could not start updater")
