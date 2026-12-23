@@ -12,7 +12,7 @@ const relaySettings=await import(`data:text/javascript;base64,${Buffer.from(sett
 const host = { id: 'pc-a', name: 'PC A', online: true };
 const origin = 'https://hub.example';
 
-function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3,network={type:'cellular',effectiveType:'4g'},offerPromise}={}) {
+function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWorker=true,workerVersion=2,workerLoaderVersion=3,workerController=true,workerRegistrationError,workerResponds=true,workerClaimWorks=false,network={type:'cellular',effectiveType:'4g'},offerPromise}={}) {
   let now = 0, timerId = 0;
   const timers = new Map(), intervals = new Map(), storage = new Map();
   const sockets = [], peers = [];
@@ -22,7 +22,10 @@ function fixture({headless=false,healthReplies=true,qrCredentials=[],serviceWork
   document.querySelector = () => ({ getAttribute: () => 'same-build' });
   window.isSecureContext = serviceWorker;
   const cachedHTML=new Map();
-  const worker=new EventTarget();worker.register=async()=>({});worker.controller={postMessage(message,ports){if(message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:workerVersion,loader_version:workerLoaderVersion});}};
+  const worker=new EventTarget();
+  const workerClient={postMessage(message,ports){if(workerResponds&&message.type==='TAKO_SW_HELLO')ports[0].postMessage({version:workerVersion,loader_version:workerLoaderVersion});}};
+  worker.register=async()=>{if(workerRegistrationError)throw Error(workerRegistrationError);return {active:{state:'activated',postMessage(message){if(workerClaimWorks&&message.type==='TAKO_SW_CLAIM'){worker.controller=workerClient;worker.dispatchEvent(new Event('controllerchange'));}}}};};
+  worker.controller=workerController?workerClient:null;
   const cache={put:async(key,value)=>cachedHTML.set(key,value),match:async key=>cachedHTML.get(key)};
   window.parent = window;
   window.location = { origin };
@@ -522,7 +525,7 @@ test('matching local build still loads the selected PC interface into its own na
 
 test('a Hub without a secure Service Worker fails instead of using a bundled workspace',async()=>{
  const f=fixture({serviceWorker:false});
- const connection=f.session.connect(origin,host);const rejected=assert.rejects(connection,/HTTPS and an active Service Worker/);
+ const connection=f.session.connect(origin,host);const rejected=assert.rejects(connection,/Open the Hub over HTTPS/);
  await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
  const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
  rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await opened;await rejected;
@@ -539,11 +542,34 @@ test('incomplete PC UI metadata cannot become a connected workspace',async()=>{
 
 test('an obsolete Service Worker cannot enable the PC UI loader',async()=>{
  const f=fixture({workerLoaderVersion:2});const connection=f.session.connect(origin,host);
- const rejected=assert.rejects(connection,/HTTPS and an active Service Worker/);
+ const rejected=assert.rejects(connection,/Service Worker is out of date/);
  await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
  const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
  rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await f.flush();await f.tick(5000);await opened;await rejected;
  assert.equal(f.cachedHTML.size,0);
+});
+
+for (const [name, options, message, timeout] of [
+ ['registration blocked', {workerRegistrationError:'Service Worker registration is disabled'}, /Could not register.*registration is disabled/, false],
+ ['uncontrolled tab', {workerController:false}, /not controlling this tab.*Bypass for network/, true],
+ ['unresponsive controller', {workerResponds:false}, /Service Worker did not respond/, true],
+]) test(`PC UI reports the actual Service Worker failure: ${name}`, async()=>{
+ const f=fixture(options);const connection=f.session.connect(origin,host);
+ const rejected=assert.rejects(connection,message);
+ await f.sockets[0].deliver({type:'signal.ready'});const rpc=f.peers[0].channels[0],opened=rpc.open();await f.flush();
+ const request=rpc.sent.map(JSON.parse).find(frame=>frame.path==='/api/v1/ui-bundle/manifest');
+ rpc.respond(request.seq,{build_id:'same-build',index_html:'<html></html>'});await f.flush();
+ if(timeout)await f.tick(5000);
+ await opened;await rejected;
+ assert.equal(f.cachedHTML.size,0);
+});
+
+test('activated worker reclaims an uncontrolled Hub tab before loading the PC UI', async()=>{
+ const f=fixture({workerController:false,workerClaimWorks:true});
+ await f.establish(f.session.connect(origin,host));
+ assert.equal(f.session.getState().phase,'connected');
+ assert.ok(f.cachedHTML.has(f.session.getState().hostUiUrl));
+ f.session.disconnect();
 });
 
 test('headless catalog connection preserves last workspace and never mounts PC UI',async()=>{

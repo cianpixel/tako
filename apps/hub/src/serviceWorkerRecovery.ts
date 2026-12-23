@@ -11,12 +11,28 @@ export async function registerHubWorker(): Promise<void> {
   serviceWorker.addEventListener('controllerchange', clearAttempt);
   try {
     const registration = await serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-    if (serviceWorker.controller) { clearAttempt(); return; }
-    // Only reload when a worker is already active. First installs can claim the page normally.
-    if (registration.active?.state !== 'activated') return;
-    // Never loop when browser policy prevents control or storage is unavailable.
-    if (sessionStorage.getItem(RECOVERY_KEY)) return;
-    sessionStorage.setItem(RECOVERY_KEY, '1');
-    window.location.reload();
+    const recover = () => {
+      if (serviceWorker.controller) { clearAttempt(); return; }
+      if (registration.active?.state !== 'activated') return;
+      try {
+        // Never loop when browser policy prevents control or storage is unavailable.
+        if (sessionStorage.getItem(RECOVERY_KEY)) return;
+        sessionStorage.setItem(RECOVERY_KEY, '1');
+        window.location.reload();
+      } catch { /* Storage can be blocked. */ }
+    };
+    // First installs may finish after register() resolves. Recover on activation
+    // too, when clients.claim() did not give this particular tab a controller.
+    const installing = registration.installing || registration.waiting;
+    if (installing) {
+      const onStateChange = () => {
+        if (installing.state === 'activated' || installing.state === 'redundant') {
+          installing.removeEventListener('statechange', onStateChange);
+          recover();
+        }
+      };
+      installing.addEventListener('statechange', onStateChange);
+    }
+    recover();
   } catch { /* The connection UI reports unavailable workers. */ }
 }

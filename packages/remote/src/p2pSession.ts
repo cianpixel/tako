@@ -78,24 +78,27 @@ function getParentP2PBridge(): ParentP2PBridge | null {
   return null;
 }
 
-async function ensureServiceWorkerControlling(timeoutMs = 5000): Promise<boolean> {
-  if (
-    typeof navigator === 'undefined' ||
-    !('serviceWorker' in navigator) ||
-    !window.isSecureContext
-  )
-    return false;
+async function ensureServiceWorkerControlling(timeoutMs = 5000): Promise<void> {
+  if (!window.isSecureContext)
+    throw new Error('Open the Hub over HTTPS to load the PC interface.');
+  if (typeof navigator === 'undefined' || !('serviceWorker' in navigator))
+    throw new Error('This browser does not allow Service Workers. Enable site data for the Hub, then reload.');
+  let registration: ServiceWorkerRegistration;
   try {
-    await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
-  } catch {
-    return false;
+    registration = await navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' });
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    throw new Error(`Could not register the Hub Service Worker: ${detail}`);
   }
   // A previously installed Hub worker may still control this tab. Only use the
   // namespaced loader after that worker explicitly confirms the current protocol.
-  return new Promise<boolean>((resolve) => {
+  return new Promise<void>((resolve, reject) => {
     let finished = false;
+    let incompatible = false;
+    let probeError = '';
+    let claimRequested = false;
     const channels: MessageChannel[] = [];
-    const finish = (ready: boolean) => {
+    const finish = (error?: string) => {
       if (finished) return;
       finished = true;
       window.clearTimeout(timer);
@@ -104,19 +107,39 @@ async function ensureServiceWorkerControlling(timeoutMs = 5000): Promise<boolean
         channel.port1.close();
         channel.port2.close();
       }
-      resolve(ready);
+      if (error) reject(new Error(error));
+      else resolve();
     };
     const probe = () => {
       const controller = navigator.serviceWorker.controller;
-      if (!controller) return;
+      if (!controller) {
+        if (!claimRequested && registration.active?.state === 'activated') {
+          claimRequested = true;
+          try { registration.active.postMessage({ type: 'TAKO_SW_CLAIM' }); }
+          catch (error) { probeError = error instanceof Error ? error.message : String(error); }
+        }
+        return;
+      }
       const channel = new MessageChannel();
       channels.push(channel);
       channel.port1.onmessage = (event) => {
-        if (event.data?.version === 2 && event.data?.loader_version === 3) finish(true);
+        if (event.data?.version === 2 && event.data?.loader_version === 3) finish();
+        else incompatible = true;
       };
-      controller.postMessage({ type: 'TAKO_SW_HELLO' }, [channel.port2]);
+      try {
+        controller.postMessage({ type: 'TAKO_SW_HELLO' }, [channel.port2]);
+      } catch (error) {
+        probeError = error instanceof Error ? error.message : String(error);
+      }
     };
-    const timer = window.setTimeout(() => finish(false), timeoutMs);
+    const timer = window.setTimeout(() => {
+      if (!navigator.serviceWorker.controller)
+        finish('The Hub Service Worker is not controlling this tab. Turn off "Bypass for network" in DevTools > Application > Service Workers, then reload the Hub.');
+      else if (incompatible)
+        finish('The Hub Service Worker is out of date. Reload the Hub; update the Hub server if this continues.');
+      else
+        finish(`The Hub Service Worker did not respond. Reload the Hub.${probeError ? ` ${probeError}` : ''}`);
+    }, timeoutMs);
     navigator.serviceWorker.addEventListener('controllerchange', probe);
     probe();
   });
@@ -655,9 +678,9 @@ export class P2PSessionController {
       const indexHtml = manifest.index_html || '';
       if (!remoteBuildId || !indexHtml) throw new Error('PC UI manifest is incomplete');
 
-      const swReady = await ensureServiceWorkerControlling();
-      if (!swReady || typeof caches === 'undefined')
-        throw new Error('Loading the PC interface requires HTTPS and an active Service Worker');
+      await ensureServiceWorkerControlling();
+      if (typeof caches === 'undefined')
+        throw new Error('Browser storage is unavailable for the PC interface. Enable site data for the Hub, then reload.');
       assertCurrent();
       const root = `/__tako_host_ui/${this.uiScope}/${encodeURIComponent(hostID!)}/${encodeURIComponent(remoteBuildId)}/`;
       const hostUiUrl = root + 'index.html';

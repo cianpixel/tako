@@ -24,6 +24,14 @@ self.addEventListener('message', (event) => {
     event.ports?.[0]?.postMessage({ version: 2, loader_version: 3 });
     return;
   }
+  if (data?.type === 'TAKO_SW_CLAIM') {
+    // A restored or bypassed Hub tab can have an activated registration but no
+    // controller. Let that top-level Hub tab request control again.
+    if (event.source?.frameType === 'top-level' &&
+        new URL(event.source.url).origin === self.location.origin)
+      event.waitUntil(self.clients.claim());
+    return;
+  }
   if (data?.type !== 'TAKO_P2P_STATUS' || !event.source?.id) return;
   if (!data.hostUIRoot) {
     sessions.delete(event.source.id);

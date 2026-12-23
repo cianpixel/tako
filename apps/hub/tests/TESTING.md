@@ -13,6 +13,14 @@ go test -race ./internal/hub ./internal/p2p ./internal/api
 `build:hub` builds the Hub portal and Go binary; it never rebuilds the PC workspace.
 The Hub Vite build rejects dependencies on workspace modules, xterm or Monaco.
 
+Run `node --test apps/hub/tests/serviceWorkerRecovery.test.mjs apps/hub/tests/serviceWorkerClaim.test.mjs`
+for activation recovery, the single-reload guard and same-origin top-level claim requests.
+`serviceWorkerRecovery.browser.js` reproduces Chrome's activated-worker/no-controller
+state with the DevTools bypass flag, turns off bypass, then uses the real PC loader
+to reclaim the tab and prepare its interface without a reload. Persistent browser
+policy blocks still produce an actionable error; HTTPS and the worker protocol
+check remain required.
+
 For browser checks, run the UI Vite fixture server on 127.0.0.1:5184 and the Hub
 Vite server on 127.0.0.1:5185. The `.browser.js` files export an async page function
 for the same Playwright harness used by the UI fixtures. Start pages through
