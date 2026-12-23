@@ -2178,9 +2178,9 @@ export default function App() {
         </Suspense>
       )}</RetainedOverlay>}</LauncherStateView>
 
-      {/* Mobile P2P Host Banner & Switcher */}
+      {/* Remote host banner and switcher on every viewport size. */}
       {isP2PConnected && p2pState.host && (
-        <div className="md:hidden shrink-0 flex items-center justify-between px-3 py-1 bg-[#141414] border-b border-white/[0.07] text-[11px]">
+        <div className="shrink-0 flex items-center justify-between gap-3 px-3 py-1 bg-[#141414] border-b border-white/[0.07] text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             <span
               className={`w-1.5 h-1.5 rounded-full shrink-0 ${

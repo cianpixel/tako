@@ -31,9 +31,13 @@ async (page) => {
       return text?.includes('Add project') && text.includes('real-pc');
     });
     if (errors.length) throw new Error(errors.join('; '));
-    await page.setViewportSize({ width: 390, height: 800 });
+    const workspace = page.frameLocator('#pc');
+    for (const width of [1440, 768, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await workspace.getByRole('button', { name: 'Switch PC', exact: true }).waitFor({ state: 'visible' });
+    }
     await page.screenshot({ path: 'output/playwright/separate-hub-pc-ui-mobile.png' });
-    return 'Built PC workspace: entry, styles, fonts, parent RPC bridge and mobile render passed without JavaScript errors.';
+    return 'Built PC workspace: entry, styles, fonts, parent RPC bridge and Switch PC at desktop/tablet/mobile sizes passed without JavaScript errors.';
   } finally {
     page.off('pageerror', onError);
     await page.context().unroute('**/__test_pc_bundle/**');
