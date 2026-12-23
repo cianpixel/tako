@@ -13,6 +13,7 @@ import '/src/index.css';
 import '@xterm/xterm/css/xterm.css';
 
 const state = window.controlTest = { claims: 0, sent: [], responses: [], generated: [], term: null, socket: null, connections: 0, pings: 0, dropPongs: false, pongDelay: 0 };
+if (new URLSearchParams(location.search).has('native')) window.takoDesktop = {};
 const originalOpen = Terminal.prototype.open;
 Terminal.prototype.open = function (...args) {
   state.term = this;
@@ -46,7 +47,9 @@ p2pSession.openRealtimeSocket = () => {
   };
   setTimeout(() => {
     const role = new URLSearchParams(location.search).has('controller') ? 'controller' : 'viewer';
-    emit({ ...event('hello', role), replay_start_seq: 0 });
+    const replayPrefix = new URLSearchParams(location.search).has('truncated')
+      ? '\x1b[?1000h\x1b[?1003h\x1b[?1006h\x1b[?1049h' : '';
+    emit({ ...event('hello', role), replay_start_seq: 0, replay_prefix: replayPrefix });
     // Replayed queries must neither answer the live CLI nor steal control.
     socket.onmessage?.({ data: new TextEncoder().encode('\x1b[6n\x1b[c\x1b]11;?\x07').buffer });
     emit({ type: 'replay_end', seq: 0 });

@@ -5,7 +5,7 @@ import { Terminal, type IMarker } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
 import { WebglAddon } from '@xterm/addon-webgl';
 import { attachTerminalImages } from '../utils/terminalImages';
-import { attachTerminalInput } from '../utils/terminalInput';
+import { attachTerminalInput, encodeTerminalInput } from '../utils/terminalInput';
 import { terminalAttachmentPaste } from '../utils/terminalAttachmentPaste';
 import { installTerminalLinks, type ResolvedTerminalLink } from '../utils/terminalLinkProvider';
 import { TerminalLinkMenu, openTerminalURL, type TerminalFileOpen, type TerminalLinkRequest } from './TerminalLinkMenu';
@@ -46,8 +46,6 @@ interface TerminalViewProps {
   onSplit?: (direction: 'vertical' | 'horizontal') => void;
   onStatusChange?: (status: 'running' | 'exited', role: 'controller' | 'viewer') => void;
 }
-
-const TEXT_ENCODER = new TextEncoder();
 
 function zoomPreference(terminalId: string, settings: TakoSettings) {
   const mobile = usesMobileTerminalFont();
@@ -841,19 +839,24 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     term.element?.style.setProperty('--terminal-scrollbar-width', `${term.options.scrollbar?.width ?? 7}px`);
 
     let webglAddon: WebglAddon | null = null;
-    try {
-      const webgl = new WebglAddon();
-      webgl.onContextLoss(() => {
-        try {
-          webgl.dispose();
-        } catch {
-          // ignore webgl dispose error
-        }
-      });
-      term.loadAddon(webgl);
-      webglAddon = webgl;
-    } catch {
-      // Graceful fallback to default DOM renderer
+    // Remote browsers use DOM rows, which only cover the visible grid and avoid
+    // a dedicated WebGL canvas/texture atlas per terminal on phones and laptops.
+    // The native app keeps its existing accelerated renderer.
+    if (window.takoDesktop) {
+      try {
+        const webgl = new WebglAddon();
+        webgl.onContextLoss(() => {
+          try {
+            webgl.dispose();
+          } catch {
+            // ignore webgl dispose error
+          }
+        });
+        term.loadAddon(webgl);
+        webglAddon = webgl;
+      } catch {
+        // Graceful fallback to default DOM renderer
+      }
     }
     // Load after the renderer so image tiles follow the active canvas, including
     // alternate-screen changes, scrolling, and terminal resizes. Terminal.dispose
@@ -941,7 +944,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       activate: (link, event) => activateLinkRef.current(link, event),
       hint: () => `${/Mac/.test(navigator.platform) ? 'Cmd' : 'Ctrl'}+click to open; click for actions`,
     });
-    const dataDisp = attachTerminalInput(term, (data, userInput) => links.handleInput(data, () => sendRawSequence(data, userInput)));
+    const dataDisp = attachTerminalInput(term, (data, userInput, binary) => links.handleInput(data, () => sendRawSequence(data, userInput, binary)));
 
     // Smart copy/paste keybindings (Windows/Linux/macOS):
     // - Ctrl+C / Cmd+C: copies when text is selected, otherwise sends normal SIGINT (^C)
@@ -1183,6 +1186,11 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
                 applyViewerGrid(msg.cols, msg.rows);
                 replayHasStartSequence = typeof msg.replay_start_seq === 'number';
                 if (replayHasStartSequence) seqRef.current = msg.replay_start_seq;
+                // This restores modes evicted from the bounded host replay.
+                // It is emulator state, not new PTY output: do not advance seq.
+                if (typeof msg.replay_prefix === 'string' && msg.replay_prefix) {
+                  rafWriter.write(encodeTerminalInput(msg.replay_prefix));
+                }
                 if (msg.status === 'exited') {
                   window.clearTimeout(connectTimer);
                   exited = true;
@@ -1622,7 +1630,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
     setLiveValue('');
   };
 
-  const sendRawSequence = (seq: string, userInput = true) => {
+  const sendRawSequence = (seq: string, userInput = true, binary = false) => {
     // Viewer/replay responses to CLI queries must never reclaim control or get
     // injected into the live prompt by a second terminal emulator.
     // In particular, a replayed CPR (ESC[1;1R) becomes F3 in system ConPTY,
@@ -1641,7 +1649,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       if (clientDeviceRef.current === 'mobile') {
         void handleTakeControl(true).then(() => {
           if (wsRef.current?.readyState === WebSocket.OPEN) {
-            wsRef.current.send(TEXT_ENCODER.encode(seq));
+            wsRef.current.send(encodeTerminalInput(seq, binary));
           }
         });
         return;
@@ -1661,7 +1669,7 @@ export const TerminalView: React.FC<TerminalViewProps> = React.memo(({
       syncMobileKeyboardShift();
     }
     if (wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(TEXT_ENCODER.encode(seq));
+      wsRef.current.send(encodeTerminalInput(seq, binary));
     }
   };
 

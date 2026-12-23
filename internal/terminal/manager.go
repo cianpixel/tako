@@ -110,11 +110,12 @@ func refreshAgentChildrenLocked(mt *ManagedTerminal) bool {
 }
 
 type Subscriber struct {
-	ClientID  string
-	Device    string // "desktop" | "mobile"
-	Out       chan []byte
-	Ctrl      chan ControlEvent
-	outputGap atomic.Bool
+	ReplayPrefix string // Emulator state; excluded from stream byte offsets.
+	ClientID     string
+	Device       string // "desktop" | "mobile"
+	Out          chan []byte
+	Ctrl         chan ControlEvent
+	outputGap    atomic.Bool
 }
 
 // NeedsReplay is sticky for this stream once its bounded output queue overflows.
@@ -137,6 +138,7 @@ type ringBuffer struct {
 	data    []byte
 	maxSize int
 	baseSeq int64
+	modes   replayModes
 }
 
 func newRingBuffer(maxSize int) *ringBuffer {
@@ -147,6 +149,7 @@ func (r *ringBuffer) Write(p []byte) int64 {
 	r.data = append(r.data, p...)
 	if len(r.data) > r.maxSize {
 		drop := len(r.data) - r.maxSize
+		r.modes.consume(r.data[:drop])
 		copy(r.data, r.data[drop:])
 		r.data = r.data[:r.maxSize]
 		r.baseSeq += int64(drop)
@@ -694,6 +697,9 @@ func (m *Manager) Attach(id, clientID, device string, afterSeq int64, requestRed
 		}
 	}
 	replay, curSeq := mt.ring.Snapshot(afterSeq)
+	if afterSeq < mt.ring.baseSeq {
+		sub.ReplayPrefix = mt.ring.modes.prefix()
+	}
 	infoCopy = mt.info
 	cols, rows := mt.info.Cols, mt.info.Rows
 	mt.mu.Unlock()

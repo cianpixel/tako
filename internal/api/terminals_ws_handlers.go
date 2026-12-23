@@ -780,6 +780,7 @@ func (s *Server) handleTerminalStreamWS(w http.ResponseWriter, r *http.Request) 
 		"rows":                 info.Rows,
 		"seq":                  curSeq,
 		"replay_start_seq":     curSeq - int64(len(replay)),
+		"replay_prefix":        sub.ReplayPrefix,
 		"status":               info.Status,
 	})
 	if err := conn.Write(ctx, websocket.MessageText, hello); err != nil {

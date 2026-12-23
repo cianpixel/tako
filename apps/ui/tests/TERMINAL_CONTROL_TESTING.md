@@ -62,6 +62,17 @@ The browser check also verifies the internal xterm input marker used by the adap
 Re-run it when upgrading xterm; the public onData event does not distinguish protocol
 responses from user input. Backend reconnect/reclaim cases live in mobile_driver_test.go.
 
+`terminalRemoteScroll.browser.js` checks the actual TerminalView on desktop and
+phone viewport sizes: truncated replay restores alternate-screen and mouse modes,
+wheel/touch reports reach stdin in both legacy and SGR encoding, and 2,000 lines
+of scrollback remain scrollable without growing DOM rows beyond the visible grid.
+Remote browsers use the DOM text renderer; the native desktop bridge keeps WebGL.
+Run with the same browser runner and port as `terminalControl.browser.js`.
+Host regressions (`go test ./internal/terminal -run 'TestReplay|TestTruncated'`)
+cover mode checkpoints at every byte boundary, reset sequences, ignored OSC/APC/DCS
+payloads, and unchanged replay offsets and incremental reconnects. Both daemon and
+embedded UI must be rebuilt; existing processes need a restart to load the fix.
+
 `terminalAttachments.browser.js` selects two images through the actual mobile
 file input and checks the upload/TerminalView path. A structured `attachment_paste`
 control message preserves individual image frames and a separate trailing space,
